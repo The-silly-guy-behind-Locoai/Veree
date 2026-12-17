@@ -54,7 +54,7 @@ fn interpreter_and_c_agree() {
     for path in &files {
         let text = std::fs::read_to_string(path).expect("program is readable");
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let file = SourceFile::new(name, text);
+        let file = SourceFile::new(name, text).at(path);
         let interpreted = veri_cli::run(&file);
         let compiled = run_compiled(&file, &work);
         if interpreted != compiled {

@@ -1,17 +1,19 @@
-use crate::{Diagnostic, SourceFile};
+use crate::{Diagnostic, Sources};
 use ariadne::{Config, IndexType, Label, Report, ReportKind, Source};
 use serde::Serialize;
 
 /// Render diagnostics as readable text, without color, one report per error.
-pub fn render_text(diags: &[Diagnostic], file: &SourceFile) -> String {
+pub fn render_text(diags: &[Diagnostic], sources: &Sources) -> String {
     let mut out = Vec::new();
-    let source = Source::from(file.text.as_str());
-    let name = file.name.as_str();
     for d in diags {
+        let file = sources.file_of(d.span.start);
+        let source = Source::from(file.text.as_str());
+        let name = file.name.as_str();
         let config = Config::default()
             .with_color(false)
             .with_index_type(IndexType::Byte);
-        let range = clamp(d.span.range(), file.text.len());
+        let local = file.local(d.span.start) as usize..file.local(d.span.end) as usize;
+        let range = clamp(local, file.text.len());
         let mut report = Report::build(ReportKind::Error, (name, range.clone()))
             .with_config(config)
             .with_code(d.code.id)
@@ -54,10 +56,11 @@ struct JsonSpan {
 }
 
 /// Render diagnostics as a JSON array, one object per error.
-pub fn render_json(diags: &[Diagnostic], file: &SourceFile) -> String {
+pub fn render_json(diags: &[Diagnostic], sources: &Sources) -> String {
     let items: Vec<JsonDiagnostic> = diags
         .iter()
         .map(|d| {
+            let file = sources.file_of(d.span.start);
             let (line, column) = file.line_col(d.span.start);
             JsonDiagnostic {
                 code: d.code.id,
@@ -65,8 +68,8 @@ pub fn render_json(diags: &[Diagnostic], file: &SourceFile) -> String {
                 message: &d.message,
                 at: file.location(d.span.start),
                 span: JsonSpan {
-                    start: d.span.start,
-                    end: d.span.end,
+                    start: file.local(d.span.start),
+                    end: file.local(d.span.end),
                     line,
                     column,
                 },
@@ -80,11 +83,11 @@ pub fn render_json(diags: &[Diagnostic], file: &SourceFile) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Span, codes};
+    use crate::{SourceFile, Span, codes};
 
     #[test]
     fn json_has_code_and_location() {
-        let file = SourceFile::new("t.vr", "fn main():\n\tx\n");
+        let file = Sources::one(SourceFile::new("t.vr", "fn main():\n\tx\n"));
         let d = Diagnostic::new(codes::TAB, Span::new(11, 12), "tab").with_hint("use spaces");
         let json = render_json(&[d], &file);
         assert!(json.contains("\"code\": \"V0001\""));
@@ -94,7 +97,7 @@ mod tests {
 
     #[test]
     fn text_mentions_code_and_hint() {
-        let file = SourceFile::new("t.vr", "fn main():\n\tx\n");
+        let file = Sources::one(SourceFile::new("t.vr", "fn main():\n\tx\n"));
         let d = Diagnostic::new(codes::TAB, Span::new(11, 12), "tab").with_hint("use spaces");
         let text = render_text(&[d], &file);
         assert!(text.contains("V0001"));

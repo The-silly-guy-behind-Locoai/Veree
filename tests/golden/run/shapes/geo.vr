@@ -1,0 +1,31 @@
+module shapes.geo
+
+use shapes.units
+
+pub type Point:
+    x: i64
+    y: i64
+
+pub type Shape = Circle(center: Point, r: i64) or Square(corner: Point, side: i64)
+
+impl Point:
+    pub fn origin() -> Point: Point(x: 0, y: 0)
+
+    pub fn moved(self, dx: i64, dy: i64) -> Point:
+        Point(x: self.x + dx, y: self.y + dy)
+
+impl Shape:
+    pub fn area(self) -> i64:
+        match self:
+            Circle(center, r): 3 * r * r
+            Square(corner, side): side * side
+
+    pub fn describe(self) -> Str:
+        "{kind(self)} of area {units.with_unit(self.area())}"
+
+pub fn unit_square() -> Shape: Square(corner: Point.origin(), side: 1)
+
+fn kind(s: Shape) -> Str:
+    match s:
+        Circle(center, r): "circle"
+        Square(corner, side): "square"

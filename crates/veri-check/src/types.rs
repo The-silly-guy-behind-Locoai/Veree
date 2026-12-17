@@ -12,81 +12,26 @@ impl Checker<'_> {
     /// Register every type name first, then resolve field types, so types
     /// can refer to each other in any order.
     pub(crate) fn declare_types(&mut self) {
-        let ast = self.ast;
-        let mut item_ids = Vec::new();
-        for (index, item) in ast.items.iter().enumerate() {
-            let (name, params, def) = match &item.kind {
-                ItemKind::Struct { name, params, .. } => (
-                    name,
-                    params,
-                    TypeDef::Struct {
-                        name: name.text.clone(),
-                        fields: vec![],
-                    },
-                ),
-                ItemKind::Sum { name, params, .. } => (
-                    name,
-                    params,
-                    TypeDef::Sum {
-                        name: name.text.clone(),
-                        variants: vec![],
-                    },
-                ),
-                ItemKind::Distinct { name, .. } => (
-                    name,
-                    &Vec::new(),
-                    TypeDef::Distinct {
-                        name: name.text.clone(),
-                        base: Ty::Error,
-                    },
-                ),
-                _ => {
-                    item_ids.push(None);
-                    continue;
-                }
-            };
-            if !params.is_empty() {
-                // A generic type: each use with type arguments becomes its
-                // own type (see `instantiate_type`).
-                item_ids.push(None);
-                if self.name_is_free(&name.text, name.span) {
-                    let names = self.type_param_names(params);
-                    self.generic_types.insert(name.text.clone(), (index, names));
-                }
-                if let ItemKind::Sum { variants, .. } = &item.kind {
-                    for (tag, v) in variants.iter().enumerate() {
-                        if self.name_is_free(&v.name.text, v.name.span) {
-                            self.generic_variants
-                                .insert(v.name.text.clone(), (name.text.clone(), tag as u32));
-                        }
-                    }
-                }
-                continue;
-            }
-            let id = TypeId(self.prog.types.len() as u32);
-            self.prog.types.push(def);
-            item_ids.push(
-                self.claim_type_name(&name.text, name.span, id)
-                    .then_some(id),
-            );
-            if let ItemKind::Sum { variants, .. } = &item.kind {
-                for (tag, v) in variants.iter().enumerate() {
-                    if self.name_is_free(&v.name.text, v.name.span) {
-                        self.variants.insert(v.name.text.clone(), (id, tag as u32));
-                    }
-                }
+        // (module, item, type) for each type whose fields come next.
+        let mut to_fill: Vec<(usize, usize, TypeId)> = Vec::new();
+        for m in 0..self.modules.len() {
+            self.enter(m);
+            let ast = self.ast;
+            for (index, item) in ast.items.iter().enumerate() {
+                self.declare_type(m, index, item, &mut to_fill);
             }
         }
-        for (item, id) in ast.items.iter().zip(item_ids) {
-            if let Some(id) = id {
-                self.fill_type(&item.kind, id);
-            }
+        for (m, index, id) in to_fill {
+            self.enter(m);
+            let kind = &self.ast.items[index].kind;
+            self.fill_type(kind, id);
         }
+        self.enter(0);
         // Check each generic type once, with its parameters left open.
         let mut generics: Vec<(String, Vec<String>)> = self
             .generic_types
             .iter()
-            .map(|(n, (_, ps))| (n.clone(), ps.clone()))
+            .map(|(n, (_, _, ps))| (n.clone(), ps.clone()))
             .collect();
         generics.sort();
         for (name, params) in generics {
@@ -97,14 +42,91 @@ impl Checker<'_> {
         self.check_recursion();
     }
 
+    /// Register the type declared by `item` (item `index` of module `m`),
+    /// if it is one, under its qualified name.
+    fn declare_type(
+        &mut self,
+        m: usize,
+        index: usize,
+        item: &veri_ast::Item,
+        to_fill: &mut Vec<(usize, usize, TypeId)>,
+    ) {
+        let no_params = Vec::new();
+        let (name, params) = match &item.kind {
+            ItemKind::Struct { name, params, .. } | ItemKind::Sum { name, params, .. } => {
+                (name, params)
+            }
+            ItemKind::Distinct { name, .. } => (name, &no_params),
+            _ => return,
+        };
+        let key = self.key(&name.text);
+        let variants: &[veri_ast::Variant] = match &item.kind {
+            ItemKind::Sum { variants, .. } => variants,
+            _ => &[],
+        };
+        let free = self.name_is_free(&name.text, name.span);
+        if free {
+            self.decl_spans.insert(key.clone(), name.span);
+            if item.public {
+                self.public.insert(key.clone());
+            }
+        }
+        // The variants of a sum type, under their qualified names.
+        let mut tags = Vec::new();
+        for (tag, v) in variants.iter().enumerate() {
+            if self.name_is_free(&v.name.text, v.name.span) {
+                let vkey = self.key(&v.name.text);
+                self.decl_spans.insert(vkey.clone(), v.name.span);
+                if item.public {
+                    self.public.insert(vkey.clone());
+                }
+                tags.push((vkey, tag as u32));
+            }
+        }
+        if !params.is_empty() {
+            // A generic type: each use with type arguments becomes its own
+            // type (see `instantiate_type`).
+            if free {
+                let names = self.type_param_names(params);
+                self.generic_types.insert(key.clone(), (m, index, names));
+            }
+            for (vkey, tag) in tags {
+                self.generic_variants.insert(vkey, (key.clone(), tag));
+            }
+            return;
+        }
+        let id = TypeId(self.prog.types.len() as u32);
+        self.prog.types.push(match &item.kind {
+            ItemKind::Struct { .. } => TypeDef::Struct {
+                name: key.clone(),
+                fields: vec![],
+            },
+            ItemKind::Sum { .. } => TypeDef::Sum {
+                name: key.clone(),
+                variants: vec![],
+            },
+            _ => TypeDef::Distinct {
+                name: key.clone(),
+                base: Ty::Error,
+            },
+        });
+        if free {
+            self.type_names.insert(key, id);
+            to_fill.push((m, index, id));
+        }
+        for (vkey, tag) in tags {
+            self.variants.insert(vkey, (id, tag));
+        }
+    }
+
     /// The names of type parameters, each reported if it is taken.
     pub(crate) fn type_param_names(&mut self, params: &[veri_ast::Name]) -> Vec<String> {
         let mut names: Vec<String> = Vec::new();
         for p in params {
             if names.contains(&p.text) {
                 self.duplicate(&p.text, p.span);
-            } else if self.type_names.contains_key(&p.text)
-                || self.generic_types.contains_key(&p.text)
+            } else if self.type_names.contains_key(&self.key(&p.text))
+                || self.generic_types.contains_key(&self.key(&p.text))
                 || BUILTIN_TYPE_NAMES.contains(&p.text.as_str())
                 || matches!(p.text.as_str(), "i32" | "i64" | "f64" | "bool")
             {
@@ -116,16 +138,17 @@ impl Checker<'_> {
         names
     }
 
-    /// True if no type, generic type or variant has this name yet;
-    /// otherwise report it.
+    /// True if no type, generic type or variant of the current module has
+    /// this name yet; otherwise report it.
     fn name_is_free(&mut self, name: &str, span: Span) -> bool {
+        let key = self.key(name);
         if BUILTIN_TYPE_NAMES.contains(&name) {
             self.builtin_clash(name, span);
             false
-        } else if self.type_names.contains_key(name)
-            || self.variants.contains_key(name)
-            || self.generic_types.contains_key(name)
-            || self.generic_variants.contains_key(name)
+        } else if self.type_names.contains_key(&key)
+            || self.variants.contains_key(&key)
+            || self.generic_types.contains_key(&key)
+            || self.generic_variants.contains_key(&key)
         {
             self.duplicate(name, span);
             false
@@ -185,15 +208,6 @@ impl Checker<'_> {
         }
     }
 
-    /// Register a type name; false if the name is taken.
-    fn claim_type_name(&mut self, name: &str, span: Span, id: TypeId) -> bool {
-        let free = self.name_is_free(name, span);
-        if free {
-            self.type_names.insert(name.to_string(), id);
-        }
-        free
-    }
-
     pub(crate) fn duplicate(&mut self, name: &str, span: Span) {
         self.error(
             codes::DUPLICATE,
@@ -240,7 +254,19 @@ impl Checker<'_> {
                 {
                     return t.clone();
                 }
-                if let Some((_, params)) = self.generic_types.get(&name.text) {
+                let builtin = matches!(
+                    name.text.as_str(),
+                    "i32" | "i64" | "f64" | "bool" | "Str" | "Option" | "Result"
+                );
+                let key = if builtin {
+                    name.text.clone()
+                } else {
+                    match self.resolve_key(&name.text, name.span) {
+                        Some(key) => key,
+                        None => return Ty::Error,
+                    }
+                };
+                if let Some((_, _, params)) = self.generic_types.get(&key) {
                     if args.len() != params.len() {
                         let msg = format!(
                             "`{}` takes {} type argument(s), found {}",
@@ -255,8 +281,7 @@ impl Checker<'_> {
                     if args.contains(&Ty::Error) {
                         return Ty::Error;
                     }
-                    let name = name.text.clone();
-                    return self.instance_ty(&name, args);
+                    return self.instance_ty(&key, args);
                 }
                 let want = match name.text.as_str() {
                     "Option" => 1,
@@ -285,14 +310,16 @@ impl Checker<'_> {
                         let err = args.next().unwrap_or(Ty::Error);
                         Ty::Result(Box::new(ok), Box::new(err))
                     }
-                    other => match self.type_names.get(other) {
+                    other => match self.type_names.get(&key) {
                         Some(&tid) => match self.prog.type_def(tid) {
                             TypeDef::Struct { .. } => Ty::Struct(tid),
                             TypeDef::Sum { .. } => Ty::Sum(tid),
                             TypeDef::Distinct { .. } => Ty::Distinct(tid),
                         },
                         None => {
-                            let hint = if self.variants.contains_key(other) {
+                            let hint = if self.variants.contains_key(&key)
+                                || self.generic_variants.contains_key(&key)
+                            {
                                 format!("`{other}` is a variant; use the name of its sum type")
                             } else {
                                 "phase 1 types are i32, i64, f64, bool, Str, (), [T], Option[T], Result[T, E] and your own types".into()
@@ -365,14 +392,10 @@ impl Checker<'_> {
         out
     }
 
-    fn type_span(&self, name: &str) -> Span {
-        for item in &self.ast.items {
-            if let ItemKind::Struct { name: n, .. } | ItemKind::Sum { name: n, .. } = &item.kind
-                && n.text == name.split('[').next().unwrap_or(name)
-            {
-                return n.span;
-            }
-        }
-        Span::default()
+    /// Where a type is declared, by its name (`Pair[i64, Str]` is a copy
+    /// of `Pair`).
+    pub(crate) fn type_span(&self, name: &str) -> Span {
+        let base = name.split('[').next().unwrap_or(name);
+        self.decl_spans.get(base).copied().unwrap_or_default()
     }
 }

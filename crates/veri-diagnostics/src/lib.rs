@@ -10,7 +10,7 @@ mod source;
 
 pub use codes::Code;
 pub use render::{render_json, render_text};
-pub use source::SourceFile;
+pub use source::{SourceFile, Sources};
 
 /// A byte range in one source file. `end` is exclusive.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

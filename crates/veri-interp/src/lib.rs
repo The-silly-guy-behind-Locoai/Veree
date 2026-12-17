@@ -17,7 +17,7 @@ pub use format::format_f64;
 
 use std::io::Write;
 use veri_ast::tast::{FnId, TProgram};
-use veri_diagnostics::{SourceFile, Span};
+use veri_diagnostics::{Sources, Span};
 
 /// The most nested calls allowed before the program traps.
 pub const MAX_CALL_DEPTH: usize = 10_000;
@@ -33,12 +33,12 @@ pub struct Trap {
 }
 
 /// Run `main` of a checked program, writing its output to `out`.
-pub fn run(prog: &TProgram, file: &SourceFile, out: &mut dyn Write) -> Result<(), Trap> {
+pub fn run(prog: &TProgram, file: &Sources, out: &mut dyn Write) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
     run_fn(prog, file, out, main)
 }
 
-fn run_fn(prog: &TProgram, file: &SourceFile, out: &mut dyn Write, main: FnId) -> Result<(), Trap> {
+fn run_fn(prog: &TProgram, file: &Sources, out: &mut dyn Write, main: FnId) -> Result<(), Trap> {
     let mut interp = eval::Interp {
         prog,
         file,
@@ -56,6 +56,6 @@ fn run_fn(prog: &TProgram, file: &SourceFile, out: &mut dyn Write, main: FnId) -
 }
 
 /// Format a trap message: `runtime error at file:line:col: message`.
-pub(crate) fn trap_message(file: &SourceFile, span: Span, msg: &str) -> String {
+pub(crate) fn trap_message(file: &Sources, span: Span, msg: &str) -> String {
     format!("runtime error at {}: {msg}", file.location(span.start))
 }

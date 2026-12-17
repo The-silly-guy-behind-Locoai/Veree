@@ -1,8 +1,10 @@
 //! The `veri` driver. Each command is a function from a source file to an
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
+mod load;
+
 use veri_ast::tast::TProgram;
-use veri_diagnostics::{Diagnostic, SourceFile, Span, codes, render_json, render_text};
+use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};
 
 /// What a command prints and its exit code.
 #[derive(Debug, Default, PartialEq)]
@@ -25,7 +27,7 @@ impl Outcome {
         }
     }
 
-    pub fn errors(diags: &[Diagnostic], file: &SourceFile, json: bool) -> Outcome {
+    pub fn errors(diags: &[Diagnostic], file: &Sources, json: bool) -> Outcome {
         if json {
             Outcome {
                 stdout: render_json(diags, file) + "\n",
@@ -46,7 +48,7 @@ impl Outcome {
 pub fn tokens(file: &SourceFile) -> Outcome {
     let (tokens, diags) = veri_lexer::lex(&file.text);
     if !diags.is_empty() {
-        return Outcome::errors(&diags, file, false);
+        return Outcome::errors(&diags, &Sources::one(file.clone()), false);
     }
     Outcome::ok(veri_lexer::dump_tokens(&tokens))
 }
@@ -55,32 +57,36 @@ pub fn tokens(file: &SourceFile) -> Outcome {
 pub fn ast(file: &SourceFile) -> Outcome {
     match veri_parser::parse(&file.text) {
         Ok(ast) => Outcome::ok(veri_ast::dump_ast(&ast)),
-        Err(diags) => Outcome::errors(&diags, file, false),
+        Err(diags) => Outcome::errors(&diags, &Sources::one(file.clone()), false),
     }
 }
 
 /// `veri fmt`: the formatted text, or the syntax errors.
 pub fn fmt(file: &SourceFile) -> Result<String, Outcome> {
-    veri_fmt::format_source(&file.text).map_err(|d| Outcome::errors(&d, file, false))
+    veri_fmt::format_source(&file.text)
+        .map_err(|d| Outcome::errors(&d, &Sources::one(file.clone()), false))
 }
 
-/// The front end shared by `check`, `run` and `build`: parse, check names
-/// and types, and require canonical formatting. Returns the typed program
-/// or every error found.
-pub fn frontend(file: &SourceFile) -> Result<TProgram, Vec<Diagnostic>> {
-    let ast = veri_parser::parse(&file.text)?;
-    let checked = veri_check::check(&ast, &file.text);
-    let formatted = veri_fmt::format_ast(&ast);
+/// The front end shared by `check`, `run` and `build`: load the file and
+/// the modules it uses, check names and types, and require canonical
+/// formatting. Returns the typed program and its files, or the files and
+/// every error found.
+pub fn frontend(file: &SourceFile) -> Result<(TProgram, Sources), (Sources, Vec<Diagnostic>)> {
+    let program = load::load(file)?;
+    let checked = veri_check::check_modules(&program.modules());
     let mut diags = match &checked {
         Ok(_) => Vec::new(),
         Err(d) => d.clone(),
     };
-    if formatted != file.text {
-        diags.push(not_formatted(file, &formatted));
+    for (ast, file) in program.asts.iter().zip(&program.sources.files) {
+        let formatted = veri_fmt::format_ast(ast);
+        if formatted != file.text {
+            diags.push(not_formatted(file, &formatted));
+        }
     }
     match checked {
-        Ok(prog) if diags.is_empty() => Ok(prog),
-        _ => Err(diags),
+        Ok(prog) if diags.is_empty() => Ok((prog, program.sources)),
+        _ => Err((program.sources, diags)),
     }
 }
 
@@ -88,12 +94,13 @@ pub fn frontend(file: &SourceFile) -> Result<TProgram, Vec<Diagnostic>> {
 fn not_formatted(file: &SourceFile, formatted: &str) -> Diagnostic {
     let mut offset = 0;
     let mut line_no = 1;
-    let mut span = Span::new(file.text.len(), file.text.len());
+    let base = file.base as usize;
+    let mut span = Span::new(base + file.text.len(), base + file.text.len());
     let mut fmt_lines = formatted.split_inclusive('\n');
     for line in file.text.split_inclusive('\n') {
         if fmt_lines.next() != Some(line) {
             let len = line.trim_end_matches('\n').len();
-            span = Span::new(offset, offset + len);
+            span = Span::new(base + offset, base + offset + len);
             break;
         }
         offset += line.len();
@@ -115,7 +122,7 @@ pub fn check(file: &SourceFile, json: bool) -> Outcome {
     match frontend(file) {
         Ok(_) if json => Outcome::ok("[]\n".into()),
         Ok(_) => Outcome::ok(String::new()),
-        Err(diags) => Outcome::errors(&diags, file, json),
+        Err((sources, diags)) => Outcome::errors(&diags, &sources, json),
     }
 }
 
@@ -133,14 +140,14 @@ pub fn run(file: &SourceFile) -> Outcome {
 
 /// `veri run`, writing the program's output to `out` as it runs.
 pub fn run_to(file: &SourceFile, out: &mut (dyn std::io::Write + Send)) -> Outcome {
-    let prog = match program(file) {
+    let (prog, sources) = match program(file) {
         Ok(p) => p,
         Err(outcome) => return outcome,
     };
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(INTERP_STACK)
-            .spawn_scoped(s, || veri_interp::run(&prog, file, out))
+            .spawn_scoped(s, || veri_interp::run(&prog, &sources, out))
             .expect("can start the interpreter thread")
             .join()
     });
@@ -160,8 +167,8 @@ pub fn run_to(file: &SourceFile, out: &mut (dyn std::io::Write + Send)) -> Outco
 }
 
 /// The checked program, which must have a `main` function.
-fn program(file: &SourceFile) -> Result<TProgram, Outcome> {
-    let prog = frontend(file).map_err(|d| Outcome::errors(&d, file, false))?;
+fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
+    let (prog, sources) = frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
     if prog.main.is_none() {
         let d = Diagnostic::new(
             codes::BAD_MAIN,
@@ -169,9 +176,9 @@ fn program(file: &SourceFile) -> Result<TProgram, Outcome> {
             "the program has no `main` function",
         )
         .with_hint("add `fn main():` to say where the program starts");
-        return Err(Outcome::errors(&[d], file, false));
+        return Err(Outcome::errors(&[d], &sources, false));
     }
-    Ok(prog)
+    Ok((prog, sources))
 }
 
 /// `veri build --target c`: write `NAME.c` next to the source file and
@@ -193,8 +200,8 @@ pub fn compile_c(
     c_path: &std::path::Path,
     exe_path: &std::path::Path,
 ) -> Result<(), Outcome> {
-    let prog = program(file)?;
-    let code = veri_codegen_c::generate(&prog, file);
+    let (prog, sources) = program(file)?;
+    let code = veri_codegen_c::generate(&prog, &sources);
     if let Err(e) = std::fs::write(c_path, code) {
         return Err(failure(format!("cannot write {}: {e}", c_path.display())));
     }

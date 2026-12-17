@@ -234,3 +234,17 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 71. **Copying generic code must end.** A generic type that contains itself with a larger argument (`inner: [Nest[[T]]]`) is an error once copies nest 64 deep, and a program may make at most 2000 copies of generic functions.
     Reason: both would otherwise run forever or overflow the stack; real programs stay far below either limit.
+
+### Modules (M8)
+
+72. **A program is a main file plus the modules it uses. `use a.b` names the file `a/b.vr` in the main file's directory, which must start with `module a.b`.** `use` lines come right after `module` (if any) and before every declaration; the formatter sorts them. Each module is loaded once; modules that use each other in a cycle are an error.
+    Reason: the spec's `use net.http` form with a fixed path rule, so a name always leads to one file and no search path or manifest is needed yet. Cycles would make declaration order between files ambiguous.
+
+73. **Another module's items are reached through the last part of its path: `use shapes.geo` gives `geo.Point`, `geo.area(s)` and `geo.Circle(...)`.** A module's own items are written plainly. Variant names in `match` patterns are never qualified: the matched value's type already says which type they belong to. Renaming on import is not supported, so two `use` lines with the same last part are an error, and so is a local variable named like a used module.
+    Reason: one spelling for each reference; the spec allows renaming only to resolve a clash, which this rule reports instead.
+
+74. **Only items marked `pub` can be used from another module: `pub fn`, `pub type` (with all its fields and variants), and `pub fn` inside an `impl` block for methods.** `impl` blocks only add to types of the same module.
+    Reason: the smallest visibility rule the spec's `pub` needs. Private fields wait for constructors with invariants (phase 3); orphan-free `impl` keeps a method's home obvious.
+
+75. **Each file of a program gets its own range of source offsets, one byte apart, so a span names its file.** Diagnostics and runtime errors show the file's path relative to the main file (`shapes/geo.vr:12:5`). Inside the compiler, items have qualified names (`shapes.geo.Point`); plain names stay plain in the main file, so single-file output did not change.
+    Reason: spans stayed two integers and every stage kept its shape; only the lexer (a base offset), the renderer and the loader in the CLI know about files.

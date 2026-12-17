@@ -111,8 +111,35 @@ impl Checker<'_> {
         }
     }
 
-    /// `Type.f(args)` on a user type's name. Returns `None` if `recv` is
-    /// not the name of a type.
+    /// `alias.f(args)` where `alias` is a module this file uses. Returns
+    /// `None` if `recv` is not the name of such a module.
+    pub(crate) fn module_call(
+        &mut self,
+        recv: ExprId,
+        name: &Name,
+        args: &[ExprId],
+        hint: Option<&Ty>,
+        span: Span,
+    ) -> Option<TExprId> {
+        let ExprKind::Name(alias) = &self.ast.expr(recv).kind else {
+            return None;
+        };
+        let alias = alias.clone();
+        let key = self.module_fn_key(&alias, &name.text, name.span)?;
+        let Some(&src) = self.fn_sources.get(&key) else {
+            let module = self.modules[self.module_alias(&alias)?].name.clone();
+            let msg = format!("module `{module}` has no function `{}`", name.text);
+            self.error(codes::UNKNOWN_NAME, name.span, msg);
+            for a in args {
+                self.expr(*a, None);
+            }
+            return Some(self.error_expr(span));
+        };
+        Some(self.call_source(src, vec![], args, hint, span))
+    }
+
+    /// `Type.f(args)` on a user type's name (`Point` or `geo.Point`).
+    /// Returns `None` if `recv` is not the name of a type.
     pub(crate) fn associated_call(
         &mut self,
         recv: ExprId,
@@ -121,16 +148,25 @@ impl Checker<'_> {
         hint: Option<&Ty>,
         span: Span,
     ) -> Option<TExprId> {
-        let ExprKind::Name(tname) = &self.ast.expr(recv).kind else {
+        let recv_expr = self.ast.expr(recv);
+        let ExprKind::Name(tname) = &recv_expr.kind else {
             return None;
         };
-        if self.lookup(tname).is_some()
-            || !(self.type_names.contains_key(tname) || self.generic_types.contains_key(tname))
-        {
+        let last = tname.rsplit('.').next().unwrap_or(tname);
+        if self.lookup(tname).is_some() || !last.starts_with(|c: char| c.is_ascii_uppercase()) {
             return None;
         }
-        let key = (tname.clone(), name.text.clone());
-        let Some(&src) = self.methods.get(&key) else {
+        let tname = tname.clone();
+        let Some(key) = self.resolve_key(&tname, recv_expr.span) else {
+            for a in args {
+                self.expr(*a, None);
+            }
+            return Some(self.error_expr(span));
+        };
+        if !(self.type_names.contains_key(&key) || self.generic_types.contains_key(&key)) {
+            return None;
+        }
+        let Some(&src) = self.methods.get(&(key, name.text.clone())) else {
             let msg = format!("`{tname}` has no function `{}`", name.text);
             self.error(codes::BAD_CALL, name.span, msg);
             for a in args {
@@ -144,7 +180,17 @@ impl Checker<'_> {
             self.error_hint(codes::BAD_CALL, span, msg, hint);
             return Some(self.error_expr(span));
         }
+        self.check_method_visible(src, name.span);
         Some(self.call_source(src, vec![], args, hint, span))
+    }
+
+    /// A method from another module must be `pub`.
+    fn check_method_visible(&mut self, src: usize, span: Span) {
+        let s = &self.sources[src];
+        if s.module != self.module && !s.public {
+            let (name, m) = (s.decl.name.text.clone(), s.module);
+            self.private_error(&name, m, span);
+        }
     }
 
     /// `x.f(args)` where `x` has a user type with method `f`. Returns
@@ -159,9 +205,11 @@ impl Checker<'_> {
     ) -> Option<TExprId> {
         let owner = self.owner_name(self.ty_of(r))?;
         let &src = self.methods.get(&(owner.clone(), name.text.clone()))?;
+        self.check_method_visible(src, name.span);
         if !self.sources[src].has_self {
             let msg = format!("`{}` has no `self`", self.sources[src].name);
-            let hint = format!("call it on the type: `{owner}.{}(...)`", name.text);
+            let short = owner.rsplit('.').next().unwrap_or(&owner);
+            let hint = format!("call it on the type: `{short}.{}(...)`", name.text);
             self.error_hint(codes::BAD_CALL, span, msg, hint);
             return Some(self.error_expr(span));
         }

@@ -47,7 +47,8 @@ impl Checker<'_> {
         if let Some(&id) = self.instances.get(&key) {
             return id;
         }
-        let (index, params) = self.generic_types[name].clone();
+        let (module, index, params) = self.generic_types[name].clone();
+        let prev = self.enter(module);
         let arg_names: Vec<String> = args.iter().map(|a| self.prog.ty_name(a)).collect();
         let display = format!("{name}[{}]", arg_names.join(", "));
         let kind = &self.ast.items[index].kind;
@@ -75,6 +76,7 @@ impl Checker<'_> {
             self.diags.truncate(errors);
         }
         self.type_env = saved;
+        self.enter(prev);
         id
     }
 
@@ -94,11 +96,7 @@ impl Checker<'_> {
     }
 
     fn generic_type_span(&self, name: &str) -> Span {
-        let index = self.generic_types[name].0;
-        match &self.ast.items[index].kind {
-            ItemKind::Struct { name, .. } | ItemKind::Sum { name, .. } => name.span,
-            _ => Span::default(),
-        }
+        self.type_span(name)
     }
 
     /// True if `ty` mentions a type parameter anywhere.
@@ -278,7 +276,7 @@ impl Checker<'_> {
                 None => self.construct(id, args, span),
             };
         }
-        let params = self.generic_types[template].1.clone();
+        let params = self.generic_types[template].2.clone();
         let open: Vec<Ty> = params.iter().cloned().map(Ty::Param).collect();
         let open_id = self.instantiate_type(template, open, false);
         let (what, fields) = match (self.prog.type_def(open_id).clone(), tag) {

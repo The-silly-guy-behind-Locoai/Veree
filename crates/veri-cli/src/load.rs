@@ -1,0 +1,172 @@
+//! Loading a program's files: the file given on the command line, then
+//! every module its `use` lines name, directly or not.
+//!
+//! `use a.b` names the file `a/b.vr` in the directory of the file given on
+//! the command line, which must start with `module a.b`. Each file gets
+//! its own range of offsets (see [`Sources`]), so a span names its file.
+
+use veri_ast::{Ast, ItemKind};
+use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes};
+
+/// A program's files with their syntax trees, in load order (the file
+/// given on the command line first).
+pub struct Program {
+    pub sources: Sources,
+    pub asts: Vec<Ast>,
+    /// Each file's module path (empty for the first file).
+    pub names: Vec<String>,
+    /// Each file's `use` lines: alias and index of the module.
+    pub uses: Vec<Vec<(String, usize)>>,
+}
+
+impl Program {
+    /// The files as the checker takes them.
+    pub fn modules(&self) -> Vec<veri_check::Module<'_>> {
+        (0..self.asts.len())
+            .map(|i| veri_check::Module {
+                name: self.names[i].clone(),
+                ast: &self.asts[i],
+                src: &self.sources.files[i].text,
+                base: self.sources.files[i].base,
+                uses: self.uses[i].clone(),
+            })
+            .collect()
+    }
+}
+
+/// Parse `root` and every module it uses. On failure, returns the files
+/// read so far (to render the errors) and every error found.
+pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
+    let dir = root
+        .path
+        .as_ref()
+        .and_then(|p| p.parent().map(|d| d.to_path_buf()))
+        .unwrap_or_default();
+    let mut l = Loader {
+        dir,
+        program: Program {
+            sources: Sources::one(root.clone().with_base(0)),
+            asts: Vec::new(),
+            names: vec![String::new()],
+            uses: vec![Vec::new()],
+        },
+        diags: Vec::new(),
+        stack: Vec::new(),
+    };
+    match veri_parser::parse_at(&root.text, 0) {
+        Ok(ast) => l.program.asts.push(ast),
+        Err(d) => return Err((l.program.sources, d)),
+    }
+    l.uses_of(0);
+    if l.diags.is_empty() {
+        Ok(l.program)
+    } else {
+        Err((l.program.sources, l.diags))
+    }
+}
+
+struct Loader {
+    dir: std::path::PathBuf,
+    program: Program,
+    diags: Vec<Diagnostic>,
+    /// Module paths being loaded, to find cycles.
+    stack: Vec<String>,
+}
+
+impl Loader {
+    /// Load the modules that file `i` uses, and record its aliases.
+    fn uses_of(&mut self, i: usize) {
+        let uses: Vec<(String, Span)> = self.program.asts[i]
+            .items
+            .iter()
+            .filter_map(|item| match &item.kind {
+                ItemKind::Use { path, .. } => Some((path.text.clone(), path.span)),
+                _ => None,
+            })
+            .collect();
+        self.stack.push(self.program.names[i].clone());
+        for (path, span) in uses {
+            let alias = path.rsplit('.').next().unwrap_or(&path).to_string();
+            if self.program.uses[i].iter().any(|(a, _)| *a == alias) {
+                let msg = format!("a module called `{alias}` is already used");
+                self.error(
+                    codes::DUPLICATE,
+                    span,
+                    msg,
+                    "use each module once; two modules used by one file need different last names",
+                );
+                continue;
+            }
+            if let Some(m) = self.module(&path, span) {
+                self.program.uses[i].push((alias, m));
+            }
+        }
+        self.stack.pop();
+    }
+
+    /// The index of module `path`, loading it on first use.
+    fn module(&mut self, path: &str, span: Span) -> Option<usize> {
+        if let Some(pos) = self.stack.iter().position(|p| p == path) {
+            let mut cycle: Vec<&str> = self.stack[pos..].iter().map(|s| s.as_str()).collect();
+            cycle.push(path);
+            let msg = format!("modules use each other in a cycle: {}", cycle.join(" -> "));
+            self.error(
+                codes::BAD_MODULE,
+                span,
+                msg,
+                "move what both need into a third module",
+            );
+            return None;
+        }
+        if let Some(m) = self.program.names.iter().position(|n| n == path) {
+            return Some(m);
+        }
+        let rel = format!("{}.vr", path.replace('.', "/"));
+        let text = match std::fs::read_to_string(self.dir.join(&rel)) {
+            Ok(text) => text,
+            Err(_) => {
+                let msg = format!("cannot find module `{path}`: there is no file {rel}");
+                let hint = "a module `a.b` lives in `a/b.vr`, next to the program's main file";
+                self.error(codes::BAD_MODULE, span, msg, hint);
+                return None;
+            }
+        };
+        let base = self.program.sources.next_base();
+        let file = SourceFile::new(rel.clone(), text).with_base(base);
+        self.program.sources.files.push(file);
+        let m = self.program.names.len();
+        self.program.names.push(path.to_string());
+        self.program.uses.push(Vec::new());
+        let text = &self.program.sources.files[m].text;
+        let ast = match veri_parser::parse_at(text, base) {
+            Ok(ast) => ast,
+            Err(d) => {
+                self.diags.extend(d);
+                Ast::default()
+            }
+        };
+        let declared = ast.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Comment(_) => None,
+            ItemKind::Module { path, .. } => Some(Some(path.text.clone())),
+            _ => Some(None),
+        });
+        self.program.asts.push(ast);
+        if declared.flatten().as_deref() != Some(path) {
+            let msg = format!("{rel} must start with `module {path}`");
+            let hint = format!("put `module {path}` on its first line");
+            self.error(
+                codes::BAD_MODULE,
+                Span::new(base as usize, base as usize),
+                msg,
+                &hint,
+            );
+        }
+        self.uses_of(m);
+        Some(m)
+    }
+
+    fn error(&mut self, code: veri_diagnostics::Code, span: Span, msg: String, hint: &str) {
+        self.diags
+            .push(Diagnostic::new(code, span, msg).with_hint(hint.to_string()));
+    }
+}

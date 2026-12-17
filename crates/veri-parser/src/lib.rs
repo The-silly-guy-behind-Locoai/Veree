@@ -1,11 +1,13 @@
 //! Recursive-descent parser: tokens to the parsed AST.
 //!
-//! The parser stops at the first syntax error; phase 1 does not try to
-//! recover. Comments and blank lines are kept in the AST for the formatter.
+//! After a syntax error the parser skips to the next top-level item, so
+//! one run reports the errors of several items. Comments and blank lines
+//! are kept in the AST for the formatter.
 
 mod block_exprs;
 mod exprs;
 mod items;
+mod names;
 mod stmts;
 mod types;
 
@@ -18,8 +20,14 @@ pub type PResult<T> = Result<T, Diagnostic>;
 /// Lex and parse a source file. On failure returns every lexer error, or the
 /// first parser error.
 pub fn parse(src: &str) -> Result<Ast, Vec<Diagnostic>> {
-    let (tokens, mut diags) = veri_lexer::lex(src);
-    let mut p = Parser::new(src, tokens);
+    parse_at(src, 0)
+}
+
+/// [`parse`] for a file that starts at offset `base` of its program, so
+/// that the spans of a program's files do not overlap.
+pub fn parse_at(src: &str, base: u32) -> Result<Ast, Vec<Diagnostic>> {
+    let (tokens, mut diags) = veri_lexer::lex_at(src, base);
+    let mut p = Parser::new(src, base, tokens);
     // The lexer skips what it cannot read, so parsing can go on after its
     // errors. A parse error on a line that already has a lexer error is
     // usually caused by it, so it is left out.
@@ -29,13 +37,10 @@ pub fn parse(src: &str) -> Result<Ast, Vec<Diagnostic>> {
         let covered: Vec<(u32, u32)> = diags
             .iter()
             .map(|d| {
-                let line_start = src[..d.span.start as usize]
-                    .rfind('\n')
-                    .map_or(0, |i| i + 1);
-                let next = src[d.span.end as usize..]
-                    .find('\n')
-                    .map_or(src.len(), |i| d.span.end as usize + i + 1);
-                (line_start as u32, next as u32)
+                let (start, end) = ((d.span.start - base) as usize, (d.span.end - base) as usize);
+                let line_start = src[..start].rfind('\n').map_or(0, |i| i + 1);
+                let next = src[end..].find('\n').map_or(src.len(), |i| end + i + 1);
+                (line_start as u32 + base, next as u32 + base)
             })
             .collect();
         diags.extend(errors.into_iter().filter(|d| {
@@ -73,12 +78,12 @@ pub(crate) enum BlockCtx {
 }
 
 impl Parser {
-    fn new(src: &str, tokens: Vec<Token>) -> Parser {
+    fn new(src: &str, base: u32, tokens: Vec<Token>) -> Parser {
         Parser {
             tokens,
             pos: 0,
             ast: Ast::default(),
-            file: SourceFile::new("", src),
+            file: SourceFile::new("", src).with_base(base),
             last_end: 0,
         }
     }

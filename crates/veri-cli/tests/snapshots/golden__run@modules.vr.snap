@@ -1,0 +1,11 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/modules.vr
+---
+2 3
+circle of area 12 m2
+square of area 1 m2
+true
+5

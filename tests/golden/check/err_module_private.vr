@@ -1,0 +1,11 @@
+use mods.lib
+
+fn main():
+    let a = lib.visible()
+    let b = lib.helper()
+    let o = lib.Open.make()
+    let s = o.secret()
+    let h = lib.Hidden(n: 1)
+    let t: lib.Hidden = h
+    let m = lib.missing()
+    let lib = 2

@@ -51,5 +51,5 @@ fn rejected_forms() {
     assert_eq!(err("fn f():\n    let x = 1\n    requires x > 0\n"), "V0014");
     assert_eq!(err("fn f():\n    1 = 2\n"), "V0017");
     assert_eq!(err("fn f():\n    print(if a: 1)\n"), "V0015");
-    assert_eq!(err("pub fn f():\n    ()\n"), "V0013");
+    assert_eq!(err("trait Show:\n    ()\n"), "V0013");
 }

@@ -27,23 +27,28 @@ impl Checker<'_> {
             "i32" | "i64" | "f64" => self.convert(name, args, span),
             "Some" | "Ok" | "Err" => self.wrap_builtin(name, args, hint, span),
             _ => {
-                if let Some(&tid) = self.type_names.get(name) {
+                let Some(key) = self.resolve_key(name, callee.span) else {
+                    for a in args {
+                        self.expr(a.value, None);
+                    }
+                    return self.error_expr(span);
+                };
+                if let Some(&tid) = self.type_names.get(&key) {
                     return self.construct(tid, args, span);
                 }
-                if let Some(&(tid, tag)) = self.variants.get(name) {
+                if let Some(&(tid, tag)) = self.variants.get(&key) {
                     return self.variant(tid, tag, args, span);
                 }
-                if let Some(&fid) = self.fn_names.get(name) {
+                if let Some(&fid) = self.fn_names.get(&key) {
                     return self.fn_call(fid, args, span);
                 }
-                if self.generic_types.contains_key(name) {
-                    let name = name.to_string();
-                    return self.generic_construct(&name, None, args, hint, span);
+                if self.generic_types.contains_key(&key) {
+                    return self.generic_construct(&key, None, args, hint, span);
                 }
-                if let Some((template, tag)) = self.generic_variants.get(name).cloned() {
+                if let Some((template, tag)) = self.generic_variants.get(&key).cloned() {
                     return self.generic_construct(&template, Some(tag), args, hint, span);
                 }
-                if let Some(&src) = self.generic_fns.get(name) {
+                if let Some(&src) = self.fn_sources.get(&key) {
                     if let Some(named) = args.iter().find_map(|a| a.name.as_ref()) {
                         let msg = format!("`{name}` takes positional arguments, not named ones");
                         self.error(codes::BAD_CALL, named.span, msg);
@@ -261,6 +266,9 @@ impl Checker<'_> {
                 "type arguments are inferred from the arguments and the expected type",
             );
             return self.error_expr(span);
+        }
+        if let Some(v) = self.module_call(recv, name, args, hint, span) {
+            return v;
         }
         if let Some(v) = self.associated_call(recv, name, args, hint, span) {
             return v;

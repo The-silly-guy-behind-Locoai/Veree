@@ -8,7 +8,7 @@ use veri_diagnostics::SourceFile;
 fn load(path: &std::path::Path) -> SourceFile {
     let text = std::fs::read_to_string(path).expect("golden file is readable");
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    SourceFile::new(name, text)
+    SourceFile::new(name, text).at(path)
 }
 
 fn show(o: &Outcome) -> String {

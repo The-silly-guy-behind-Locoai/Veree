@@ -14,10 +14,10 @@ Phase 1 is done: milestones M0 to M5 are ticked in docs/PLAN.md, `cargo test` an
 
 ## What doesn't work yet
 
-Updated after M7. M6 added growable arrays (`push`, `pop`), slices, `Str` length and slicing, `Str.join`, structural `==` on every type, `is`, `implies`, parser error recovery, formatter breaking of long conditions and headers, and exact float printing in C. M7 added methods (`impl Type:`) and generic functions and types. What is still missing:
+Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length and slicing, `Str.join`, structural `==` on every type, `is`, `implies`, parser error recovery, formatter breaking of long conditions and headers, and exact float printing in C. M7 added methods (`impl Type:`) and generic functions and types; M8 added modules (`module`, `use`, `pub`). What is still missing:
 
 - **Contracts are only checked at runtime.** Nothing is proved; that is phase 2.
-- **One file per program:** no modules, `use` or `pub` yet (M8).
+- **No packages:** modules are found next to the main file; there is no manifest, versioning or `@level` per module yet.
 - **No traits or closures,** so generic code can only move, store and compare values (decision 69).
 - **`self` is a copy,** so methods return changed values instead of changing them in place; `&mut self` needs borrows (phase 3).
 - **No `[x; n]` array literal,** and the C backend never frees arrays (allowed for now).

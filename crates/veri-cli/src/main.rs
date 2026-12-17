@@ -65,7 +65,7 @@ fn dispatch(args: &[String]) -> Outcome {
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| path.clone());
-    let file = SourceFile::new(name, text);
+    let file = SourceFile::new(name, text).at(path);
     let has = |f: &str| flags.iter().any(|x| x == f);
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "ast" | "run" => &[],

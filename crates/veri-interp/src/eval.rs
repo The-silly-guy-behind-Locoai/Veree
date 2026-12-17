@@ -6,7 +6,7 @@ use std::cell::RefCell;
 use std::io::Write;
 use std::rc::Rc;
 use veri_ast::tast::*;
-use veri_diagnostics::{SourceFile, Span};
+use veri_diagnostics::{Sources, Span};
 
 /// Why evaluation stopped early.
 pub enum Flow {
@@ -21,7 +21,7 @@ pub type R = Result<Value, Flow>;
 
 pub struct Interp<'a> {
     pub prog: &'a TProgram,
-    pub file: &'a SourceFile,
+    pub file: &'a Sources,
     pub out: &'a mut dyn Write,
     pub depth: usize,
 }

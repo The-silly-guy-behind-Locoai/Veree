@@ -14,6 +14,7 @@ mod fns;
 mod generics;
 mod matches;
 mod methods;
+mod modules;
 mod ops;
 mod stmts;
 mod types;
@@ -23,10 +24,25 @@ use veri_ast::Ast;
 use veri_ast::tast::*;
 use veri_diagnostics::{Code, Diagnostic, Span};
 
+pub use modules::Module;
+
 /// Check a parsed file. `src` is its text, used to quote contracts in
 /// runtime error messages.
 pub fn check(ast: &Ast, src: &str) -> Result<TProgram, Vec<Diagnostic>> {
-    let mut c = Checker::new(ast, src);
+    let root = Module {
+        name: String::new(),
+        ast,
+        src,
+        base: 0,
+        uses: Vec::new(),
+    };
+    check_modules(&[root])
+}
+
+/// Check a program made of several files: the first is the file given on
+/// the command line, the others the modules it uses (directly or not).
+pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
+    let mut c = Checker::new(modules);
     c.declare_types();
     c.declare_fns();
     c.check_fns();
@@ -78,8 +94,17 @@ pub(crate) struct FnCtx {
 }
 
 pub(crate) struct Checker<'a> {
+    /// Every file of the program, and the one being checked: its index,
+    /// syntax tree, text and offset.
+    pub modules: &'a [Module<'a>],
+    pub module: usize,
     pub ast: &'a Ast,
     pub src: &'a str,
+    pub base: u32,
+    /// Qualified names (`geo.Point`) of the items marked `pub`.
+    pub public: std::collections::HashSet<String>,
+    /// Where each type and function is declared, by qualified name.
+    pub decl_spans: HashMap<String, Span>,
     pub prog: TProgram,
     pub diags: Vec<Diagnostic>,
     /// Struct, sum and distinct type names.
@@ -91,8 +116,9 @@ pub(crate) struct Checker<'a> {
     /// Type parameters in scope and what they stand for: `Ty::Param` while
     /// a generic body is checked, concrete types in a copy of it.
     pub type_env: Vec<(String, Ty)>,
-    /// Generic types: name to (index of the item, type parameter names).
-    pub generic_types: HashMap<String, (usize, Vec<String>)>,
+    /// Generic types: name to (module, index of the item, type parameter
+    /// names).
+    pub generic_types: HashMap<String, (usize, usize, Vec<String>)>,
     /// Variants of generic sum types: name to (type name, tag).
     pub generic_variants: HashMap<String, (String, u32)>,
     /// Each use of a generic type with its type arguments, and back.
@@ -103,8 +129,8 @@ pub(crate) struct Checker<'a> {
     pub type_depth_error: Option<String>,
     /// Every function and method as written.
     pub sources: Vec<FnSource<'a>>,
-    /// Generic top-level functions: name to source.
-    pub generic_fns: HashMap<String, usize>,
+    /// Top-level functions: name to source.
+    pub fn_sources: HashMap<String, usize>,
     /// Methods and associated functions: (type name, name) to source.
     pub methods: HashMap<(String, String), usize>,
     /// Concrete copies of generic functions, and those still to check.
@@ -117,7 +143,11 @@ pub(crate) struct Checker<'a> {
 #[derive(Clone)]
 pub(crate) struct FnSource<'a> {
     pub decl: &'a veri_ast::FnDecl,
-    /// `f` for a function, `Type.f` for a method.
+    /// The module it is declared in.
+    pub module: usize,
+    pub public: bool,
+    /// `f` for a function, `Type.f` for a method, qualified by the module
+    /// (`geo.area`, `geo.Point.moved`).
     pub name: String,
     /// The `impl` block's type parameters, then the function's own.
     pub generics: Vec<String>,
@@ -129,10 +159,15 @@ pub(crate) struct FnSource<'a> {
 }
 
 impl<'a> Checker<'a> {
-    fn new(ast: &'a Ast, src: &'a str) -> Checker<'a> {
+    fn new(modules: &'a [Module<'a>]) -> Checker<'a> {
         Checker {
-            ast,
-            src,
+            modules,
+            module: 0,
+            ast: modules[0].ast,
+            src: modules[0].src,
+            base: modules[0].base,
+            public: Default::default(),
+            decl_spans: HashMap::new(),
             prog: TProgram::default(),
             diags: Vec::new(),
             type_names: HashMap::new(),
@@ -147,7 +182,7 @@ impl<'a> Checker<'a> {
             type_depth: 0,
             type_depth_error: None,
             sources: Vec::new(),
-            generic_fns: HashMap::new(),
+            fn_sources: HashMap::new(),
             methods: HashMap::new(),
             fn_instances: HashMap::new(),
             pending: Vec::new(),
@@ -195,13 +230,21 @@ impl<'a> Checker<'a> {
 
     /// Source text of a span, with runs of whitespace collapsed.
     pub fn text(&self, span: Span) -> String {
-        let raw = self.src.get(span.range()).unwrap_or("");
+        let local = (span.start - self.base) as usize..(span.end - self.base) as usize;
+        let raw = self.src.get(local).unwrap_or("");
         raw.split_whitespace().collect::<Vec<_>>().join(" ")
     }
 
     /// Declare a new local in the innermost scope. Reports shadowing.
     pub fn declare(&mut self, name: &str, ty: Ty, mutable: bool, span: Span) -> LocalId {
-        if self.lookup(name).is_some() {
+        if self.module_alias(name).is_some() {
+            self.error_hint(
+                veri_diagnostics::codes::SHADOWING,
+                span,
+                format!("`{name}` is the name of a module this file uses"),
+                "choose a different name",
+            );
+        } else if self.lookup(name).is_some() {
             self.error_hint(
                 veri_diagnostics::codes::SHADOWING,
                 span,

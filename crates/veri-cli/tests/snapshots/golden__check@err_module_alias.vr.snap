@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_module_alias.vr
+---
+--- stderr ---
+[V0100] Error: unknown module `geo`
+   ╭─[ err_module_alias.vr:1:20 ]
+   │
+ 1 │ fn main(): let p = geo.Point(x: 1)
+   │                    ────┬────  
+   │                        ╰────── unknown_name
+   │ 
+   │ Help: add `use geo` at the top of the file
+───╯
+--- exit code 1 ---

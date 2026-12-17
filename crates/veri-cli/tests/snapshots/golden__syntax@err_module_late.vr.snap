@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_module_late.vr
+---
+--- stderr ---
+[V0010] Error: `module` must be the first line of the file
+   ╭─[ err_module_late.vr:2:1 ]
+   │
+ 2 │ module mine
+   │ ───┬──  
+   │    ╰──── unexpected_token
+   │ 
+   │ Help: move it above every `use` and declaration
+───╯
+--- exit code 1 ---

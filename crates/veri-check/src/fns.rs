@@ -20,10 +20,18 @@ struct Checked {
 
 impl<'a> Checker<'a> {
     pub(crate) fn declare_fns(&mut self) {
+        for m in 0..self.modules.len() {
+            self.enter(m);
+            self.declare_module_fns();
+        }
+        self.enter(0);
+    }
+
+    fn declare_module_fns(&mut self) {
         let ast = self.ast;
         for item in &ast.items {
             match &item.kind {
-                ItemKind::Fn(decl) => self.declare_fn(decl, None, item.span),
+                ItemKind::Fn(decl) => self.declare_fn(decl, None, item.public, item.span),
                 ItemKind::Impl {
                     target,
                     params,
@@ -35,7 +43,7 @@ impl<'a> Checker<'a> {
                     };
                     for m in fns {
                         if let Member::Item { item, .. } = m {
-                            self.declare_fn(item, Some(&owner), item.name.span);
+                            self.declare_fn(item, Some(&owner), item.public, item.name.span);
                         }
                     }
                 }
@@ -47,7 +55,7 @@ impl<'a> Checker<'a> {
     /// The type an `impl` block is for, with its type parameters, or
     /// `None` after reporting why it cannot have one.
     fn impl_owner(&mut self, target: &Name, params: &[Name]) -> Option<Owner> {
-        let name = target.text.clone();
+        let name = self.key(&target.text);
         let (self_ty, want) = if let Some(&id) = self.type_names.get(&name) {
             let ty = match self.prog.type_def(id) {
                 TypeDef::Struct { .. } => Ty::Struct(id),
@@ -55,11 +63,11 @@ impl<'a> Checker<'a> {
                 TypeDef::Distinct { .. } => Ty::Distinct(id),
             };
             (ty, vec![])
-        } else if let Some((_, ps)) = self.generic_types.get(&name).cloned() {
+        } else if let Some((_, _, ps)) = self.generic_types.get(&name).cloned() {
             let args = ps.iter().cloned().map(Ty::Param).collect();
             (self.instance_ty(&name, args), ps)
         } else {
-            let msg = format!("unknown type `{name}`");
+            let msg = format!("unknown type `{}`", target.text);
             self.error_hint(
                 codes::UNKNOWN_TYPE,
                 target.span,
@@ -88,11 +96,11 @@ impl<'a> Checker<'a> {
 
     /// Record a function or method, and make its `TFn` now unless it is
     /// generic (then each use makes a copy).
-    fn declare_fn(&mut self, decl: &'a FnDecl, owner: Option<&Owner>, span: Span) {
+    fn declare_fn(&mut self, decl: &'a FnDecl, owner: Option<&Owner>, public: bool, span: Span) {
         let name = &decl.name;
         let full = match owner {
             Some(o) => format!("{}.{}", o.name, name.text),
-            None => name.text.clone(),
+            None => self.key(&name.text),
         };
         let mut generics = owner.map(|o| o.generics.clone()).unwrap_or_default();
         for g in self.type_param_names(&decl.type_params) {
@@ -131,9 +139,7 @@ impl<'a> Checker<'a> {
             Some(o) => self
                 .methods
                 .contains_key(&(o.name.clone(), name.text.clone())),
-            None => {
-                self.fn_names.contains_key(&name.text) || self.generic_fns.contains_key(&name.text)
-            }
+            None => self.fn_sources.contains_key(&full),
         };
         if owner.is_none() && BUILTIN_FNS.contains(&name.text.as_str()) {
             let msg = format!("`{}` is a built-in function", name.text);
@@ -143,8 +149,12 @@ impl<'a> Checker<'a> {
         } else if let Some(o) = owner {
             self.methods
                 .insert((o.name.clone(), name.text.clone()), src);
-        } else if !generics.is_empty() {
-            self.generic_fns.insert(name.text.clone(), src);
+        } else {
+            self.fn_sources.insert(full.clone(), src);
+            self.decl_spans.insert(full.clone(), name.span);
+            if public {
+                self.public.insert(full.clone());
+            }
         }
         let fixed = generics.is_empty().then(|| {
             let id = FnId(self.prog.fns.len() as u32);
@@ -152,9 +162,9 @@ impl<'a> Checker<'a> {
             id
         });
         if let (Some(id), None) = (fixed, owner) {
-            self.fn_names.entry(name.text.clone()).or_insert(id);
+            self.fn_names.entry(full.clone()).or_insert(id);
         }
-        if owner.is_none() && name.text == "main" {
+        if owner.is_none() && self.module == 0 && name.text == "main" {
             if !params.is_empty() || ret != Ty::Unit || !generics.is_empty() {
                 self.error_hint(
                     codes::BAD_MAIN,
@@ -167,6 +177,8 @@ impl<'a> Checker<'a> {
         }
         self.sources.push(FnSource {
             decl,
+            module: self.module,
+            public,
             name: full,
             generics,
             has_self,
@@ -182,6 +194,7 @@ impl<'a> Checker<'a> {
     pub(crate) fn check_fns(&mut self) {
         for src in 0..self.sources.len() {
             let s = self.sources[src].clone();
+            self.enter(s.module);
             self.type_env = s
                 .generics
                 .iter()
@@ -200,6 +213,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.type_env.clear();
+        self.enter(0);
     }
 
     /// Check the copies of generic functions that the program uses. Their
@@ -211,12 +225,14 @@ impl<'a> Checker<'a> {
         }
         while let Some((id, src, args)) = self.pending.pop() {
             let s = self.sources[src].clone();
+            self.enter(s.module);
             self.type_env = s.generics.iter().cloned().zip(args).collect();
             let tfn = self.prog.func(id).clone();
             let checked = self.check_body(s.decl, &tfn);
             self.store(id, checked);
         }
         self.type_env.clear();
+        self.enter(0);
     }
 
     fn store(&mut self, id: FnId, c: Checked) {

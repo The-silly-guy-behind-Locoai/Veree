@@ -65,6 +65,8 @@ impl Ast {
 #[derive(Clone, Debug)]
 pub struct Item {
     pub kind: ItemKind,
+    /// `pub`: visible to the files that `use` this one.
+    pub public: bool,
     pub span: Span,
     /// True when a blank line precedes this item in the source.
     pub blank_before: bool,
@@ -72,6 +74,16 @@ pub struct Item {
 
 #[derive(Clone, Debug)]
 pub enum ItemKind {
+    /// `module net.http`: the first line of a file that others `use`.
+    Module {
+        path: Name,
+        comment: Option<Comment>,
+    },
+    /// `use net.http`: makes `http.name` refer to that module's `pub` items.
+    Use {
+        path: Name,
+        comment: Option<Comment>,
+    },
     Fn(FnDecl),
     /// `type Name:` with indented fields.
     Struct {
@@ -104,6 +116,9 @@ pub enum ItemKind {
 
 #[derive(Clone, Debug)]
 pub struct FnDecl {
+    /// `pub fn` inside an `impl` block. (A top-level function's `pub` is
+    /// on its [`Item`].)
+    pub public: bool,
     pub name: Name,
     /// Type parameters: `fn first[T](xs: [T]) -> Option[T]:`.
     pub type_params: Vec<Name>,

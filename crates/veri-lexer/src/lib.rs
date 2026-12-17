@@ -17,6 +17,36 @@ pub fn lex(src: &str) -> (Vec<Token>, Vec<Diagnostic>) {
     lexer::Lexer::new(src, 0, src.len(), false).run()
 }
 
+/// [`lex`] for a file that starts at offset `base` of its program: every
+/// span is moved by `base`.
+pub fn lex_at(src: &str, base: u32) -> (Vec<Token>, Vec<Diagnostic>) {
+    let (mut tokens, mut diags) = lex(src);
+    if base > 0 {
+        shift(&mut tokens, base);
+        for d in &mut diags {
+            d.span.start += base;
+            d.span.end += base;
+        }
+    }
+    (tokens, diags)
+}
+
+fn shift(tokens: &mut [Token], base: u32) {
+    for t in tokens {
+        t.span.start += base;
+        t.span.end += base;
+        if let TokenKind::Str(parts) = &mut t.kind {
+            for part in parts {
+                if let StrPart::Code(inner, span) = part {
+                    span.start += base;
+                    span.end += base;
+                    shift(inner, base);
+                }
+            }
+        }
+    }
+}
+
 /// Render tokens one per line, for `veri tokens` and golden tests.
 pub fn dump_tokens(tokens: &[Token]) -> String {
     let mut out = String::new();

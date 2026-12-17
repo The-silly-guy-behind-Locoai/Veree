@@ -70,8 +70,21 @@ impl Parser {
             while self.eat(&TokenKind::Newline) {}
             let blank_before = self.blank_before();
             let start = self.span();
+            let public = self.eat_kw(Keyword::Pub);
+            if public
+                && !matches!(
+                    self.peek(),
+                    TokenKind::Keyword(Keyword::Fn) | TokenKind::Keyword(Keyword::Type)
+                )
+            {
+                return Err(self.unexpected("`fn` or `type` after `pub`").with_hint(
+                    "`pub` marks a function or type; in an `impl` block, write it on each `fn`",
+                ));
+            }
             let kind = match self.peek().clone() {
                 TokenKind::Eof => return Ok(false),
+                TokenKind::Keyword(Keyword::Module) => self.module_line(start)?,
+                TokenKind::Keyword(Keyword::Use) => self.use_line(start)?,
                 TokenKind::Comment { .. } => {
                     let c = self.comment_token().expect("at a comment");
                     self.end_line()?;
@@ -110,11 +123,69 @@ impl Parser {
             ));
             self.ast.items.push(Item {
                 kind,
+                public,
                 span,
                 blank_before,
             });
         }
         Ok(true)
+    }
+
+    /// `module a.b`, which must come first in the file.
+    fn module_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
+        if self
+            .ast
+            .items
+            .iter()
+            .any(|i| !matches!(i.kind, ItemKind::Comment(_)))
+        {
+            return Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "`module` must be the first line of the file",
+                )
+                .with_hint("move it above every `use` and declaration"));
+        }
+        self.bump();
+        let path = self.module_path()?;
+        let comment = self.end_line()?;
+        Ok(ItemKind::Module { path, comment })
+    }
+
+    /// `use a.b`, which must come before every declaration.
+    fn use_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
+        if self.ast.items.iter().any(|i| {
+            !matches!(
+                i.kind,
+                ItemKind::Comment(_) | ItemKind::Module { .. } | ItemKind::Use { .. }
+            )
+        }) {
+            return Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "`use` must come before every declaration",
+                )
+                .with_hint("put all `use` lines at the top of the file, after `module`"));
+        }
+        self.bump();
+        let path = self.module_path()?;
+        let comment = self.end_line()?;
+        Ok(ItemKind::Use { path, comment })
+    }
+
+    /// A dotted module path such as `net.http`, as one name.
+    fn module_path(&mut self) -> PResult<Name> {
+        let mut path = self.value_name("a module name")?;
+        while self.eat(&TokenKind::Dot) {
+            let next = self.value_name("a module name")?;
+            path = Name {
+                text: format!("{}.{}", path.text, next.text),
+                span: path.span.to(next.span),
+            };
+        }
+        Ok(path)
     }
 
     /// `[A, B]` after a type or function name, or nothing.
@@ -135,6 +206,7 @@ impl Parser {
     /// A function. Inside an `impl` block its first parameter may be
     /// `self`, written without a type.
     fn fn_decl(&mut self, in_impl: bool) -> PResult<FnDecl> {
+        let public = in_impl && self.eat_kw(Keyword::Pub);
         self.bump();
         let name = self.value_name("a function name")?;
         let type_params = self.type_param_list()?;
@@ -188,6 +260,7 @@ impl Parser {
         self.expect(&TokenKind::Colon)?;
         let body = self.block(BlockCtx::Fn)?;
         Ok(FnDecl {
+            public,
             name,
             type_params,
             params,
@@ -230,7 +303,10 @@ impl Parser {
                 });
                 continue;
             }
-            if !self.at(&TokenKind::Keyword(Keyword::Fn)) {
+            let starts_fn = self.at(&TokenKind::Keyword(Keyword::Fn))
+                || (self.at(&TokenKind::Keyword(Keyword::Pub))
+                    && *self.peek_at(1) == TokenKind::Keyword(Keyword::Fn));
+            if !starts_fn {
                 return Err(self
                     .unexpected("`fn`")
                     .with_hint("an `impl` block holds only functions"));

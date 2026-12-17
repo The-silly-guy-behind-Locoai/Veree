@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_use_late.vr
+---
+--- stderr ---
+[V0010] Error: `use` must come before every declaration
+   ╭─[ err_use_late.vr:4:1 ]
+   │
+ 4 │ use mods.lib
+   │ ─┬─  
+   │  ╰─── unexpected_token
+   │ 
+   │ Help: put all `use` lines at the top of the file, after `module`
+───╯
+--- exit code 1 ---

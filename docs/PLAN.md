@@ -21,7 +21,7 @@ The gaps listed in docs/REPORT.md, filled in before proving starts. Ownership, e
 
 - [x] **M6:** growable arrays (`push`, `pop`, slices `xs[a..b]`), `Str` length, slices and `Str.join`, structural `==` on every type, `x is Variant`, `implies` in contracts, parser error recovery (several syntax errors per run), formatter line breaking for long conditions and headers, exact float printing in C.
 - [x] **M7:** methods (`impl Type:` with `self`, and `Type.function()`), generic functions and generic types with square brackets.
-- [ ] **M8:** multi-file programs: `module`, `use`, `pub`.
+- [x] **M8:** multi-file programs: `module`, `use`, `pub`.
 
 ## Phase 2 milestones
 

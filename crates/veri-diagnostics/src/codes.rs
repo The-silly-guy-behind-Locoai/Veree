@@ -64,6 +64,8 @@ pub const UNREACHABLE_ARM: Code = code("V0123", "unreachable_match_arm");
 pub const INT_RANGE: Code = code("V0124", "integer_literal_out_of_range");
 pub const BAD_PATTERN: Code = code("V0125", "invalid_pattern");
 pub const BAD_MATCH: Code = code("V0126", "invalid_match");
+pub const PRIVATE: Code = code("V0127", "private_item");
+pub const BAD_MODULE: Code = code("V0128", "bad_module");
 
 // ---- Formatting ----
 pub const NOT_FORMATTED: Code = code("V0200", "not_formatted");

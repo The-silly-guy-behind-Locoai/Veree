@@ -1,0 +1,44 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_module_files.vr
+---
+--- stderr ---
+[V0128] Error: modules use each other in a cycle: mods.cycle_a -> mods.cycle_b -> mods.cycle_a
+   ╭─[ mods/cycle_b.vr:3:5 ]
+   │
+ 3 │ use mods.cycle_a
+   │     ──────┬─────  
+   │           ╰─────── bad_module
+   │ 
+   │ Help: move what both need into a third module
+───╯
+[V0128] Error: mods/misnamed.vr must start with `module mods.misnamed`
+   ╭─[ mods/misnamed.vr:1:1 ]
+   │
+ 1 │ module mods.other
+   │ │ 
+   │ ╰─ bad_module
+   │ 
+   │ Help: put `module mods.misnamed` on its first line
+───╯
+[V0128] Error: cannot find module `mods.nowhere`: there is no file mods/nowhere.vr
+   ╭─[ err_module_files.vr:3:5 ]
+   │
+ 3 │ use mods.nowhere
+   │     ──────┬─────  
+   │           ╰─────── bad_module
+   │ 
+   │ Help: a module `a.b` lives in `a/b.vr`, next to the program's main file
+───╯
+[V0102] Error: a module called `misnamed` is already used
+   ╭─[ err_module_files.vr:4:5 ]
+   │
+ 4 │ use other.misnamed
+   │     ───────┬──────  
+   │            ╰──────── duplicate_definition
+   │ 
+   │ Help: use each module once; two modules used by one file need different last names
+───╯
+--- exit code 1 ---

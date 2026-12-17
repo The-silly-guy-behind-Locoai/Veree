@@ -160,8 +160,11 @@ impl Checker<'_> {
                 }
             };
         }
-        let mut found = self.variants.get(name).copied();
-        if let Some((template, tag)) = self.generic_variants.get(name).cloned() {
+        let Some(key) = self.resolve_key(name, span) else {
+            return self.error_expr(span);
+        };
+        let mut found = self.variants.get(&key).copied();
+        if let Some((template, tag)) = self.generic_variants.get(&key).cloned() {
             // A variant of a generic sum type gets its type arguments from
             // the expected type.
             match hint {
@@ -174,7 +177,7 @@ impl Checker<'_> {
                     found = Some((*id, tag));
                 }
                 _ => {
-                    let params = self.generic_types[&template].1.clone();
+                    let params = self.generic_types[&template].2.clone();
                     let open = params.iter().cloned().map(Ty::Param).collect();
                     let id = self.instantiate_type(&template, open, false);
                     let has_fields = matches!(self.prog.type_def(id),
@@ -212,13 +215,12 @@ impl Checker<'_> {
             }
             return self.add(TExprKind::Variant(tag, vec![]), Ty::Sum(tid), span);
         }
-        let (msg, hint) = if self.fn_names.contains_key(name) || self.generic_fns.contains_key(name)
-        {
+        let (msg, hint) = if self.fn_sources.contains_key(&key) {
             (
                 format!("`{name}` is a function, not a value"),
                 format!("call it: `{name}(...)`"),
             )
-        } else if self.type_names.contains_key(name) || self.generic_types.contains_key(name) {
+        } else if self.type_names.contains_key(&key) || self.generic_types.contains_key(&key) {
             (
                 format!("`{name}` is a type, not a value"),
                 format!("create a value with `{name}(...)`"),
@@ -235,7 +237,9 @@ impl Checker<'_> {
                 "null" | "nil" | "None" | "NULL" | "undefined" => {
                     "Veri has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`".into()
                 }
-                "self" | "this" => "phase 1 has no methods; pass the value as a parameter".into(),
+                "self" | "this" => {
+                    "`self` is the first parameter of a method, declared in an `impl` block".into()
+                }
                 _ => "declare it with `let` or `var` first".into(),
             };
             (format!("unknown name `{name}`"), hint)

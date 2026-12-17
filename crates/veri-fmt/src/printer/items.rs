@@ -6,7 +6,20 @@ use veri_ast::*;
 
 impl Printer<'_> {
     pub(crate) fn item(&mut self, item: &Item) {
+        if item.public {
+            self.out.push_str("pub ");
+        }
         match &item.kind {
+            ItemKind::Module { path, comment } => {
+                self.out.push_str(&format!("module {}", path.text));
+                self.trailing(comment);
+                self.out.push('\n');
+            }
+            ItemKind::Use { path, comment } => {
+                self.out.push_str(&format!("use {}", path.text));
+                self.trailing(comment);
+                self.out.push('\n');
+            }
             ItemKind::Comment(c) => {
                 self.comment(c);
                 self.out.push('\n');
@@ -103,7 +116,8 @@ impl Printer<'_> {
             }
             _ => String::new(),
         };
-        let head = format!("fn {}{}", f.name.text, type_params(&f.type_params));
+        let public = if f.public { "pub " } else { "" };
+        let head = format!("{public}fn {}{}", f.name.text, type_params(&f.type_params));
         let flat = format!("{head}({}){ret}:", params.join(", "));
         if self.current_line_width() + flat.chars().count() <= MAX_WIDTH || params.is_empty() {
             self.out

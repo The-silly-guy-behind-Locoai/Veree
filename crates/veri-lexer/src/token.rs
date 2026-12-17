@@ -104,7 +104,7 @@ impl Keyword {
         use Keyword::*;
         matches!(
             self,
-            Trait | Module | Use | Pub | Is | Lemma | Law | Ghost | By | Test | Unsafe | View
+            Trait | Is | Lemma | Law | Ghost | By | Test | Unsafe | View
         )
     }
 }

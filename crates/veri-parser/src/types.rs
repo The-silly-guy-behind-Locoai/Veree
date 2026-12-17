@@ -139,10 +139,18 @@ impl Parser {
                 .ast
                 .add_type(TypeExprKind::Array(inner), start.to(self.prev_span())));
         }
-        let name = match self.peek() {
+        let mut name = match self.peek() {
             TokenKind::Ident(_) => self.ident("a type")?,
             _ => return Err(self.unexpected("a type")),
         };
+        // `geo.Point`: a type from a module.
+        if crate::is_snake_case(&name.text) && self.eat(&TokenKind::Dot) {
+            let ty = self.type_name("a type name")?;
+            name = Name {
+                text: format!("{}.{}", name.text, ty.text),
+                span: name.span.to(ty.span),
+            };
+        }
         let mut args = Vec::new();
         if self.eat(&TokenKind::LBracket) {
             loop {

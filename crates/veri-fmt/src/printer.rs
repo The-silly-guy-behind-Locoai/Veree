@@ -11,6 +11,29 @@ pub struct Printer<'a> {
     indent: usize,
 }
 
+/// The items in order, except that each run of `use` lines is sorted by
+/// module path.
+fn sorted_uses(items: &[Item]) -> Vec<&Item> {
+    let mut out: Vec<&Item> = Vec::new();
+    let mut run: Vec<&Item> = Vec::new();
+    let path = |i: &Item| match &i.kind {
+        ItemKind::Use { path, .. } => path.text.clone(),
+        _ => String::new(),
+    };
+    for item in items {
+        if matches!(item.kind, ItemKind::Use { .. }) {
+            run.push(item);
+            continue;
+        }
+        run.sort_by_key(|i| path(i));
+        out.append(&mut run);
+        out.push(item);
+    }
+    run.sort_by_key(|i| path(i));
+    out.append(&mut run);
+    out
+}
+
 impl<'a> Printer<'a> {
     pub fn new(ast: &'a Ast) -> Printer<'a> {
         Printer {
@@ -21,19 +44,25 @@ impl<'a> Printer<'a> {
     }
 
     pub fn file(mut self) -> String {
-        let mut prev_was_comment: Option<bool> = None;
-        for item in &self.ast.items {
-            let is_comment = matches!(item.kind, ItemKind::Comment(_));
-            if let Some(prev_comment) = prev_was_comment {
+        let mut prev: Option<&Item> = None;
+        for item in sorted_uses(&self.ast.items) {
+            let is_comment = |i: &Item| matches!(i.kind, ItemKind::Comment(_));
+            let is_use = |i: &Item| matches!(i.kind, ItemKind::Use { .. });
+            if let Some(p) = prev {
                 // Between two declarations, or after a declaration: always one
-                // blank line. Otherwise keep the source's choice.
-                let blank = (!prev_comment) || (item.blank_before);
+                // blank line, except between `use` lines. After a comment,
+                // keep the source's choice.
+                let blank = if is_use(p) && is_use(item) {
+                    false
+                } else {
+                    !is_comment(p) || item.blank_before
+                };
                 if blank {
                     self.out.push('\n');
                 }
             }
             self.item(item);
-            prev_was_comment = Some(is_comment);
+            prev = Some(item);
         }
         self.out
     }

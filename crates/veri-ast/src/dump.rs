@@ -36,7 +36,8 @@ impl Dumper<'_> {
             .collect();
         let ret = f.ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
         let text = format!(
-            "Fn {}{}({}) -> {}",
+            "{}Fn {}{}({}) -> {}",
+            if f.public { "Pub " } else { "" },
             f.name.text,
             type_params(&f.type_params),
             params.join(", "),
@@ -47,7 +48,12 @@ impl Dumper<'_> {
     }
 
     fn item(&mut self, item: &Item) {
+        if item.public {
+            self.line(0, "Pub");
+        }
         match &item.kind {
+            ItemKind::Module { path, .. } => self.line(0, &format!("Module {}", path.text)),
+            ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
             ItemKind::Fn(f) => self.fn_decl(0, f),
             ItemKind::Impl {
                 target,
