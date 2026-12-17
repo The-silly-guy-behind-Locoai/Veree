@@ -36,12 +36,16 @@ impl Checker<'_> {
                 if let Some(&fid) = self.fn_names.get(name) {
                     return self.fn_call(fid, args, span);
                 }
-                let msg = if self.lookup(name).is_some() {
-                    format!("`{name}` is a variable, not a function")
+                if self.lookup(name).is_some() {
+                    let msg = format!("`{name}` is a variable, not a function");
+                    self.error(codes::UNKNOWN_NAME, callee.span, msg);
                 } else {
-                    format!("unknown function `{name}`")
-                };
-                self.error(codes::UNKNOWN_NAME, callee.span, msg);
+                    let msg = format!("unknown function `{name}`");
+                    match unknown_function_hint(name) {
+                        Some(hint) => self.error_hint(codes::UNKNOWN_NAME, callee.span, msg, hint),
+                        None => self.error(codes::UNKNOWN_NAME, callee.span, msg),
+                    }
+                }
                 for a in args {
                     self.expr(a.value, None);
                 }
@@ -362,4 +366,18 @@ impl Checker<'_> {
         }
         self.add(TExprKind::TryInto(r), Ty::Option(Box::new(to)), span)
     }
+}
+
+/// What to write instead of a function from another language.
+fn unknown_function_hint(name: &str) -> Option<&'static str> {
+    Some(match name {
+        "range" => "loop over a range with `for i in 0..n:`",
+        "len" => "an array's length is the field `xs.len`",
+        "str" | "String" | "to_string" | "format" | "sprintf" => {
+            "build strings with interpolation: \"{x}\""
+        }
+        "int" | "float" | "double" => "convert with `i64(x)`, `f64(x)` or `x.try_into[i32]()`",
+        "println" | "printf" | "puts" | "echo" | "write" => "write `print(x)`; it adds a new line",
+        _ => return None,
+    })
 }

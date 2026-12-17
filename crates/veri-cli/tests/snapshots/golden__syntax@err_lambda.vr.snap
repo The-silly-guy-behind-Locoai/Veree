@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_lambda.vr
+---
+--- stderr ---
+[V0010] Error: expected an expression, found `fn`
+   ╭─[ err_lambda.vr:2:18 ]
+   │
+ 2 │     let double = fn(x) x * 2
+   │                  ─┬  
+   │                   ╰── unexpected_token
+   │ 
+   │ Help: Veri has no anonymous functions; declare a named `fn` at the top level
+───╯
+--- exit code 1 ---

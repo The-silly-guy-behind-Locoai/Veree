@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_string_prefix.vr
+---
+--- stderr ---
+[V0003] Error: Veri has no string prefixes like `f"..."`
+   ╭─[ err_string_prefix.vr:3:11 ]
+   │
+ 3 │     print(f"x = {x}")
+   │           ┬  
+   │           ╰── unexpected_character
+   │ 
+   │ Help: every string can interpolate: write "{x}"
+───╯
+--- exit code 1 ---

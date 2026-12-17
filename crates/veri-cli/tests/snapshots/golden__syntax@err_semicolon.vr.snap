@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_semicolon.vr
+---
+--- stderr ---
+[V0003] Error: Veri has no semicolons
+   ╭─[ err_semicolon.vr:2:14 ]
+   │
+ 2 │     let x = 1;
+   │              ┬  
+   │              ╰── unexpected_character
+   │ 
+   │ Help: end each statement with a new line
+───╯
+--- exit code 1 ---

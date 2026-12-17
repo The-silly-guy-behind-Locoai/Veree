@@ -230,6 +230,17 @@ impl<'a> Lexer<'a> {
             self.pos += 1;
         }
         let text = &self.src[start..self.pos];
+        if self.peek(0) == b'"' && matches!(text, "f" | "r" | "b" | "rb" | "br" | "fr" | "rf") {
+            let msg = format!("Veri has no string prefixes like `{text}\"...\"`");
+            self.error_hint(
+                codes::BAD_CHAR,
+                start,
+                self.pos,
+                &msg,
+                "every string can interpolate: write \"{x}\"",
+            );
+            return;
+        }
         let kind = if text == "_" {
             TokenKind::Underscore
         } else if let Some(k) = Keyword::from_word(text) {
@@ -238,6 +249,35 @@ impl<'a> Lexer<'a> {
             TokenKind::Ident(text.to_string())
         };
         self.push(kind, start, self.pos);
+    }
+
+    /// A character that starts no token, with a hint when it is a habit
+    /// from another language.
+    fn bad_char(&mut self, start: usize) {
+        let two = [self.peek(0), self.peek(1)];
+        let (len, msg, hint) = match &two {
+            b"&&" => (2, "Veri writes `&&` as `and`", "write `a and b`"),
+            b"||" => (2, "Veri writes `||` as `or`", "write `a or b`"),
+            [b'&' | b'|' | b'^' | b'~', _] => (
+                1,
+                "bitwise operators are not part of Veri yet",
+                "use `and`, `or` and `not` for booleans",
+            ),
+            [b';', _] => (
+                1,
+                "Veri has no semicolons",
+                "end each statement with a new line",
+            ),
+            _ => {
+                let ch = self.src[start..].chars().next().unwrap_or('?');
+                self.pos += ch.len_utf8();
+                let msg = format!("unexpected character `{}`", ch.escape_default());
+                self.error(codes::BAD_CHAR, start, self.pos, &msg);
+                return;
+            }
+        };
+        self.pos += len;
+        self.error_hint(codes::BAD_CHAR, start, self.pos, msg, hint);
     }
 
     fn punct(&mut self) {
@@ -279,14 +319,7 @@ impl<'a> Lexer<'a> {
                 b'!' => (Bang, 1),
                 b'?' => (Question, 1),
                 _ => {
-                    let ch = self.src[start..].chars().next().unwrap_or('?');
-                    self.pos += ch.len_utf8();
-                    self.error(
-                        codes::BAD_CHAR,
-                        start,
-                        self.pos,
-                        &format!("unexpected character `{}`", ch.escape_default()),
-                    );
+                    self.bad_char(start);
                     return;
                 }
             },

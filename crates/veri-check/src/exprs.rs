@@ -195,10 +195,15 @@ impl Checker<'_> {
                     .into(),
             )
         } else {
-            (
-                format!("unknown name `{name}`"),
-                "declare it with `let` or `var` first".into(),
-            )
+            let hint = match name {
+                "True" | "False" => format!("booleans are written `{}`", name.to_lowercase()),
+                "null" | "nil" | "None" | "NULL" | "undefined" => {
+                    "Veri has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`".into()
+                }
+                "self" | "this" => "phase 1 has no methods; pass the value as a parameter".into(),
+                _ => "declare it with `let` or `var` first".into(),
+            };
+            (format!("unknown name `{name}`"), hint)
         };
         self.error_hint(codes::UNKNOWN_NAME, span, msg, hint);
         self.error_expr(span)

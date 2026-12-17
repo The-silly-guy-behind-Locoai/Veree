@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_and_and.vr
+---
+--- stderr ---
+[V0003] Error: Veri writes `&&` as `and`
+   ╭─[ err_and_and.vr:3:13 ]
+   │
+ 3 │     print(a && a)
+   │             ─┬  
+   │              ╰── unexpected_character
+   │ 
+   │ Help: write `a and b`
+───╯
+--- exit code 1 ---
