@@ -17,16 +17,42 @@ pub type PResult<T> = Result<T, Diagnostic>;
 /// Lex and parse a source file. On failure returns every lexer error, or the
 /// first parser error.
 pub fn parse(src: &str) -> Result<Ast, Vec<Diagnostic>> {
-    let (tokens, diags) = veri_lexer::lex(src);
-    if !diags.is_empty() {
-        return Err(diags);
-    }
+    let (tokens, mut diags) = veri_lexer::lex(src);
     let mut p = Parser::new(src, tokens);
-    match p.file() {
-        Ok(()) => Ok(p.ast),
-        Err(d) => Err(vec![d]),
+    // The lexer skips what it cannot read, so parsing can go on after its
+    // errors. A parse error on a line that already has a lexer error is
+    // usually caused by it, so it is left out.
+    if let Err(errors) = p.file() {
+        // Each lexer error covers its line, up to and including the first
+        // position of the next line.
+        let covered: Vec<(u32, u32)> = diags
+            .iter()
+            .map(|d| {
+                let line_start = src[..d.span.start as usize]
+                    .rfind('\n')
+                    .map_or(0, |i| i + 1);
+                let next = src[d.span.end as usize..]
+                    .find('\n')
+                    .map_or(src.len(), |i| d.span.end as usize + i + 1);
+                (line_start as u32, next as u32)
+            })
+            .collect();
+        diags.extend(errors.into_iter().filter(|d| {
+            !covered
+                .iter()
+                .any(|(a, b)| (*a..=*b).contains(&d.span.start))
+        }));
+    }
+    diags.truncate(MAX_ERRORS);
+    if diags.is_empty() {
+        Ok(p.ast)
+    } else {
+        Err(diags)
     }
 }
+
+/// The most syntax errors reported in one run.
+pub const MAX_ERRORS: usize = 20;
 
 pub(crate) struct Parser {
     tokens: Vec<Token>,

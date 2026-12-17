@@ -1,18 +1,77 @@
 //! Top-level items and type expressions.
 
-use crate::{BlockCtx, PResult, Parser};
+use crate::{BlockCtx, MAX_ERRORS, PResult, Parser};
 use veri_ast::*;
-use veri_diagnostics::codes;
+use veri_diagnostics::{Diagnostic, codes};
 use veri_lexer::{Keyword, TokenKind};
 
 impl Parser {
-    pub(crate) fn file(&mut self) -> PResult<()> {
+    /// Parse the whole file. After a syntax error, skip to the next line
+    /// that starts in column 1 and go on, so one run reports the errors of
+    /// several items (at most [`MAX_ERRORS`]).
+    pub(crate) fn file(&mut self) -> Result<(), Vec<Diagnostic>> {
+        let mut errors = Vec::new();
         loop {
+            match self.item() {
+                Ok(true) => {}
+                Ok(false) => break,
+                Err(d) => {
+                    errors.push(d);
+                    if errors.len() >= MAX_ERRORS || !self.skip_to_next_item() {
+                        break;
+                    }
+                }
+            }
+        }
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors)
+        }
+    }
+
+    /// Move to the first token after the current one that starts a line at
+    /// indentation 0. Returns false if there is none.
+    fn skip_to_next_item(&mut self) -> bool {
+        let mut depth: i32 = 0;
+        // Indentation depth at the current position: count from the start.
+        for t in &self.tokens[..self.pos] {
+            match t.kind {
+                TokenKind::Indent => depth += 1,
+                TokenKind::Dedent => depth -= 1,
+                _ => {}
+            }
+        }
+        let mut i = self.pos;
+        let mut line_start = false;
+        while i < self.tokens.len() {
+            match self.tokens[i].kind {
+                TokenKind::Eof => break,
+                TokenKind::Newline => line_start = true,
+                TokenKind::Indent => depth += 1,
+                TokenKind::Dedent => {
+                    depth -= 1;
+                    line_start = true;
+                }
+                _ if line_start && depth <= 0 && i > self.pos => {
+                    self.pos = i;
+                    return true;
+                }
+                _ => line_start = false,
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Parse one top-level item. Returns false at the end of the file.
+    fn item(&mut self) -> PResult<bool> {
+        {
             while self.eat(&TokenKind::Newline) {}
             let blank_before = self.blank_before();
             let start = self.span();
             let kind = match self.peek().clone() {
-                TokenKind::Eof => return Ok(()),
+                TokenKind::Eof => return Ok(false),
                 TokenKind::Comment { .. } => {
                     let c = self.comment_token().expect("at a comment");
                     self.end_line()?;
@@ -54,6 +113,7 @@ impl Parser {
                 blank_before,
             });
         }
+        Ok(true)
     }
 
     fn fn_decl(&mut self) -> PResult<ItemKind> {

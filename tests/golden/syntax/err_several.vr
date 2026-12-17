@@ -1,0 +1,11 @@
+fn a():
+    let x = 1;
+    print(x)
+
+fn b():
+    while true: print(1)
+
+fn c() -> i64: 3
+
+fn d():
+    x++
