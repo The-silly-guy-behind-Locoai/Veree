@@ -9,6 +9,7 @@ mod calls;
 mod control;
 mod exprs;
 mod fns;
+mod matches;
 mod ops;
 mod stmts;
 mod types;
