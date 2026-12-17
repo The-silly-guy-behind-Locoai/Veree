@@ -1,0 +1,28 @@
+# Distinct types: a UserId is an i64 underneath, but the two never mix.
+type UserId = distinct i64
+
+type OrderId = distinct i64
+
+type Order:
+    id: OrderId
+    owner: UserId
+    cents: i64
+
+fn total_for(orders: [Order], user: UserId) -> i64:
+    var total: i64 = 0
+    for o in orders:
+        if o.owner == user: total += o.cents
+    total
+
+fn main():
+    let alice = UserId(1)
+    let bob = UserId(2)
+    let orders = [
+        Order(id: OrderId(100), owner: alice, cents: 1250),
+        Order(id: OrderId(101), owner: bob, cents: 399),
+        Order(id: OrderId(102), owner: alice, cents: 75),
+    ]
+    print("alice spent {total_for(orders, alice)} cents")
+    print("bob spent {total_for(orders, bob)} cents")
+    let first = orders[0].id
+    print("first order: {first.raw}")

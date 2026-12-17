@@ -1,0 +1,16 @@
+# The largest element of a non-empty array, with a loop invariant.
+fn max_of(xs: [i32]) -> i32:
+    requires xs.len > 0
+    ensures forall j in 0..xs.len: result >= xs[j]
+    ensures exists j in 0..xs.len: result == xs[j]
+    var best = xs[0]
+    for i in 1..xs.len:
+        invariant forall j in 0..i: best >= xs[j]
+        if xs[i] > best: best = xs[i]
+    best
+
+fn main():
+    let temps: [i32] = [12, -3, 27, 19, 27, 4]
+    print("max temperature: {max_of(temps)}")
+    let single: [i32] = [-8]
+    print("max of one: {max_of(single)}")

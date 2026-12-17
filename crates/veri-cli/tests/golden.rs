@@ -131,3 +131,11 @@ fn run() {
         insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
     });
 }
+
+/// The output of every example under `veri run`.
+#[test]
+fn examples() {
+    insta::glob!("../../../examples", "*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
+    });
+}

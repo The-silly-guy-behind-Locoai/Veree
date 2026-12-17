@@ -1,0 +1,40 @@
+# A sum type, matched exhaustively, and errors as Result values.
+type Shape = Circle(radius: f64) or Square(side: f64) or Triangle(base: f64, height: f64)
+
+fn area(s: Shape) -> f64:
+    match s:
+        Circle(radius): 3.141592653589793 * radius * radius
+        Square(side): side * side
+        Triangle(base, height): base * height / 2.0
+
+fn name(s: Shape) -> Str:
+    match s:
+        Circle: "circle"
+        Square: "square"
+        Triangle: "triangle"
+
+fn parse_shape(code: i64, size: f64) -> Result[Shape, Str]:
+    if size <= 0.0: return Err("size must be positive, got {size}")
+    if code == 1: Ok(Circle(radius: size))
+    elif code == 2: Ok(Square(side: size))
+    elif code == 3: Ok(Triangle(base: size, height: size))
+    else: Err("unknown shape code {code}")
+
+fn main():
+    let shapes = [
+        Circle(radius: 1.0),
+        Square(side: 3.0),
+        Triangle(base: 4.0, height: 5.0),
+    ]
+    var total = 0.0
+    for s in shapes:
+        print("{name(s)}: {area(s)}")
+        total += area(s)
+    print("total area: {total}")
+    for code in 1..5:
+        match parse_shape(code, 2.0):
+            Ok(s): print("code {code}: {name(s)} with area {area(s)}")
+            Err(message): print("code {code}: error: {message}")
+    match parse_shape(1, -1.0):
+        Ok(s): print("unexpected {name(s)}")
+        Err(message): print("error: {message}")
