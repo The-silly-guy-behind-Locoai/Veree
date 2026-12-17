@@ -10,6 +10,7 @@
 
 mod expr;
 mod printer;
+mod rewrite;
 mod wrap;
 
 use veri_ast::Ast;

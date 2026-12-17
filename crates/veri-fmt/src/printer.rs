@@ -266,40 +266,6 @@ impl<'a> Printer<'a> {
         }
     }
 
-    /// `x = x + e` is written `x += e`.
-    fn canonical_assign(&self, target: ExprId, op: AssignOp, value: ExprId) -> (AssignOp, ExprId) {
-        if op != AssignOp::Set {
-            return (op, value);
-        }
-        if let ExprKind::Binary(bin, left, right) = &self.ast.expr(value).kind {
-            let new_op = match bin {
-                BinOp::Add => AssignOp::Add,
-                BinOp::Sub => AssignOp::Sub,
-                BinOp::Mul => AssignOp::Mul,
-                _ => return (op, value),
-            };
-            if self.same_place(target, *left) {
-                return (new_op, *right);
-            }
-        }
-        (op, value)
-    }
-
-    /// Structural equality of two simple places with no side effects.
-    fn same_place(&self, a: ExprId, b: ExprId) -> bool {
-        match (&self.ast.expr(a).kind, &self.ast.expr(b).kind) {
-            (ExprKind::Name(x), ExprKind::Name(y)) => x == y,
-            (ExprKind::Int(x), ExprKind::Int(y)) => x == y,
-            (ExprKind::Field(x, f), ExprKind::Field(y, g)) => {
-                f.text == g.text && self.same_place(*x, *y)
-            }
-            (ExprKind::Index(x, i), ExprKind::Index(y, j)) => {
-                self.same_place(*x, *y) && self.same_place(*i, *j)
-            }
-            _ => false,
-        }
-    }
-
     fn stmt(&mut self, s: &Stmt, tail: bool) {
         self.pad();
         let (prefix, rhs) = match &s.kind {
@@ -333,7 +299,10 @@ impl<'a> Printer<'a> {
         let rhs_tail = tail && matches!(s.kind, StmtKind::Expr(_) | StmtKind::Return(_));
         self.out.push_str(&prefix);
         if !self.block_expr(rhs, rhs_tail) {
-            let comment = s.comment.as_ref().map(|c| 2 + comment_text(c).chars().count());
+            let comment = s
+                .comment
+                .as_ref()
+                .map(|c| 2 + comment_text(c).chars().count());
             let start = self.current_line_width();
             let text = self.wrapped(rhs, start, self.indent, comment.unwrap_or(0));
             self.out.push_str(&text);

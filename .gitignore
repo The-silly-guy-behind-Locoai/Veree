@@ -1,2 +1,6 @@
 /target
 .DS_Store
+# Output of `veri build` next to example and golden sources.
+/examples/*
+!/examples/*.vr
+/tests/golden/**/*.c

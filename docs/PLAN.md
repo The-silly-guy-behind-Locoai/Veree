@@ -9,7 +9,7 @@ Do these in order. After each one: run all tests, commit, tick it here, and upda
 - [x] **M2:** checker: names, types, mutability, exhaustive `match`, distinct types, no implicit conversions, must-use results, and the one-way rules, each with clear errors.
 - [x] **M3:** interpreter with runtime checks for contracts, overflow, bounds and division by zero.
 - [x] **M4:** C backend, `veri build --target c`, and the differential test between the two backends.
-- [ ] **M5:** hardening: better error messages, examples (`clamp`, `max_of`, `fib`, a struct, a sum type with `match`, a distinct type), a full README, and a final report.
+- [x] **M5:** hardening: better error messages, examples (`clamp`, `max_of`, `fib`, a struct, a sum type with `match`, a distinct type), a full README, and a final report.
 
 ### Done when
 

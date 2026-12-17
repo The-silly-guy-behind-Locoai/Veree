@@ -87,4 +87,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - M2 done: checker (crates/veri-check) builds the typed AST (veri-ast/src/tast.rs): names, types, mutability, exhaustive match, distinct types, no implicit conversions (literals default to i64), must-use, one-way rules. `veri check [--json]` also rejects unformatted files. Golden tests in tests/golden/check.
 - M3 done: tree-walking interpreter (crates/veri-interp) with traps for overflow, division by zero, bounds, contracts and call depth; `veri run`. Golden run tests in tests/golden/run (trap_*.vr are the runtime errors).
 - M4 done: C backend (crates/veri-codegen-c, runtime in src/runtime.c), `veri build --target c`. crates/veri-cli/tests/differential.rs runs every program in tests/golden/run and examples/ through both backends and requires identical stdout, stderr and exit code.
-- Next: M5, hardening: examples, better errors, README, final report.
+- M5 done: examples/ (clamp, max_of, fib, gcd, point, shapes, user_id), hints for habits from other languages, long-list wrapping in the formatter, full README, and docs/REPORT.md (what works, what doesn't, next steps).
+- Phase 1 is complete. Next: phase 2 (Z3 proofs of contracts); see docs/REPORT.md for the three best next steps.

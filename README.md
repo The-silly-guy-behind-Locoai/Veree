@@ -1,14 +1,54 @@
 # Veri
 
-Veri is a systems language with Python-style syntax, Rust-style safety, and built-in contracts. It is designed for AI to write: short syntax, exactly one way to write each thing, one canonical format, and errors as structured data.
+Veri is a systems language with Python-style syntax, Rust-style safety and built-in contracts. It is designed for AI to write:
 
-This repository holds the phase 1 compiler, written in Rust. Phase 1 covers a small core: functions, structs, sum types, arrays, strings with interpolation, distinct types, contracts checked at runtime, a tree-walking interpreter, and a C backend.
+- short syntax with **exactly one way to write each thing** (one loop, one conditional, one way to build a string);
+- **one canonical format**, which `veri check` enforces;
+- **contracts** (`requires`, `ensures`, `invariant`, `decreases`) as part of the language;
+- **errors as structured data**: stable codes, spans and hints, as text or JSON.
 
-The full language design is in [docs/SPEC.md](docs/SPEC.md). What phase 1 covers is in [docs/PHASE1.md](docs/PHASE1.md).
+This repository holds the phase 1 compiler, written in Rust. It has a lexer, parser, formatter, type checker, tree-walking interpreter and C backend. The interpreter and the compiled C produce byte-identical output, and a test enforces it. The full long-term design is in [docs/SPEC.md](docs/SPEC.md); what phase 1 covers is in [docs/PHASE1.md](docs/PHASE1.md).
+
+## A taste
+
+```veri
+# The largest element of a non-empty array, with a loop invariant.
+fn max_of(xs: [i32]) -> i32:
+    requires xs.len > 0
+    ensures forall j in 0..xs.len: result >= xs[j]
+    ensures exists j in 0..xs.len: result == xs[j]
+    var best = xs[0]
+    for i in 1..xs.len:
+        invariant forall j in 0..i: best >= xs[j]
+        if xs[i] > best: best = xs[i]
+    best
+
+fn main():
+    let temps: [i32] = [12, -3, 27, 19, 27, 4]
+    print("max temperature: {max_of(temps)}")
+    let single: [i32] = [-8]
+    print("max of one: {max_of(single)}")
+```
+
+```
+$ veri run examples/max_of.vr
+max temperature: 27
+max of one: -8
+$ veri build --target c examples/max_of.vr && ./examples/max_of
+built examples/max_of
+max temperature: 27
+max of one: -8
+```
+
+Contracts are checked at runtime in phase 1 (phase 2 will prove them). A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
+
+```
+runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
+```
 
 ## Build
 
-You need Rust (stable, 1.85 or newer for the 2024 edition) and a C compiler available as `cc`.
+You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`).
 
 ```sh
 cargo build --release
@@ -23,22 +63,91 @@ Every command takes one `.vr` file.
 | --- | --- |
 | `veri tokens file.vr` | Print the token stream, including INDENT and DEDENT |
 | `veri ast file.vr` | Print the parsed syntax tree |
-| `veri fmt file.vr` | Rewrite the file into its canonical layout |
-| `veri check file.vr` | Check syntax, formatting, names and types. Add `--json` for machine-readable errors |
+| `veri fmt file.vr` | Rewrite the file into its canonical layout (`--check` only reports) |
+| `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
 | `veri run file.vr` | Check, then run with the interpreter |
-| `veri build --target c file.vr` | Check, then write `file.c` and compile it with `cc` to `file` |
+| `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` |
+
+Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
+
+## The language in phase 1
+
+| Feature | Example |
+| --- | --- |
+| Bindings | `let x = 1` (immutable), `var n: i32 = 0` (mutable) |
+| Types | `i32`, `i64`, `f64`, `bool`, `Str`, `()`, `[T]`, `Option[T]`, `Result[T, E]` |
+| Functions | `fn area(w: f64, h: f64) -> f64: w * h` |
+| Structs | `type Point:` with indented fields; `Point(x: 1, y: 2)`; `p.x` |
+| Sum types | `type Shape = Circle(r: f64) or Empty`, used with an exhaustive `match` |
+| Distinct types | `type UserId = distinct i64`; `UserId(5)`, `id.raw` |
+| Conditionals | `if` / `elif` / `else`, an expression |
+| Loops | `for:`, `for cond:`, `for x in xs:`, `for i in 0..n:` with `break`, `continue` |
+| Strings | `"Hello, {name}!"`; interpolation is the only way to build strings |
+| Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
+| Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
+
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`) and `user_id` (distinct types).
+
+### One way to write it
+
+The checker rejects the second way to write anything, and each rejection hints at the first way:
+
+```
+[V0108] Error: `return` on the last line is not needed
+   ╭─[ err_final_return.vr:3:5 ]
+ 3 │     return y
+   │ Help: remove `return`: the last expression of a block is its value
+```
+
+`while`, `x++`, `a ? b : c`, `+` on strings, a final `return`, `_` on a program's own sum types, and unformatted code are all errors. So are habits from other languages, such as `&&`, `;`, `f"..."`, `null`, `True` and `range(n)`, each with a hint at the Veri form.
+
+### Errors as data
+
+```
+$ veri check --json err_null.vr
+[
+  {
+    "code": "V0100",
+    "kind": "unknown_name",
+    "message": "unknown name `null`",
+    "at": "err_null.vr:2:13",
+    "span": { "start": 23, "end": 27, "line": 2, "column": 13 },
+    "hint": "Veri has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`"
+  }
+]
+```
+
+Codes are stable: V00xx for lexing and parsing, V01xx for checking, V02xx for formatting. The full list is in `crates/veri-diagnostics/src/codes.rs`.
+
+## How it is built
+
+```
+source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─┬─▶ interpreter
+                              │                            └─▶ C generator ─▶ cc
+                              └─▶ formatter
+```
+
+One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
+
+The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm.
 
 ## Tests
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test                                  # everything
+cargo clippy --all-targets -- -D warnings   # must be clean
+cargo insta review                          # accept intended golden changes
 ```
+
+- **Golden tests** (`tests/golden/`): token dumps, ASTs and formatter output, checker errors (one file per rule), and program output, including one file per runtime trap.
+- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter and as compiled C. Stdout, stderr and the exit code must be identical.
+- **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
 
 ## Docs
 
-- [docs/SPEC.md](docs/SPEC.md): full language specification
+- [docs/SPEC.md](docs/SPEC.md): the full language specification
 - [docs/PHASE1.md](docs/PHASE1.md): the subset built in phase 1
-- [docs/PLAN.md](docs/PLAN.md): milestones and long-term plan
-- [docs/DECISIONS.md](docs/DECISIONS.md): design decisions and their reasons
-- [docs/ITERATING.md](docs/ITERATING.md): checklist for changing a language feature
+- [docs/PLAN.md](docs/PLAN.md): milestones and the long-term plan
+- [docs/DECISIONS.md](docs/DECISIONS.md): every design decision and its reason
+- [docs/ITERATING.md](docs/ITERATING.md): checklist for adding or changing a language feature
+- [docs/REPORT.md](docs/REPORT.md): phase 1 report: what works, what doesn't, and next steps

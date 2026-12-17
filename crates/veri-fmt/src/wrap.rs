@@ -51,14 +51,20 @@ impl Printer<'_> {
     /// that ends in a bracketed list.
     fn bracketed(&self, id: ExprId) -> Option<(String, Vec<Item>, &'static str)> {
         match &self.ast.expr(id).kind {
-            ExprKind::Array(items) if !items.is_empty() => {
-                Some(("[".into(), items.iter().map(|i| Item::plain(*i)).collect(), "]"))
-            }
+            ExprKind::Array(items) if !items.is_empty() => Some((
+                "[".into(),
+                items.iter().map(|i| Item::plain(*i)).collect(),
+                "]",
+            )),
             ExprKind::Call { callee, args } if !args.is_empty() => {
                 let items = args
                     .iter()
                     .map(|a| Item {
-                        label: a.name.as_ref().map(|n| format!("{}: ", n.text)).unwrap_or_default(),
+                        label: a
+                            .name
+                            .as_ref()
+                            .map(|n| format!("{}: ", n.text))
+                            .unwrap_or_default(),
                         value: a.value,
                     })
                     .collect();
