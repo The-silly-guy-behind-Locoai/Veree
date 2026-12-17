@@ -1,0 +1,26 @@
+[package]
+name = "veri-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+veri-diagnostics.workspace = true
+veri-lexer.workspace = true
+veri-ast.workspace = true
+veri-parser.workspace = true
+veri-fmt.workspace = true
+veri-check.workspace = true
+veri-interp.workspace = true
+veri-codegen-c.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "veri"
+path = "src/main.rs"
+
+[dev-dependencies]
+insta.workspace = true

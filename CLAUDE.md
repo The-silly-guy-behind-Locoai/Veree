@@ -82,4 +82,4 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 
 ## Current status
 
-Setup done. Next: milestone M0 (workspace, crates, empty test run).
+M0 done: workspace with nine crates, diagnostics crate (Span, Diagnostic, codes, text and JSON rendering). Next: M1 (lexer, parser, formatter).

@@ -1,0 +1,69 @@
+//! Every diagnostic code, in one place. Codes are stable: never renumber or
+//! reuse one. Add new codes at the end of their range.
+//!
+//! - V00xx: lexer and parser (syntax)
+//! - V01xx: checker (names, types, one-way rules)
+//! - V02xx: formatting
+
+/// A stable diagnostic code and a short snake_case name for its kind.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct Code {
+    pub id: &'static str,
+    pub kind: &'static str,
+}
+
+const fn code(id: &'static str, kind: &'static str) -> Code {
+    Code { id, kind }
+}
+
+// ---- Syntax (lexer and parser) ----
+pub const TAB: Code = code("V0001", "tab_character");
+pub const BAD_INDENT: Code = code("V0002", "bad_indentation");
+pub const BAD_CHAR: Code = code("V0003", "unexpected_character");
+pub const UNTERMINATED_STRING: Code = code("V0004", "unterminated_string");
+pub const BAD_ESCAPE: Code = code("V0005", "invalid_escape");
+pub const BAD_NUMBER: Code = code("V0006", "invalid_number");
+pub const BAD_INTERPOLATION: Code = code("V0007", "invalid_interpolation");
+pub const EXPECTED: Code = code("V0010", "unexpected_token");
+pub const NO_WHILE: Code = code("V0011", "while_loop");
+pub const BAD_CASING: Code = code("V0012", "wrong_name_casing");
+pub const RESERVED: Code = code("V0013", "reserved_keyword");
+pub const MISPLACED_CONTRACT: Code = code("V0014", "misplaced_contract");
+pub const BLOCK_EXPR_POSITION: Code = code("V0015", "block_expression_position");
+pub const MISPLACED_COMMENT: Code = code("V0016", "misplaced_comment");
+pub const BAD_ASSIGN_TARGET: Code = code("V0017", "invalid_assignment_target");
+pub const MIXED_ARGS: Code = code("V0018", "mixed_named_and_positional_arguments");
+pub const NO_INCREMENT: Code = code("V0019", "increment_operator");
+pub const NO_TERNARY: Code = code("V0020", "ternary_operator");
+
+// ---- Checker ----
+pub const UNKNOWN_NAME: Code = code("V0100", "unknown_name");
+pub const UNKNOWN_TYPE: Code = code("V0101", "unknown_type");
+pub const DUPLICATE: Code = code("V0102", "duplicate_definition");
+pub const TYPE_MISMATCH: Code = code("V0103", "type_mismatch");
+pub const ARG_COUNT: Code = code("V0104", "wrong_argument_count");
+pub const IMMUTABLE: Code = code("V0105", "assign_to_immutable");
+pub const NON_EXHAUSTIVE: Code = code("V0106", "non_exhaustive_match");
+pub const WILDCARD_OWN_SUM: Code = code("V0107", "wildcard_on_own_sum_type");
+pub const FINAL_RETURN: Code = code("V0108", "final_return");
+pub const STRING_PLUS: Code = code("V0109", "plus_on_strings");
+pub const MIXED_NUMERIC: Code = code("V0110", "implicit_conversion");
+pub const LOSSY_CONVERSION: Code = code("V0111", "lossy_conversion");
+pub const UNUSED_RESULT: Code = code("V0112", "unused_result");
+pub const SHADOWING: Code = code("V0113", "shadowed_name");
+pub const UNKNOWN_FIELD: Code = code("V0114", "unknown_field");
+pub const BAD_FIELDS: Code = code("V0115", "wrong_fields");
+pub const CANNOT_INFER: Code = code("V0116", "cannot_infer_type");
+pub const CONTRACT_ONLY: Code = code("V0117", "contract_only_expression");
+pub const LOOP_ONLY: Code = code("V0118", "outside_loop");
+pub const RECURSIVE_TYPE: Code = code("V0119", "recursive_type");
+pub const BAD_MAIN: Code = code("V0120", "bad_main");
+pub const BAD_CALL: Code = code("V0121", "invalid_call");
+pub const BAD_OPERAND: Code = code("V0122", "invalid_operand");
+pub const UNREACHABLE_ARM: Code = code("V0123", "unreachable_match_arm");
+pub const INT_RANGE: Code = code("V0124", "integer_literal_out_of_range");
+pub const BAD_PATTERN: Code = code("V0125", "invalid_pattern");
+pub const BAD_MATCH: Code = code("V0126", "invalid_match");
+
+// ---- Formatting ----
+pub const NOT_FORMATTED: Code = code("V0200", "not_formatted");

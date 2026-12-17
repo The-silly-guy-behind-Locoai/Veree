@@ -1,0 +1,28 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+veri-diagnostics = { path = "crates/veri-diagnostics" }
+veri-lexer = { path = "crates/veri-lexer" }
+veri-ast = { path = "crates/veri-ast" }
+veri-parser = { path = "crates/veri-parser" }
+veri-fmt = { path = "crates/veri-fmt" }
+veri-check = { path = "crates/veri-check" }
+veri-interp = { path = "crates/veri-interp" }
+veri-codegen-c = { path = "crates/veri-codegen-c" }
+ariadne = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+insta = { version = "1.49", features = ["glob"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev.package.insta]
+opt-level = 3
