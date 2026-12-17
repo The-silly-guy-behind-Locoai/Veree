@@ -79,9 +79,9 @@ Fn first_even(xs: [i64]) -> Option[i64]
     Name None
 Fn loops(n: i32) -> i32
   Block
-    Var total
+    Var total: i32
       Int 0
-    Var i
+    Var i: i32
       Int 0
     For while
       Binary <
@@ -253,8 +253,8 @@ fn first_even(xs: [i64]) -> Option[i64]:
     None
 
 fn loops(n: i32) -> i32:
-    var total = 0
-    var i = 0
+    var total: i32 = 0
+    var i: i32 = 0
     for i < n:
         invariant 0 <= i
         decreases n - i

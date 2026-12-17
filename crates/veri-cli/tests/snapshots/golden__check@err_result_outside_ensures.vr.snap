@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_result_outside_ensures.vr
+---
+--- stderr ---
+[V0100] Error: `result` is only available in `ensures`
+   ╭─[ err_result_outside_ensures.vr:2:14 ]
+   │
+ 2 │     requires result > 0
+   │              ───┬──  
+   │                 ╰──── unknown_name
+   │ 
+   │ Help: `result` and `old(x)` describe a function's return value in its `ensures` lines
+───╯
+--- exit code 1 ---

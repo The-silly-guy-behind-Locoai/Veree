@@ -1,0 +1,1 @@
+fn f(n: i64) -> bool: forall i in 0..n: i >= 0

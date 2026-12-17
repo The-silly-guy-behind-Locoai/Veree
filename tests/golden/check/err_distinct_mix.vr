@@ -1,0 +1,9 @@
+type UserId = distinct i64
+
+type OrderId = distinct i64
+
+fn cancel(order: OrderId) -> i64: order.raw
+
+fn main():
+    let user = UserId(7)
+    print(cancel(user))

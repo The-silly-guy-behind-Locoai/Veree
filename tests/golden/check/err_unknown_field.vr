@@ -1,0 +1,7 @@
+type Point:
+    x: i32
+    y: i32
+
+fn f(p: Point) -> i32: p.z
+
+fn g(xs: [i32]) -> i64: xs.length

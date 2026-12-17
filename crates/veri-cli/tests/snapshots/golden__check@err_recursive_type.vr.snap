@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_recursive_type.vr
+---
+--- stderr ---
+[V0119] Error: type `Node` contains itself, so it would have infinite size
+   ╭─[ err_recursive_type.vr:1:6 ]
+   │
+ 1 │ type Node:
+   │      ──┬─  
+   │        ╰─── recursive_type
+   │ 
+   │ Help: store the recursive part in an array, like `children: [Tree]`
+───╯
+--- exit code 1 ---

@@ -106,3 +106,19 @@ fn examples_are_formatted() {
         );
     }
 }
+
+/// Checker tests: the diagnostics of `veri check` (empty when the file is
+/// correct).
+#[test]
+fn check() {
+    insta::glob!("../../../tests/golden", "check/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::check(&load(path), false)));
+    });
+}
+
+/// The same diagnostics as JSON, for one file with several errors.
+#[test]
+fn check_json() {
+    let path = repo_root().join("tests/golden/check/err_struct_fields.vr");
+    insta::assert_snapshot!(show(&veri_cli::check(&load(&path), true)));
+}

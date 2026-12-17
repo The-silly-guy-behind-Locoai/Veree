@@ -77,3 +77,53 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 22. **Rejected forms with targeted errors:** `while`/`loop`/`do` (use `for`), `x++` (use `+=`), `else if` (use `elif`), `?:` (use `if`), `!x` (use `not`), `/=` and `%=`, effects clauses `!`, and user-defined generics.
     Reason: each points the writer to the one way.
+
+### Checker (M2)
+
+23. **Integer literals default to i64** when the context gives no type, as in Go. `var total = 0` makes an i64; write `var total: i32 = 0` for an i32. A literal takes the type of the other operand (`x + 1`, `1 + x`) and of the expected type (annotations, parameters, return types). When a mismatch involves a variable that got i64 this way, the hint shows the annotation to add.
+    Reason: full type inference is a large piece of machinery for phase 1; this rule is simple, predictable and still catches every mixing of widths.
+
+24. **An integer literal where an f64 is expected is an error** (`x / 2` with `x: f64`), with a hint to write `2.0`.
+    Reason: no implicit conversions, including for literals.
+
+25. **`xs.len` is i64. An index may be i32 or i64.**
+    Reason: phase 1 has no unsigned types; indexing is bounds-checked anyway, so allowing both widths loses nothing.
+
+26. **Conversions:** `i64(x)` and `f64(x)` accept an i32; converting a value to its own type is allowed. `x.try_into[T]()` converts between integer types and returns `Option[T]`. There is no float-to-integer or i64-to-f64 conversion in phase 1.
+    Reason: these are exactly the conversions that never lose a value.
+
+27. **Comparisons:** `==`/`!=` work on numbers, bool, Str, `()` and distinct types; `<`, `<=`, `>`, `>=` on numbers and distinct numbers. Structs, sum types, arrays, Option and Result have no `==` yet. `==` on f64 is allowed (the spec's "checked floats" come later).
+    Reason: equality on compound values needs a rule for each kind (derived equality, traits); deferred.
+
+28. **`print` and string interpolation accept i32, i64, f64, bool and Str.** A distinct value must be unwrapped with `.raw` first.
+    Reason: printing is explicit about what is printed; there is no general display trait yet.
+
+29. **Distinct types wrap i32, i64, f64, bool or Str, and have no arithmetic.** Comparison works if the base type supports it.
+    Reason: arithmetic on a distinct type (is `UserId + UserId` meaningful?) needs per-type opt-in; unwrap with `.raw` instead.
+
+30. **Struct and variant constructors name every field, in declaration order.**
+    Reason: one way to write it, and evaluation order matches declaration order.
+
+31. **Names:** type and variant names share one namespace (variants are used without their type's name, as in `Circle(r: 1.0)`). `Some`, `None`, `Ok`, `Err`, `Option`, `Result` and `Str` are reserved, as are the built-in functions `print`, `old`, `i32`, `i64` and `f64`. No name may be declared twice in one function, including in an inner block (no shadowing, as the spec says).
+    Reason: short constructors, and one meaning per name.
+
+32. **`match` works on sum types, Option and Result only.** It must cover every case; `_` is allowed only on Option and Result (in phase 1 every user sum type is "your own"); an arm that can never match is an error.
+    Reason: `if`/`elif`/`else` covers other values; the `_` rule is from the spec.
+
+33. **Types of control flow:** an `if` without `else` has type `()`. `return`, `break`, `continue` and a `for:` loop with no `break` have type `!`, which fits any expected type. If and match branches must have the same type when the value is used; when it is thrown away, they need not agree.
+    Reason: standard rules; `!` lets `for:` loops and early returns end a function.
+
+34. **Must-use** applies wherever a value is thrown away: a statement that is not the block's last, the last statement of a loop body, of an `if` without `else`, and of a block whose value is discarded.
+    Reason: the spec's rule, applied to every place a value can be dropped.
+
+35. **Recursive types** are allowed only through an array (`children: [Tree]`).
+    Reason: anything else has infinite size without a `Box` type, which comes with ownership.
+
+36. **`main`** is optional for `veri check` and required for `run` and `build`; it takes no parameters and returns `()`.
+    Reason: lets library-like files be checked; a program needs an entry point.
+
+37. **`old(e)`** may use only the function's parameters; it is evaluated once on entry, after `requires`. `result` and `old` are only available in `ensures`.
+    Reason: those are the values that exist when the function is called.
+
+38. **`veri check`, `veri run` and `veri build` all reject unformatted files** (V0200), reporting it together with any type errors.
+    Reason: the spec makes formatting part of the grammar; one rule for all commands.

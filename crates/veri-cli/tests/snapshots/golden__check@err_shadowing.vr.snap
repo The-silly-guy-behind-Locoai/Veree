@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_shadowing.vr
+---
+--- stderr ---
+[V0113] Error: `x` is already defined in this function
+   ╭─[ err_shadowing.vr:4:13 ]
+   │
+ 4 │         let x = 2
+   │             ┬  
+   │             ╰── shadowed_name
+   │ 
+   │ Help: Veri does not allow a name to be declared again; choose a different name
+───╯
+--- exit code 1 ---

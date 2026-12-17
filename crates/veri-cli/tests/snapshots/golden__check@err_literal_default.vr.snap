@@ -1,0 +1,25 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_literal_default.vr
+---
+--- stderr ---
+[V0103] Error: the assigned value: expected i64, found i32
+   ╭─[ err_literal_default.vr:3:29 ]
+   │
+ 3 │     for i in 0..n: total += i
+   │                             ┬  
+   │                             ╰── type_mismatch
+   │ 
+   │ Help: `total` is i64 because integer literals default to i64; give it a type, like `var total: i32 = 0`
+───╯
+[V0103] Error: the function's result: expected i32, found i64
+   ╭─[ err_literal_default.vr:4:5 ]
+   │
+ 4 │     total
+   │     ──┬──  
+   │       ╰──── type_mismatch
+   │ 
+   │ Help: `total` is i64 because integer literals default to i64; give it a type, like `var total: i32 = 0`
+───╯
+--- exit code 1 ---

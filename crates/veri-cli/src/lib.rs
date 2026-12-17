@@ -1,7 +1,8 @@
 //! The `veri` driver. Each command is a function from a source file to an
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
-use veri_diagnostics::{Diagnostic, SourceFile, render_json, render_text};
+use veri_ast::tast::TProgram;
+use veri_diagnostics::{Diagnostic, SourceFile, Span, codes, render_json, render_text};
 
 /// What a command prints and its exit code.
 #[derive(Debug, Default, PartialEq)]
@@ -71,9 +72,59 @@ fn not_yet(what: &str) -> Outcome {
     }
 }
 
+/// The front end shared by `check`, `run` and `build`: parse, check names
+/// and types, and require canonical formatting. Returns the typed program
+/// or every error found.
+pub fn frontend(file: &SourceFile) -> Result<TProgram, Vec<Diagnostic>> {
+    let ast = veri_parser::parse(&file.text)?;
+    let checked = veri_check::check(&ast, &file.text);
+    let formatted = veri_fmt::format_ast(&ast);
+    let mut diags = match &checked {
+        Ok(_) => Vec::new(),
+        Err(d) => d.clone(),
+    };
+    if formatted != file.text {
+        diags.push(not_formatted(file, &formatted));
+    }
+    match checked {
+        Ok(prog) if diags.is_empty() => Ok(prog),
+        _ => Err(diags),
+    }
+}
+
+/// The "not formatted" error, pointing at the first line that differs.
+fn not_formatted(file: &SourceFile, formatted: &str) -> Diagnostic {
+    let mut offset = 0;
+    let mut line_no = 1;
+    let mut span = Span::new(file.text.len(), file.text.len());
+    let mut fmt_lines = formatted.split_inclusive('\n');
+    for line in file.text.split_inclusive('\n') {
+        if fmt_lines.next() != Some(line) {
+            let len = line.trim_end_matches('\n').len();
+            span = Span::new(offset, offset + len);
+            break;
+        }
+        offset += line.len();
+        line_no += 1;
+    }
+    Diagnostic::new(
+        codes::NOT_FORMATTED,
+        span,
+        format!(
+            "{} is not in canonical format (first difference on line {line_no})",
+            file.name
+        ),
+    )
+    .with_hint(format!("run `veri fmt {}`", file.name))
+}
+
 /// `veri check`
-pub fn check(_file: &SourceFile, _json: bool) -> Outcome {
-    not_yet("check")
+pub fn check(file: &SourceFile, json: bool) -> Outcome {
+    match frontend(file) {
+        Ok(_) if json => Outcome::ok("[]\n".into()),
+        Ok(_) => Outcome::ok(String::new()),
+        Err(diags) => Outcome::errors(&diags, file, json),
+    }
 }
 
 /// `veri run`

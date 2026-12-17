@@ -1,11 +1,12 @@
 //! Syntax trees for Veri.
 //!
 //! - [`ast`]: the parsed AST, exactly as written.
-//! - `tast`: the typed AST produced by the checker, with names resolved and a
-//!   type on every node. The backends read only the typed AST.
+//! - [`tast`]: the typed AST produced by the checker, with names resolved and
+//!   a type on every node. The backends read only the typed AST.
 
 pub mod ast;
 mod dump;
+pub mod tast;
 
 pub use ast::*;
 pub use dump::{dump_ast, pattern_text};

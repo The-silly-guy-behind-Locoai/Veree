@@ -1,0 +1,25 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_final_return.vr
+---
+--- stderr ---
+[V0108] Error: `return` on the last line is not needed
+   ╭─[ err_final_return.vr:3:5 ]
+   │
+ 3 │     return y
+   │     ────┬───  
+   │         ╰───── final_return
+   │ 
+   │ Help: remove `return`: the last expression of a block is its value
+───╯
+[V0200] Error: err_final_return.vr is not in canonical format (first difference on line 3)
+   ╭─[ err_final_return.vr:3:1 ]
+   │
+ 3 │     return y
+   │ ──────┬─────  
+   │       ╰─────── not_formatted
+   │ 
+   │ Help: run `veri fmt err_final_return.vr`
+───╯
+--- exit code 1 ---

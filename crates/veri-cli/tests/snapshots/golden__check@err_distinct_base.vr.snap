@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_distinct_base.vr
+---
+--- stderr ---
+[V0103] Error: the function's result: expected UserId, found i64
+   ╭─[ err_distinct_base.vr:3:26 ]
+   │
+ 3 │ fn id(n: i64) -> UserId: n
+   │                          ┬  
+   │                          ╰── type_mismatch
+   │ 
+   │ Help: wrap the value with the distinct type's name, like `UserId(n)`
+───╯
+--- exit code 1 ---

@@ -5,7 +5,7 @@ input_file: tests/golden/syntax/fmt_rewrites.vr
 ---
 Fn count(n: i32) -> i32
   Block
-    Var total
+    Var total: i32
       Int 0
     For range i
       Int 0
@@ -63,7 +63,7 @@ Fn main() -> ()
     Return
 --- fmt ---
 fn count(n: i32) -> i32:
-    var total = 0
+    var total: i32 = 0
     for i in 0..n:
         total += i
         total *= 2

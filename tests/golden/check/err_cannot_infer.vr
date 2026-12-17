@@ -1,0 +1,5 @@
+fn main():
+    let a = None
+    let b = []
+    let c = Ok(1)
+    print(0)

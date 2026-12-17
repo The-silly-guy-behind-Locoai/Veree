@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_distinct_mix.vr
+---
+--- stderr ---
+[V0103] Error: an argument of `cancel`: expected OrderId, found UserId
+   ╭─[ err_distinct_mix.vr:9:18 ]
+   │
+ 9 │     print(cancel(user))
+   │                  ──┬─  
+   │                    ╰─── type_mismatch
+   │ 
+   │ Help: unwrap a distinct value with `.raw`
+───╯
+--- exit code 1 ---

@@ -1,0 +1,5 @@
+fn bump(n: i64) -> i64:
+    let x = n
+    x += 1
+    n = 0
+    x

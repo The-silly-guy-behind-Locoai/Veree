@@ -1,0 +1,303 @@
+//! The typed AST, produced by the checker and read by the backends.
+//!
+//! Names are resolved: locals are slots ([`LocalId`]) in their function,
+//! calls point at a [`FnId`], fields and variants are indices. Every
+//! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
+
+use veri_diagnostics::Span;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TExprId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct FnId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct LocalId(pub u32);
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct TypeId(pub u32);
+
+/// A type. Option and Result are built in: `None`/`Ok` are tag 0 and
+/// `Some`/`Err` are tag 1, each with one field.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Ty {
+    I32,
+    I64,
+    F64,
+    Bool,
+    Str,
+    Unit,
+    /// The type of `return`, `break`, `continue` and a `for:` loop without
+    /// `break`. It fits wherever any type is expected.
+    Never,
+    Array(Box<Ty>),
+    Option(Box<Ty>),
+    Result(Box<Ty>, Box<Ty>),
+    Struct(TypeId),
+    Sum(TypeId),
+    Distinct(TypeId),
+    /// Stands in after an error, to avoid follow-on errors. Never reaches
+    /// a backend.
+    Error,
+}
+
+impl Ty {
+    pub fn is_int(&self) -> bool {
+        matches!(self, Ty::I32 | Ty::I64)
+    }
+    pub fn is_numeric(&self) -> bool {
+        matches!(self, Ty::I32 | Ty::I64 | Ty::F64)
+    }
+    /// Never or Error: types that fit anywhere.
+    pub fn is_bottom(&self) -> bool {
+        matches!(self, Ty::Never | Ty::Error)
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldDef {
+    pub name: String,
+    pub ty: Ty,
+}
+
+#[derive(Clone, Debug)]
+pub struct VariantDef {
+    pub name: String,
+    pub fields: Vec<FieldDef>,
+}
+
+#[derive(Clone, Debug)]
+pub enum TypeDef {
+    Struct {
+        name: String,
+        fields: Vec<FieldDef>,
+    },
+    Sum {
+        name: String,
+        variants: Vec<VariantDef>,
+    },
+    Distinct {
+        name: String,
+        base: Ty,
+    },
+}
+
+impl TypeDef {
+    pub fn name(&self) -> &str {
+        match self {
+            TypeDef::Struct { name, .. }
+            | TypeDef::Sum { name, .. }
+            | TypeDef::Distinct { name, .. } => name,
+        }
+    }
+}
+
+/// A whole checked program.
+#[derive(Clone, Debug, Default)]
+pub struct TProgram {
+    pub types: Vec<TypeDef>,
+    pub fns: Vec<TFn>,
+    pub exprs: Vec<TExpr>,
+    pub main: Option<FnId>,
+}
+
+impl TProgram {
+    pub fn expr(&self, id: TExprId) -> &TExpr {
+        &self.exprs[id.0 as usize]
+    }
+    pub fn func(&self, id: FnId) -> &TFn {
+        &self.fns[id.0 as usize]
+    }
+    pub fn type_def(&self, id: TypeId) -> &TypeDef {
+        &self.types[id.0 as usize]
+    }
+    pub fn add_expr(&mut self, kind: TExprKind, ty: Ty, span: Span) -> TExprId {
+        self.exprs.push(TExpr { kind, ty, span });
+        TExprId(self.exprs.len() as u32 - 1)
+    }
+
+    /// Readable name of a type, as written in source.
+    pub fn ty_name(&self, ty: &Ty) -> String {
+        match ty {
+            Ty::I32 => "i32".into(),
+            Ty::I64 => "i64".into(),
+            Ty::F64 => "f64".into(),
+            Ty::Bool => "bool".into(),
+            Ty::Str => "Str".into(),
+            Ty::Unit => "()".into(),
+            Ty::Never => "!".into(),
+            Ty::Error => "{error}".into(),
+            Ty::Array(t) => format!("[{}]", self.ty_name(t)),
+            Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
+            Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),
+            Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {
+                self.type_def(*id).name().to_string()
+            }
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Local {
+    pub name: String,
+    pub ty: Ty,
+    pub mutable: bool,
+}
+
+/// A contract clause or assertion: its condition, its source text for
+/// error messages, and where it is.
+#[derive(Clone, Debug)]
+pub struct TContract {
+    pub cond: TExprId,
+    pub text: String,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub struct TFn {
+    pub name: String,
+    pub params: Vec<LocalId>,
+    pub ret: Ty,
+    /// Every local of the function, including parameters, loop variables,
+    /// pattern bindings, the `result` slot and `old(...)` slots.
+    pub locals: Vec<Local>,
+    pub requires: Vec<TContract>,
+    pub ensures: Vec<TContract>,
+    /// `old(e)` values: each local is set to its expression on entry,
+    /// after `requires` is checked.
+    pub olds: Vec<(LocalId, TExprId)>,
+    /// The slot that `result` reads in `ensures`.
+    pub result: LocalId,
+    pub body: TExprId,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ArithOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CmpOp {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+#[derive(Clone, Debug)]
+pub enum TInterp {
+    Text(String),
+    Value(TExprId),
+}
+
+#[derive(Clone, Debug)]
+pub enum TLoop {
+    Forever,
+    While(TExprId),
+    Each {
+        var: LocalId,
+        array: TExprId,
+    },
+    Range {
+        var: LocalId,
+        lo: TExprId,
+        hi: TExprId,
+    },
+}
+
+/// A match pattern: a tag (variant index; for Option and Result see [`Ty`])
+/// with field bindings, or `_`.
+#[derive(Clone, Debug)]
+pub enum TPattern {
+    Tag {
+        tag: u32,
+        bindings: Vec<(u32, LocalId)>,
+    },
+    Wildcard,
+}
+
+#[derive(Clone, Debug)]
+pub struct TArm {
+    pub pattern: TPattern,
+    pub body: TExprId,
+}
+
+#[derive(Clone, Debug)]
+pub struct TExpr {
+    pub kind: TExprKind,
+    pub ty: Ty,
+    pub span: Span,
+}
+
+#[derive(Clone, Debug)]
+pub enum TExprKind {
+    Int(i64),
+    Float(f64),
+    Bool(bool),
+    Str(String),
+    Unit,
+    Interp(Vec<TInterp>),
+    Local(LocalId),
+    Call(FnId, Vec<TExprId>),
+    Print(TExprId),
+    Neg(TExprId),
+    Not(TExprId),
+    /// Arithmetic on two operands of the expression's own type.
+    Arith(ArithOp, TExprId, TExprId),
+    Compare(CmpOp, TExprId, TExprId),
+    /// `a < b <= c`: operands and the operators between them.
+    Chain(Vec<TExprId>, Vec<CmpOp>),
+    And(TExprId, TExprId),
+    Or(TExprId, TExprId),
+    Array(Vec<TExprId>),
+    Index(TExprId, TExprId),
+    Len(TExprId),
+    Field(TExprId, u32),
+    /// A struct value; fields in declaration order.
+    Struct(Vec<TExprId>),
+    /// A variant of a sum type, Option or Result: tag and fields.
+    Variant(u32, Vec<TExprId>),
+    /// Wrap a value in a distinct type. No runtime effect.
+    Wrap(TExprId),
+    /// `.raw` of a distinct value. No runtime effect.
+    Unwrap(TExprId),
+    /// Lossless numeric conversion to the expression's type.
+    Convert(TExprId),
+    /// `x.try_into[T]()`: `Some` if the value fits in T.
+    TryInto(TExprId),
+    /// Statements in order. The value is the last one's, unless the block's
+    /// type is `()`.
+    Block(Vec<TExprId>),
+    /// `if`/`elif` branches (condition, block) and an optional `else`.
+    /// When the `if` has type `()`, branch values are discarded.
+    If(Vec<(TExprId, TExprId)>, Option<TExprId>),
+    Match(TExprId, Vec<TArm>),
+    Loop {
+        kind: TLoop,
+        invariants: Vec<TContract>,
+        decreases: Option<TContract>,
+        body: TExprId,
+    },
+    Let(LocalId, TExprId),
+    /// Assignment to a place (a local, field or index expression). `op` is
+    /// `None` for plain `=`.
+    Assign(TExprId, Option<ArithOp>, TExprId),
+    Return(Option<TExprId>),
+    Break,
+    Continue,
+    Assert(TContract),
+    Quantified {
+        forall: bool,
+        var: LocalId,
+        lo: TExprId,
+        hi: TExprId,
+        body: TExprId,
+    },
+    /// Placeholder after an error. Never reaches a backend.
+    Error,
+}

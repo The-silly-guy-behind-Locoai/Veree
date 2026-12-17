@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unknown_method.vr
+---
+--- stderr ---
+[V0121] Error: unknown method `abs`
+   ╭─[ err_unknown_method.vr:1:24 ]
+   │
+ 1 │ fn f(x: i64) -> i64: x.abs()
+   │                        ─┬─  
+   │                         ╰─── invalid_call
+   │ 
+   │ Help: phase 1 has one method, `x.try_into[T]()`; arrays have the field `.len`
+───╯
+--- exit code 1 ---

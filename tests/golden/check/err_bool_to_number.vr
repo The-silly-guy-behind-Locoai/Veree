@@ -1,0 +1,1 @@
+fn to_int(b: bool) -> i64: i64(b)

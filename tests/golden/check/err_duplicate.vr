@@ -1,0 +1,10 @@
+type Point:
+    x: i32
+
+type Point = A or B
+
+fn f(): ()
+
+fn f(): ()
+
+fn print(x: i32): ()

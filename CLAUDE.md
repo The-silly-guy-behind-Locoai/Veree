@@ -84,4 +84,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 
 - M0 done: workspace, nine crates, diagnostics (Span, Diagnostic, stable codes in `veri-diagnostics/src/codes.rs`, text and JSON rendering).
 - M1 done: lexer (INDENT/DEDENT, comments kept, string interpolation), parser (stops at first error), formatter (canonical layout plus rewrites), `veri tokens`, `veri ast`, `veri fmt [--check]`. Golden tests in tests/golden/{tokens,syntax}; snapshots in crates/veri-cli/tests/snapshots.
-- Next: M2, the checker and the typed AST.
+- M2 done: checker (crates/veri-check) builds the typed AST (veri-ast/src/tast.rs): names, types, mutability, exhaustive match, distinct types, no implicit conversions (literals default to i64), must-use, one-way rules. `veri check [--json]` also rejects unformatted files. Golden tests in tests/golden/check.
+- Next: M3, the interpreter.

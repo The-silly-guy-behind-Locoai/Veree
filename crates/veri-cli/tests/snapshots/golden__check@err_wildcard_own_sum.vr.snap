@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_wildcard_own_sum.vr
+---
+--- stderr ---
+[V0107] Error: `_` is not allowed when matching on your own type Color
+   ╭─[ err_wildcard_own_sum.vr:6:9 ]
+   │
+ 6 │         _: "other"
+   │         ┬  
+   │         ╰── wildcard_on_own_sum_type
+   │ 
+   │ Help: list every variant (Red, Green, Blue) so that adding a variant later points you at this match
+───╯
+--- exit code 1 ---

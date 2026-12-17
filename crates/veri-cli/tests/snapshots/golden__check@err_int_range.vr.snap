@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_int_range.vr
+---
+--- stderr ---
+[V0124] Error: integer literal 3000000000 does not fit in i32
+   ╭─[ err_int_range.vr:2:18 ]
+   │
+ 2 │     let x: i32 = 3000000000
+   │                  ─────┬────  
+   │                       ╰────── integer_literal_out_of_range
+───╯
+--- exit code 1 ---

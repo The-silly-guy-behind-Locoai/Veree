@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unreachable_arm.vr
+---
+--- stderr ---
+[V0123] Error: `Some` is already matched by an earlier arm
+   ╭─[ err_unreachable_arm.vr:5:9 ]
+   │
+ 5 │         Some(w): w
+   │         ──┬─  
+   │           ╰─── unreachable_match_arm
+───╯
+--- exit code 1 ---

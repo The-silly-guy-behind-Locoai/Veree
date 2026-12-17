@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_compare_structs.vr
+---
+--- stderr ---
+[V0122] Error: `==` is not available for Point
+   ╭─[ err_compare_structs.vr:4:38 ]
+   │
+ 4 │ fn same(a: Point, b: Point) -> bool: a == b
+   │                                      ───┬──  
+   │                                         ╰──── invalid_operand
+   │ 
+   │ Help: `==` compares numbers, bool, Str and distinct types; use `match` for sum types, Option and Result
+───╯
+--- exit code 1 ---

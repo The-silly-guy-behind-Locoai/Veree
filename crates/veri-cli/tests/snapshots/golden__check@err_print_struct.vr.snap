@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_print_struct.vr
+---
+--- stderr ---
+[V0103] Error: print works on i32, i64, f64, bool and Str, not Point
+   ╭─[ err_print_struct.vr:4:18 ]
+   │
+ 4 │ fn main(): print(Point(x: 1))
+   │                  ─────┬─────  
+   │                       ╰─────── type_mismatch
+   │ 
+   │ Help: print the fields you need, like `"{p.x}"`
+───╯
+--- exit code 1 ---

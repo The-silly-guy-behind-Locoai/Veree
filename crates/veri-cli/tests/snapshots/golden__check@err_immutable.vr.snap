@@ -1,0 +1,25 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_immutable.vr
+---
+--- stderr ---
+[V0105] Error: cannot assign to `x`, which is not `var`
+   ╭─[ err_immutable.vr:3:5 ]
+   │
+ 3 │     x += 1
+   │     ┬  
+   │     ╰── assign_to_immutable
+   │ 
+   │ Help: only variables declared with `var` can be changed
+───╯
+[V0105] Error: cannot assign to `n`, which is not `var`
+   ╭─[ err_immutable.vr:4:5 ]
+   │
+ 4 │     n = 0
+   │     ┬  
+   │     ╰── assign_to_immutable
+   │ 
+   │ Help: parameters cannot be changed; copy it first: `var n_copy = n`
+───╯
+--- exit code 1 ---

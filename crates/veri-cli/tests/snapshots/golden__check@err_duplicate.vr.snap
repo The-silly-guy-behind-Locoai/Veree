@@ -1,0 +1,28 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_duplicate.vr
+---
+--- stderr ---
+[V0102] Error: `Point` is defined more than once
+   ╭─[ err_duplicate.vr:4:6 ]
+   │
+ 4 │ type Point = A or B
+   │      ──┬──  
+   │        ╰──── duplicate_definition
+───╯
+[V0102] Error: `f` is defined more than once
+   ╭─[ err_duplicate.vr:8:4 ]
+   │
+ 8 │ fn f(): ()
+   │    ┬  
+   │    ╰── duplicate_definition
+───╯
+[V0102] Error: `print` is a built-in function
+    ╭─[ err_duplicate.vr:10:4 ]
+    │
+ 10 │ fn print(x: i32): ()
+    │    ──┬──  
+    │      ╰──── duplicate_definition
+────╯
+--- exit code 1 ---

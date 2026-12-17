@@ -1,5 +1,5 @@
 fn count(n: i32) -> i32:
-    var total = 0
+    var total: i32 = 0
     for i in 0..n:
         total = total + i
         total = total * (2)

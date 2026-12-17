@@ -1,0 +1,5 @@
+fn parse(s: Str) -> Result[i32, Str]: Err("not a number: {s}")
+
+fn main():
+    parse("12")
+    print("done")

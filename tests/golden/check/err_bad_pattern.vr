@@ -1,0 +1,7 @@
+type Shape = Circle(r: f64) or Square(side: f64)
+
+fn f(s: Shape) -> f64:
+    match s:
+        Circle(radius): radius
+        Triangle: 0.0
+        Square(side): side

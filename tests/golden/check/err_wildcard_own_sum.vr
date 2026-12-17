@@ -1,0 +1,6 @@
+type Color = Red or Green or Blue
+
+fn name(c: Color) -> Str:
+    match c:
+        Red: "red"
+        _: "other"
