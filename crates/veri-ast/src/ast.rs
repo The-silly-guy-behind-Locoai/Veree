@@ -76,12 +76,15 @@ pub enum ItemKind {
     /// `type Name:` with indented fields.
     Struct {
         name: Name,
+        /// Type parameters: `type Pair[A, B]:`.
+        params: Vec<Name>,
         comment: Option<Comment>,
         fields: Vec<Member<Field>>,
     },
     /// `type Name = A(x: i32) or B`.
     Sum {
         name: Name,
+        params: Vec<Name>,
         variants: Vec<Variant>,
     },
     /// `type Name = distinct base`.
@@ -89,12 +92,21 @@ pub enum ItemKind {
         name: Name,
         base: TypeExprId,
     },
+    /// `impl Type:` (or `impl Type[A, B]:`) with indented methods.
+    Impl {
+        target: Name,
+        params: Vec<Name>,
+        comment: Option<Comment>,
+        fns: Vec<Member<FnDecl>>,
+    },
     Comment(Comment),
 }
 
 #[derive(Clone, Debug)]
 pub struct FnDecl {
     pub name: Name,
+    /// Type parameters: `fn first[T](xs: [T]) -> Option[T]:`.
+    pub type_params: Vec<Name>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExprId>,
     pub body: BlockId,
@@ -103,7 +115,8 @@ pub struct FnDecl {
 #[derive(Clone, Debug)]
 pub struct Param {
     pub name: Name,
-    pub ty: TypeExprId,
+    /// `None` for `self`, whose type is the `impl` block's type.
+    pub ty: Option<TypeExprId>,
 }
 
 /// `name: Type`, used for struct fields and variant fields.

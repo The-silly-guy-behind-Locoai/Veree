@@ -1,0 +1,14 @@
+type Pair[A,B]:
+    first: A
+    second: B
+type Tree[T] = Leaf or Node(value: T, children: [Tree[T]])
+impl Pair[A,B]:
+    # Swap the two halves.
+    fn swap(self) -> Pair[B,A]:
+        Pair(first: self.second, second: self.first)
+    fn make_a_pair_with_a_very_long_name[X, Y](first_value: X, second_value: Y) -> Pair[X, Y]:
+        Pair(first: first_value, second: second_value)
+fn first[T](xs: [T]) -> Option[T]:
+    if xs.len == 0:
+        return None
+    Some(xs[0])

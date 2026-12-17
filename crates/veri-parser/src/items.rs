@@ -1,4 +1,4 @@
-//! Top-level items and type expressions.
+//! Top-level items: functions, `impl` blocks and the file itself.
 
 use crate::{BlockCtx, MAX_ERRORS, PResult, Parser};
 use veri_ast::*;
@@ -77,7 +77,8 @@ impl Parser {
                     self.end_line()?;
                     ItemKind::Comment(c)
                 }
-                TokenKind::Keyword(Keyword::Fn) => self.fn_decl()?,
+                TokenKind::Keyword(Keyword::Fn) => ItemKind::Fn(self.fn_decl(false)?),
+                TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
                 TokenKind::Keyword(Keyword::Type) => self.type_decl()?,
                 TokenKind::Keyword(k) if k.is_reserved_only() => {
                     return Err(self
@@ -116,15 +117,54 @@ impl Parser {
         Ok(true)
     }
 
-    fn fn_decl(&mut self) -> PResult<ItemKind> {
+    /// `[A, B]` after a type or function name, or nothing.
+    pub(crate) fn type_param_list(&mut self) -> PResult<Vec<Name>> {
+        let mut params = Vec::new();
+        if self.eat(&TokenKind::LBracket) {
+            loop {
+                params.push(self.type_name("a type parameter")?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket)?;
+        }
+        Ok(params)
+    }
+
+    /// A function. Inside an `impl` block its first parameter may be
+    /// `self`, written without a type.
+    fn fn_decl(&mut self, in_impl: bool) -> PResult<FnDecl> {
         self.bump();
         let name = self.value_name("a function name")?;
+        let type_params = self.type_param_list()?;
         self.expect(&TokenKind::LParen)?;
         let mut params = Vec::new();
         while !self.at(&TokenKind::RParen) {
+            if matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
+                let span = self.bump().span;
+                if !in_impl || !params.is_empty() {
+                    return Err(self
+                        .error(
+                            codes::EXPECTED,
+                            span,
+                            "`self` can only be the first parameter of a method",
+                        )
+                        .with_hint("methods are declared inside an `impl` block"));
+                }
+                let name = Name {
+                    text: "self".into(),
+                    span,
+                };
+                params.push(Param { name, ty: None });
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+                continue;
+            }
             let pname = self.value_name("a parameter name")?;
             self.expect(&TokenKind::Colon)?;
-            let ty = self.type_expr()?;
+            let ty = Some(self.type_expr()?);
             params.push(Param { name: pname, ty });
             if !self.eat(&TokenKind::Comma) {
                 break;
@@ -147,81 +187,23 @@ impl Parser {
         }
         self.expect(&TokenKind::Colon)?;
         let body = self.block(BlockCtx::Fn)?;
-        Ok(ItemKind::Fn(FnDecl {
+        Ok(FnDecl {
             name,
+            type_params,
             params,
             ret,
             body,
-        }))
+        })
     }
 
-    fn type_decl(&mut self) -> PResult<ItemKind> {
+    /// `impl Type:` followed by indented methods and comments.
+    fn impl_decl(&mut self) -> PResult<ItemKind> {
         self.bump();
-        let name = self.type_name("a type name")?;
-        if self.eat(&TokenKind::Colon) {
-            return self.struct_body(name);
-        }
-        if self.at(&TokenKind::LBracket) {
-            return Err(self
-                .error(
-                    codes::RESERVED,
-                    self.span(),
-                    "user-defined generic types are not supported in phase 1",
-                )
-                .with_hint("use concrete types"));
-        }
-        self.expect(&TokenKind::Eq)?;
-        if matches!(self.peek(), TokenKind::Ident(s) if s == "distinct") {
-            self.bump();
-            let base = self.type_expr()?;
-            self.end_line()?;
-            return Ok(ItemKind::Distinct { name, base });
-        }
-        let mut variants = vec![self.variant()?];
-        while self.eat_kw(Keyword::Or) {
-            variants.push(self.variant()?);
-        }
-        self.end_line()?;
-        Ok(ItemKind::Sum { name, variants })
-    }
-
-    fn variant(&mut self) -> PResult<Variant> {
-        let name = self.type_name("a variant name")?;
-        let fields = if self.eat(&TokenKind::LParen) {
-            let mut fields = Vec::new();
-            while !self.at(&TokenKind::RParen) {
-                fields.push(self.field()?);
-                if !self.eat(&TokenKind::Comma) {
-                    break;
-                }
-            }
-            self.expect(&TokenKind::RParen)?;
-            if fields.is_empty() {
-                return Err(self
-                    .error(
-                        codes::EXPECTED,
-                        name.span,
-                        "a variant with `()` needs at least one field",
-                    )
-                    .with_hint(format!("write `{}` without parentheses", name.text)));
-            }
-            Some(fields)
-        } else {
-            None
-        };
-        Ok(Variant { name, fields })
-    }
-
-    fn field(&mut self) -> PResult<Field> {
-        let name = self.value_name("a field name")?;
+        let target = self.type_name("a type name")?;
+        let params = self.type_param_list()?;
         self.expect(&TokenKind::Colon)?;
-        let ty = self.type_expr()?;
-        Ok(Field { name, ty })
-    }
-
-    fn struct_body(&mut self, name: Name) -> PResult<ItemKind> {
         let comment = self.end_line()?;
-        let mut fields: Vec<Member<Field>> = self
+        let mut fns: Vec<Member<FnDecl>> = self
             .leading_comments()?
             .into_iter()
             .map(|(comment, blank_before)| Member::Comment {
@@ -231,73 +213,49 @@ impl Parser {
             .collect();
         if !self.eat(&TokenKind::Indent) {
             return Err(self
-                .unexpected("indented fields")
-                .with_hint("list each field on its own line, like `x: i32`"));
+                .unexpected("indented methods")
+                .with_hint("put each `fn` of the `impl` block on its own indented lines"));
         }
         while !self.at(&TokenKind::Dedent) && !self.at(&TokenKind::Eof) {
+            while self.eat(&TokenKind::Newline) {}
+            if self.at(&TokenKind::Dedent) {
+                break;
+            }
             let blank_before = self.blank_before();
             if let Some(c) = self.comment_token() {
                 self.end_line()?;
-                fields.push(Member::Comment {
+                fns.push(Member::Comment {
                     comment: c,
                     blank_before,
                 });
                 continue;
             }
-            let item = self.field()?;
-            let comment = self.end_line()?;
-            fields.push(Member::Item {
+            if !self.at(&TokenKind::Keyword(Keyword::Fn)) {
+                return Err(self
+                    .unexpected("`fn`")
+                    .with_hint("an `impl` block holds only functions"));
+            }
+            let item = self.fn_decl(true)?;
+            fns.push(Member::Item {
                 item,
                 blank_before,
-                comment,
+                comment: None,
             });
         }
         self.eat(&TokenKind::Dedent);
-        if !fields.iter().any(|m| matches!(m, Member::Item { .. })) {
+        if !fns.iter().any(|m| matches!(m, Member::Item { .. })) {
             return Err(self.error(
                 codes::EXPECTED,
-                name.span,
-                "a struct needs at least one field",
+                target.span,
+                "an `impl` block needs at least one function",
             ));
         }
-        Ok(ItemKind::Struct {
-            name,
+        Ok(ItemKind::Impl {
+            target,
+            params,
             comment,
-            fields,
+            fns,
         })
-    }
-
-    pub(crate) fn type_expr(&mut self) -> PResult<TypeExprId> {
-        let start = self.span();
-        if self.eat(&TokenKind::LParen) {
-            self.expect(&TokenKind::RParen)?;
-            return Ok(self
-                .ast
-                .add_type(TypeExprKind::Unit, start.to(self.prev_span())));
-        }
-        if self.eat(&TokenKind::LBracket) {
-            let inner = self.type_expr()?;
-            self.expect(&TokenKind::RBracket)?;
-            return Ok(self
-                .ast
-                .add_type(TypeExprKind::Array(inner), start.to(self.prev_span())));
-        }
-        let name = match self.peek() {
-            TokenKind::Ident(_) => self.ident("a type")?,
-            _ => return Err(self.unexpected("a type")),
-        };
-        let mut args = Vec::new();
-        if self.eat(&TokenKind::LBracket) {
-            loop {
-                args.push(self.type_expr()?);
-                if !self.eat(&TokenKind::Comma) {
-                    break;
-                }
-            }
-            self.expect(&TokenKind::RBracket)?;
-        }
-        let span = start.to(self.prev_span());
-        Ok(self.ast.add_type(TypeExprKind::Named { name, args }, span))
     }
 
     pub(crate) fn prev_span(&self) -> veri_diagnostics::Span {

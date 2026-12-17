@@ -1,5 +1,7 @@
 //! Items, blocks and statements.
 
+mod items;
+
 use crate::MAX_WIDTH;
 use veri_ast::*;
 
@@ -55,124 +57,6 @@ impl<'a> Printer<'a> {
         if let Some(c) = c {
             self.out.push_str("  ");
             self.comment(c);
-        }
-    }
-
-    fn item(&mut self, item: &Item) {
-        match &item.kind {
-            ItemKind::Comment(c) => {
-                self.comment(c);
-                self.out.push('\n');
-            }
-            ItemKind::Fn(f) => {
-                let params: Vec<String> = f
-                    .params
-                    .iter()
-                    .map(|p| format!("{}: {}", p.name.text, self.ty(p.ty)))
-                    .collect();
-                let ret = match f.ret {
-                    Some(ret) if !matches!(self.ast.ty(ret).kind, TypeExprKind::Unit) => {
-                        format!(" -> {}", self.ty(ret))
-                    }
-                    _ => String::new(),
-                };
-                let flat = format!("fn {}({}){ret}:", f.name.text, params.join(", "));
-                if flat.chars().count() <= MAX_WIDTH || params.is_empty() {
-                    self.out
-                        .push_str(&format!("fn {}({}){ret}", f.name.text, params.join(", ")));
-                } else {
-                    // One parameter per line, like a long argument list.
-                    self.out.push_str(&format!("fn {}(\n", f.name.text));
-                    for p in &params {
-                        self.out.push_str(&format!("    {p},\n"));
-                    }
-                    self.out.push_str(&format!("){ret}"));
-                }
-                self.block(f.body, true);
-            }
-            ItemKind::Struct {
-                name,
-                comment,
-                fields,
-            } => {
-                self.out.push_str(&format!("type {}:", name.text));
-                self.trailing(comment);
-                self.out.push('\n');
-                self.indent += 1;
-                self.members(fields, |p, f| {
-                    let text = format!("{}: {}", f.name.text, p.ty(f.ty));
-                    p.out.push_str(&text);
-                });
-                self.indent -= 1;
-            }
-            ItemKind::Sum { name, variants } => {
-                let vs: Vec<String> = variants.iter().map(|v| self.variant(v)).collect();
-                self.out
-                    .push_str(&format!("type {} = {}\n", name.text, vs.join(" or ")));
-            }
-            ItemKind::Distinct { name, base } => {
-                let base = self.ty(*base);
-                self.out
-                    .push_str(&format!("type {} = distinct {base}\n", name.text));
-            }
-        }
-    }
-
-    /// Print an indented list of members (fields or match arms) with their
-    /// comments. `print_item` writes the item without the line end, unless
-    /// it ends with a block (which writes its own).
-    fn members<T>(&mut self, members: &[Member<T>], mut print_item: impl FnMut(&mut Self, &T)) {
-        for (i, m) in members.iter().enumerate() {
-            let (blank, comment_line) = match m {
-                Member::Item { blank_before, .. } => (*blank_before, None),
-                Member::Comment {
-                    comment,
-                    blank_before,
-                } => (*blank_before, Some(comment)),
-            };
-            if blank && i > 0 {
-                self.out.push('\n');
-            }
-            self.pad();
-            match (m, comment_line) {
-                (_, Some(c)) => {
-                    self.comment(c);
-                    self.out.push('\n');
-                }
-                (Member::Item { item, comment, .. }, None) => {
-                    print_item(self, item);
-                    if !self.out.ends_with('\n') {
-                        self.trailing(comment);
-                        self.out.push('\n');
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
-    fn variant(&self, v: &Variant) -> String {
-        match &v.fields {
-            None => v.name.text.clone(),
-            Some(fs) => {
-                let fs: Vec<String> = fs
-                    .iter()
-                    .map(|f| format!("{}: {}", f.name.text, self.ty(f.ty)))
-                    .collect();
-                format!("{}({})", v.name.text, fs.join(", "))
-            }
-        }
-    }
-
-    pub(crate) fn ty(&self, id: TypeExprId) -> String {
-        match &self.ast.ty(id).kind {
-            TypeExprKind::Unit => "()".into(),
-            TypeExprKind::Array(inner) => format!("[{}]", self.ty(*inner)),
-            TypeExprKind::Named { name, args } if args.is_empty() => name.text.clone(),
-            TypeExprKind::Named { name, args } => {
-                let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();
-                format!("{}[{}]", name.text, args.join(", "))
-            }
         }
     }
 

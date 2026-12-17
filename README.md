@@ -80,13 +80,15 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Structs | `type Point:` with indented fields; `Point(x: 1, y: 2)`; `p.x` |
 | Sum types | `type Shape = Circle(r: f64) or Empty`, used with an exhaustive `match` |
 | Distinct types | `type UserId = distinct i64`; `UserId(5)`, `id.raw` |
+| Methods | `impl Point:` with `fn moved(self, dx: i64) -> Point`; `p.moved(1)`, `Point.origin()` |
+| Generics | `fn first[T](xs: [T]) -> Option[T]`, `type Pair[A, B]:`; type arguments are inferred |
 | Conditionals | `if` / `elif` / `else`, an expression |
 | Loops | `for:`, `for cond:`, `for x in xs:`, `for i in 0..n:` with `break`, `continue` |
 | Strings | `"Hello, {name}!"`; interpolation is the only way to build strings |
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
 
-Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`) and `user_id` (distinct types).
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays) and `queue` (a generic type with methods).
 
 ### One way to write it
 

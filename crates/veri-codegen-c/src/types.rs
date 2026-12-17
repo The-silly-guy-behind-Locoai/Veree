@@ -21,10 +21,8 @@ pub fn c_type(prog: &TProgram, ty: &Ty) -> String {
         Ty::F64 => "double".into(),
         Ty::Bool => "bool".into(),
         Ty::Str => "veri_str".into(),
-        Ty::Unit | Ty::Never | Ty::Error => "veri_unit".into(),
-        Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {
-            format!("V_{}", prog.type_def(*id).name())
-        }
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "veri_unit".into(),
+        Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => format!("V_{}", type_ident(prog, *id)),
         Ty::Array(_) | Ty::Option(_) | Ty::Result(..) => format!("vt_{}", mangle(prog, ty)),
     }
 }
@@ -37,11 +35,44 @@ fn mangle(prog: &TProgram, ty: &Ty) -> String {
         Ty::F64 => "f64".into(),
         Ty::Bool => "bool".into(),
         Ty::Str => "str".into(),
-        Ty::Unit | Ty::Never | Ty::Error => "unit".into(),
-        Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => prog.type_def(*id).name().to_string(),
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "unit".into(),
+        Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => type_ident(prog, *id),
         Ty::Array(t) => format!("arr_{}_", mangle(prog, t)),
         Ty::Option(t) => format!("opt_{}_", mangle(prog, t)),
         Ty::Result(t, e) => format!("res_{}_{}_", mangle(prog, t), mangle(prog, e)),
+    }
+}
+
+/// The identifier of a user type: its name, or for a copy of a generic type
+/// (`Pair[i64, Str]`) its number and a cleaned name. User names never
+/// start with a digit, so the two cannot clash.
+fn type_ident(prog: &TProgram, id: TypeId) -> String {
+    let name = prog.type_def(id).name();
+    if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        name.to_string()
+    } else {
+        format!("{}_{}", id.0, c_ident(name))
+    }
+}
+
+/// `name` with every character that C does not allow in an identifier
+/// replaced by `_`, and spaces dropped.
+pub(crate) fn c_ident(name: &str) -> String {
+    name.chars()
+        .filter(|c| *c != ' ')
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect()
+}
+
+/// True if `ty` mentions a type parameter: it belongs to the check of a
+/// generic body, which is never run, so it gets no C definition.
+fn is_open(prog: &TProgram, ty: &Ty) -> bool {
+    match ty {
+        Ty::Param(_) => true,
+        Ty::Array(t) | Ty::Option(t) => is_open(prog, t),
+        Ty::Result(t, e) => is_open(prog, t) || is_open(prog, e),
+        Ty::Struct(id) | Ty::Sum(id) => prog.open_types.contains(id),
+        _ => false,
     }
 }
 
@@ -49,7 +80,7 @@ fn mangle(prog: &TProgram, ty: &Ty) -> String {
 pub fn used_types(prog: &TProgram) -> Vec<Ty> {
     let mut set: Vec<Ty> = Vec::new();
     fn add(set: &mut Vec<Ty>, prog: &TProgram, ty: &Ty) {
-        if set.contains(ty) {
+        if set.contains(ty) || is_open(prog, ty) {
             return;
         }
         set.push(ty.clone());
@@ -234,7 +265,9 @@ fn eq_body(prog: &TProgram, ty: &Ty) -> String {
     match ty {
         Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool => "    return a == b;\n".into(),
         Ty::Str => "    return veri_str_eq(a, b);\n".into(),
-        Ty::Unit | Ty::Never | Ty::Error => "    (void)a;\n    (void)b;\n    return true;\n".into(),
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => {
+            "    (void)a;\n    (void)b;\n    return true;\n".into()
+        }
         Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Distinct { base, .. } => format!("    return {};\n", eq(base, "a", "b")),
             _ => unreachable!("distinct id"),

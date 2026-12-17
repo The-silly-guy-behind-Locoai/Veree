@@ -1,0 +1,159 @@
+//! Type declarations and type expressions.
+
+use crate::{PResult, Parser};
+use veri_ast::*;
+use veri_diagnostics::codes;
+use veri_lexer::{Keyword, TokenKind};
+
+impl Parser {
+    pub(crate) fn type_decl(&mut self) -> PResult<ItemKind> {
+        self.bump();
+        let name = self.type_name("a type name")?;
+        let params = self.type_param_list()?;
+        if self.eat(&TokenKind::Colon) {
+            return self.struct_body(name, params);
+        }
+        self.expect(&TokenKind::Eq)?;
+        if matches!(self.peek(), TokenKind::Ident(s) if s == "distinct") {
+            if !params.is_empty() {
+                return Err(self
+                    .error(
+                        codes::EXPECTED,
+                        name.span,
+                        "a distinct type cannot have type parameters",
+                    )
+                    .with_hint("a distinct type wraps one concrete type"));
+            }
+            self.bump();
+            let base = self.type_expr()?;
+            self.end_line()?;
+            return Ok(ItemKind::Distinct { name, base });
+        }
+        let mut variants = vec![self.variant()?];
+        while self.eat_kw(Keyword::Or) {
+            variants.push(self.variant()?);
+        }
+        self.end_line()?;
+        Ok(ItemKind::Sum {
+            name,
+            params,
+            variants,
+        })
+    }
+
+    pub(crate) fn variant(&mut self) -> PResult<Variant> {
+        let name = self.type_name("a variant name")?;
+        let fields = if self.eat(&TokenKind::LParen) {
+            let mut fields = Vec::new();
+            while !self.at(&TokenKind::RParen) {
+                fields.push(self.field()?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RParen)?;
+            if fields.is_empty() {
+                return Err(self
+                    .error(
+                        codes::EXPECTED,
+                        name.span,
+                        "a variant with `()` needs at least one field",
+                    )
+                    .with_hint(format!("write `{}` without parentheses", name.text)));
+            }
+            Some(fields)
+        } else {
+            None
+        };
+        Ok(Variant { name, fields })
+    }
+
+    pub(crate) fn field(&mut self) -> PResult<Field> {
+        let name = self.value_name("a field name")?;
+        self.expect(&TokenKind::Colon)?;
+        let ty = self.type_expr()?;
+        Ok(Field { name, ty })
+    }
+
+    pub(crate) fn struct_body(&mut self, name: Name, params: Vec<Name>) -> PResult<ItemKind> {
+        let comment = self.end_line()?;
+        let mut fields: Vec<Member<Field>> = self
+            .leading_comments()?
+            .into_iter()
+            .map(|(comment, blank_before)| Member::Comment {
+                comment,
+                blank_before,
+            })
+            .collect();
+        if !self.eat(&TokenKind::Indent) {
+            return Err(self
+                .unexpected("indented fields")
+                .with_hint("list each field on its own line, like `x: i32`"));
+        }
+        while !self.at(&TokenKind::Dedent) && !self.at(&TokenKind::Eof) {
+            let blank_before = self.blank_before();
+            if let Some(c) = self.comment_token() {
+                self.end_line()?;
+                fields.push(Member::Comment {
+                    comment: c,
+                    blank_before,
+                });
+                continue;
+            }
+            let item = self.field()?;
+            let comment = self.end_line()?;
+            fields.push(Member::Item {
+                item,
+                blank_before,
+                comment,
+            });
+        }
+        self.eat(&TokenKind::Dedent);
+        if !fields.iter().any(|m| matches!(m, Member::Item { .. })) {
+            return Err(self.error(
+                codes::EXPECTED,
+                name.span,
+                "a struct needs at least one field",
+            ));
+        }
+        Ok(ItemKind::Struct {
+            name,
+            params,
+            comment,
+            fields,
+        })
+    }
+
+    pub(crate) fn type_expr(&mut self) -> PResult<TypeExprId> {
+        let start = self.span();
+        if self.eat(&TokenKind::LParen) {
+            self.expect(&TokenKind::RParen)?;
+            return Ok(self
+                .ast
+                .add_type(TypeExprKind::Unit, start.to(self.prev_span())));
+        }
+        if self.eat(&TokenKind::LBracket) {
+            let inner = self.type_expr()?;
+            self.expect(&TokenKind::RBracket)?;
+            return Ok(self
+                .ast
+                .add_type(TypeExprKind::Array(inner), start.to(self.prev_span())));
+        }
+        let name = match self.peek() {
+            TokenKind::Ident(_) => self.ident("a type")?,
+            _ => return Err(self.unexpected("a type")),
+        };
+        let mut args = Vec::new();
+        if self.eat(&TokenKind::LBracket) {
+            loop {
+                args.push(self.type_expr()?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket)?;
+        }
+        let span = start.to(self.prev_span());
+        Ok(self.ast.add_type(TypeExprKind::Named { name, args }, span))
+    }
+}

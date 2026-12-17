@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_generic_grow.vr
+---
+--- stderr ---
+[V0121] Error: too many copies of generic functions (more than 2000)
+   ╭─[ err_generic_grow.vr:4:5 ]
+   │
+ 4 │     grow([x], n - 1)
+   │     ────────┬───────  
+   │             ╰───────── invalid_call
+   │ 
+   │ Help: a generic function probably calls itself with a larger type each time
+───╯
+--- exit code 1 ---

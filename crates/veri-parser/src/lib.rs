@@ -7,6 +7,7 @@ mod block_exprs;
 mod exprs;
 mod items;
 mod stmts;
+mod types;
 
 use veri_ast::{Ast, Comment, Name};
 use veri_diagnostics::{Code, Diagnostic, SourceFile, Span, codes};

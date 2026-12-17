@@ -1,4 +1,4 @@
-//! Calls: functions, built-ins, conversions, constructors and methods.
+//! Calls: functions, built-ins, conversions and methods.
 
 use crate::Checker;
 use veri_ast::tast::*;
@@ -36,6 +36,22 @@ impl Checker<'_> {
                 if let Some(&fid) = self.fn_names.get(name) {
                     return self.fn_call(fid, args, span);
                 }
+                if self.generic_types.contains_key(name) {
+                    let name = name.to_string();
+                    return self.generic_construct(&name, None, args, hint, span);
+                }
+                if let Some((template, tag)) = self.generic_variants.get(name).cloned() {
+                    return self.generic_construct(&template, Some(tag), args, hint, span);
+                }
+                if let Some(&src) = self.generic_fns.get(name) {
+                    if let Some(named) = args.iter().find_map(|a| a.name.as_ref()) {
+                        let msg = format!("`{name}` takes positional arguments, not named ones");
+                        self.error(codes::BAD_CALL, named.span, msg);
+                        return self.error_expr(span);
+                    }
+                    let values: Vec<ExprId> = args.iter().map(|a| a.value).collect();
+                    return self.call_source(src, vec![], &values, hint, span);
+                }
                 if self.lookup(name).is_some() {
                     let msg = format!("`{name}` is a variable, not a function");
                     self.error(codes::UNKNOWN_NAME, callee.span, msg);
@@ -55,7 +71,7 @@ impl Checker<'_> {
     }
 
     /// Exactly `N` positional arguments.
-    fn positional<const N: usize>(
+    pub(crate) fn positional<const N: usize>(
         &mut self,
         args: &[Arg],
         what: &str,
@@ -193,103 +209,6 @@ impl Checker<'_> {
         }
     }
 
-    /// `Point(x: 1, y: 2)` or `UserId(5)`.
-    fn construct(&mut self, tid: TypeId, args: &[Arg], span: Span) -> TExprId {
-        match self.prog.type_def(tid).clone() {
-            TypeDef::Struct { name, fields } => {
-                let Some(values) = self.named_fields(&name, &fields, args, span) else {
-                    return self.error_expr(span);
-                };
-                self.add(TExprKind::Struct(values), Ty::Struct(tid), span)
-            }
-            TypeDef::Distinct { name, base } => {
-                let Some([a]) = self.positional::<1>(args, &name, span) else {
-                    return self.error_expr(span);
-                };
-                let v = self.expr(a, Some(&base));
-                self.require(v, &base, &format!("the value wrapped in {name}"));
-                self.add(TExprKind::Wrap(v), Ty::Distinct(tid), span)
-            }
-            TypeDef::Sum { name, .. } => {
-                let msg = format!("`{name}` is a sum type; create one of its variants instead");
-                self.error(codes::BAD_CALL, span, msg);
-                self.error_expr(span)
-            }
-        }
-    }
-
-    fn variant(&mut self, tid: TypeId, tag: u32, args: &[Arg], span: Span) -> TExprId {
-        let TypeDef::Sum { variants, .. } = self.prog.type_def(tid).clone() else {
-            unreachable!("variant of a sum type")
-        };
-        let v = &variants[tag as usize];
-        if v.fields.is_empty() {
-            let msg = format!("variant `{}` has no fields", v.name);
-            self.error_hint(
-                codes::BAD_FIELDS,
-                span,
-                msg,
-                format!("write `{}` without parentheses", v.name),
-            );
-            return self.error_expr(span);
-        }
-        let Some(values) = self.named_fields(&v.name, &v.fields, args, span) else {
-            return self.error_expr(span);
-        };
-        self.add(TExprKind::Variant(tag, values), Ty::Sum(tid), span)
-    }
-
-    /// Every field named, in declaration order.
-    fn named_fields(
-        &mut self,
-        what: &str,
-        fields: &[FieldDef],
-        args: &[Arg],
-        span: Span,
-    ) -> Option<Vec<TExprId>> {
-        let expected: Vec<String> = fields.iter().map(|f| format!("{}: ...", f.name)).collect();
-        let form = format!("`{what}({})`", expected.join(", "));
-        if args.iter().any(|a| a.name.is_none()) {
-            let msg = format!("`{what}` is created with named fields");
-            self.error_hint(codes::BAD_FIELDS, span, msg, format!("write {form}"));
-            return None;
-        }
-        let mut values = Vec::new();
-        let mut ok = true;
-        for (i, a) in args.iter().enumerate() {
-            let n = a.name.as_ref().expect("all arguments are named");
-            match fields.get(i) {
-                Some(f) if f.name == n.text => {
-                    let v = self.expr(a.value, Some(&f.ty));
-                    self.require(v, &f.ty, &format!("field `{}`", f.name));
-                    values.push(v);
-                }
-                _ => {
-                    ok = false;
-                    if fields.iter().any(|f| f.name == n.text) {
-                        let msg =
-                            format!("fields of `{what}` must be written in declaration order");
-                        self.error_hint(codes::BAD_FIELDS, n.span, msg, format!("write {form}"));
-                    } else {
-                        let msg = format!("`{what}` has no field `{}`", n.text);
-                        self.error_hint(codes::UNKNOWN_FIELD, n.span, msg, format!("write {form}"));
-                    }
-                    break;
-                }
-            }
-        }
-        if ok && args.len() < fields.len() {
-            let missing: Vec<&str> = fields[args.len()..]
-                .iter()
-                .map(|f| f.name.as_str())
-                .collect();
-            let msg = format!("missing field(s) of `{what}`: {}", missing.join(", "));
-            self.error_hint(codes::BAD_FIELDS, span, msg, format!("write {form}"));
-            ok = false;
-        }
-        ok.then_some(values)
-    }
-
     fn fn_call(&mut self, fid: FnId, args: &[Arg], span: Span) -> TExprId {
         let f = self.prog.func(fid);
         let name = f.name.clone();
@@ -328,12 +247,28 @@ impl Checker<'_> {
         name: &Name,
         type_args: &[TypeExprId],
         args: &[ExprId],
+        hint: Option<&Ty>,
         span: Span,
     ) -> TExprId {
         if let Some(v) = self.str_function(recv, name, args, span) {
             return v;
         }
+        if name.text != "try_into" && !type_args.is_empty() {
+            self.error_hint(
+                codes::BAD_CALL,
+                span,
+                format!("`{}` does not take type arguments", name.text),
+                "type arguments are inferred from the arguments and the expected type",
+            );
+            return self.error_expr(span);
+        }
+        if let Some(v) = self.associated_call(recv, name, args, hint, span) {
+            return v;
+        }
         let r = self.expr(recv, None);
+        if let Some(v) = self.value_method(r, name, args, hint, span) {
+            return v;
+        }
         if let Ty::Array(elem) = self.ty_of(r).clone()
             && name.text != "try_into"
         {
@@ -343,12 +278,12 @@ impl Checker<'_> {
             if self.ty_of(r).is_bottom() {
                 return self.error_expr(span);
             }
-            let msg = format!("unknown method `{}`", name.text);
+            let msg = format!("{} has no method `{}`", self.name(self.ty_of(r)), name.text);
             self.error_hint(
                 codes::BAD_CALL,
                 name.span,
                 msg,
-                "the built-in methods are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`",
+                "methods are declared in an `impl` block; the built-in ones are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`",
             );
             return self.error_expr(span);
         }

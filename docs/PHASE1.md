@@ -9,7 +9,7 @@ Copied from the original build instructions. This is what phase 1 implements; do
 - Blocks use 4-space indentation. Tabs are an error. `#` starts a comment and `##` starts a doc comment.
 - Everything is an expression. A block's last expression is its value.
 - `let` binds an immutable value and `var` a mutable one. Assignment uses `=`, `+=`, `-=`, `*=`.
-- Types: `i32`, `i64`, `f64`, `bool`, `Str`, the unit type `()`, arrays `[i32]`, structs, sum types, and the built-in sum types `Option[T]` and `Result[T, E]`. (No user-defined generics in phase 1.)
+- Types: `i32`, `i64`, `f64`, `bool`, `Str`, the unit type `()`, arrays `[i32]`, structs, sum types, and the built-in sum types `Option[T]` and `Result[T, E]`. (User-defined generics and methods came later, in M7: see docs/DECISIONS.md 66–71.)
 - Functions: `fn name(a: i32, b: i32) -> i32:`.
 - Operators: `+ - * / %`, `== != < <= > >=`, `and or not`.
 - Structs: `type Point:` followed by indented fields like `x: i32`. Create with named fields only: `Point(x: 1, y: 2)`. Read fields with `.`.

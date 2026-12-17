@@ -10,5 +10,5 @@ pub mod expr;
 pub mod tast;
 
 pub use ast::*;
-pub use dump::{dump_ast, pattern_text};
+pub use dump::{dump_ast, pattern_text, type_params};
 pub use expr::*;

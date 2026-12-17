@@ -34,6 +34,10 @@ pub enum Ty {
     Struct(TypeId),
     Sum(TypeId),
     Distinct(TypeId),
+    /// A type parameter, inside a generic function or type while its body
+    /// is checked. Never reaches a backend: generic code is copied with
+    /// concrete types for each use.
+    Param(String),
     /// Stands in after an error, to avoid follow-on errors. Never reaches
     /// a backend.
     Error,
@@ -97,6 +101,9 @@ pub struct TProgram {
     pub fns: Vec<TFn>,
     pub exprs: Vec<TExpr>,
     pub main: Option<FnId>,
+    /// Copies of generic types that still mention type parameters. They
+    /// exist only for checking generic bodies; backends skip them.
+    pub open_types: Vec<TypeId>,
 }
 
 impl TProgram {
@@ -125,6 +132,7 @@ impl TProgram {
             Ty::Unit => "()".into(),
             Ty::Never => "!".into(),
             Ty::Error => "{error}".into(),
+            Ty::Param(name) => name.clone(),
             Ty::Array(t) => format!("[{}]", self.ty_name(t)),
             Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
             Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),

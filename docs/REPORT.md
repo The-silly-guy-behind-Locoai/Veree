@@ -14,14 +14,14 @@ Phase 1 is done: milestones M0 to M5 are ticked in docs/PLAN.md, `cargo test` an
 
 ## What doesn't work yet
 
+Updated after M7. M6 added growable arrays (`push`, `pop`), slices, `Str` length and slicing, `Str.join`, structural `==` on every type, `is`, `implies`, parser error recovery, formatter breaking of long conditions and headers, and exact float printing in C. M7 added methods (`impl Type:`) and generic functions and types. What is still missing:
+
 - **Contracts are only checked at runtime.** Nothing is proved; that is phase 2.
-- **Arrays cannot grow:** there is no `push`, slicing or `[x; n]`. An array is only ever a literal, so programs like a sieve over n elements cannot be written yet. The C backend never frees arrays (allowed for phase 1).
-- **`Str` has no operations** besides interpolation and `==`: no length, slicing or iteration.
-- **No `==` on structs, sum types, arrays, `Option` or `Result`;** use `match` instead.
-- **One file per program.** There are no modules, imports, generics, methods or closures.
-- **The parser stops at the first syntax error,** though the checker reports all type errors.
-- **The formatter only breaks bracketed lists.** Long conditions and long function headers stay on one line.
-- **Rare float-printing risk:** at some powers of two, C's `%.*e` search could choose one more digit than Rust's shortest representation. The differential test covers hundreds of computed values without a mismatch, but this is not proved (decision 42).
+- **One file per program:** no modules, `use` or `pub` yet (M8).
+- **No traits or closures,** so generic code can only move, store and compare values (decision 69).
+- **`self` is a copy,** so methods return changed values instead of changing them in place; `&mut self` needs borrows (phase 3).
+- **No `[x; n]` array literal,** and the C backend never frees arrays (allowed for now).
+- **The parser recovers only between top-level items,** not inside a function body.
 
 ## The three best next steps toward phase 2
 

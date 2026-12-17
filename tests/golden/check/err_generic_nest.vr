@@ -1,0 +1,3 @@
+# Copies of generic types must be finite.
+type Nest[T]:
+    inner: [Nest[[T]]]

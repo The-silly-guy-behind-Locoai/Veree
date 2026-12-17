@@ -1,0 +1,7 @@
+type Tree[T] = Leaf or Node(value: T, children: [Tree[T]])
+
+fn empty[T]() -> [T]: []
+
+fn main():
+    let t = Leaf
+    let xs = empty()

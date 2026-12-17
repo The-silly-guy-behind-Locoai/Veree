@@ -25,23 +25,51 @@ impl Dumper<'_> {
         let _ = writeln!(self.out, "{}{}", "  ".repeat(depth), text);
     }
 
+    fn fn_decl(&mut self, depth: usize, f: &FnDecl) {
+        let params: Vec<String> = f
+            .params
+            .iter()
+            .map(|p| match p.ty {
+                Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
+                None => p.name.text.clone(),
+            })
+            .collect();
+        let ret = f.ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
+        let text = format!(
+            "Fn {}{}({}) -> {}",
+            f.name.text,
+            type_params(&f.type_params),
+            params.join(", "),
+            ret
+        );
+        self.line(depth, &text);
+        self.block(depth + 1, f.body);
+    }
+
     fn item(&mut self, item: &Item) {
         match &item.kind {
-            ItemKind::Fn(f) => {
-                let params: Vec<String> = f
-                    .params
-                    .iter()
-                    .map(|p| format!("{}: {}", p.name.text, self.ty(p.ty)))
-                    .collect();
-                let ret = f.ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
-                self.line(
-                    0,
-                    &format!("Fn {}({}) -> {}", f.name.text, params.join(", "), ret),
-                );
-                self.block(1, f.body);
+            ItemKind::Fn(f) => self.fn_decl(0, f),
+            ItemKind::Impl {
+                target,
+                params,
+                fns,
+                ..
+            } => {
+                self.line(0, &format!("Impl {}{}", target.text, type_params(params)));
+                for m in fns {
+                    match m {
+                        Member::Item { item, .. } => self.fn_decl(1, item),
+                        Member::Comment { comment, .. } => self.comment(1, comment),
+                    }
+                }
             }
-            ItemKind::Struct { name, fields, .. } => {
-                self.line(0, &format!("Struct {}", name.text));
+            ItemKind::Struct {
+                name,
+                params,
+                fields,
+                ..
+            } => {
+                self.line(0, &format!("Struct {}{}", name.text, type_params(params)));
                 for m in fields {
                     match m {
                         Member::Item { item, .. } => {
@@ -52,8 +80,12 @@ impl Dumper<'_> {
                     }
                 }
             }
-            ItemKind::Sum { name, variants } => {
-                self.line(0, &format!("Sum {}", name.text));
+            ItemKind::Sum {
+                name,
+                params,
+                variants,
+            } => {
+                self.line(0, &format!("Sum {}{}", name.text, type_params(params)));
                 for v in variants {
                     let fields = match &v.fields {
                         None => String::new(),
@@ -332,4 +364,13 @@ pub fn pattern_text(p: &Pattern) -> String {
             }
         },
     }
+}
+
+/// `[A, B]`, or nothing when there are no type parameters.
+pub fn type_params(params: &[Name]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let names: Vec<&str> = params.iter().map(|p| p.text.as_str()).collect();
+    format!("[{}]", names.join(", "))
 }

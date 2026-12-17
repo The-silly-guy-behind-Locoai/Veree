@@ -214,3 +214,23 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 65. **The C float printer matches Rust's shortest representation exactly.** For each length it tries the correctly rounded decimal, then the decimals one unit above and below, because a power of two has a lopsided rounding interval. On an exact tie it takes the larger magnitude, as Rust does, where printf would round to even. The golden test `float_powers.vr` prints every power of two through both backends.
     Reason: byte-identical output is a hard rule, and the earlier version differed on about 1 value in 1,300 (found by printing 62,000 values through both backends).
+
+### Methods and generics (M7)
+
+66. **Methods live in `impl Type:` blocks. A method's first parameter is `self`, written without a type; a function in the block without `self` is an associated function, called as `Type.f(...)`.** A method is called only as `x.f(...)` and an associated function only as `Type.f(...)`; the other spelling is an error with a hint. `impl` works on structs, sum types and distinct types declared in the same file, and a type may have several `impl` blocks.
+    Reason: one way to call each kind. `self` is a copy for now (as every argument is); `&mut self` waits for borrows in phase 3, so a method that "changes" a value returns the new one.
+
+67. **Generic functions `fn f[T](...)` and generic types `type Pair[A, B]: ...` / `type Tree[T] = ...` are monomorphized in the checker.** A generic body is checked once with its type parameters as opaque types; that check reports every error in it. Each use with concrete types then gets its own copy of the type or function, checked again with errors suppressed (they were reported already), so the backends only ever see concrete types and did not change. Copies are named `Pair[i64, Str]` and `first[i64]`; in C they become `V_<id>_Pair_i64_Str_` and `v_<id>_first_i64_`, which cannot clash with user names because those never start with a digit.
+    Reason: the spec says generics are monomorphized. Doing it in the checker keeps the interpreter and C backend unchanged, and checking the template once gives one error per mistake rather than one per use.
+
+68. **Type arguments are always inferred, never written at a call:** from the arguments first, then from the expected type (`let s: Stack[i64] = Stack.new()`). If a parameter is still unknown, the error asks for a type annotation. `f[T](...)` and `x.f[T](...)` are errors (only `try_into[T]` takes one).
+    Reason: one way to write a call. Every case the examples need is inferred from arguments or annotations, as with `None` and `[]` already.
+
+69. **Without traits, a generic body may only do what works for every type:** move values, build and index arrays, use `Option`/`Result`, compare with `==`/`!=` (decision 59), and call other generic functions. Printing, interpolation, arithmetic and ordering on a type parameter are errors.
+    Reason: these are exactly the operations whose meaning does not depend on the type. Traits (phase 3) will add bounds such as `T: Ord`.
+
+70. **An `impl` block for a generic type repeats its parameters: `impl Pair[A, B]:`.** Methods may add their own: `fn paired[U](self, other: U)`.
+    Reason: it names the parameters the methods use, the same way as the type declaration; the checker requires the same names, in order.
+
+71. **Copying generic code must end.** A generic type that contains itself with a larger argument (`inner: [Nest[[T]]]`) is an error once copies nest 64 deep, and a program may make at most 2000 copies of generic functions.
+    Reason: both would otherwise run forever or overflow the stack; real programs stay far below either limit.

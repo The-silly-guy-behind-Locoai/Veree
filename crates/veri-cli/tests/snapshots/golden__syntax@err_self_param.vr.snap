@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_self_param.vr
+---
+--- stderr ---
+[V0010] Error: `self` can only be the first parameter of a method
+   ╭─[ err_self_param.vr:5:18 ]
+   │
+ 5 │     fn f(n: i64, self) -> i64:
+   │                  ──┬─  
+   │                    ╰─── unexpected_token
+   │ 
+   │ Help: methods are declared inside an `impl` block
+───╯
+--- exit code 1 ---

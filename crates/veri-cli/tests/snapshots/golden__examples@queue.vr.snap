@@ -1,0 +1,10 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: examples/queue.vr
+---
+size 3
+one
+two
+three

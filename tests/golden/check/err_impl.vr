@@ -1,0 +1,25 @@
+type Point:
+    x: i64
+
+type Box[T]:
+    item: T
+
+impl Nope:
+    fn f() -> i64: 1
+
+impl Box:
+    fn g(self) -> i64: 1
+
+impl Point:
+    fn norm(self) -> i64: self.x
+
+    fn origin() -> Point: Point(x: 0)
+
+    fn norm(self) -> i64: 0
+
+fn main():
+    let p = Point.origin()
+    let a = Point.norm()
+    let b = p.origin()
+    let c = Point.missing()
+    let d = p.missing()

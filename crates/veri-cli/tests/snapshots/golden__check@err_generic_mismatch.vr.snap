@@ -1,0 +1,38 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_generic_mismatch.vr
+---
+--- stderr ---
+[V0103] Error: field `first`: expected i64, found Str
+   ╭─[ err_generic_mismatch.vr:8:41 ]
+   │
+ 8 │     let p: Pair[i64, Str] = Pair(first: "one", second: 1)
+   │                                         ──┬──  
+   │                                           ╰──── type_mismatch
+───╯
+[V0103] Error: field `second`: expected Str, found i64
+   ╭─[ err_generic_mismatch.vr:8:56 ]
+   │
+ 8 │     let p: Pair[i64, Str] = Pair(first: "one", second: 1)
+   │                                                        ┬  
+   │                                                        ╰── type_mismatch
+───╯
+[V0103] Error: an argument of `same`: expected i64, found Str
+   ╭─[ err_generic_mismatch.vr:9:21 ]
+   │
+ 9 │     let q = same(1, "one")
+   │                     ──┬──  
+   │                       ╰──── type_mismatch
+───╯
+[V0101] Error: `Pair` takes 2 type argument(s), found 1
+    ╭─[ err_generic_mismatch.vr:10:12 ]
+    │
+ 10 │     let r: Pair[i64] = Pair(first: 1, second: 2)
+    │            ────┬────  
+    │                ╰────── unknown_type
+    │ 
+    │ Help: write `Pair[A, B]`
+────╯
+--- exit code 1 ---

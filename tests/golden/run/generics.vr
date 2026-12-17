@@ -1,0 +1,51 @@
+# Generic types and functions, methods and associated functions.
+
+type Pair[A, B]:
+    first: A
+    second: B
+
+type Tree[T] = Leaf or Node(value: T, children: [Tree[T]])
+
+type Point:
+    x: i64
+    y: i64
+
+impl Point:
+    fn origin() -> Point: Point(x: 0, y: 0)
+
+    fn moved(self, dx: i64, dy: i64) -> Point:
+        Point(x: self.x + dx, y: self.y + dy)
+
+    fn norm1(self) -> i64: abs(self.x) + abs(self.y)
+
+impl Pair[A, B]:
+    fn swap(self) -> Pair[B, A]: Pair(first: self.second, second: self.first)
+
+fn abs(x: i64) -> i64:
+    if x < 0: -x
+    else: x
+
+fn first[T](xs: [T]) -> Option[T]:
+    if xs.len == 0: return None
+    Some(xs[0])
+
+fn count[T](t: Tree[T]) -> i64:
+    match t:
+        Leaf: 0
+        Node(value, children):
+            var n = 1
+            for c in children: n += count(c)
+            n
+
+fn main():
+    let p = Point.origin().moved(3, -4)
+    print(p.norm1())
+    let q = Pair(first: 1, second: "one")
+    let r = q.swap()
+    print(r.first)
+    print(r.second)
+    print(first([5, 6]) == Some(5))
+    let e: [Str] = []
+    print(first(e) == None)
+    let t = Node(value: "a", children: [Node(value: "b", children: []), Leaf])
+    print(count(t))

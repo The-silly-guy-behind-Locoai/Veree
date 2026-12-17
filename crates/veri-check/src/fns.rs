@@ -1,82 +1,235 @@
 //! Function signatures and bodies, including `requires` and `ensures`.
 
-use crate::{Checker, FnCtx, Mode};
+use crate::{Checker, FnCtx, FnSource, Mode};
 use veri_ast::tast::*;
-use veri_ast::{ContractKind, FnDecl, ItemKind, StmtKind};
-use veri_diagnostics::codes;
+use veri_ast::{ContractKind, FnDecl, ItemKind, Member, Name, StmtKind};
+use veri_diagnostics::{Span, codes};
 
 /// Function names that are built in and cannot be redefined.
 const BUILTIN_FNS: &[&str] = &["print", "old", "i32", "i64", "f64"];
 
-impl Checker<'_> {
+/// What checking a function body produces.
+struct Checked {
+    locals: Vec<Local>,
+    requires: Vec<TContract>,
+    ensures: Vec<TContract>,
+    olds: Vec<(LocalId, TExprId)>,
+    result: LocalId,
+    body: TExprId,
+}
+
+impl<'a> Checker<'a> {
     pub(crate) fn declare_fns(&mut self) {
         let ast = self.ast;
         for item in &ast.items {
-            let ItemKind::Fn(decl) = &item.kind else {
-                continue;
-            };
-            let name = &decl.name;
-            if BUILTIN_FNS.contains(&name.text.as_str()) {
-                self.error(
-                    codes::DUPLICATE,
-                    name.span,
-                    format!("`{}` is a built-in function", name.text),
-                );
-            } else if self.fn_names.contains_key(&name.text) {
-                self.duplicate(&name.text, name.span);
-            }
-            let mut locals = Vec::new();
-            for p in &decl.params {
-                let ty = self.resolve(p.ty);
-                locals.push(Local {
-                    name: p.name.text.clone(),
-                    ty,
-                    mutable: false,
-                });
-            }
-            let ret = decl.ret.map(|t| self.resolve(t)).unwrap_or(Ty::Unit);
-            let id = FnId(self.prog.fns.len() as u32);
-            self.prog.fns.push(TFn {
-                name: name.text.clone(),
-                params: (0..locals.len() as u32).map(LocalId).collect(),
-                ret,
-                locals,
-                requires: vec![],
-                ensures: vec![],
-                olds: vec![],
-                result: LocalId(0),
-                body: TExprId(0),
-                span: item.span,
-            });
-            self.fn_names.entry(name.text.clone()).or_insert(id);
-            if name.text == "main" {
-                let f = self.prog.func(id);
-                if !f.params.is_empty() || f.ret != Ty::Unit {
-                    self.error_hint(
-                        codes::BAD_MAIN,
-                        name.span,
-                        "`main` must take no parameters and return nothing",
-                        "write `fn main():`",
-                    );
+            match &item.kind {
+                ItemKind::Fn(decl) => self.declare_fn(decl, None, item.span),
+                ItemKind::Impl {
+                    target,
+                    params,
+                    fns,
+                    ..
+                } => {
+                    let Some(owner) = self.impl_owner(target, params) else {
+                        continue;
+                    };
+                    for m in fns {
+                        if let Member::Item { item, .. } = m {
+                            self.declare_fn(item, Some(&owner), item.name.span);
+                        }
+                    }
                 }
-                self.prog.main = Some(id);
+                _ => {}
             }
         }
     }
 
+    /// The type an `impl` block is for, with its type parameters, or
+    /// `None` after reporting why it cannot have one.
+    fn impl_owner(&mut self, target: &Name, params: &[Name]) -> Option<Owner> {
+        let name = target.text.clone();
+        let (self_ty, want) = if let Some(&id) = self.type_names.get(&name) {
+            let ty = match self.prog.type_def(id) {
+                TypeDef::Struct { .. } => Ty::Struct(id),
+                TypeDef::Sum { .. } => Ty::Sum(id),
+                TypeDef::Distinct { .. } => Ty::Distinct(id),
+            };
+            (ty, vec![])
+        } else if let Some((_, ps)) = self.generic_types.get(&name).cloned() {
+            let args = ps.iter().cloned().map(Ty::Param).collect();
+            (self.instance_ty(&name, args), ps)
+        } else {
+            let msg = format!("unknown type `{name}`");
+            self.error_hint(
+                codes::UNKNOWN_TYPE,
+                target.span,
+                msg,
+                "`impl` adds functions to a type declared in this file",
+            );
+            return None;
+        };
+        let generics = self.type_param_names(params);
+        if generics != want {
+            let msg = if want.is_empty() {
+                format!("`{name}` has no type parameters")
+            } else {
+                format!("`{name}` has type parameters")
+            };
+            let hint = format!("write `impl {name}{}:`", type_params_text(&want));
+            self.error_hint(codes::UNKNOWN_TYPE, target.span, msg, hint);
+            return None;
+        }
+        Some(Owner {
+            name,
+            self_ty,
+            generics,
+        })
+    }
+
+    /// Record a function or method, and make its `TFn` now unless it is
+    /// generic (then each use makes a copy).
+    fn declare_fn(&mut self, decl: &'a FnDecl, owner: Option<&Owner>, span: Span) {
+        let name = &decl.name;
+        let full = match owner {
+            Some(o) => format!("{}.{}", o.name, name.text),
+            None => name.text.clone(),
+        };
+        let mut generics = owner.map(|o| o.generics.clone()).unwrap_or_default();
+        for g in self.type_param_names(&decl.type_params) {
+            if generics.contains(&g) {
+                let span = decl
+                    .type_params
+                    .iter()
+                    .find(|p| p.text == g)
+                    .map_or(name.span, |p| p.span);
+                self.duplicate(&g, span);
+            }
+            generics.push(g);
+        }
+        let saved = std::mem::replace(
+            &mut self.type_env,
+            generics
+                .iter()
+                .map(|g| (g.clone(), Ty::Param(g.clone())))
+                .collect(),
+        );
+        let has_self = decl.params.first().is_some_and(|p| p.ty.is_none());
+        let params: Vec<Ty> = decl
+            .params
+            .iter()
+            .map(|p| match (p.ty, owner) {
+                (Some(t), _) => self.resolve(t),
+                (None, Some(o)) => o.self_ty.clone(),
+                (None, None) => Ty::Error,
+            })
+            .collect();
+        let ret = decl.ret.map(|t| self.resolve(t)).unwrap_or(Ty::Unit);
+        self.type_env = saved;
+
+        let src = self.sources.len();
+        let taken = match owner {
+            Some(o) => self
+                .methods
+                .contains_key(&(o.name.clone(), name.text.clone())),
+            None => {
+                self.fn_names.contains_key(&name.text) || self.generic_fns.contains_key(&name.text)
+            }
+        };
+        if owner.is_none() && BUILTIN_FNS.contains(&name.text.as_str()) {
+            let msg = format!("`{}` is a built-in function", name.text);
+            self.error(codes::DUPLICATE, name.span, msg);
+        } else if taken {
+            self.duplicate(&full, name.span);
+        } else if let Some(o) = owner {
+            self.methods
+                .insert((o.name.clone(), name.text.clone()), src);
+        } else if !generics.is_empty() {
+            self.generic_fns.insert(name.text.clone(), src);
+        }
+        let fixed = generics.is_empty().then(|| {
+            let id = FnId(self.prog.fns.len() as u32);
+            self.prog.fns.push(new_fn(&full, decl, &params, &ret, span));
+            id
+        });
+        if let (Some(id), None) = (fixed, owner) {
+            self.fn_names.entry(name.text.clone()).or_insert(id);
+        }
+        if owner.is_none() && name.text == "main" {
+            if !params.is_empty() || ret != Ty::Unit || !generics.is_empty() {
+                self.error_hint(
+                    codes::BAD_MAIN,
+                    name.span,
+                    "`main` must take no parameters and return nothing",
+                    "write `fn main():`",
+                );
+            }
+            self.prog.main = fixed;
+        }
+        self.sources.push(FnSource {
+            decl,
+            name: full,
+            generics,
+            has_self,
+            params,
+            ret,
+            fixed,
+        });
+    }
+
+    /// Check every function body. A generic one is checked once with its
+    /// type parameters open; that check reports its errors, and the
+    /// result is dropped.
     pub(crate) fn check_fns(&mut self) {
-        let ast = self.ast;
-        let mut index = 0;
-        for item in &ast.items {
-            if let ItemKind::Fn(decl) = &item.kind {
-                self.check_fn(FnId(index), decl);
-                index += 1;
+        for src in 0..self.sources.len() {
+            let s = self.sources[src].clone();
+            self.type_env = s
+                .generics
+                .iter()
+                .map(|g| (g.clone(), Ty::Param(g.clone())))
+                .collect();
+            match s.fixed {
+                Some(id) => {
+                    let tfn = self.prog.func(id).clone();
+                    let checked = self.check_body(s.decl, &tfn);
+                    self.store(id, checked);
+                }
+                None => {
+                    let tfn = new_fn(&s.name, s.decl, &s.params, &s.ret, s.decl.name.span);
+                    self.check_body(s.decl, &tfn);
+                }
             }
         }
+        self.type_env.clear();
     }
 
-    fn check_fn(&mut self, id: FnId, decl: &FnDecl) {
-        let tfn = self.prog.func(id).clone();
+    /// Check the copies of generic functions that the program uses. Their
+    /// templates were checked already, so this runs only on a program
+    /// without errors.
+    pub(crate) fn check_instances(&mut self) {
+        if !self.diags.is_empty() {
+            return;
+        }
+        while let Some((id, src, args)) = self.pending.pop() {
+            let s = self.sources[src].clone();
+            self.type_env = s.generics.iter().cloned().zip(args).collect();
+            let tfn = self.prog.func(id).clone();
+            let checked = self.check_body(s.decl, &tfn);
+            self.store(id, checked);
+        }
+        self.type_env.clear();
+    }
+
+    fn store(&mut self, id: FnId, c: Checked) {
+        let out = &mut self.prog.fns[id.0 as usize];
+        out.locals = c.locals;
+        out.requires = c.requires;
+        out.ensures = c.ensures;
+        out.olds = c.olds;
+        out.result = c.result;
+        out.body = c.body;
+    }
+
+    fn check_body(&mut self, decl: &FnDecl, tfn: &TFn) -> Checked {
         self.f = FnCtx {
             ret: Some(tfn.ret.clone()),
             ..FnCtx::default()
@@ -119,13 +272,14 @@ impl Checker<'_> {
         }
         self.pop_scope();
         let f = std::mem::take(&mut self.f);
-        let out = &mut self.prog.fns[id.0 as usize];
-        out.locals = f.locals;
-        out.requires = requires;
-        out.ensures = ensures;
-        out.olds = f.olds;
-        out.result = result;
-        out.body = body;
+        Checked {
+            locals: f.locals,
+            requires,
+            ensures,
+            olds: f.olds,
+            result,
+            body,
+        }
     }
 
     /// Check a contract condition: a `bool` expression, where quantifiers
@@ -147,5 +301,47 @@ impl Checker<'_> {
             text: self.text(self.ast.expr(e).span),
             span,
         }
+    }
+}
+
+/// The type an `impl` block adds functions to.
+struct Owner {
+    name: String,
+    self_ty: Ty,
+    generics: Vec<String>,
+}
+
+fn type_params_text(params: &[String]) -> String {
+    if params.is_empty() {
+        String::new()
+    } else {
+        format!("[{}]", params.join(", "))
+    }
+}
+
+/// A function with its signature and an empty body, filled in when the
+/// body is checked.
+fn new_fn(name: &str, decl: &FnDecl, params: &[Ty], ret: &Ty, span: Span) -> TFn {
+    let locals: Vec<Local> = decl
+        .params
+        .iter()
+        .zip(params)
+        .map(|(p, ty)| Local {
+            name: p.name.text.clone(),
+            ty: ty.clone(),
+            mutable: false,
+        })
+        .collect();
+    TFn {
+        name: name.to_string(),
+        params: (0..locals.len() as u32).map(LocalId).collect(),
+        ret: ret.clone(),
+        locals,
+        requires: vec![],
+        ensures: vec![],
+        olds: vec![],
+        result: LocalId(0),
+        body: TExprId(0),
+        span,
     }
 }

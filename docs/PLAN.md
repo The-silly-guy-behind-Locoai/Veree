@@ -20,7 +20,7 @@ All milestones are ticked, `cargo test` passes, and every file in examples/ give
 The gaps listed in docs/REPORT.md, filled in before proving starts. Ownership, effects, refinement types and traits stay in phase 3, as planned below.
 
 - [x] **M6:** growable arrays (`push`, `pop`, slices `xs[a..b]`), `Str` length, slices and `Str.join`, structural `==` on every type, `x is Variant`, `implies` in contracts, parser error recovery (several syntax errors per run), formatter line breaking for long conditions and headers, exact float printing in C.
-- [ ] **M7:** methods (`impl Type:` with `self`, and `Type.function()`), generic functions and generic types with square brackets.
+- [x] **M7:** methods (`impl Type:` with `self`, and `Type.function()`), generic functions and generic types with square brackets.
 - [ ] **M8:** multi-file programs: `module`, `use`, `pub`.
 
 ## Phase 2 milestones

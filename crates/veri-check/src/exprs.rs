@@ -48,7 +48,7 @@ impl Checker<'_> {
                 name,
                 type_args,
                 args,
-            } => self.method_call(*recv, name, type_args, args, span),
+            } => self.method_call(*recv, name, type_args, args, hint.as_ref(), span),
             ExprKind::Field(base, name) => self.field(*base, name, span),
             ExprKind::Index(base, index) => self.index(*base, *index, span),
             ExprKind::Slice(base, lo, hi) => self.slice(*base, *lo, *hi, span),
@@ -160,7 +160,39 @@ impl Checker<'_> {
                 }
             };
         }
-        if let Some(&(tid, tag)) = self.variants.get(name) {
+        let mut found = self.variants.get(name).copied();
+        if let Some((template, tag)) = self.generic_variants.get(name).cloned() {
+            // A variant of a generic sum type gets its type arguments from
+            // the expected type.
+            match hint {
+                Some(Ty::Sum(id))
+                    if self
+                        .instance_of
+                        .get(id)
+                        .is_some_and(|(n, _)| *n == template) =>
+                {
+                    found = Some((*id, tag));
+                }
+                _ => {
+                    let params = self.generic_types[&template].1.clone();
+                    let open = params.iter().cloned().map(Ty::Param).collect();
+                    let id = self.instantiate_type(&template, open, false);
+                    let has_fields = matches!(self.prog.type_def(id),
+                        TypeDef::Sum { variants, .. } if !variants[tag as usize].fields.is_empty());
+                    if !has_fields {
+                        let msg = format!("cannot tell which `{template}` type this `{name}` has");
+                        let hint = format!(
+                            "add a type annotation, like `let x: {template}[{}] = {name}`",
+                            params.join(", ")
+                        );
+                        self.error_hint(codes::CANNOT_INFER, span, msg, hint);
+                        return self.error_expr(span);
+                    }
+                    found = Some((id, tag));
+                }
+            }
+        }
+        if let Some((tid, tag)) = found {
             if let TypeDef::Sum { variants, .. } = self.prog.type_def(tid)
                 && !variants[tag as usize].fields.is_empty()
             {
@@ -180,12 +212,13 @@ impl Checker<'_> {
             }
             return self.add(TExprKind::Variant(tag, vec![]), Ty::Sum(tid), span);
         }
-        let (msg, hint) = if self.fn_names.contains_key(name) {
+        let (msg, hint) = if self.fn_names.contains_key(name) || self.generic_fns.contains_key(name)
+        {
             (
                 format!("`{name}` is a function, not a value"),
                 format!("call it: `{name}(...)`"),
             )
-        } else if self.type_names.contains_key(name) {
+        } else if self.type_names.contains_key(name) || self.generic_types.contains_key(name) {
             (
                 format!("`{name}` is a type, not a value"),
                 format!("create a value with `{name}(...)`"),

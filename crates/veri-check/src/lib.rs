@@ -7,10 +7,13 @@
 
 mod calls;
 mod collections;
+mod construct;
 mod control;
 mod exprs;
 mod fns;
+mod generics;
 mod matches;
+mod methods;
 mod ops;
 mod stmts;
 mod types;
@@ -27,6 +30,16 @@ pub fn check(ast: &Ast, src: &str) -> Result<TProgram, Vec<Diagnostic>> {
     c.declare_types();
     c.declare_fns();
     c.check_fns();
+    c.report_type_depth();
+    c.check_instances();
+    c.report_type_depth();
+    c.prog.open_types = c
+        .instance_of
+        .iter()
+        .filter(|(_, (_, args))| args.iter().any(|a| c.has_param(a)))
+        .map(|(id, _)| *id)
+        .collect();
+    c.prog.open_types.sort_by_key(|id| id.0);
     if c.diags.is_empty() {
         Ok(c.prog)
     } else {
@@ -75,6 +88,44 @@ pub(crate) struct Checker<'a> {
     pub variants: HashMap<String, (TypeId, u32)>,
     pub fn_names: HashMap<String, FnId>,
     pub f: FnCtx,
+    /// Type parameters in scope and what they stand for: `Ty::Param` while
+    /// a generic body is checked, concrete types in a copy of it.
+    pub type_env: Vec<(String, Ty)>,
+    /// Generic types: name to (index of the item, type parameter names).
+    pub generic_types: HashMap<String, (usize, Vec<String>)>,
+    /// Variants of generic sum types: name to (type name, tag).
+    pub generic_variants: HashMap<String, (String, u32)>,
+    /// Each use of a generic type with its type arguments, and back.
+    pub instances: HashMap<(String, Vec<Ty>), TypeId>,
+    pub instance_of: HashMap<TypeId, (String, Vec<Ty>)>,
+    /// How many copies of generic types are being made inside each other.
+    pub type_depth: usize,
+    pub type_depth_error: Option<String>,
+    /// Every function and method as written.
+    pub sources: Vec<FnSource<'a>>,
+    /// Generic top-level functions: name to source.
+    pub generic_fns: HashMap<String, usize>,
+    /// Methods and associated functions: (type name, name) to source.
+    pub methods: HashMap<(String, String), usize>,
+    /// Concrete copies of generic functions, and those still to check.
+    pub fn_instances: HashMap<(usize, Vec<Ty>), FnId>,
+    pub pending: Vec<(FnId, usize, Vec<Ty>)>,
+}
+
+/// A function or method as written, with its signature in terms of its
+/// type parameters.
+#[derive(Clone)]
+pub(crate) struct FnSource<'a> {
+    pub decl: &'a veri_ast::FnDecl,
+    /// `f` for a function, `Type.f` for a method.
+    pub name: String,
+    /// The `impl` block's type parameters, then the function's own.
+    pub generics: Vec<String>,
+    pub has_self: bool,
+    pub params: Vec<Ty>,
+    pub ret: Ty,
+    /// The function itself, when it is not generic.
+    pub fixed: Option<FnId>,
 }
 
 impl<'a> Checker<'a> {
@@ -88,6 +139,18 @@ impl<'a> Checker<'a> {
             variants: HashMap::new(),
             fn_names: HashMap::new(),
             f: FnCtx::default(),
+            type_env: Vec::new(),
+            generic_types: HashMap::new(),
+            generic_variants: HashMap::new(),
+            instances: HashMap::new(),
+            instance_of: HashMap::new(),
+            type_depth: 0,
+            type_depth_error: None,
+            sources: Vec::new(),
+            generic_fns: HashMap::new(),
+            methods: HashMap::new(),
+            fn_instances: HashMap::new(),
+            pending: Vec::new(),
         }
     }
 

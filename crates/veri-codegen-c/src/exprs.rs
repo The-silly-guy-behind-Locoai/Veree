@@ -23,7 +23,11 @@ impl FnGen<'_> {
                 for a in args {
                     values.push(self.expr(*a));
                 }
-                let call = format!("v_{}({})", self.prog.func(*f).name, values.join(", "));
+                let call = format!(
+                    "v_{}({})",
+                    crate::fn_c_name(self.prog, *f),
+                    values.join(", ")
+                );
                 self.bind(&ty, &call)
             }
             TExprKind::Print(v) => {

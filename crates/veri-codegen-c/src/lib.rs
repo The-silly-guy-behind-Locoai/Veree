@@ -38,14 +38,16 @@ pub fn generate(prog: &TProgram, file: &SourceFile) -> String {
     out.push_str("/* ---- Equality ---- */\n\n");
     types::emit_equality(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
-    for f in &prog.fns {
-        let _ = writeln!(out, "{};", signature(prog, f, false));
-        let _ = writeln!(out, "{};", signature(prog, f, true));
+    for (i, f) in prog.fns.iter().enumerate() {
+        let name = fn_c_name(prog, FnId(i as u32));
+        let _ = writeln!(out, "{};", signature(prog, f, &name, false));
+        let _ = writeln!(out, "{};", signature(prog, f, &name, true));
     }
     out.push('\n');
-    for f in &prog.fns {
-        out.push_str(&body_fn(prog, file, f));
-        out.push_str(&wrapper_fn(prog, file, f));
+    for (i, f) in prog.fns.iter().enumerate() {
+        let name = fn_c_name(prog, FnId(i as u32));
+        out.push_str(&body_fn(prog, file, f, &name));
+        out.push_str(&wrapper_fn(prog, file, f, &name));
     }
     if let Some(main) = prog.main {
         let site = c_string(&file.location(prog.func(main).span.start));
@@ -57,7 +59,19 @@ pub fn generate(prog: &TProgram, file: &SourceFile) -> String {
     out
 }
 
-fn signature(prog: &TProgram, f: &TFn, wrapper: bool) -> String {
+/// The C name of a function: its Veri name, or for a method (`Type.f`) or
+/// a copy of a generic function (`f[i64]`) its number and a cleaned name.
+/// User names never start with a digit, so the two cannot clash.
+pub(crate) fn fn_c_name(prog: &TProgram, id: FnId) -> String {
+    let name = &prog.func(id).name;
+    if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
+        name.clone()
+    } else {
+        format!("{}_{}", id.0, types::c_ident(name))
+    }
+}
+
+fn signature(prog: &TProgram, f: &TFn, name: &str, wrapper: bool) -> String {
     let mut params: Vec<String> = Vec::new();
     if wrapper {
         params.push("const char *site".into());
@@ -75,14 +89,13 @@ fn signature(prog: &TProgram, f: &TFn, wrapper: bool) -> String {
     }
     let prefix = if wrapper { "v" } else { "vb" };
     format!(
-        "static {} {prefix}_{}({})",
+        "static {} {prefix}_{name}({})",
         types::c_type(prog, &f.ret),
-        f.name,
         params.join(", ")
     )
 }
 
-fn body_fn(prog: &TProgram, file: &SourceFile, f: &TFn) -> String {
+fn body_fn(prog: &TProgram, file: &SourceFile, f: &TFn, name: &str) -> String {
     let mut g = FnGen::new(prog, file, f);
     if f.ret == Ty::Unit {
         g.emit_into(f.body, None);
@@ -93,10 +106,10 @@ fn body_fn(prog: &TProgram, file: &SourceFile, f: &TFn) -> String {
         g.emit_into(f.body, Some(&r));
         g.line(&format!("return {r};"));
     }
-    format!("{} {{\n{}}}\n\n", signature(prog, f, false), g.out)
+    format!("{} {{\n{}}}\n\n", signature(prog, f, name, false), g.out)
 }
 
-fn wrapper_fn(prog: &TProgram, file: &SourceFile, f: &TFn) -> String {
+fn wrapper_fn(prog: &TProgram, file: &SourceFile, f: &TFn, name: &str) -> String {
     let mut g = FnGen::new(prog, file, f);
     g.line("veri_enter(site);");
     for c in &f.requires {
@@ -112,9 +125,8 @@ fn wrapper_fn(prog: &TProgram, file: &SourceFile, f: &TFn) -> String {
     let args: Vec<String> = f.params.iter().map(|p| local_name(f, *p)).collect();
     let result = local_name(f, f.result);
     g.line(&format!(
-        "{} {result} = vb_{}({});",
+        "{} {result} = vb_{name}({});",
         g.cty(&f.ret),
-        f.name,
         args.join(", ")
     ));
     for c in &f.ensures {
@@ -125,7 +137,7 @@ fn wrapper_fn(prog: &TProgram, file: &SourceFile, f: &TFn) -> String {
     }
     g.line("veri_depth--;");
     g.line(&format!("return {result};"));
-    format!("{} {{\n{}}}\n\n", signature(prog, f, true), g.out)
+    format!("{} {{\n{}}}\n\n", signature(prog, f, name, true), g.out)
 }
 
 /// The C name of a local: its Veri name and its slot number.
