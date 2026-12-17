@@ -70,13 +70,23 @@ impl<'a> Printer<'a> {
                     .iter()
                     .map(|p| format!("{}: {}", p.name.text, self.ty(p.ty)))
                     .collect();
-                self.out
-                    .push_str(&format!("fn {}({})", f.name.text, params.join(", ")));
-                if let Some(ret) = f.ret
-                    && !matches!(self.ast.ty(ret).kind, TypeExprKind::Unit)
-                {
-                    let ret = self.ty(ret);
-                    self.out.push_str(&format!(" -> {ret}"));
+                let ret = match f.ret {
+                    Some(ret) if !matches!(self.ast.ty(ret).kind, TypeExprKind::Unit) => {
+                        format!(" -> {}", self.ty(ret))
+                    }
+                    _ => String::new(),
+                };
+                let flat = format!("fn {}({}){ret}:", f.name.text, params.join(", "));
+                if flat.chars().count() <= MAX_WIDTH || params.is_empty() {
+                    self.out
+                        .push_str(&format!("fn {}({}){ret}", f.name.text, params.join(", ")));
+                } else {
+                    // One parameter per line, like a long argument list.
+                    self.out.push_str(&format!("fn {}(\n", f.name.text));
+                    for p in &params {
+                        self.out.push_str(&format!("    {p},\n"));
+                    }
+                    self.out.push_str(&format!("){ret}"));
                 }
                 self.block(f.body, true);
             }
@@ -326,7 +336,8 @@ impl<'a> Printer<'a> {
                     } else {
                         self.out.push_str("if ");
                     }
-                    let cond = self.expr(*cond);
+                    let start = self.current_line_width();
+                    let cond = self.wrapped(*cond, start, self.indent, 1);
                     self.out.push_str(&cond);
                     self.block(*block, tail);
                 }
@@ -358,7 +369,10 @@ impl<'a> Printer<'a> {
             ExprKind::For { kind, body } => {
                 let header = match kind {
                     ForKind::Forever => "for".to_string(),
-                    ForKind::While(c) => format!("for {}", self.expr(*c)),
+                    ForKind::While(c) => {
+                        let start = self.current_line_width() + 4;
+                        format!("for {}", self.wrapped(*c, start, self.indent, 1))
+                    }
                     ForKind::Each { var, iter } => {
                         format!("for {} in {}", var.text, self.expr(*iter))
                     }

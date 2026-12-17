@@ -1,0 +1,90 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/fmt_long_conditions.vr
+---
+Fn in_range(value_to_check: i64, lower_bound: i64, upper_bound: i64, inclusive: bool) -> bool
+  Block
+    Requires
+      Binary or
+        Binary and
+          Binary and
+            Binary <=
+              Name lower_bound
+              Name upper_bound
+            Binary <
+              Binary -
+                Name upper_bound
+                Name lower_bound
+              Int 1000000
+          Name inclusive
+        Not
+          Name inclusive
+    If
+      Cond
+        Binary and
+          Binary and
+            Binary and
+              Binary >=
+                Name value_to_check
+                Name lower_bound
+              Binary <=
+                Name value_to_check
+                Name upper_bound
+            Name inclusive
+          Binary !=
+            Name lower_bound
+            Int 0
+      Block
+        Bool true
+      Cond
+        Binary or
+          Binary and
+            Binary >
+              Name value_to_check
+              Name lower_bound
+            Binary <
+              Name value_to_check
+              Name upper_bound
+          Binary and
+            Binary and
+              Binary ==
+                Name value_to_check
+                Int 7
+              Binary <
+                Name lower_bound
+                Int 7
+            Binary >
+              Name upper_bound
+              Int 7000000000
+      Block
+        Bool true
+      Else
+        Block
+          Bool false
+--- fmt ---
+fn in_range(
+    value_to_check: i64,
+    lower_bound: i64,
+    upper_bound: i64,
+    inclusive: bool,
+) -> bool:
+    requires (
+        (
+            lower_bound <= upper_bound
+            and upper_bound - lower_bound < 1000000
+            and inclusive
+        )
+        or not inclusive
+    )
+    if (
+        value_to_check >= lower_bound
+        and value_to_check <= upper_bound
+        and inclusive
+        and lower_bound != 0
+    ): true
+    elif (
+        value_to_check > lower_bound and value_to_check < upper_bound
+        or value_to_check == 7 and lower_bound < 7 and upper_bound > 7000000000
+    ): true
+    else: false

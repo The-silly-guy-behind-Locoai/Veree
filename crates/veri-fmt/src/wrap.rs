@@ -1,8 +1,12 @@
-//! Breaking long lines. A statement whose line is wider than
-//! [`MAX_WIDTH`] and whose value ends in a bracketed list (an array literal
-//! or the arguments of a call) puts each item on its own line, with a
-//! trailing comma, one level deeper. Items that are still too wide are
-//! broken the same way. Other long lines are left as they are.
+//! Breaking long lines. An expression that does not fit in [`MAX_WIDTH`]
+//! is broken in one of two ways:
+//!
+//! - a bracketed list (an array literal or call arguments) puts each item
+//!   on its own line with a trailing comma, one level deeper;
+//! - a chain of `and`, `or` or `implies` is wrapped in parentheses with one
+//!   operand per line, each after the first starting with its operator.
+//!
+//! Parts that are still too wide are broken the same way.
 
 use crate::MAX_WIDTH;
 use crate::printer::Printer;
@@ -18,6 +22,9 @@ impl Printer<'_> {
         let flat = self.expr(id);
         if start + flat.chars().count() + suffix <= MAX_WIDTH {
             return flat;
+        }
+        if let Some(text) = self.logic_chain(id, indent) {
+            return text;
         }
         let Some((open, items, close)) = self.bracketed(id) else {
             return flat;
@@ -45,6 +52,61 @@ impl Printer<'_> {
         s.push_str(&INDENT.repeat(indent));
         s.push_str(close);
         s
+    }
+
+    /// `(` + one operand per line + `)` for a chain of one logical operator.
+    fn logic_chain(&self, id: ExprId, indent: usize) -> Option<String> {
+        let ExprKind::Binary(op, ..) = self.ast.expr(id).kind else {
+            return None;
+        };
+        if !matches!(op, BinOp::And | BinOp::Or | BinOp::Implies) {
+            return None;
+        }
+        let mut operands = Vec::new();
+        self.flatten(id, op, &mut operands);
+        let pad = INDENT.repeat(indent + 1);
+        let p = op.precedence();
+        let mut s = String::from("(\n");
+        for (i, e) in operands.iter().enumerate() {
+            s.push_str(&pad);
+            let prefix = if i == 0 {
+                String::new()
+            } else {
+                format!("{} ", op.as_str())
+            };
+            s.push_str(&prefix);
+            let flat = self.expr_prec(*e, p + 1);
+            let start = pad.len() + prefix.len();
+            let text = if start + flat.chars().count() <= MAX_WIDTH {
+                flat
+            } else if let Some(inner) = self.logic_chain(*e, indent + 1) {
+                inner
+            } else {
+                self.wrapped(*e, start, indent + 1, 0)
+            };
+            s.push_str(&text);
+            s.push('\n');
+        }
+        s.push_str(&INDENT.repeat(indent));
+        s.push(')');
+        Some(s)
+    }
+
+    /// The operands of a chain of `op`: `and` and `or` group to the left,
+    /// `implies` to the right.
+    fn flatten(&self, id: ExprId, op: BinOp, out: &mut Vec<ExprId>) {
+        match self.ast.expr(id).kind {
+            ExprKind::Binary(o, l, r) if o == op => {
+                if op == BinOp::Implies {
+                    out.push(l);
+                    self.flatten(r, op, out);
+                } else {
+                    self.flatten(l, op, out);
+                    out.push(r);
+                }
+            }
+            _ => out.push(id),
+        }
     }
 
     /// The opening text, the items and the closing bracket of an expression

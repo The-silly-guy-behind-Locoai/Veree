@@ -1,0 +1,6 @@
+fn in_range(value_to_check: i64, lower_bound: i64, upper_bound: i64, inclusive: bool) -> bool:
+    requires lower_bound <= upper_bound and upper_bound - lower_bound < 1000000 and inclusive or not inclusive
+    if value_to_check >= lower_bound and value_to_check <= upper_bound and inclusive and lower_bound != 0: true
+    elif value_to_check > lower_bound and value_to_check < upper_bound or (value_to_check == 7 and lower_bound < 7 and upper_bound > 7000000000):
+        true
+    else: false
