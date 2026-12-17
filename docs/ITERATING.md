@@ -1,0 +1,17 @@
+# Adding or changing a language feature
+
+Work through this list in order. Skip a step only when the feature does not touch that stage, and say so in the commit message.
+
+1. **Spec first.** Write down the syntax and meaning in docs/SPEC.md (or docs/PHASE1.md for phase-1 scope). If you made a choice the spec did not force, add it to docs/DECISIONS.md with a reason.
+2. **Lexer** (`crates/veri-lexer`): add any new token or keyword. Update the keyword table. Add a `veri tokens` golden test if the token is new.
+3. **AST** (`crates/veri-ast`): add the node to the parsed AST, with a span. Add a typed-AST node if the checker produces one.
+4. **Parser** (`crates/veri-parser`): parse the new form. Reject forms ruled out by "one way to write it" with a diagnostic that says what to write instead.
+5. **Formatter** (`crates/veri-fmt`): print the canonical layout. Add any rewrite of an equivalent spelling into the canonical one. Check that formatting twice equals formatting once.
+6. **Checker** (`crates/veri-check`): names, types, mutability and any new rule. Every new error gets a new stable code (`V....`), a message and a hint. Never reuse or renumber a code.
+7. **Interpreter** (`crates/veri-interp`): evaluate it, with runtime checks for anything that can trap.
+8. **C backend** (`crates/veri-codegen-c`): generate C that only uses defined behavior. Traps must print the same message as the interpreter.
+9. **Golden tests** (`tests/golden/`): one passing program and one test per new error. Run `cargo insta review` and read the diff.
+10. **Differential test:** the passing program must give the same output under `veri run` and the compiled C.
+11. **Example** (`examples/`): add or update a small program that uses the feature. It must already be formatted.
+12. **Docs:** update docs/SPEC.md and docs/DECISIONS.md, and the README if a command changed.
+13. **Gate:** `cargo test` and `cargo clippy --all-targets -- -D warnings` pass. Commit with a message that says what and why.

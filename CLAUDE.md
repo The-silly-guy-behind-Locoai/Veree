@@ -1,0 +1,85 @@
+# Veri: project notes
+
+Veri is a systems language with Python-style syntax, Rust-style safety, built-in contracts and proofs, and compilers to C first, then WebAssembly, JavaScript, HTML/CSS and native code. It is designed for AI to write: short syntax, exactly one way to write each thing (like Go), one canonical format, and errors as structured data.
+
+This repo is the phase 1 compiler in Rust: the smallest working core, built so that changing it later is cheap.
+
+Work on your own. When something is unclear, make a reasonable choice and record it in docs/DECISIONS.md. Do not stop to ask, unless `cargo` or `cc` is missing.
+
+## Docs
+
+- docs/SPEC.md: the full language specification (the long-term design).
+- docs/PHASE1.md: the language subset and scope for phase 1. Read this before changing the compiler.
+- docs/PLAN.md: milestones (tick them as they finish) and the long-term plan.
+- docs/DECISIONS.md: every design decision with its reason. Add to it.
+- docs/ITERATING.md: the checklist for adding or changing a language feature.
+
+## Commands
+
+Each takes one `.vr` file.
+
+```
+veri tokens file.vr            token stream with INDENT/DEDENT
+veri ast file.vr               parsed AST
+veri fmt file.vr               rewrite into canonical layout (--check: only report)
+veri check file.vr [--json]    syntax, format, names, types, one-way rules
+veri run file.vr               check, then interpret
+veri build --target c file.vr  check, then emit file.c and compile it with cc
+```
+
+Development:
+
+```
+cargo test
+cargo clippy --all-targets -- -D warnings
+cargo insta review             accept intended golden changes, then read the git diff
+```
+
+## Code layout
+
+```
+Cargo.toml                 workspace
+crates/veri-diagnostics/   Diagnostic struct, text and JSON rendering
+crates/veri-lexer/         tokens, indentation into INDENT/DEDENT
+crates/veri-ast/           parsed AST and typed AST, arenas, IDs, spans
+crates/veri-parser/        recursive-descent parser
+crates/veri-fmt/           canonical formatter
+crates/veri-check/         names, types, mutability, match coverage, one-way rules
+crates/veri-interp/        tree-walking interpreter with runtime checks
+crates/veri-codegen-c/     C11 code generation
+crates/veri-cli/           the `veri` binary, plus golden and differential tests
+tests/golden/              name.vr with snapshots of output or errors
+examples/                  small .vr programs
+docs/                      SPEC.md, PHASE1.md, PLAN.md, DECISIONS.md, ITERATING.md
+```
+
+Fixed choices (reasons in docs/DECISIONS.md): Rust 2024 edition; hand-written lexer and recursive-descent parser; AST and typed AST in arenas addressed by typed IDs, every node with a span, no `Rc`/`RefCell` trees; allowed crates are ariadne, serde, serde_json, insta (record any other); the C backend may leak array memory for now.
+
+## Rules for keeping the code easy to change
+
+- One crate per stage. Each stage is a plain function from input to output, with no global state.
+- Diagnostics are one struct: a stable code (V0001, V0002, ...), message, source span and optional hint. They render as readable text, or as JSON with `--json`.
+- A feature counts as done only when it has a golden test and an example.
+- Golden tests use insta. Accept intentional changes with `cargo insta review`, then check the diff in git.
+- Differential testing: every golden program runs through both the interpreter and the compiled C. The outputs must match exactly.
+- Formatter tests: formatting any file twice gives the same result as once, and every file in examples/ is already formatted.
+- Every ruled-out form (`while`, a final `return`, `+` on strings, implicit conversions, ignored results, `_` on own sum types) has a golden error test.
+- Keep files under about 400 lines. Split them when they grow. Prefer plain, readable code over clever code.
+- `cargo test` and `cargo clippy -- -D warnings` must pass before every commit.
+- Small commits: one per feature, with a message that says what and why.
+
+## One way to write it (phase 1, enforced)
+
+- `for` is the only loop: `for:` (forever), `for cond:`, `for x in xs:`, `for i in 0..n:`. There is no `while`.
+- `if` / `elif` / `else` is the only conditional, and it is an expression.
+- A block's last expression is its value. `return` is only for leaving early. `return x` as the last line of a block is an error whose hint says to remove `return`.
+- `+` on `Str` is a type error. Build strings with interpolation.
+- Structs and variants are created with named fields only.
+- Errors are reported with `Result` values, never exceptions or sentinel values.
+- `veri fmt` prints the only accepted layout and has no options. It also rewrites `x = x + e` to `x += e` and removes a final `return`. `veri check` fails on any file that is not formatted, with a hint to run `veri fmt`.
+
+Type safety: distinct types never mix with their base; no implicit numeric conversions (`i64(x)` only when lossless, `x.try_into[i32]()` returns `Option`); an ignored `Option`/`Result` statement is an error; overflow, division by zero and out-of-bounds indexing trap with a clear message.
+
+## Current status
+
+Setup done. Next: milestone M0 (workspace, crates, empty test run).

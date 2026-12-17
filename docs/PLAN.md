@@ -1,0 +1,27 @@
+# Plan
+
+## Phase 1 milestones
+
+Do these in order. After each one: run all tests, commit, tick it here, and update "Current status" in CLAUDE.md.
+
+- [ ] **M0:** workspace, crates, docs, and an empty test run that passes.
+- [ ] **M1:** lexer with indentation, parser, and formatter. `veri tokens`, `veri ast` and `veri fmt` work, with golden tests for valid syntax and syntax errors.
+- [ ] **M2:** checker: names, types, mutability, exhaustive `match`, distinct types, no implicit conversions, must-use results, and the one-way rules, each with clear errors.
+- [ ] **M3:** interpreter with runtime checks for contracts, overflow, bounds and division by zero.
+- [ ] **M4:** C backend, `veri build --target c`, and the differential test between the two backends.
+- [ ] **M5:** hardening: better error messages, examples (`clamp`, `max_of`, `fib`, a struct, a sum type with `match`, a distinct type), a full README, and a final report.
+
+### Done when
+
+All milestones are ticked, `cargo test` passes, and every file in examples/ gives the same output with `veri run` and with `veri build --target c`. Finish with a short report: what works, what doesn't, and the three best next steps toward phase 2.
+
+## Long-term plan
+
+docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:
+
+- [ ] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
+- [ ] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
+- [ ] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
+- [ ] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
+- [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.
+- [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap.
