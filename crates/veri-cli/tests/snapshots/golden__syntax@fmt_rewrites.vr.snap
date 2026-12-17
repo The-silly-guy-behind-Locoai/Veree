@@ -1,0 +1,80 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/fmt_rewrites.vr
+---
+Fn count(n: i32) -> i32
+  Block
+    Var total
+      Int 0
+    For range i
+      Int 0
+      Name n
+      Block
+        Assign =
+          Name total
+          Binary +
+            Name total
+            Name i
+        Assign =
+          Name total
+          Binary *
+            Name total
+            Int 2
+    If
+      Cond
+        Binary >
+          Name total
+          Int 100
+      Block
+        Return
+          Int 100
+    Return
+      Name total
+Fn sign(x: i64) -> i64
+  Block
+    If
+      Cond
+        Binary <
+          Name x
+          Int 0
+      Block
+        Neg
+          Int 1
+      Cond
+        Binary ==
+          Name x
+          Int 0
+      Block
+        Int 0
+      Else
+        Block
+          Return
+            Int 1
+Fn main() -> ()
+  Block
+    Call print
+      Call count
+        Int 5
+    Call print
+      Call sign
+        Neg
+          Int 3
+    Return
+--- fmt ---
+fn count(n: i32) -> i32:
+    var total = 0
+    for i in 0..n:
+        total += i
+        total *= 2
+    if total > 100: return 100
+    total
+
+fn sign(x: i64) -> i64:
+    if x < 0: -1
+    elif x == 0: 0
+    else: 1
+
+fn main():
+    print(count(5))
+    print(sign(-3))

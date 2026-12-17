@@ -1,1 +1,292 @@
-//! veri-parser: see CLAUDE.md for the role of this crate.
+//! Recursive-descent parser: tokens to the parsed AST.
+//!
+//! The parser stops at the first syntax error; phase 1 does not try to
+//! recover. Comments and blank lines are kept in the AST for the formatter.
+
+mod block_exprs;
+mod exprs;
+mod items;
+mod stmts;
+
+use veri_ast::{Ast, Comment, Name};
+use veri_diagnostics::{Code, Diagnostic, SourceFile, Span, codes};
+use veri_lexer::{Keyword, Token, TokenKind};
+
+pub type PResult<T> = Result<T, Diagnostic>;
+
+/// Lex and parse a source file. On failure returns every lexer error, or the
+/// first parser error.
+pub fn parse(src: &str) -> Result<Ast, Vec<Diagnostic>> {
+    let (tokens, diags) = veri_lexer::lex(src);
+    if !diags.is_empty() {
+        return Err(diags);
+    }
+    let mut p = Parser::new(src, tokens);
+    match p.file() {
+        Ok(()) => Ok(p.ast),
+        Err(d) => Err(vec![d]),
+    }
+}
+
+pub(crate) struct Parser {
+    tokens: Vec<Token>,
+    pos: usize,
+    ast: Ast,
+    file: SourceFile,
+    /// End offset of the last consumed token that is not layout.
+    last_end: u32,
+}
+
+/// Where a block appears; decides which contract clauses may open it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlockCtx {
+    Fn,
+    Loop,
+    Other,
+}
+
+impl Parser {
+    fn new(src: &str, tokens: Vec<Token>) -> Parser {
+        Parser {
+            tokens,
+            pos: 0,
+            ast: Ast::default(),
+            file: SourceFile::new("", src),
+            last_end: 0,
+        }
+    }
+
+    pub(crate) fn peek(&self) -> &TokenKind {
+        self.peek_at(0)
+    }
+
+    pub(crate) fn peek_at(&self, n: usize) -> &TokenKind {
+        let i = (self.pos + n).min(self.tokens.len() - 1);
+        &self.tokens[i].kind
+    }
+
+    pub(crate) fn span(&self) -> Span {
+        self.tokens[self.pos.min(self.tokens.len() - 1)].span
+    }
+
+    /// The previous consumed token, if any.
+    pub(crate) fn prev(&self) -> Option<&TokenKind> {
+        self.pos.checked_sub(1).map(|i| &self.tokens[i].kind)
+    }
+
+    pub(crate) fn bump(&mut self) -> Token {
+        let t = self.tokens[self.pos.min(self.tokens.len() - 1)].clone();
+        if self.pos < self.tokens.len() - 1 {
+            self.pos += 1;
+        }
+        if !matches!(
+            t.kind,
+            TokenKind::Newline | TokenKind::Indent | TokenKind::Dedent | TokenKind::Eof
+        ) {
+            self.last_end = t.span.end;
+        }
+        t
+    }
+
+    pub(crate) fn at(&self, kind: &TokenKind) -> bool {
+        self.peek() == kind
+    }
+
+    pub(crate) fn at_kw(&self, kw: Keyword) -> bool {
+        *self.peek() == TokenKind::Keyword(kw)
+    }
+
+    pub(crate) fn eat(&mut self, kind: &TokenKind) -> bool {
+        if self.at(kind) {
+            self.bump();
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn eat_kw(&mut self, kw: Keyword) -> bool {
+        self.eat(&TokenKind::Keyword(kw))
+    }
+
+    pub(crate) fn error(&self, code: Code, span: Span, msg: impl Into<String>) -> Diagnostic {
+        Diagnostic::new(code, span, msg)
+    }
+
+    /// "expected X, found Y" at the current token.
+    pub(crate) fn unexpected(&self, expected: &str) -> Diagnostic {
+        let found = self.peek().describe();
+        let d = self.error(
+            codes::EXPECTED,
+            self.span(),
+            format!("expected {expected}, found {found}"),
+        );
+        match self.peek() {
+            TokenKind::Newline if expected == "an expression" => {
+                d.with_hint("to continue an expression on the next line, wrap it in parentheses")
+            }
+            TokenKind::Indent => d.with_hint("this line is indented more than the line before it"),
+            _ => d,
+        }
+    }
+
+    pub(crate) fn expect(&mut self, kind: &TokenKind) -> PResult<Span> {
+        if self.at(kind) {
+            Ok(self.bump().span)
+        } else {
+            Err(self.unexpected(&format!("`{}`", kind.punct_text())))
+        }
+    }
+
+    /// Any identifier, checked for keyword misuse.
+    pub(crate) fn ident(&mut self, what: &str) -> PResult<Name> {
+        match self.peek().clone() {
+            TokenKind::Ident(text) => {
+                let span = self.bump().span;
+                Ok(Name { text, span })
+            }
+            TokenKind::Keyword(k) => Err(self
+                .error(
+                    codes::RESERVED,
+                    self.span(),
+                    format!("`{}` is a keyword and cannot be used as a name", k.as_str()),
+                )
+                .with_hint("choose a different name")),
+            _ => Err(self.unexpected(what)),
+        }
+    }
+
+    /// A value or function name: must be snake_case.
+    pub(crate) fn value_name(&mut self, what: &str) -> PResult<Name> {
+        let name = self.ident(what)?;
+        if !is_snake_case(&name.text) {
+            return Err(self
+                .error(
+                    codes::BAD_CASING,
+                    name.span,
+                    format!("`{}` must be written in snake_case", name.text),
+                )
+                .with_hint(format!("rename it to `{}`", to_snake_case(&name.text))));
+        }
+        Ok(name)
+    }
+
+    /// A type or variant name: must be PascalCase.
+    pub(crate) fn type_name(&mut self, what: &str) -> PResult<Name> {
+        let name = self.ident(what)?;
+        if !is_pascal_case(&name.text) {
+            return Err(self
+                .error(
+                    codes::BAD_CASING,
+                    name.span,
+                    format!(
+                        "type and variant names must be PascalCase, like `{}`",
+                        to_pascal_case(&name.text)
+                    ),
+                )
+                .with_hint(format!(
+                    "rename `{}` to `{}`",
+                    name.text,
+                    to_pascal_case(&name.text)
+                )));
+        }
+        Ok(name)
+    }
+
+    /// True when the next token ends the current line.
+    pub(crate) fn at_line_end(&self) -> bool {
+        matches!(
+            self.peek(),
+            TokenKind::Newline | TokenKind::Comment { .. } | TokenKind::Dedent | TokenKind::Eof
+        )
+    }
+
+    /// Consume an optional trailing comment, then the end of the line.
+    pub(crate) fn end_line(&mut self) -> PResult<Option<Comment>> {
+        let comment = self.comment_token();
+        match self.peek() {
+            TokenKind::Newline => {
+                self.bump();
+                Ok(comment)
+            }
+            TokenKind::Eof | TokenKind::Dedent => Ok(comment),
+            _ => Err(self.unexpected("end of line")),
+        }
+    }
+
+    pub(crate) fn comment_token(&mut self) -> Option<Comment> {
+        if let TokenKind::Comment { text, doc } = self.peek().clone() {
+            let span = self.bump().span;
+            Some(Comment { text, doc, span })
+        } else {
+            None
+        }
+    }
+
+    /// Comment lines between a block header and the block's first indented
+    /// line. The lexer only opens a block at the first line of code.
+    pub(crate) fn leading_comments(&mut self) -> PResult<Vec<(Comment, bool)>> {
+        let mut out = Vec::new();
+        while matches!(self.peek(), TokenKind::Comment { .. }) {
+            let blank = self.blank_before();
+            let c = self.comment_token().expect("at a comment");
+            self.end_line()?;
+            out.push((c, blank));
+        }
+        Ok(out)
+    }
+
+    /// True if a blank line separates the next token from the last one read.
+    pub(crate) fn blank_before(&self) -> bool {
+        if self.last_end == 0 {
+            return false;
+        }
+        let next = self.file.line_of(self.span().start);
+        let prev = self.file.line_of(self.last_end);
+        next > prev + 1
+    }
+}
+
+pub fn is_snake_case(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_lowercase())
+        && s.chars()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+}
+
+pub fn is_pascal_case(s: &str) -> bool {
+    let mut chars = s.chars();
+    matches!(chars.next(), Some(c) if c.is_ascii_uppercase())
+        && s.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+fn to_snake_case(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_ascii_uppercase() {
+            if i > 0 && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.push(c.to_ascii_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn to_pascal_case(s: &str) -> String {
+    s.split('_')
+        .filter(|p| !p.is_empty())
+        .map(|p| {
+            let mut cs = p.chars();
+            match cs.next() {
+                Some(c) => c.to_ascii_uppercase().to_string() + cs.as_str(),
+                None => String::new(),
+            }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests;

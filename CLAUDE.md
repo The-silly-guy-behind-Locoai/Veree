@@ -82,4 +82,6 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 
 ## Current status
 
-M0 done: workspace with nine crates, diagnostics crate (Span, Diagnostic, codes, text and JSON rendering). Next: M1 (lexer, parser, formatter).
+- M0 done: workspace, nine crates, diagnostics (Span, Diagnostic, stable codes in `veri-diagnostics/src/codes.rs`, text and JSON rendering).
+- M1 done: lexer (INDENT/DEDENT, comments kept, string interpolation), parser (stops at first error), formatter (canonical layout plus rewrites), `veri tokens`, `veri ast`, `veri fmt [--check]`. Golden tests in tests/golden/{tokens,syntax}; snapshots in crates/veri-cli/tests/snapshots.
+- Next: M2, the checker and the typed AST.

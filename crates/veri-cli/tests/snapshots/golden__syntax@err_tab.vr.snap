@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_tab.vr
+---
+--- stderr ---
+[V0001] Error: tab character in indentation
+   ╭─[ err_tab.vr:2:1 ]
+   │
+ 2 │     print(1)
+   │ ┬───  
+   │ ╰───── tab_character
+   │ 
+   │ Help: indent with 4 spaces per level; tabs are not allowed
+───╯
+--- exit code 1 ---

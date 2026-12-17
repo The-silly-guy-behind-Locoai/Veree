@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_casing_type.vr
+---
+--- stderr ---
+[V0012] Error: type and variant names must be PascalCase, like `Point`
+   ╭─[ err_casing_type.vr:1:6 ]
+   │
+ 1 │ type point:
+   │      ──┬──  
+   │        ╰──── wrong_name_casing
+   │ 
+   │ Help: rename `point` to `Point`
+───╯
+--- exit code 1 ---

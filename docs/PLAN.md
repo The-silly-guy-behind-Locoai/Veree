@@ -5,7 +5,7 @@
 Do these in order. After each one: run all tests, commit, tick it here, and update "Current status" in CLAUDE.md.
 
 - [x] **M0:** workspace, crates, docs, and an empty test run that passes.
-- [ ] **M1:** lexer with indentation, parser, and formatter. `veri tokens`, `veri ast` and `veri fmt` work, with golden tests for valid syntax and syntax errors.
+- [x] **M1:** lexer with indentation, parser, and formatter. `veri tokens`, `veri ast` and `veri fmt` work, with golden tests for valid syntax and syntax errors.
 - [ ] **M2:** checker: names, types, mutability, exhaustive `match`, distinct types, no implicit conversions, must-use results, and the one-way rules, each with clear errors.
 - [ ] **M3:** interpreter with runtime checks for contracts, overflow, bounds and division by zero.
 - [ ] **M4:** C backend, `veri build --target c`, and the differential test between the two backends.

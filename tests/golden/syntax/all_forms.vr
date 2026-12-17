@@ -1,0 +1,63 @@
+# Every phase 1 syntax form, already formatted.
+
+## A point on a grid.
+type Point:
+    x: i32
+    y: i32  # vertical
+
+type Shape = Circle(r: f64) or Rect(w: f64, h: f64) or Empty
+
+type UserId = distinct i64
+
+## Clamp x into the range lo..=hi.
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn area(s: Shape) -> f64:
+    match s:
+        Circle(r): 3.14159 * r * r
+        Rect(w, h: height): w * height
+        Empty: 0.0
+
+fn first_even(xs: [i64]) -> Option[i64]:
+    for x in xs:
+        if x % 2 == 0: return Some(x)
+    None
+
+fn loops(n: i32) -> i32:
+    var total = 0
+    var i = 0
+    for i < n:
+        invariant 0 <= i
+        decreases n - i
+        total += i
+        i += 1
+    for: break
+    for k in 0..n:
+        if k == 2: continue
+        total -= k
+    total
+
+fn main():
+    let p = Point(x: 1, y: -2)
+    let id = UserId(42)
+    let small = id.raw.try_into[i32]()
+    let label = if p.x > 0: "positive"
+    else: "other"
+    let r: Result[i32, Str] = Ok(5)
+    assert not p.x == 0 and (p.y < 0 or false)
+    assert exists i in 0..3: i == 2
+    print("p = ({p.x}, {p.y}) {label} \{literal\}")
+    print([1, 2, 3][0] * (2 + 3) - -1)
+    match small:
+        Some(v): print(v)
+        _: ()
+    match r:
+        Ok(v):
+            let doubled = v * 2
+            print(doubled)
+        Err(e): print(e)

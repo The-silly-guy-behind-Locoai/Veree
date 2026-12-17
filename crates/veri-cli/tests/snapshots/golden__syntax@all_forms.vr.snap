@@ -1,0 +1,287 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/all_forms.vr
+---
+Comment "Every phase 1 syntax form, already formatted."
+DocComment "A point on a grid."
+Struct Point
+  Field x: i32
+  Field y: i32
+Sum Shape
+  Variant Circle(r: f64)
+  Variant Rect(w: f64, h: f64)
+  Variant Empty
+Distinct UserId = i64
+DocComment "Clamp x into the range lo..=hi."
+Fn clamp(x: i64, lo: i64, hi: i64) -> i64
+  Block
+    Requires
+      Binary <=
+        Name lo
+        Name hi
+    Ensures
+      Chain <= <=
+        Name lo
+        Name result
+        Name hi
+    If
+      Cond
+        Binary <
+          Name x
+          Name lo
+      Block
+        Name lo
+      Cond
+        Binary >
+          Name x
+          Name hi
+      Block
+        Name hi
+      Else
+        Block
+          Name x
+Fn area(s: Shape) -> f64
+  Block
+    Match
+      Name s
+      Arm Circle(r)
+        Block
+          Binary *
+            Binary *
+              Float 3.14159
+              Name r
+            Name r
+      Arm Rect(w, h: height)
+        Block
+          Binary *
+            Name w
+            Name height
+      Arm Empty
+        Block
+          Float 0.0
+Fn first_even(xs: [i64]) -> Option[i64]
+  Block
+    For each x
+      Name xs
+      Block
+        If
+          Cond
+            Binary ==
+              Binary %
+                Name x
+                Int 2
+              Int 0
+          Block
+            Return
+              Call Some
+                Name x
+    Name None
+Fn loops(n: i32) -> i32
+  Block
+    Var total
+      Int 0
+    Var i
+      Int 0
+    For while
+      Binary <
+        Name i
+        Name n
+      Block
+        Invariant
+          Binary <=
+            Int 0
+            Name i
+        Decreases
+          Binary -
+            Name n
+            Name i
+        Assign +=
+          Name total
+          Name i
+        Assign +=
+          Name i
+          Int 1
+    For forever
+      Block
+        Break
+    For range k
+      Int 0
+      Name n
+      Block
+        If
+          Cond
+            Binary ==
+              Name k
+              Int 2
+          Block
+            Continue
+        Assign -=
+          Name total
+          Name k
+    Name total
+Fn main() -> ()
+  Block
+    Let p
+      Call Point
+        Arg x
+          Int 1
+        Arg y
+          Neg
+            Int 2
+    Let id
+      Call UserId
+        Int 42
+    Let small
+      MethodCall try_into[i32]
+        Field raw
+          Name id
+    Let label
+      If
+        Cond
+          Binary >
+            Field x
+              Name p
+            Int 0
+        Block
+          Str
+            Text "positive"
+        Else
+          Block
+            Str
+              Text "other"
+    Let r: Result[i32, Str]
+      Call Ok
+        Int 5
+    Assert
+      Binary and
+        Not
+          Binary ==
+            Field x
+              Name p
+            Int 0
+        Binary or
+          Binary <
+            Field y
+              Name p
+            Int 0
+          Bool false
+    Assert
+      Exists i
+        Int 0
+        Int 3
+        Binary ==
+          Name i
+          Int 2
+    Call print
+      Str
+        Text "p = ("
+        Field x
+          Name p
+        Text ", "
+        Field y
+          Name p
+        Text ") "
+        Name label
+        Text " {literal}"
+    Call print
+      Binary -
+        Binary *
+          Index
+            Array
+              Int 1
+              Int 2
+              Int 3
+            Int 0
+          Binary +
+            Int 2
+            Int 3
+        Neg
+          Int 1
+    Match
+      Name small
+      Arm Some(v)
+        Block
+          Call print
+            Name v
+      Arm _
+        Block
+          Unit
+    Match
+      Name r
+      Arm Ok(v)
+        Block
+          Let doubled
+            Binary *
+              Name v
+              Int 2
+          Call print
+            Name doubled
+      Arm Err(e)
+        Block
+          Call print
+            Name e
+--- fmt ---
+# Every phase 1 syntax form, already formatted.
+
+## A point on a grid.
+type Point:
+    x: i32
+    y: i32  # vertical
+
+type Shape = Circle(r: f64) or Rect(w: f64, h: f64) or Empty
+
+type UserId = distinct i64
+
+## Clamp x into the range lo..=hi.
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn area(s: Shape) -> f64:
+    match s:
+        Circle(r): 3.14159 * r * r
+        Rect(w, h: height): w * height
+        Empty: 0.0
+
+fn first_even(xs: [i64]) -> Option[i64]:
+    for x in xs:
+        if x % 2 == 0: return Some(x)
+    None
+
+fn loops(n: i32) -> i32:
+    var total = 0
+    var i = 0
+    for i < n:
+        invariant 0 <= i
+        decreases n - i
+        total += i
+        i += 1
+    for: break
+    for k in 0..n:
+        if k == 2: continue
+        total -= k
+    total
+
+fn main():
+    let p = Point(x: 1, y: -2)
+    let id = UserId(42)
+    let small = id.raw.try_into[i32]()
+    let label = if p.x > 0: "positive"
+    else: "other"
+    let r: Result[i32, Str] = Ok(5)
+    assert not p.x == 0 and (p.y < 0 or false)
+    assert exists i in 0..3: i == 2
+    print("p = ({p.x}, {p.y}) {label} \{literal\}")
+    print([1, 2, 3][0] * (2 + 3) - -1)
+    match small:
+        Some(v): print(v)
+        _: ()
+    match r:
+        Ok(v):
+            let doubled = v * 2
+            print(doubled)
+        Err(e): print(e)

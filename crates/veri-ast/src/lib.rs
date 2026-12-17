@@ -1,1 +1,11 @@
-//! veri-ast: see CLAUDE.md for the role of this crate.
+//! Syntax trees for Veri.
+//!
+//! - [`ast`]: the parsed AST, exactly as written.
+//! - `tast`: the typed AST produced by the checker, with names resolved and a
+//!   type on every node. The backends read only the typed AST.
+
+pub mod ast;
+mod dump;
+
+pub use ast::*;
+pub use dump::{dump_ast, pattern_text};

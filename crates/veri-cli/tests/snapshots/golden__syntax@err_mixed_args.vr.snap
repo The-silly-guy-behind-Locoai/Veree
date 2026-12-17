@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_mixed_args.vr
+---
+--- stderr ---
+[V0018] Error: mixed named and positional arguments
+   ╭─[ err_mixed_args.vr:2:25 ]
+   │
+ 2 │     let p = Point(x: 1, 2)
+   │                         ┬  
+   │                         ╰── mixed_named_and_positional_arguments
+   │ 
+   │ Help: name every field, like `Point(x: 1, y: 2)`, or none of them
+───╯
+--- exit code 1 ---

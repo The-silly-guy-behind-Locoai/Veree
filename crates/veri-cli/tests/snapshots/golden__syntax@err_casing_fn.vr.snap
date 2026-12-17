@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_casing_fn.vr
+---
+--- stderr ---
+[V0012] Error: `maxOf` must be written in snake_case
+   ╭─[ err_casing_fn.vr:1:4 ]
+   │
+ 1 │ fn maxOf(a: i32) -> i32: a
+   │    ──┬──  
+   │      ╰──── wrong_name_casing
+   │ 
+   │ Help: rename it to `max_of`
+───╯
+--- exit code 1 ---

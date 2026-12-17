@@ -1,0 +1,6 @@
+## Doc comment.
+fn main():
+    let n = 3  # trailing
+    if n > 2: print("big {n}")
+    for i in 0..n:
+        print(i)

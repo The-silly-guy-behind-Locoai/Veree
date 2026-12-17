@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_ternary.vr
+---
+--- stderr ---
+[V0020] Error: Veri has no `?` operator in phase 1
+   ╭─[ err_ternary.vr:2:11 ]
+   │
+ 2 │     x > 0 ? 1 : 2
+   │           ┬  
+   │           ╰── ternary_operator
+   │ 
+   │ Help: to choose a value, write `if cond: a` and `else: b` on separate lines
+───╯
+--- exit code 1 ---

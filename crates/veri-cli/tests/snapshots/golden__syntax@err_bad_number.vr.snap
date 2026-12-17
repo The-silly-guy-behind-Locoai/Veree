@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_bad_number.vr
+---
+--- stderr ---
+[V0006] Error: unexpected `_000` after number
+   ╭─[ err_bad_number.vr:2:13 ]
+   │
+ 2 │     let x = 1_000
+   │             ──┬──  
+   │               ╰──── invalid_number
+   │ 
+   │ Help: numbers have no suffixes or underscores; the type comes from context
+───╯
+--- exit code 1 ---

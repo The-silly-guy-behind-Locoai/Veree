@@ -1,0 +1,20 @@
+fn count(n: i32) -> i32:
+    var total = 0
+    for i in 0..n:
+        total = total + i
+        total = total * (2)
+    if total > 100:
+        return 100
+    return total
+
+fn sign(x: i64) -> i64 :
+    if x < 0:
+        -1
+    elif x == 0:
+        0
+    else:
+        return 1
+fn main() -> ():
+    print(count(5))
+    print(sign((-3)))
+    return

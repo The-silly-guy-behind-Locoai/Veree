@@ -1,3 +1,119 @@
-fn main() {
-    println!("veri: not implemented yet");
+use std::process::ExitCode;
+use veri_cli::{EXIT_ERRORS, EXIT_USAGE, Outcome};
+use veri_diagnostics::SourceFile;
+
+const USAGE: &str = "usage: veri <command> <file.vr>
+
+commands:
+  tokens <file>               print the token stream
+  ast <file>                  print the parsed syntax tree
+  fmt [--check] <file>        rewrite the file in canonical layout
+  check [--json] <file>       check syntax, layout, names and types
+  run <file>                  check, then run with the interpreter
+  build --target c <file>     check, then compile to C and build with cc
+";
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let outcome = dispatch(&args);
+    print!("{}", outcome.stdout);
+    eprint!("{}", outcome.stderr);
+    ExitCode::from(outcome.code.clamp(0, 255) as u8)
+}
+
+fn usage(msg: &str) -> Outcome {
+    Outcome {
+        stderr: format!("error: {msg}\n\n{USAGE}"),
+        code: EXIT_USAGE,
+        ..Outcome::default()
+    }
+}
+
+fn dispatch(args: &[String]) -> Outcome {
+    let Some(command) = args.first() else {
+        return usage("no command given");
+    };
+    let mut flags = Vec::new();
+    let mut paths = Vec::new();
+    let mut rest = args[1..].iter();
+    while let Some(a) = rest.next() {
+        if a == "--target" {
+            match rest.next() {
+                Some(t) => flags.push(format!("--target={t}")),
+                None => return usage("--target needs a value"),
+            }
+        } else if a.starts_with("--") {
+            flags.push(a.clone());
+        } else {
+            paths.push(a.clone());
+        }
+    }
+    let [path] = paths.as_slice() else {
+        return usage("expected exactly one .vr file");
+    };
+    let text = match std::fs::read_to_string(path) {
+        Ok(t) => t,
+        Err(e) => {
+            return Outcome {
+                stderr: format!("error: cannot read {path}: {e}\n"),
+                code: EXIT_ERRORS,
+                ..Outcome::default()
+            };
+        }
+    };
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.clone());
+    let file = SourceFile::new(name, text);
+    let has = |f: &str| flags.iter().any(|x| x == f);
+    let allowed: &[&str] = match command.as_str() {
+        "tokens" | "ast" | "run" => &[],
+        "fmt" => &["--check"],
+        "check" => &["--json"],
+        "build" => &["--target=c"],
+        other => return usage(&format!("unknown command `{other}`")),
+    };
+    if let Some(bad) = flags.iter().find(|f| !allowed.contains(&f.as_str())) {
+        return usage(&format!("unknown option `{bad}` for `{command}`"));
+    }
+    match command.as_str() {
+        "tokens" => veri_cli::tokens(&file),
+        "ast" => veri_cli::ast(&file),
+        "fmt" => fmt(path, &file, has("--check")),
+        "check" => veri_cli::check(&file, has("--json")),
+        "run" => veri_cli::run(&file),
+        "build" => {
+            if !has("--target=c") {
+                return usage("build needs `--target c` (the only target in phase 1)");
+            }
+            veri_cli::build_c(path, &file)
+        }
+        _ => unreachable!("commands are validated above"),
+    }
+}
+
+fn fmt(path: &str, file: &SourceFile, check_only: bool) -> Outcome {
+    let formatted = match veri_cli::fmt(file) {
+        Ok(f) => f,
+        Err(outcome) => return outcome,
+    };
+    if formatted == file.text {
+        return Outcome::default();
+    }
+    if check_only {
+        return Outcome {
+            stderr: format!("{path} is not formatted; run `veri fmt {path}`\n"),
+            code: EXIT_ERRORS,
+            ..Outcome::default()
+        };
+    }
+    match std::fs::write(path, formatted) {
+        Ok(()) => Outcome::ok(format!("formatted {path}\n")),
+        Err(e) => Outcome {
+            stderr: format!("error: cannot write {path}: {e}\n"),
+            code: EXIT_ERRORS,
+            ..Outcome::default()
+        },
+    }
 }

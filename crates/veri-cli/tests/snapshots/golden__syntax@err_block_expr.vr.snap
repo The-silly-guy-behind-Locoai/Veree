@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_block_expr.vr
+---
+--- stderr ---
+[V0015] Error: `if`, `match` and `for` must start a statement or follow `=` or `return`
+   ╭─[ err_block_expr.vr:2:11 ]
+   │
+ 2 │     print(if true: 1)
+   │           ─┬  
+   │            ╰── block_expression_position
+   │ 
+   │ Help: bind the value with `let` first, then use the name
+───╯
+--- exit code 1 ---
