@@ -1,0 +1,14 @@
+fn main():
+    let small: i32 = 2147483647
+    let wide = i64(small) + 1
+    print(wide)
+    print(f64(small) / 2.0)
+    match wide.try_into[i32]():
+        Some(v): print("fits: {v}")
+        None: print("does not fit")
+    let back: i64 = -5
+    match back.try_into[i32]():
+        Some(v): print("fits: {v}")
+        None: print("does not fit")
+    let same = i64(back)
+    print(same)

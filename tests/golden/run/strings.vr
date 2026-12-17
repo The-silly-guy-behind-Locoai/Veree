@@ -1,0 +1,13 @@
+fn main():
+    let name = "Veri"
+    let n: i32 = 3
+    let ok = true
+    let f = 1.5
+    print("Hello, {name}!")
+    print("n = {n}, n * 2 = {n * 2}, ok = {ok}, f = {f}")
+    print("tab:\there, quote: \", braces: \{x\}, backslash: \\")
+    print("")
+    let s = "{name}{name}"
+    print(s)
+    print(s == "VeriVeri")
+    print(s != "Veri")

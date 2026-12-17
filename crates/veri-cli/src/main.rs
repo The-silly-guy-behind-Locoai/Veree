@@ -82,7 +82,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "ast" => veri_cli::ast(&file),
         "fmt" => fmt(path, &file, has("--check")),
         "check" => veri_cli::check(&file, has("--json")),
-        "run" => veri_cli::run(&file),
+        "run" => veri_cli::run_to(&file, &mut std::io::stdout()),
         "build" => {
             if !has("--target=c") {
                 return usage("build needs `--target c` (the only target in phase 1)");

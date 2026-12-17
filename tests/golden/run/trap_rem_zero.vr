@@ -1,0 +1,3 @@
+fn main():
+    let zero: i32 = 0
+    print(7 % zero)

@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_requires.vr
+---
+5
+--- stderr ---
+runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
+--- exit code 101 ---

@@ -1,0 +1,4 @@
+fn main():
+    let x: i64 = 4611686018427387904
+    print("before")
+    print(x * 2)

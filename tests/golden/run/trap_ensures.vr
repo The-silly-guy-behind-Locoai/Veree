@@ -1,0 +1,9 @@
+fn abs(x: i64) -> i64:
+    ensures result >= 0
+    if x < -10: x
+    elif x < 0: -x
+    else: x
+
+fn main():
+    print(abs(-5))
+    print(abs(-50))

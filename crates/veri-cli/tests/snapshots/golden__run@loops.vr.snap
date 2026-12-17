@@ -1,0 +1,15 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/loops.vr
+---
+16
+0
+3
+10
+20
+30
+-2
+-1
+0
+6

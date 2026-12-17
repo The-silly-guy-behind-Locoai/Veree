@@ -122,3 +122,12 @@ fn check_json() {
     let path = repo_root().join("tests/golden/check/err_struct_fields.vr");
     insta::assert_snapshot!(show(&veri_cli::check(&load(&path), true)));
 }
+
+/// Run tests: the output and exit code of `veri run`, including runtime
+/// traps.
+#[test]
+fn run() {
+    insta::glob!("../../../tests/golden", "run/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
+    });
+}

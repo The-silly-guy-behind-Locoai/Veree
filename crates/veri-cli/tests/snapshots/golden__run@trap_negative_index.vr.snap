@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_negative_index.vr
+---
+--- stderr ---
+runtime error at trap_negative_index.vr:4:5: index -1 is out of bounds for an array of length 3
+--- exit code 101 ---

@@ -127,3 +127,31 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 38. **`veri check`, `veri run` and `veri build` all reject unformatted files** (V0200), reporting it together with any type errors.
     Reason: the spec makes formatting part of the grammar; one rule for all commands.
+
+### Interpreter and runtime semantics (M3)
+
+39. **Evaluation order is left to right** everywhere: operands, call arguments, fields, array elements. In an assignment the target's indices are evaluated first, then the value, then bounds are checked and the store happens.
+    Reason: one fixed order that the C backend can reproduce exactly (C itself leaves argument order unspecified).
+
+40. **Integer division and remainder truncate toward zero** (`-7 / 2 == -3`, `-7 % 2 == -1`). Division or remainder by zero traps. `i64` minimum divided by -1 traps as overflow, and so does its remainder.
+    Reason: matches C and Rust; the overflow cases have no representable result.
+
+41. **f64 arithmetic follows IEEE 754 and never traps**: `1.0 / 0.0` is `inf`, `0.0 / 0.0` is `NaN`. `%` on f64 is C's `fmod`.
+    Reason: the runtime-safety rules in phase 1 cover integers; checked floats come with refinement types.
+
+42. **Printing an f64** shows the shortest digits that read back as the same value, in plain notation when the decimal exponent is in -5..16 (always with a fractional part, like `1.0`), and otherwise as `1.5e20`; special values print as `NaN`, `inf`, `-inf`.
+    Reason: an exact, simple rule that both backends implement identically. (At exact powers of two the C runtime's search for the shortest digits can, in rare cases, pick one more digit than Rust does; accepted for phase 1.)
+
+43. **Arrays are shared references**: `var b = a` makes `b` and `a` the same array. Structs and variants are copied.
+    Reason: arrays are a pointer and a length in C. Ownership (phase 3) will make the sharing unobservable by moving `a`, so programs valid then will not depend on this choice.
+
+44. **Runtime traps** print `runtime error at FILE:LINE:COL: MESSAGE` to stderr and exit with code 101. Messages name what failed: `integer overflow in `+` (i32)`, `division by zero`, `index 3 is out of bounds for an array of length 3`, `requires of `f` failed: TEXT` (at the call site), `ensures of `f` failed: TEXT`, `invariant failed: TEXT`, `decreases failed: ...`, `assert failed: TEXT`, `stack overflow: more than 10000 nested calls`. Only the file name (not its directory) is shown.
+    Reason: precise, stable messages that both backends can produce byte for byte.
+
+45. **Contract timing:** `requires` is checked on entry, then `old(...)` values are saved; `ensures` is checked when the function returns, including early returns. Loop `invariant`s are checked at the start of every iteration, after the loop variable is set. A `decreases` measure is checked at the start of every iteration: it must be at least 0 and smaller than at the previous iteration. Quantifiers evaluate their range once and stop at the first deciding element; chained comparisons stop at the first false link.
+    Reason: these are the natural points to check each clause at runtime; phase 2 proves them instead.
+
+46. **Calls may nest at most 10,000 deep.** Deeper recursion traps in both backends.
+    Reason: gives both backends the same, defined behavior instead of a crash whose depth depends on the platform.
+
+47. **`print` writes the value and a newline to stdout.** Booleans print as `true`/`false`.

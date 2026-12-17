@@ -1,0 +1,25 @@
+fn main():
+    let a: i32 = 7
+    let b: i32 = -2
+    print(a + b)
+    print(a - b)
+    print(a * b)
+    print(a / b)
+    print(a % b)
+    print(-7 / 2)
+    print(-7 % 2)
+    let big: i64 = 9223372036854775807
+    print(big)
+    print(-9223372036854775808)
+    let x = 2.5
+    print(x * 4.0)
+    print(x / 0.0)
+    print(-x / 0.0)
+    print(0.0 / 0.0)
+    print(7.5 % 2.0)
+    print(1.0 / 3.0)
+    print(100000000000000000000.0)
+    print(0.000012)
+    print(-0.0)
+    print(2 + 3 * 4 - (10 - 4) / 2)
+    print(not true or false and true)

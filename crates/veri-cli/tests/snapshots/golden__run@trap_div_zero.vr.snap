@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_div_zero.vr
+---
+5
+--- stderr ---
+runtime error at trap_div_zero.vr:1:35: division by zero
+--- exit code 101 ---

@@ -1,0 +1,4 @@
+fn main():
+    var xs = [1, 2, 3]
+    let i = -1
+    xs[i] = 5

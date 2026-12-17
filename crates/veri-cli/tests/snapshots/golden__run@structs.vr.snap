@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/structs.vr
+---
+a = (10, 2), b = (1, 2)
+25
+8

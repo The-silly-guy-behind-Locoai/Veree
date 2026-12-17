@@ -127,9 +127,59 @@ pub fn check(file: &SourceFile, json: bool) -> Outcome {
     }
 }
 
-/// `veri run`
-pub fn run(_file: &SourceFile) -> Outcome {
-    not_yet("run")
+/// Stack size of the interpreter's thread: enough for the deepest
+/// recursion the interpreter allows.
+const INTERP_STACK: usize = 1 << 30;
+
+/// `veri run`, collecting the program's output.
+pub fn run(file: &SourceFile) -> Outcome {
+    let mut out = Vec::new();
+    let mut outcome = run_to(file, &mut out);
+    outcome.stdout = String::from_utf8_lossy(&out).into_owned();
+    outcome
+}
+
+/// `veri run`, writing the program's output to `out` as it runs.
+pub fn run_to(file: &SourceFile, out: &mut (dyn std::io::Write + Send)) -> Outcome {
+    let prog = match program(file) {
+        Ok(p) => p,
+        Err(outcome) => return outcome,
+    };
+    let result = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(INTERP_STACK)
+            .spawn_scoped(s, || veri_interp::run(&prog, file, out))
+            .expect("can start the interpreter thread")
+            .join()
+    });
+    match result {
+        Ok(Ok(())) => Outcome::default(),
+        Ok(Err(trap)) => Outcome {
+            stderr: format!("{}\n", trap.message),
+            code: veri_interp::TRAP_EXIT_CODE,
+            ..Outcome::default()
+        },
+        Err(_) => Outcome {
+            stderr: "internal error: the interpreter crashed\n".into(),
+            code: EXIT_ERRORS,
+            ..Outcome::default()
+        },
+    }
+}
+
+/// The checked program, which must have a `main` function.
+fn program(file: &SourceFile) -> Result<TProgram, Outcome> {
+    let prog = frontend(file).map_err(|d| Outcome::errors(&d, file, false))?;
+    if prog.main.is_none() {
+        let d = Diagnostic::new(
+            codes::BAD_MAIN,
+            Span::new(0, 0),
+            "the program has no `main` function",
+        )
+        .with_hint("add `fn main():` to say where the program starts");
+        return Err(Outcome::errors(&[d], file, false));
+    }
+    Ok(prog)
 }
 
 /// `veri build --target c`

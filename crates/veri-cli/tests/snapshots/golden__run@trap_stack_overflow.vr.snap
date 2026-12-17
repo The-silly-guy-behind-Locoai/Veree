@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_stack_overflow.vr
+---
+--- stderr ---
+runtime error at trap_stack_overflow.vr:1:28: stack overflow: more than 10000 nested calls
+--- exit code 101 ---
