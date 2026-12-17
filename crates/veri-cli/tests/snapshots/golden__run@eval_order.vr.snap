@@ -1,0 +1,36 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/eval_order.vr
+---
+eval a
+eval b
+eval c
+7
+eval a
+eval b
+-10
+eval index
+eval value
+5
+test 1
+false
+test 3
+true
+test 5
+test 6
+test 7
+true
+eval x
+eval y
+false
+label big, sign negative zero positive
+1
+12
+0
+1
+2
+true
+32
+10.666666666666666
+1.0e-7 123456789.125 -1.5e300 0.2

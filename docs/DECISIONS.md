@@ -155,3 +155,26 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
     Reason: gives both backends the same, defined behavior instead of a crash whose depth depends on the platform.
 
 47. **`print` writes the value and a newline to stdout.** Booleans print as `true`/`false`.
+
+### C backend (M4)
+
+48. **One self-contained C11 file per program.** The runtime (`crates/veri-codegen-c/src/runtime.c`) is copied into the top of every generated file, then the types, then the functions. `veri build --target c x.vr` writes `x.c` next to the source and compiles it with `$CC` (default `cc`) using `-std=c11 -O2 ... -lm` into the executable `x`.
+    Reason: no library to install or link; the file can be read, diffed and compiled anywhere.
+
+49. **Every trapping or side-effecting operation gets its own statement and temporary.** Calls, checked arithmetic, indexing, array and struct construction are bound to `tN` variables in evaluation order; `and`/`or`, chained comparisons and quantifiers become `if` statements when their right side needs statements.
+    Reason: C leaves the order of argument evaluation unspecified; this way the generated code has the interpreter's left-to-right order by construction.
+
+50. **Integer arithmetic goes through checked runtime functions** (`veri_add_i64` and so on) written with pre-checks and widening, not compiler builtins.
+    Reason: they are portable C11 with no undefined behavior, and they produce the interpreter's exact messages. Clang and GCC inline them at `-O2`.
+
+51. **Each Veri function becomes two C functions:** `vb_f` holds the body; the wrapper `v_f` counts call depth, checks `requires`, saves `old(...)` values, calls `vb_f` and checks `ensures`. Every call passes its source location so a failed `requires` or a too-deep call reports the caller's position, as in the interpreter.
+    Reason: early `return` in the body still runs the `ensures` checks, with no `goto`.
+
+52. **C representation of types:** `i32`/`i64`/`f64`/`bool` are `int32_t`/`int64_t`/`double`/`bool`; `Str` is `{const char *ptr; int64_t len}` (bytes, not NUL-terminated); `()` is a byte; an array is `{T *ptr; int64_t len}` on the heap, never freed; a struct is a C struct; a sum type is a tag plus a union of one struct per variant with fields; `Option` and `Result` are a tag plus their payloads. A distinct type is a `typedef` of its base. Names are prefixed (`v_`, `V_`, `f_`, locals get `_N`) so no Veri name can collide with C keywords or the runtime.
+    Reason: the simplest layout with value semantics for structs and variants and shared arrays, matching decision 43. Leaking arrays is allowed in phase 1.
+
+53. **The f64 printer in C** finds the shortest digits with `%.*e` and `strtod` (1 to 17 significant digits) and lays them out with the same rule as the interpreter (decision 42).
+    Reason: needs nothing beyond the C standard library. The differential test (`crates/veri-cli/tests/differential.rs`) prints hundreds of computed floats through both backends to keep them in step.
+
+54. **The differential test** runs every program in `tests/golden/run/` and `examples/` through `veri run` and through compiled C, and requires identical stdout, stderr and exit code, traps included.
+    Reason: the interpreter is the reference semantics; any difference is a bug in one of them.

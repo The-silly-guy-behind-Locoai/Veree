@@ -1,0 +1,299 @@
+/* Veri C runtime, included at the top of every generated program.
+ * Every operation here has defined behavior in C11. Runtime errors print
+ * the same message as the Veri interpreter and exit with code 101. */
+
+#include <inttypes.h>
+#include <math.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* Runtime functions: a program uses only some of them. */
+#if defined(__GNUC__) || defined(__clang__)
+#define VERI_RT static inline __attribute__((unused))
+#else
+#define VERI_RT static inline
+#endif
+
+typedef uint8_t veri_unit;
+
+typedef struct {
+    const char *ptr;
+    int64_t len;
+} veri_str;
+
+#define VERI_MAX_DEPTH 10000
+static int64_t veri_depth = 0;
+
+VERI_RT _Noreturn void veri_trap(const char *loc, const char *msg) {
+    fflush(stdout);
+    fprintf(stderr, "runtime error at %s: %s\n", loc, msg);
+    exit(101);
+}
+
+VERI_RT void veri_enter(const char *site) {
+    if (veri_depth >= VERI_MAX_DEPTH) {
+        veri_trap(site, "stack overflow: more than 10000 nested calls");
+    }
+    veri_depth++;
+}
+
+VERI_RT void *veri_alloc(int64_t bytes) {
+    void *p = malloc(bytes > 0 ? (size_t)bytes : 1);
+    if (p == NULL) {
+        fflush(stdout);
+        fprintf(stderr, "runtime error: out of memory\n");
+        exit(101);
+    }
+    return p;
+}
+
+/* ---- Checked integer arithmetic ---- */
+
+VERI_RT int32_t veri_fit_i32(int64_t r, const char *loc, const char *msg) {
+    if (r < INT32_MIN || r > INT32_MAX) {
+        veri_trap(loc, msg);
+    }
+    return (int32_t)r;
+}
+
+VERI_RT int32_t veri_add_i32(int32_t a, int32_t b, const char *loc) {
+    return veri_fit_i32((int64_t)a + b, loc, "integer overflow in `+` (i32)");
+}
+
+VERI_RT int32_t veri_sub_i32(int32_t a, int32_t b, const char *loc) {
+    return veri_fit_i32((int64_t)a - b, loc, "integer overflow in `-` (i32)");
+}
+
+VERI_RT int32_t veri_mul_i32(int32_t a, int32_t b, const char *loc) {
+    return veri_fit_i32((int64_t)a * b, loc, "integer overflow in `*` (i32)");
+}
+
+VERI_RT int32_t veri_div_i32(int32_t a, int32_t b, const char *loc) {
+    if (b == 0) veri_trap(loc, "division by zero");
+    if (a == INT32_MIN && b == -1) veri_trap(loc, "integer overflow in `/` (i32)");
+    return a / b;
+}
+
+VERI_RT int32_t veri_rem_i32(int32_t a, int32_t b, const char *loc) {
+    if (b == 0) veri_trap(loc, "division by zero");
+    if (a == INT32_MIN && b == -1) veri_trap(loc, "integer overflow in `%` (i32)");
+    return a % b;
+}
+
+VERI_RT int32_t veri_neg_i32(int32_t a, const char *loc) {
+    if (a == INT32_MIN) veri_trap(loc, "integer overflow in `-` (i32)");
+    return -a;
+}
+
+VERI_RT int64_t veri_add_i64(int64_t a, int64_t b, const char *loc) {
+    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) {
+        veri_trap(loc, "integer overflow in `+` (i64)");
+    }
+    return a + b;
+}
+
+VERI_RT int64_t veri_sub_i64(int64_t a, int64_t b, const char *loc) {
+    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) {
+        veri_trap(loc, "integer overflow in `-` (i64)");
+    }
+    return a - b;
+}
+
+VERI_RT int64_t veri_mul_i64(int64_t a, int64_t b, const char *loc) {
+    bool overflow;
+    if (a > 0) {
+        overflow = b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a;
+    } else if (a < 0) {
+        overflow = b > 0 ? a < INT64_MIN / b : (b != 0 && b < INT64_MAX / a);
+    } else {
+        overflow = false;
+    }
+    if (overflow) veri_trap(loc, "integer overflow in `*` (i64)");
+    return a * b;
+}
+
+VERI_RT int64_t veri_div_i64(int64_t a, int64_t b, const char *loc) {
+    if (b == 0) veri_trap(loc, "division by zero");
+    if (a == INT64_MIN && b == -1) veri_trap(loc, "integer overflow in `/` (i64)");
+    return a / b;
+}
+
+VERI_RT int64_t veri_rem_i64(int64_t a, int64_t b, const char *loc) {
+    if (b == 0) veri_trap(loc, "division by zero");
+    if (a == INT64_MIN && b == -1) veri_trap(loc, "integer overflow in `%` (i64)");
+    return a % b;
+}
+
+VERI_RT int64_t veri_neg_i64(int64_t a, const char *loc) {
+    if (a == INT64_MIN) veri_trap(loc, "integer overflow in `-` (i64)");
+    return -a;
+}
+
+/* Check an array index; returns it for use. */
+VERI_RT int64_t veri_index(int64_t i, int64_t len, const char *loc) {
+    if (i < 0 || i >= len) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "index %" PRId64 " is out of bounds for an array of length %" PRId64, i, len);
+        veri_trap(loc, msg);
+    }
+    return i;
+}
+
+/* ---- Contracts ---- */
+
+VERI_RT void veri_check(bool ok, const char *loc, const char *msg) {
+    if (!ok) veri_trap(loc, msg);
+}
+
+/* A `decreases` measure: at least 0, and smaller than last iteration. */
+VERI_RT void veri_decreases(int64_t now, bool *has_prev, int64_t *prev, const char *loc, const char *text) {
+    char msg[512];
+    if (now < 0) {
+        snprintf(msg, sizeof msg, "decreases failed: `%s` is negative (%" PRId64 ")", text, now);
+        veri_trap(loc, msg);
+    }
+    if (*has_prev && now >= *prev) {
+        snprintf(msg, sizeof msg, "decreases failed: `%s` did not decrease (was %" PRId64 ", now %" PRId64 ")",
+                 text, *prev, now);
+        veri_trap(loc, msg);
+    }
+    *has_prev = true;
+    *prev = now;
+}
+
+/* ---- Strings and printing ---- */
+
+VERI_RT bool veri_str_eq(veri_str a, veri_str b) {
+    return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
+
+/* Lay out decimal digits whose first digit has decimal exponent `exp`,
+ * the same way as the interpreter's format_f64. */
+VERI_RT void veri_layout_f64(char *out, bool neg, const char *digits, int n, int exp) {
+    char *o = out;
+    if (neg) *o++ = '-';
+    if (exp >= -5 && exp < 16) {
+        if (exp >= 0) {
+            int int_len = exp + 1;
+            for (int i = 0; i < int_len; i++) *o++ = i < n ? digits[i] : '0';
+            *o++ = '.';
+            if (n > int_len) {
+                for (int i = int_len; i < n; i++) *o++ = digits[i];
+            } else {
+                *o++ = '0';
+            }
+        } else {
+            *o++ = '0';
+            *o++ = '.';
+            for (int i = 0; i < -exp - 1; i++) *o++ = '0';
+            for (int i = 0; i < n; i++) *o++ = digits[i];
+        }
+        *o = '\0';
+    } else {
+        *o++ = digits[0];
+        *o++ = '.';
+        if (n > 1) {
+            for (int i = 1; i < n; i++) *o++ = digits[i];
+        } else {
+            *o++ = '0';
+        }
+        snprintf(o, 8, "e%d", exp);
+    }
+}
+
+/* The shortest decimal digits that read back as x, laid out for printing. */
+VERI_RT void veri_fmt_f64(char *out, double x) {
+    if (isnan(x)) {
+        strcpy(out, "NaN");
+        return;
+    }
+    if (isinf(x)) {
+        strcpy(out, x > 0 ? "inf" : "-inf");
+        return;
+    }
+    char buf[64];
+    for (int p = 1; p <= 17; p++) {
+        snprintf(buf, sizeof buf, "%.*e", p - 1, x);
+        if (strtod(buf, NULL) == x) break;
+    }
+    bool neg = buf[0] == '-';
+    const char *s = buf + (neg ? 1 : 0);
+    char digits[32];
+    int n = 0;
+    while (*s != '\0' && *s != 'e') {
+        if (*s != '.') digits[n++] = *s;
+        s++;
+    }
+    while (n > 1 && digits[n - 1] == '0') n--;
+    int exp = *s == 'e' ? atoi(s + 1) : 0;
+    veri_layout_f64(out, neg, digits, n, exp);
+}
+
+typedef struct {
+    char *ptr;
+    int64_t len;
+    int64_t cap;
+} veri_sb;
+
+VERI_RT void veri_sb_push(veri_sb *sb, const char *s, int64_t n) {
+    if (sb->len + n > sb->cap) {
+        int64_t cap = sb->cap * 2 + n + 16;
+        char *p = veri_alloc(cap);
+        if (sb->len > 0) memcpy(p, sb->ptr, (size_t)sb->len);
+        sb->ptr = p;
+        sb->cap = cap;
+    }
+    memcpy(sb->ptr + sb->len, s, (size_t)n);
+    sb->len += n;
+}
+
+VERI_RT void veri_sb_str(veri_sb *sb, veri_str s) {
+    veri_sb_push(sb, s.ptr, s.len);
+}
+
+VERI_RT void veri_sb_i64(veri_sb *sb, int64_t v) {
+    char buf[32];
+    int n = snprintf(buf, sizeof buf, "%" PRId64, v);
+    veri_sb_push(sb, buf, n);
+}
+
+VERI_RT void veri_sb_f64(veri_sb *sb, double v) {
+    char buf[64];
+    veri_fmt_f64(buf, v);
+    veri_sb_push(sb, buf, (int64_t)strlen(buf));
+}
+
+VERI_RT void veri_sb_bool(veri_sb *sb, bool v) {
+    veri_sb_push(sb, v ? "true" : "false", v ? 4 : 5);
+}
+
+VERI_RT veri_str veri_sb_done(veri_sb *sb) {
+    veri_str s = {sb->ptr != NULL ? sb->ptr : "", sb->len};
+    return s;
+}
+
+VERI_RT veri_unit veri_print_str(veri_str s) {
+    fwrite(s.ptr, 1, (size_t)s.len, stdout);
+    putchar('\n');
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_i64(int64_t v) {
+    printf("%" PRId64 "\n", v);
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_f64(double v) {
+    char buf[64];
+    veri_fmt_f64(buf, v);
+    printf("%s\n", buf);
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_bool(bool v) {
+    printf("%s\n", v ? "true" : "false");
+    return 0;
+}

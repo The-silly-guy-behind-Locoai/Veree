@@ -64,14 +64,6 @@ pub fn fmt(file: &SourceFile) -> Result<String, Outcome> {
     veri_fmt::format_source(&file.text).map_err(|d| Outcome::errors(&d, file, false))
 }
 
-fn not_yet(what: &str) -> Outcome {
-    Outcome {
-        stderr: format!("error: `{what}` is not implemented yet\n"),
-        code: EXIT_ERRORS,
-        ..Outcome::default()
-    }
-}
-
 /// The front end shared by `check`, `run` and `build`: parse, check names
 /// and types, and require canonical formatting. Returns the typed program
 /// or every error found.
@@ -182,7 +174,52 @@ fn program(file: &SourceFile) -> Result<TProgram, Outcome> {
     Ok(prog)
 }
 
-/// `veri build --target c`
-pub fn build_c(_path: &str, _file: &SourceFile) -> Outcome {
-    not_yet("build")
+/// `veri build --target c`: write `NAME.c` next to the source file and
+/// compile it into the executable `NAME`.
+pub fn build_c(path: &str, file: &SourceFile) -> Outcome {
+    let source = std::path::Path::new(path);
+    let c_path = source.with_extension("c");
+    let exe_path = source.with_extension("");
+    match compile_c(file, &c_path, &exe_path) {
+        Ok(()) => Outcome::ok(format!("built {}\n", exe_path.display())),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Check `file`, generate C into `c_path`, and compile it with the system C
+/// compiler (`$CC`, or `cc`) into `exe_path`.
+pub fn compile_c(
+    file: &SourceFile,
+    c_path: &std::path::Path,
+    exe_path: &std::path::Path,
+) -> Result<(), Outcome> {
+    let prog = program(file)?;
+    let code = veri_codegen_c::generate(&prog, file);
+    if let Err(e) = std::fs::write(c_path, code) {
+        return Err(failure(format!("cannot write {}: {e}", c_path.display())));
+    }
+    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
+    let result = std::process::Command::new(&cc)
+        .args(["-std=c11", "-O2", "-o"])
+        .arg(exe_path)
+        .arg(c_path)
+        .arg("-lm")
+        .output();
+    match result {
+        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) => Err(failure(format!(
+            "the C compiler failed on {}:\n{}",
+            c_path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        ))),
+        Err(e) => Err(failure(format!("cannot run the C compiler `{cc}`: {e}"))),
+    }
+}
+
+fn failure(message: String) -> Outcome {
+    Outcome {
+        stderr: format!("error: {}\n", message.trim_end()),
+        code: EXIT_ERRORS,
+        ..Outcome::default()
+    }
 }

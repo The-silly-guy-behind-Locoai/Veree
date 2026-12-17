@@ -1,0 +1,329 @@
+//! Expressions. [`FnGen::expr`] emits any statements an expression needs
+//! and returns a C expression for its value. The returned C expression has
+//! no side effects and cannot trap, so it is safe to use later.
+
+use crate::{FnGen, bare, c_string};
+use veri_ast::tast::*;
+
+impl FnGen<'_> {
+    pub fn expr(&mut self, id: TExprId) -> String {
+        let e = self.prog.expr(id);
+        let ty = e.ty.clone();
+        let span = e.span;
+        match &e.kind {
+            TExprKind::Int(i) => int_literal(*i, &ty),
+            TExprKind::Float(f) => format!("{f:?}"),
+            TExprKind::Bool(b) => b.to_string(),
+            TExprKind::Str(s) => format!("((veri_str){{{}, {}}})", c_string(s), s.len()),
+            TExprKind::Unit => "0".into(),
+            TExprKind::Interp(parts) => self.interp(parts),
+            TExprKind::Local(l) => self.local(*l),
+            TExprKind::Call(f, args) => {
+                let mut values = vec![self.loc(span)];
+                for a in args {
+                    values.push(self.expr(*a));
+                }
+                let call = format!("v_{}({})", self.prog.func(*f).name, values.join(", "));
+                self.bind(&ty, &call)
+            }
+            TExprKind::Print(v) => {
+                let vty = self.prog.expr(*v).ty.clone();
+                let s = self.expr(*v);
+                let func = match vty {
+                    Ty::F64 => "veri_print_f64",
+                    Ty::Bool => "veri_print_bool",
+                    Ty::Str => "veri_print_str",
+                    _ => "veri_print_i64",
+                };
+                self.line(&format!("{func}({s});"));
+                "0".into()
+            }
+            TExprKind::Neg(v) => {
+                let s = self.expr(*v);
+                match ty {
+                    Ty::F64 => format!("(-{s})"),
+                    _ => {
+                        let call = format!("veri_neg_{}({s}, {})", int_suffix(&ty), self.loc(span));
+                        self.bind(&ty, &call)
+                    }
+                }
+            }
+            TExprKind::Not(v) => format!("(!{})", self.expr(*v)),
+            TExprKind::Arith(op, l, r) => {
+                let ls = self.expr(*l);
+                let rs = self.expr(*r);
+                if ty == Ty::F64 {
+                    return match op {
+                        ArithOp::Rem => format!("fmod({ls}, {rs})"),
+                        _ => format!("({ls} {} {rs})", arith_symbol(*op)),
+                    };
+                }
+                let name = match op {
+                    ArithOp::Add => "add",
+                    ArithOp::Sub => "sub",
+                    ArithOp::Mul => "mul",
+                    ArithOp::Div => "div",
+                    ArithOp::Rem => "rem",
+                };
+                let call = format!(
+                    "veri_{name}_{}({ls}, {rs}, {})",
+                    int_suffix(&ty),
+                    self.loc(span)
+                );
+                self.bind(&ty, &call)
+            }
+            TExprKind::Compare(op, l, r) => {
+                let operand_ty = self.prog.expr(*l).ty.clone();
+                let ls = self.expr(*l);
+                let rs = self.expr(*r);
+                self.compare(*op, &operand_ty, &ls, &rs)
+            }
+            TExprKind::Chain(operands, ops) => self.chain(operands, ops),
+            TExprKind::And(l, r) => self.logic(*l, *r, true),
+            TExprKind::Or(l, r) => self.logic(*l, *r, false),
+            TExprKind::Array(items) => {
+                let Ty::Array(elem) = &ty else {
+                    unreachable!("array literal has an array type")
+                };
+                let values: Vec<String> = items.iter().map(|i| self.expr(*i)).collect();
+                let ecty = self.cty(elem);
+                let ptr = self.temp();
+                let n = values.len();
+                self.line(&format!(
+                    "{ecty} *{ptr} = veri_alloc({n} * (int64_t)sizeof({ecty}));"
+                ));
+                for (i, v) in values.iter().enumerate() {
+                    self.line(&format!("{ptr}[{i}] = {v};"));
+                }
+                let value = format!("{{{ptr}, {n}}}");
+                self.bind(&ty, &value)
+            }
+            TExprKind::Index(base, index) => {
+                let b = self.expr(*base);
+                let i = self.expr(*index);
+                let value = format!("{b}.ptr[veri_index({i}, {b}.len, {})]", self.loc(span));
+                self.bind(&ty, &value)
+            }
+            TExprKind::Len(base) => format!("{}.len", self.expr(*base)),
+            TExprKind::Field(base, i) => {
+                let base_ty = self.prog.expr(*base).ty.clone();
+                let b = self.expr(*base);
+                format!("{b}.f_{}", self.field_name(&base_ty, *i))
+            }
+            TExprKind::Struct(fields) => {
+                let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
+                let inits: Vec<String> = values
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| format!(".f_{} = {v}", self.field_name(&ty, i as u32)))
+                    .collect();
+                let value = format!("{{{}}}", inits.join(", "));
+                self.bind(&ty, &value)
+            }
+            TExprKind::Variant(tag, fields) => {
+                let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
+                let value = self.variant_init(&ty, *tag, &values);
+                self.bind(&ty, &value)
+            }
+            TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
+            TExprKind::Convert(v) => {
+                let s = self.expr(*v);
+                format!("(({}){s})", self.cty(&ty))
+            }
+            TExprKind::TryInto(v) => {
+                let s = self.expr(*v);
+                let fits = match &ty {
+                    Ty::Option(t) if **t == Ty::I32 => {
+                        format!("{s} >= INT32_MIN && {s} <= INT32_MAX")
+                    }
+                    _ => "true".into(),
+                };
+                let Ty::Option(inner) = &ty else {
+                    unreachable!("try_into returns an Option")
+                };
+                let (oty, ity) = (self.cty(&ty), self.cty(inner));
+                let value = format!(
+                    "({fits}) ? ({oty}){{.tag = 1, .value = ({ity}){s}}} : ({oty}){{.tag = 0}}"
+                );
+                self.bind(&ty, &value)
+            }
+            TExprKind::Quantified { .. } => self.quantified(id),
+            TExprKind::Error => unreachable!("checked programs contain no errors"),
+            _ => {
+                // Statements and block expressions.
+                if matches!(ty, Ty::Unit | Ty::Never) {
+                    self.emit_into(id, None);
+                    return "0".into();
+                }
+                let t = self.temp();
+                let cty = self.cty(&ty);
+                self.line(&format!("{cty} {t};"));
+                self.emit_into(id, Some(&t));
+                t
+            }
+        }
+    }
+
+    pub fn field_name(&self, ty: &Ty, index: u32) -> String {
+        match ty {
+            Ty::Struct(id) => match self.prog.type_def(*id) {
+                TypeDef::Struct { fields, .. } => fields[index as usize].name.clone(),
+                _ => unreachable!("struct id"),
+            },
+            _ => unreachable!("field of a struct"),
+        }
+    }
+
+    /// A designated initializer for a variant of a sum type, Option or Result.
+    fn variant_init(&self, ty: &Ty, tag: u32, values: &[String]) -> String {
+        match ty {
+            Ty::Option(_) if tag == 1 => format!("{{.tag = 1, .value = {}}}", values[0]),
+            Ty::Result(..) if tag == 0 => format!("{{.tag = 0, .ok = {}}}", values[0]),
+            Ty::Result(..) => format!("{{.tag = 1, .err = {}}}", values[0]),
+            Ty::Sum(id) if !values.is_empty() => {
+                let TypeDef::Sum { variants, .. } = self.prog.type_def(*id) else {
+                    unreachable!("sum id")
+                };
+                let inits: Vec<String> = variants[tag as usize]
+                    .fields
+                    .iter()
+                    .zip(values)
+                    .map(|(f, v)| format!(".f_{} = {v}", f.name))
+                    .collect();
+                format!("{{.tag = {tag}, .u.v{tag} = {{{}}}}}", inits.join(", "))
+            }
+            _ => format!("{{.tag = {tag}}}"),
+        }
+    }
+
+    fn compare(&self, op: CmpOp, operand_ty: &Ty, ls: &str, rs: &str) -> String {
+        let is_str = match operand_ty {
+            Ty::Str => true,
+            Ty::Distinct(id) => matches!(
+                self.prog.type_def(*id),
+                TypeDef::Distinct { base: Ty::Str, .. }
+            ),
+            _ => false,
+        };
+        if is_str {
+            let eq = format!("veri_str_eq({ls}, {rs})");
+            return if op == CmpOp::Eq {
+                eq
+            } else {
+                format!("(!{eq})")
+            };
+        }
+        let sym = match op {
+            CmpOp::Eq => "==",
+            CmpOp::Ne => "!=",
+            CmpOp::Lt => "<",
+            CmpOp::Le => "<=",
+            CmpOp::Gt => ">",
+            CmpOp::Ge => ">=",
+        };
+        format!("({ls} {sym} {rs})")
+    }
+
+    /// `a < b <= c`: later operands are evaluated only while the chain
+    /// holds, and each operand only once.
+    fn chain(&mut self, operands: &[TExprId], ops: &[CmpOp]) -> String {
+        let result = self.temp();
+        self.line(&format!("bool {result} = false;"));
+        let operand_ty = self.prog.expr(operands[0]).ty.clone();
+        let first = self.expr(operands[0]);
+        let mut left = self.bind(&operand_ty, &first);
+        let opened = self.indent;
+        for (op, next) in ops.iter().zip(&operands[1..]) {
+            let r = self.expr(*next);
+            let right = self.bind(&operand_ty, &r);
+            let test = self.compare(*op, &operand_ty, &left, &right);
+            self.line(&format!("if ({}) {{", bare(&test)));
+            self.indent += 1;
+            left = right;
+        }
+        self.line(&format!("{result} = true;"));
+        while self.indent > opened {
+            self.indent -= 1;
+            self.line("}");
+        }
+        result
+    }
+
+    /// `and` / `or`: the right side is evaluated only when needed.
+    fn logic(&mut self, l: TExprId, r: TExprId, is_and: bool) -> String {
+        let ls = self.expr(l);
+        let saved = std::mem::take(&mut self.out);
+        self.indent += 1;
+        let rs = self.expr(r);
+        self.indent -= 1;
+        let rhs_code = std::mem::replace(&mut self.out, saved);
+        if rhs_code.is_empty() {
+            let sym = if is_and { "&&" } else { "||" };
+            return format!("({ls} {sym} {rs})");
+        }
+        let t = self.bind(&Ty::Bool, &ls);
+        let test = if is_and { t.clone() } else { format!("!{t}") };
+        self.line(&format!("if ({}) {{", bare(&test)));
+        self.out.push_str(&rhs_code);
+        self.indent += 1;
+        self.line(&format!("{t} = {rs};"));
+        self.indent -= 1;
+        self.line("}");
+        t
+    }
+
+    fn interp(&mut self, parts: &[TInterp]) -> String {
+        let values: Vec<(String, Ty)> = parts
+            .iter()
+            .filter_map(|p| match p {
+                TInterp::Value(v) => Some((self.expr(*v), self.prog.expr(*v).ty.clone())),
+                TInterp::Text(_) => None,
+            })
+            .collect();
+        let sb = self.temp();
+        self.line(&format!("veri_sb {sb} = {{0}};"));
+        let mut values = values.into_iter();
+        for p in parts {
+            match p {
+                TInterp::Text(t) => {
+                    let lit = c_string(t);
+                    self.line(&format!("veri_sb_push(&{sb}, {lit}, {});", t.len()));
+                }
+                TInterp::Value(_) => {
+                    let (v, ty) = values.next().expect("one value per part");
+                    let func = match ty {
+                        Ty::F64 => "veri_sb_f64",
+                        Ty::Bool => "veri_sb_bool",
+                        Ty::Str => "veri_sb_str",
+                        _ => "veri_sb_i64",
+                    };
+                    self.line(&format!("{func}(&{sb}, {v});"));
+                }
+            }
+        }
+        self.bind(&Ty::Str, &format!("veri_sb_done(&{sb})"))
+    }
+}
+
+fn int_literal(i: i64, ty: &Ty) -> String {
+    match ty {
+        Ty::I32 if i == i32::MIN as i64 => "INT32_MIN".into(),
+        Ty::I32 => i.to_string(),
+        _ if i == i64::MIN => "INT64_MIN".into(),
+        _ => format!("INT64_C({i})"),
+    }
+}
+
+pub(crate) fn int_suffix(ty: &Ty) -> &'static str {
+    if *ty == Ty::I32 { "i32" } else { "i64" }
+}
+
+pub(crate) fn arith_symbol(op: ArithOp) -> &'static str {
+    match op {
+        ArithOp::Add => "+",
+        ArithOp::Sub => "-",
+        ArithOp::Mul => "*",
+        ArithOp::Div => "/",
+        ArithOp::Rem => "%",
+    }
+}
