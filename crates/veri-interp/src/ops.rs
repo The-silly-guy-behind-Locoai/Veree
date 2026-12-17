@@ -159,6 +159,11 @@ enum Step {
 
 /// Compare two values of the same comparable type.
 pub fn compare(op: CmpOp, l: &Value, r: &Value) -> bool {
+    match op {
+        CmpOp::Eq => return crate::collections::equal(l, r),
+        CmpOp::Ne => return !crate::collections::equal(l, r),
+        _ => {}
+    }
     let ord = match (l, r) {
         (Value::Int(a), Value::Int(b)) => a.partial_cmp(b),
         (Value::Float(a), Value::Float(b)) => a.partial_cmp(b),

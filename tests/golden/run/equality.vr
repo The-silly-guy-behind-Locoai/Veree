@@ -1,0 +1,25 @@
+type Point:
+    x: i64
+    y: i64
+
+type Shape = Circle(center: Point, r: f64) or Poly(points: [Point]) or Empty
+
+fn main():
+    let a = Point(x: 1, y: 2)
+    print(a == Point(x: 1, y: 2))
+    print(a != Point(x: 1, y: 3))
+    let c = Circle(center: a, r: 1.5)
+    print(c == Circle(center: Point(x: 1, y: 2), r: 1.5))
+    print(c == Empty)
+    print(Poly(points: [a, a]) == Poly(points: [a, a]))
+    print(Poly(points: [a]) == Poly(points: [a, a]))
+    let found: Option[i64] = Some(3)
+    print(found == Some(3))
+    print(found != None)
+    print(None == found)
+    let r: Result[i64, Str] = Err("bad")
+    print(r == Err("bad"))
+    print(r == Ok(1))
+    print([[1, 2], [3]] == [[1, 2], [3]])
+    let nan = 0.0 / 0.0
+    print([nan] == [nan])

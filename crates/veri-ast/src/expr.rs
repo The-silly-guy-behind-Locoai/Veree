@@ -1,0 +1,200 @@
+//! Expressions of the parsed AST.
+
+use crate::ast::{BlockId, Comment, ExprId, Member, Name, TypeExprId};
+use veri_diagnostics::Span;
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnaryOp {
+    Neg,
+    Not,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+    And,
+    Or,
+    /// `a implies b`, only in contracts.
+    Implies,
+}
+
+/// Binding strength of each level of the grammar; higher binds tighter.
+pub mod prec {
+    pub const QUANTIFIER: u8 = 0;
+    pub const IMPLIES: u8 = 1;
+    pub const OR: u8 = 2;
+    pub const AND: u8 = 3;
+    pub const NOT: u8 = 4;
+    /// Comparisons, chains and `is`.
+    pub const CMP: u8 = 5;
+    pub const ADD: u8 = 6;
+    pub const MUL: u8 = 7;
+    pub const NEG: u8 = 8;
+    /// Calls, fields, indexing and atoms.
+    pub const POSTFIX: u8 = 9;
+}
+
+impl BinOp {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Eq => "==",
+            BinOp::Ne => "!=",
+            BinOp::Lt => "<",
+            BinOp::Le => "<=",
+            BinOp::Gt => ">",
+            BinOp::Ge => ">=",
+            BinOp::And => "and",
+            BinOp::Or => "or",
+            BinOp::Implies => "implies",
+        }
+    }
+
+    pub fn is_comparison(self) -> bool {
+        matches!(
+            self,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge
+        )
+    }
+
+    /// Binding strength; higher binds tighter.
+    pub fn precedence(self) -> u8 {
+        match self {
+            BinOp::Implies => prec::IMPLIES,
+            BinOp::Or => prec::OR,
+            BinOp::And => prec::AND,
+            BinOp::Eq | BinOp::Ne | BinOp::Lt | BinOp::Le | BinOp::Gt | BinOp::Ge => prec::CMP,
+            BinOp::Add | BinOp::Sub => prec::ADD,
+            BinOp::Mul | BinOp::Div | BinOp::Rem => prec::MUL,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Quantifier {
+    Forall,
+    Exists,
+}
+
+#[derive(Clone, Debug)]
+pub enum StrPiece {
+    Text(String),
+    Expr(ExprId),
+}
+
+/// A call argument: `e` or `name: e`.
+#[derive(Clone, Debug)]
+pub struct Arg {
+    pub name: Option<Name>,
+    pub value: ExprId,
+}
+
+#[derive(Clone, Debug)]
+pub enum ForKind {
+    /// `for:`
+    Forever,
+    /// `for cond:`
+    While(ExprId),
+    /// `for x in xs:`
+    Each { var: Name, iter: ExprId },
+    /// `for i in a..b:`
+    Range { var: Name, lo: ExprId, hi: ExprId },
+}
+
+#[derive(Clone, Debug)]
+pub enum Pattern {
+    /// `Name`, `Name(a, b)` or `Name(field: binding)`; also `Some(x)`.
+    Variant {
+        name: Name,
+        bindings: Option<Vec<Binding>>,
+    },
+    /// `_`
+    Wildcard(Span),
+}
+
+/// One name inside a pattern: `field` or `field: binding`.
+#[derive(Clone, Debug)]
+pub struct Binding {
+    pub field: Name,
+    pub rename: Option<Name>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub body: BlockId,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(u64),
+    Float(f64, String),
+    Bool(bool),
+    Str(Vec<StrPiece>),
+    /// `()`
+    Unit,
+    Name(String),
+    Unary(UnaryOp, ExprId),
+    Binary(BinOp, ExprId, ExprId),
+    /// A chain of two or more comparisons: `a <= b < c`.
+    Chain(ExprId, Vec<(BinOp, ExprId)>),
+    /// `f(a, b)`, `Point(x: 1)`, `Some(x)`, `i64(x)`.
+    Call {
+        callee: Name,
+        args: Vec<Arg>,
+    },
+    /// `x.name[T](args)`
+    MethodCall {
+        recv: ExprId,
+        name: Name,
+        type_args: Vec<TypeExprId>,
+        args: Vec<ExprId>,
+    },
+    Field(ExprId, Name),
+    Index(ExprId, ExprId),
+    /// `xs[lo..hi]`, where either bound may be left out.
+    Slice(ExprId, Option<ExprId>, Option<ExprId>),
+    /// `e is Variant`: true when `e` is that variant.
+    Is(ExprId, Name),
+    Array(Vec<ExprId>),
+    If {
+        branches: Vec<(ExprId, BlockId)>,
+        else_block: Option<BlockId>,
+    },
+    Match {
+        scrutinee: ExprId,
+        comment: Option<Comment>,
+        arms: Vec<Member<Arm>>,
+    },
+    For {
+        kind: ForKind,
+        body: BlockId,
+    },
+    Quantified {
+        q: Quantifier,
+        var: Name,
+        lo: ExprId,
+        hi: ExprId,
+        body: ExprId,
+    },
+}

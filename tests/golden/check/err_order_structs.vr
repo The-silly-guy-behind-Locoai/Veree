@@ -1,0 +1,4 @@
+type Point:
+    x: i32
+
+fn before(a: Point, b: Point) -> bool: a < b

@@ -168,7 +168,7 @@ impl Checker<'_> {
                 );
             }
         }
-        self.check_mutable(target);
+        self.check_mutable(target, "assign to");
         let arith = match op {
             AssignOp::Set => None,
             AssignOp::Add => Some(ArithOp::Add),
@@ -211,7 +211,9 @@ impl Checker<'_> {
     }
 
     /// The variable at the root of an assignment target must be `var`.
-    fn check_mutable(&mut self, target: ExprId) {
+    /// Report `target` if its root variable is not `var`. `what` is the
+    /// change, such as "assign to".
+    pub(crate) fn check_mutable(&mut self, target: ExprId, what: &str) {
         let mut e = target;
         loop {
             match &self.ast.expr(e).kind {
@@ -237,7 +239,7 @@ impl Checker<'_> {
                     self.error_hint(
                         codes::IMMUTABLE,
                         span,
-                        format!("cannot assign to `{name}`, which is not `var`"),
+                        format!("cannot {what} `{name}`, which is not `var`"),
                         hint,
                     );
                     return;

@@ -1,0 +1,12 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_pop_in_loop.vr
+---
+1
+popped 3
+2
+popped 2
+--- stderr ---
+runtime error at trap_pop_in_loop.vr:3:14: index 2 is out of bounds for an array of length 1
+--- exit code 101 ---

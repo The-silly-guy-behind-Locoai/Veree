@@ -51,6 +51,8 @@ impl Checker<'_> {
             } => self.method_call(*recv, name, type_args, args, span),
             ExprKind::Field(base, name) => self.field(*base, name, span),
             ExprKind::Index(base, index) => self.index(*base, *index, span),
+            ExprKind::Slice(base, lo, hi) => self.slice(*base, *lo, *hi, span),
+            ExprKind::Is(inner, name) => self.is_variant(*inner, name, span),
             ExprKind::Array(items) => self.array(items, hint.as_ref(), span),
             ExprKind::If { .. } => self.if_expr(id, mode, tail),
             ExprKind::Match { .. } => self.match_expr(id, mode, tail),
@@ -214,7 +216,7 @@ impl Checker<'_> {
         let bty = self.ty_of(b).clone();
         match (&bty, name.text.as_str()) {
             (Ty::Error, _) => self.error_expr(span),
-            (Ty::Array(_), "len") => self.add(TExprKind::Len(b), Ty::I64, span),
+            (Ty::Array(_) | Ty::Str, "len") => self.add(TExprKind::Len(b), Ty::I64, span),
             (Ty::Distinct(id), "raw") => {
                 let TypeDef::Distinct { base, .. } = self.prog.type_def(*id) else {
                     unreachable!("distinct type id")
@@ -244,6 +246,7 @@ impl Checker<'_> {
             _ => {
                 let hint = match bty {
                     Ty::Array(_) => "arrays have one field, `.len`",
+                    Ty::Str => "strings have one field, `.len` (in bytes)",
                     Ty::Distinct(_) => "a distinct value has one field, `.raw`",
                     Ty::Sum(_) | Ty::Option(_) | Ty::Result(..) => {
                         "use `match` to read the fields of a variant"

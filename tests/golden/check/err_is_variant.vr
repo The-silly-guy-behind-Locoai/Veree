@@ -1,0 +1,7 @@
+type Light = Red or Green
+
+fn main():
+    let l = Red
+    print(l is Blue)
+    let n = 3
+    print(n is Red)

@@ -15,6 +15,20 @@ Do these in order. After each one: run all tests, commit, tick it here, and upda
 
 All milestones are ticked, `cargo test` passes, and every file in examples/ gives the same output with `veri run` and with `veri build --target c`. Finish with a short report: what works, what doesn't, and the three best next steps toward phase 2.
 
+## Completing the core (before phase 2)
+
+The gaps listed in docs/REPORT.md, filled in before proving starts. Ownership, effects, refinement types and traits stay in phase 3, as planned below.
+
+- [ ] **M6:** growable arrays (`push`, `pop`, slices `xs[a..b]`), `Str` length, slices and `Str.join`, structural `==` on every type, `x is Variant`, `implies` in contracts, parser error recovery (several syntax errors per run), formatter line breaking for long conditions and headers, exact float printing in C.
+- [ ] **M7:** methods (`impl Type:` with `self`, and `Type.function()`), generic functions and generic types with square brackets.
+- [ ] **M8:** multi-file programs: `module`, `use`, `pub`.
+
+## Phase 2 milestones
+
+- [ ] **P2.1:** `veri prove`: verification conditions from the typed AST, sent to Z3 as SMT-LIB, for `requires`, `ensures`, loop invariants, `decreases`, `assert`, overflow, division and bounds. Unproved goals are diagnostics with counterexamples.
+- [ ] **P2.2:** proved checks are dropped from the C output; failing inputs are saved as tests.
+- [ ] **P2.3:** `veri explain` and the spec strength check.
+
 ## Long-term plan
 
 docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:

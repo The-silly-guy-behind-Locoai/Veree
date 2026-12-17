@@ -1,0 +1,28 @@
+type Light = Red or Yellow or Green
+
+fn next(l: Light) -> Light:
+    ensures l is Red implies result is Green
+    ensures l is Green implies result is Yellow
+    ensures not l is Yellow or result is Red
+    match l:
+        Red: Green
+        Yellow: Red
+        Green: Yellow
+
+fn first_negative(xs: [i64]) -> Option[i64]:
+    ensures result is Some implies (exists i in 0..xs.len: xs[i] < 0)
+    ensures result is None implies (forall i in 0..xs.len: xs[i] >= 0)
+    for x in xs:
+        if x < 0: return Some(x)
+    None
+
+fn main():
+    var l = Red
+    for i in 0..4:
+        l = next(l)
+        print(l is Green)
+    print(first_negative([3, -1, -5]) is Some)
+    print(first_negative([3]) is None)
+    let r: Result[i64, Str] = Ok(2)
+    print(r is Ok)
+    assert r is Ok implies true

@@ -1,5 +1,5 @@
-//! Expressions, from lowest to highest precedence:
-//! `or`, `and`, `not`, comparisons, `+ -`, `* / %`, unary `-`, postfix.
+//! Expressions, from lowest to highest precedence: `implies`, `or`,
+//! `and`, `not`, comparisons and `is`, `+ -`, `* / %`, unary `-`, postfix.
 
 use crate::{PResult, Parser};
 use veri_ast::*;
@@ -41,7 +41,7 @@ impl Parser {
     }
 
     pub(crate) fn expr(&mut self) -> PResult<ExprId> {
-        let e = self.or_expr()?;
+        let e = self.implies_expr()?;
         if self.at(&TokenKind::Question) {
             return Err(self
                 .error(
@@ -54,6 +54,18 @@ impl Parser {
                 ));
         }
         Ok(e)
+    }
+
+    /// `a implies b implies c` groups to the right.
+    fn implies_expr(&mut self) -> PResult<ExprId> {
+        let start = self.span();
+        let left = self.or_expr()?;
+        if matches!(self.peek(), TokenKind::Ident(w) if w == "implies") {
+            self.bump();
+            let right = self.implies_expr()?;
+            return Ok(self.add(ExprKind::Binary(BinOp::Implies, left, right), start));
+        }
+        Ok(left)
     }
 
     fn or_expr(&mut self) -> PResult<ExprId> {
@@ -97,6 +109,10 @@ impl Parser {
     fn comparison(&mut self) -> PResult<ExprId> {
         let start = self.span();
         let first = self.additive()?;
+        if self.eat_kw(Keyword::Is) {
+            let name = self.ident("a variant name")?;
+            return Ok(self.add(ExprKind::Is(first, name), start));
+        }
         let mut rest = Vec::new();
         while let Some(op) = comparison_op(self.peek()) {
             self.bump();
@@ -198,9 +214,24 @@ impl Parser {
                     e = self.add(ExprKind::Field(e, name), start);
                 }
             } else if self.eat(&TokenKind::LBracket) {
-                let index = self.expr()?;
-                self.expect(&TokenKind::RBracket)?;
-                e = self.add(ExprKind::Index(e, index), start);
+                let lo = if self.at(&TokenKind::DotDot) {
+                    None
+                } else {
+                    Some(self.expr()?)
+                };
+                if self.eat(&TokenKind::DotDot) {
+                    let hi = if self.at(&TokenKind::RBracket) {
+                        None
+                    } else {
+                        Some(self.expr()?)
+                    };
+                    self.expect(&TokenKind::RBracket)?;
+                    e = self.add(ExprKind::Slice(e, lo, hi), start);
+                } else {
+                    self.expect(&TokenKind::RBracket)?;
+                    let index = lo.expect("an index without `..` has an expression");
+                    e = self.add(ExprKind::Index(e, index), start);
+                }
             } else {
                 return Ok(e);
             }

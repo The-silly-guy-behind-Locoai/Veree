@@ -6,7 +6,9 @@
 
 pub mod ast;
 mod dump;
+pub mod expr;
 pub mod tast;
 
 pub use ast::*;
 pub use dump::{dump_ast, pattern_text};
+pub use expr::*;

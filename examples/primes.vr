@@ -1,0 +1,24 @@
+# The sieve of Eratosthenes, with growable arrays and slices.
+fn sieve(limit: i64) -> [i64]:
+    requires limit >= 2
+    ensures forall i in 0..result.len: result[i] >= 2
+    var is_prime: [bool] = []
+    for i in 0..limit + 1: is_prime.push(i >= 2)
+    for i in 2..limit + 1:
+        if is_prime[i] and i * i <= limit:
+            var j = i * i
+            for j <= limit:
+                decreases limit - j + 1
+                is_prime[j] = false
+                j += i
+    var primes: [i64] = []
+    for i in 0..limit + 1:
+        if is_prime[i]: primes.push(i)
+    primes
+
+fn main():
+    let primes = sieve(50)
+    print("{primes.len} primes up to 50")
+    var words: [Str] = []
+    for p in primes[..10]: words.push("{p}")
+    print("the first ten: {Str.join(words, ", ")}")

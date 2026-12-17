@@ -6,7 +6,8 @@
 //! - A struct is a C struct with fields `f_<name>`.
 //! - A sum type is `{ uint32_t tag; union { struct {...} v0; ... } u; }`.
 //! - `Option[T]` is `{ tag; T value; }`, `Result[T, E]` is
-//!   `{ tag; T ok; E err; }`, and `[T]` is `{ T *ptr; int64_t len; }`.
+//!   `{ tag; T ok; E err; }`, and `[T]` is a pointer to a shared header
+//!   `{ T *ptr; int64_t len; int64_t cap; }`, so every alias sees `push`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -129,7 +130,11 @@ pub fn emit_types(prog: &TProgram, out: &mut String) {
     }
     for ty in types.iter().filter(|t| is_compound(t)) {
         let name = c_type(prog, ty);
-        let _ = writeln!(out, "typedef struct {name} {name};");
+        if matches!(ty, Ty::Array(_)) {
+            let _ = writeln!(out, "typedef struct {} *{name};", struct_name(prog, ty));
+        } else {
+            let _ = writeln!(out, "typedef struct {name} {name};");
+        }
     }
     out.push('\n');
     let mut done = BTreeSet::new();
@@ -139,7 +144,7 @@ pub fn emit_types(prog: &TProgram, out: &mut String) {
 }
 
 fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &mut String) {
-    let name = c_type(prog, ty);
+    let name = struct_name(prog, ty);
     if !is_compound(ty) || done.contains(&name) {
         return;
     }
@@ -149,7 +154,10 @@ fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &
     }
     let field = |t: &Ty, n: &str| format!("    {} {n};\n", c_type(prog, t));
     let body = match ty {
-        Ty::Array(t) => format!("    {} *ptr;\n    int64_t len;\n", c_type(prog, t)),
+        Ty::Array(t) => format!(
+            "    {} *ptr;\n    int64_t len;\n    int64_t cap;\n",
+            c_type(prog, t)
+        ),
         Ty::Option(t) => format!("    uint32_t tag;\n{}", field(t, "value")),
         Ty::Result(t, e) => format!("    uint32_t tag;\n{}{}", field(t, "ok"), field(e, "err")),
         Ty::Struct(id) => match prog.type_def(*id) {
@@ -186,4 +194,94 @@ fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &
         _ => unreachable!("compound type"),
     };
     let _ = writeln!(out, "struct {name} {{\n{body}}};\n");
+}
+
+/// The C struct tag of a compound type: for an array, its header.
+pub fn struct_name(prog: &TProgram, ty: &Ty) -> String {
+    match ty {
+        Ty::Array(_) => format!("vs_{}", mangle(prog, ty)),
+        _ => c_type(prog, ty),
+    }
+}
+
+/// The name of the equality function for a type.
+pub fn eq_fn(prog: &TProgram, ty: &Ty) -> String {
+    format!("veq_{}", mangle(prog, ty))
+}
+
+/// Equality functions `veq_T(a, b)` for every type the program uses:
+/// prototypes, then definitions (a type may contain itself via an array).
+pub fn emit_equality(prog: &TProgram, out: &mut String) {
+    let mut seen = BTreeSet::new();
+    let types: Vec<Ty> = used_types(prog)
+        .into_iter()
+        .filter(|t| seen.insert(eq_fn(prog, t)))
+        .collect();
+    for ty in &types {
+        let (f, t) = (eq_fn(prog, ty), c_type(prog, ty));
+        let _ = writeln!(out, "VERI_RT bool {f}({t} a, {t} b);");
+    }
+    out.push('\n');
+    for ty in &types {
+        let (f, t) = (eq_fn(prog, ty), c_type(prog, ty));
+        let body = eq_body(prog, ty);
+        let _ = writeln!(out, "VERI_RT bool {f}({t} a, {t} b) {{\n{body}}}\n");
+    }
+}
+
+fn eq_body(prog: &TProgram, ty: &Ty) -> String {
+    let eq = |t: &Ty, a: &str, b: &str| format!("{}({a}, {b})", eq_fn(prog, t));
+    match ty {
+        Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool => "    return a == b;\n".into(),
+        Ty::Str => "    return veri_str_eq(a, b);\n".into(),
+        Ty::Unit | Ty::Never | Ty::Error => "    (void)a;\n    (void)b;\n    return true;\n".into(),
+        Ty::Distinct(id) => match prog.type_def(*id) {
+            TypeDef::Distinct { base, .. } => format!("    return {};\n", eq(base, "a", "b")),
+            _ => unreachable!("distinct id"),
+        },
+        Ty::Array(t) => format!(
+            "    if (a->len != b->len) return false;\n    for (int64_t i = 0; i < a->len; i++) {{\n        if (!{}) return false;\n    }}\n    return true;\n",
+            eq(t, "a->ptr[i]", "b->ptr[i]")
+        ),
+        Ty::Option(t) => format!(
+            "    return a.tag == b.tag && (a.tag == 0 || {});\n",
+            eq(t, "a.value", "b.value")
+        ),
+        Ty::Result(t, e) => format!(
+            "    if (a.tag != b.tag) return false;\n    return a.tag == 0 ? {} : {};\n",
+            eq(t, "a.ok", "b.ok"),
+            eq(e, "a.err", "b.err")
+        ),
+        Ty::Struct(id) => match prog.type_def(*id) {
+            TypeDef::Struct { fields, .. } => {
+                let mut s = String::from("    (void)a;\n    (void)b;\n");
+                for f in fields {
+                    let n = format!("f_{}", f.name);
+                    let _ = writeln!(
+                        s,
+                        "    if (!{}) return false;",
+                        eq(&f.ty, &format!("a.{n}"), &format!("b.{n}"))
+                    );
+                }
+                s.push_str("    return true;\n");
+                s
+            }
+            _ => unreachable!("struct id"),
+        },
+        Ty::Sum(id) => match prog.type_def(*id) {
+            TypeDef::Sum { variants, .. } => {
+                let mut s = String::from("    if (a.tag != b.tag) return false;\n");
+                for (i, v) in variants.iter().enumerate() {
+                    for f in &v.fields {
+                        let n = format!("u.v{i}.f_{}", f.name);
+                        let test = eq(&f.ty, &format!("a.{n}"), &format!("b.{n}"));
+                        let _ = writeln!(s, "    if (a.tag == {i} && !{test}) return false;");
+                    }
+                }
+                s.push_str("    return true;\n");
+                s
+            }
+            _ => unreachable!("sum id"),
+        },
+    }
 }

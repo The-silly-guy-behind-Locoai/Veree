@@ -6,12 +6,12 @@ use veri_ast::*;
 /// Precedence of an expression as printed; higher binds tighter.
 fn precedence(kind: &ExprKind) -> u8 {
     match kind {
-        ExprKind::Quantified { .. } => 0,
+        ExprKind::Quantified { .. } => prec::QUANTIFIER,
         ExprKind::Binary(op, ..) => op.precedence(),
-        ExprKind::Unary(UnaryOp::Not, _) => 3,
-        ExprKind::Chain(..) => 4,
-        ExprKind::Unary(UnaryOp::Neg, _) => 7,
-        _ => 8,
+        ExprKind::Unary(UnaryOp::Not, _) => prec::NOT,
+        ExprKind::Chain(..) | ExprKind::Is(..) => prec::CMP,
+        ExprKind::Unary(UnaryOp::Neg, _) => prec::NEG,
+        _ => prec::POSTFIX,
     }
 }
 
@@ -53,30 +53,42 @@ impl Printer<'_> {
                 s.push('"');
                 s
             }
-            ExprKind::Unary(UnaryOp::Not, inner) => format!("not {}", self.expr_prec(*inner, 3)),
+            ExprKind::Unary(UnaryOp::Not, inner) => {
+                format!("not {}", self.expr_prec(*inner, prec::NOT))
+            }
             ExprKind::Unary(UnaryOp::Neg, inner) => {
                 let inner_is_neg =
                     matches!(self.ast.expr(*inner).kind, ExprKind::Unary(UnaryOp::Neg, _));
                 if inner_is_neg {
                     format!("-({})", self.expr(*inner))
                 } else {
-                    format!("-{}", self.expr_prec(*inner, 7))
+                    format!("-{}", self.expr_prec(*inner, prec::NEG))
                 }
             }
             ExprKind::Binary(op, l, r) => {
                 let p = op.precedence();
-                let left_min = if op.is_comparison() { p + 1 } else { p };
+                // `implies` groups to the right; the others to the left, and
+                // comparisons do not group at all.
+                let (left_min, right_min) = match op {
+                    BinOp::Implies => (p + 1, p),
+                    _ if op.is_comparison() => (p + 1, p + 1),
+                    _ => (p, p + 1),
+                };
                 format!(
                     "{} {} {}",
                     self.expr_prec(*l, left_min),
                     op.as_str(),
-                    self.expr_prec(*r, p + 1)
+                    self.expr_prec(*r, right_min)
                 )
             }
             ExprKind::Chain(first, rest) => {
-                let mut s = self.expr_prec(*first, 5);
+                let mut s = self.expr_prec(*first, prec::ADD);
                 for (op, e) in rest {
-                    s.push_str(&format!(" {} {}", op.as_str(), self.expr_prec(*e, 5)));
+                    s.push_str(&format!(
+                        " {} {}",
+                        op.as_str(),
+                        self.expr_prec(*e, prec::ADD)
+                    ));
                 }
                 s
             }
@@ -105,14 +117,32 @@ impl Printer<'_> {
                 let args: Vec<String> = args.iter().map(|a| self.expr(*a)).collect();
                 format!(
                     "{}.{}{targs}({})",
-                    self.expr_prec(*recv, 8),
+                    self.expr_prec(*recv, prec::POSTFIX),
                     name.text,
                     args.join(", ")
                 )
             }
-            ExprKind::Field(base, name) => format!("{}.{}", self.expr_prec(*base, 8), name.text),
+            ExprKind::Field(base, name) => {
+                format!("{}.{}", self.expr_prec(*base, prec::POSTFIX), name.text)
+            }
             ExprKind::Index(base, index) => {
-                format!("{}[{}]", self.expr_prec(*base, 8), self.expr(*index))
+                format!(
+                    "{}[{}]",
+                    self.expr_prec(*base, prec::POSTFIX),
+                    self.expr(*index)
+                )
+            }
+            ExprKind::Slice(base, lo, hi) => {
+                let bound = |b: &Option<ExprId>| b.map(|e| self.expr(e)).unwrap_or_default();
+                format!(
+                    "{}[{}..{}]",
+                    self.expr_prec(*base, prec::POSTFIX),
+                    bound(lo),
+                    bound(hi)
+                )
+            }
+            ExprKind::Is(inner, name) => {
+                format!("{} is {}", self.expr_prec(*inner, prec::ADD), name.text)
             }
             ExprKind::Array(items) => {
                 let items: Vec<String> = items.iter().map(|i| self.expr(*i)).collect();
@@ -132,8 +162,8 @@ impl Printer<'_> {
                 format!(
                     "{q} {} in {}..{}: {}",
                     var.text,
-                    self.expr_prec(*lo, 5),
-                    self.expr_prec(*hi, 5),
+                    self.expr_prec(*lo, prec::ADD),
+                    self.expr_prec(*hi, prec::ADD),
                     self.expr(*body)
                 )
             }

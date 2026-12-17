@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_str_boundary.vr
+---
+caf
+--- stderr ---
+runtime error at trap_str_boundary.vr:4:11: slice 0..4 of a string does not fall on character boundaries
+--- exit code 101 ---

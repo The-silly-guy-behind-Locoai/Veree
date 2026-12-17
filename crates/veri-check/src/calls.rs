@@ -330,14 +330,25 @@ impl Checker<'_> {
         args: &[ExprId],
         span: Span,
     ) -> TExprId {
+        if let Some(v) = self.str_function(recv, name, args, span) {
+            return v;
+        }
         let r = self.expr(recv, None);
+        if let Ty::Array(elem) = self.ty_of(r).clone()
+            && name.text != "try_into"
+        {
+            return self.array_method(recv, r, &elem, name, args, span);
+        }
         if name.text != "try_into" {
+            if self.ty_of(r).is_bottom() {
+                return self.error_expr(span);
+            }
             let msg = format!("unknown method `{}`", name.text);
             self.error_hint(
                 codes::BAD_CALL,
                 name.span,
                 msg,
-                "phase 1 has one method, `x.try_into[T]()`; arrays have the field `.len`",
+                "the built-in methods are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`",
             );
             return self.error_expr(span);
         }

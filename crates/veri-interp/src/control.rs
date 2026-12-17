@@ -84,6 +84,10 @@ impl Interp<'_> {
         body: TExprId,
     ) -> Result<(), Flow> {
         // Ranges and arrays are evaluated once, before the first iteration.
+        let array_span = match kind {
+            TLoop::Each { array, .. } => self.prog.expr(*array).span,
+            _ => veri_diagnostics::Span::new(0, 0),
+        };
         let (mut next, end, array) = match kind {
             TLoop::Range { lo, hi, .. } => {
                 let lo = self.eval(frame, *lo)?.int();
@@ -119,8 +123,11 @@ impl Interp<'_> {
                     if next >= end {
                         return Ok(());
                     }
+                    // The length is read once; each element is read when its
+                    // turn comes, so a `pop` inside the loop is caught.
                     let items = array.as_ref().expect("array of a for-each loop");
-                    frame[var.0 as usize] = items.borrow()[next as usize].clone();
+                    let k = self.bounds(next, items.borrow().len(), array_span)?;
+                    frame[var.0 as usize] = items.borrow()[k].clone();
                     next += 1;
                 }
             }

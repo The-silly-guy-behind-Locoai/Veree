@@ -142,6 +142,26 @@ VERI_RT int64_t veri_index(int64_t i, int64_t len, const char *loc) {
     return i;
 }
 
+VERI_RT void *veri_realloc(void *p, int64_t bytes) {
+    void *q = realloc(p, bytes > 0 ? (size_t)bytes : 1);
+    if (q == NULL) {
+        fflush(stdout);
+        fprintf(stderr, "runtime error: out of memory\n");
+        exit(101);
+    }
+    return q;
+}
+
+/* Check the bounds of a slice lo..hi of something of length len. */
+VERI_RT void veri_slice_check(int64_t lo, int64_t hi, int64_t len, const char *what, const char *loc) {
+    if (lo < 0 || hi < lo || hi > len) {
+        char msg[160];
+        snprintf(msg, sizeof msg, "slice %" PRId64 "..%" PRId64 " is out of bounds for %s of length %" PRId64, lo, hi,
+                 what, len);
+        veri_trap(loc, msg);
+    }
+}
+
 /* ---- Contracts ---- */
 
 VERI_RT void veri_check(bool ok, const char *loc, const char *msg) {
@@ -168,6 +188,23 @@ VERI_RT void veri_decreases(int64_t now, bool *has_prev, int64_t *prev, const ch
 
 VERI_RT bool veri_str_eq(veri_str a, veri_str b) {
     return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
+}
+
+/* True if byte offset i of s starts a character (or is the end). */
+VERI_RT bool veri_char_boundary(veri_str s, int64_t i) {
+    return i == 0 || i == s.len || (((unsigned char)s.ptr[i]) & 0xC0) != 0x80;
+}
+
+VERI_RT veri_str veri_str_slice(veri_str s, int64_t lo, int64_t hi, const char *loc) {
+    veri_slice_check(lo, hi, s.len, "a string", loc);
+    if (!veri_char_boundary(s, lo) || !veri_char_boundary(s, hi)) {
+        char msg[160];
+        snprintf(msg, sizeof msg, "slice %" PRId64 "..%" PRId64 " of a string does not fall on character boundaries",
+                 lo, hi);
+        veri_trap(loc, msg);
+    }
+    veri_str out = {s.ptr + lo, hi - lo};
+    return out;
 }
 
 /* Lay out decimal digits whose first digit has decimal exponent `exp`,
@@ -273,6 +310,15 @@ VERI_RT void veri_sb_bool(veri_sb *sb, bool v) {
 VERI_RT veri_str veri_sb_done(veri_sb *sb) {
     veri_str s = {sb->ptr != NULL ? sb->ptr : "", sb->len};
     return s;
+}
+
+VERI_RT veri_str veri_join(const veri_str *parts, int64_t n, veri_str sep) {
+    veri_sb sb = {0};
+    for (int64_t i = 0; i < n; i++) {
+        if (i > 0) veri_sb_str(&sb, sep);
+        veri_sb_str(&sb, parts[i]);
+    }
+    return veri_sb_done(&sb);
 }
 
 VERI_RT veri_unit veri_print_str(veri_str s) {

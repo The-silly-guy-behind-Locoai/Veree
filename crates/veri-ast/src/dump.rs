@@ -1,6 +1,7 @@
 //! A readable tree dump of the parsed AST, for `veri ast` and golden tests.
 
 use crate::ast::*;
+use crate::expr::*;
 use std::fmt::Write;
 
 pub fn dump_ast(ast: &Ast) -> String {
@@ -217,6 +218,25 @@ impl Dumper<'_> {
                 self.line(depth, "Index");
                 self.expr(depth + 1, *base);
                 self.expr(depth + 1, *index);
+            }
+            ExprKind::Slice(base, lo, hi) => {
+                let has = |b: &Option<ExprId>| if b.is_some() { "lo" } else { "_" };
+                self.line(
+                    depth,
+                    &format!(
+                        "Slice {}..{}",
+                        has(lo),
+                        if hi.is_some() { "hi" } else { "_" }
+                    ),
+                );
+                self.expr(depth + 1, *base);
+                for b in [lo, hi].into_iter().flatten() {
+                    self.expr(depth + 1, *b);
+                }
+            }
+            ExprKind::Is(inner, name) => {
+                self.line(depth, &format!("Is {}", name.text));
+                self.expr(depth + 1, *inner);
             }
             ExprKind::Array(items) => {
                 self.line(depth, "Array");

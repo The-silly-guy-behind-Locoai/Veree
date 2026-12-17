@@ -183,3 +183,25 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 55. **The formatter breaks long lists.** When a statement's line would pass 80 columns and its value ends in a bracketed list (an array literal or call arguments), each item goes on its own line with a trailing comma, and the closing bracket goes on its own line. Items still too wide are broken the same way. A single unnamed argument that is itself a list stays on the opening line (`print(describe(` ... `))`). Lists that fit are always joined onto one line. Other long lines (long conditions, long function headers) are left as they are for now.
     Reason: one canonical layout that stays readable; joining whatever fits keeps the layout a function of the AST alone.
+
+### Completing the core (M6)
+
+56. **Arrays grow with `xs.push(v)` and shrink with `xs.pop()`, which returns `Option[T]`.** Both need the array's variable to be `var`. In C an array is a pointer to a shared header `{ptr, len, cap}`, so a push is seen through every alias, as in the interpreter (decision 43). The buffer grows by doubling with `realloc`.
+    Reason: the smallest pair of operations that lets a program build an array of any length; the spec's examples need them.
+
+57. **Slices `xs[lo..hi]`, `xs[lo..]`, `xs[..hi]` and `xs[..]` make a new array (a copy);** for strings they are byte ranges. Bounds must satisfy `0 <= lo <= hi <= len` or the program traps; a string slice must also start and end on character boundaries. `s.len` is the length in bytes.
+    Reason: copying keeps slices independent of later pushes without borrows (phase 3). Bytes are the only length that costs O(1), and the boundary check keeps every `Str` valid UTF-8.
+
+58. **`Str.join(parts, sep)` is the one string function,** as in the spec's table of "the one way". It is called on the type name `Str`.
+
+59. **`==` and `!=` work on every type, structurally:** arrays element by element, structs field by field, variants by tag and then fields. Floats inside compare as IEEE values, so `[nan] != [nan]`. Ordering (`<` and so on) stays numbers-only. A context-typed operand (`None`, `Some(..)`, `Ok(..)`, `Err(..)`, `[]`) takes its type from the other side, on either side.
+    Reason: the spec's examples compare results with `== Err(Full)` and `== Some(1)`. Structural equality is the only meaning that needs no traits.
+
+60. **`e is Variant` tests a variant of a sum type, `Option` or `Result` without binding fields,** with the precedence of a comparison. **`a implies b`** is allowed only in contracts and `assert`; it has the lowest precedence and groups to the right.
+    Reason: both appear in the spec's contracts. `is` with bindings would be a second way to write `match`, so it takes no fields.
+
+61. **A for-each loop reads the array's length once and each element when its turn comes.** If the array shrank in the meantime, the read traps as an out-of-bounds index.
+    Reason: cheap in both backends and never reads freed or stale memory; there is no silent difference between them.
+
+62. **String literals may appear inside `{...}` interpolation,** nested to any depth: `"{Str.join(xs, ", ")}"`.
+    Reason: joining inside interpolation is the natural way to print a list.

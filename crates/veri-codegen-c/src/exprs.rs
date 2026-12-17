@@ -86,25 +86,46 @@ impl FnGen<'_> {
                     unreachable!("array literal has an array type")
                 };
                 let values: Vec<String> = items.iter().map(|i| self.expr(*i)).collect();
-                let ecty = self.cty(elem);
-                let ptr = self.temp();
-                let n = values.len();
-                self.line(&format!(
-                    "{ecty} *{ptr} = veri_alloc({n} * (int64_t)sizeof({ecty}));"
-                ));
+                let a = self.new_array(&ty, elem, &values.len().to_string());
                 for (i, v) in values.iter().enumerate() {
-                    self.line(&format!("{ptr}[{i}] = {v};"));
+                    self.line(&format!("{a}->ptr[{i}] = {v};"));
                 }
-                let value = format!("{{{ptr}, {n}}}");
-                self.bind(&ty, &value)
+                a
             }
             TExprKind::Index(base, index) => {
                 let b = self.expr(*base);
                 let i = self.expr(*index);
-                let value = format!("{b}.ptr[veri_index({i}, {b}.len, {})]", self.loc(span));
+                let value = format!("{b}->ptr[veri_index({i}, {b}->len, {})]", self.loc(span));
                 self.bind(&ty, &value)
             }
-            TExprKind::Len(base) => format!("{}.len", self.expr(*base)),
+            TExprKind::Len(base) => {
+                let b = self.expr(*base);
+                if self.prog.expr(*base).ty == Ty::Str {
+                    format!("{b}.len")
+                } else {
+                    format!("{b}->len")
+                }
+            }
+            TExprKind::Slice(base, lo, hi) => self.slice(*base, *lo, *hi, &ty, span),
+            TExprKind::Push(arr, v) => self.push(*arr, *v),
+            TExprKind::Pop(arr) => {
+                let a = self.expr(*arr);
+                let t = self.temp();
+                let oty = self.cty(&ty);
+                self.line(&format!("{oty} {t} = {{0}};"));
+                self.line(&format!("if ({a}->len > 0) {{"));
+                self.line(&format!("    {t}.tag = 1;"));
+                self.line(&format!("    {t}.value = {a}->ptr[--{a}->len];"));
+                self.line("}");
+                t
+            }
+            TExprKind::Join(parts, sep) => {
+                let p = self.expr(*parts);
+                let s = self.expr(*sep);
+                self.bind(&Ty::Str, &format!("veri_join({p}->ptr, {p}->len, {s})"))
+            }
+            TExprKind::Is(v, tag) => format!("({}.tag == {tag})", self.expr(*v)),
+            TExprKind::Implies(l, r) => self.implies(*l, *r),
             TExprKind::Field(base, i) => {
                 let base_ty = self.prog.expr(*base).ty.clone();
                 let b = self.expr(*base);
@@ -197,16 +218,17 @@ impl FnGen<'_> {
     }
 
     fn compare(&self, op: CmpOp, operand_ty: &Ty, ls: &str, rs: &str) -> String {
-        let is_str = match operand_ty {
-            Ty::Str => true,
-            Ty::Distinct(id) => matches!(
-                self.prog.type_def(*id),
-                TypeDef::Distinct { base: Ty::Str, .. }
-            ),
-            _ => false,
+        let base = match operand_ty {
+            Ty::Distinct(id) => match self.prog.type_def(*id) {
+                TypeDef::Distinct { base, .. } => base.clone(),
+                _ => unreachable!("distinct id"),
+            },
+            t => t.clone(),
         };
-        if is_str {
-            let eq = format!("veri_str_eq({ls}, {rs})");
+        // Numbers, bool and () compare with C operators; everything else
+        // structurally, with the type's equality function.
+        if !matches!(base, Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Unit) {
+            let eq = format!("{}({ls}, {rs})", crate::types::eq_fn(self.prog, operand_ty));
             return if op == CmpOp::Eq {
                 eq
             } else {

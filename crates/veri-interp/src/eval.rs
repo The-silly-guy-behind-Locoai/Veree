@@ -158,11 +158,21 @@ impl Interp<'_> {
                 let k = self.bounds(i, items.len(), span)?;
                 items[k].clone()
             }
-            TExprKind::Len(base) => {
-                let Value::Array(items) = self.eval(frame, *base)? else {
-                    unreachable!("checked program: .len of an array")
-                };
-                Value::Int(items.borrow().len() as i64)
+            TExprKind::Len(base) => match self.eval(frame, *base)? {
+                Value::Array(items) => Value::Int(items.borrow().len() as i64),
+                Value::Str(s) => Value::Int(s.len() as i64),
+                other => unreachable!("checked program: .len of {other:?}"),
+            },
+            TExprKind::Slice(base, lo, hi) => self.slice(frame, *base, *lo, *hi, span)?,
+            TExprKind::Push(arr, v) => self.push(frame, *arr, *v)?,
+            TExprKind::Pop(arr) => self.pop(frame, *arr)?,
+            TExprKind::Join(parts, sep) => self.join(frame, *parts, *sep)?,
+            TExprKind::Is(v, tag) => match self.eval(frame, *v)? {
+                Value::Variant(t, _) => Value::Bool(t == *tag),
+                other => unreachable!("checked program: `is` on {other:?}"),
+            },
+            TExprKind::Implies(l, r) => {
+                Value::Bool(!self.eval(frame, *l)?.bool() || self.eval(frame, *r)?.bool())
             }
             TExprKind::Field(base, i) => match self.eval(frame, *base)? {
                 Value::Struct(mut fields) => fields.swap_remove(*i as usize),

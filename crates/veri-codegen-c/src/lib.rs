@@ -13,6 +13,7 @@
 //! interpreter's left-to-right order. C itself leaves the order of
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
+mod collections;
 mod exprs;
 mod stmts;
 mod types;
@@ -34,6 +35,8 @@ pub fn generate(prog: &TProgram, file: &SourceFile) -> String {
     out.push_str(RUNTIME);
     out.push_str("\n/* ---- Types ---- */\n\n");
     types::emit_types(prog, &mut out);
+    out.push_str("/* ---- Equality ---- */\n\n");
+    types::emit_equality(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
     for f in &prog.fns {
         let _ = writeln!(out, "{};", signature(prog, f, false));

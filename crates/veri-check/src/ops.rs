@@ -18,10 +18,15 @@ impl Checker<'_> {
         }
     }
 
-    /// A number literal, possibly negated, whose type comes from context.
+    /// An expression whose type comes from context: a number literal
+    /// (possibly negated), `None`, `Some(...)`, `Ok(...)`, `Err(...)` or
+    /// `[]`.
     fn is_untyped_literal(&self, e: ExprId) -> bool {
         match &self.ast.expr(e).kind {
             ExprKind::Int(_) | ExprKind::Float(..) => true,
+            ExprKind::Name(n) => n == "None",
+            ExprKind::Call { callee, .. } => matches!(callee.text.as_str(), "Some" | "Ok" | "Err"),
+            ExprKind::Array(items) => items.is_empty(),
             ExprKind::Unary(UnaryOp::Neg, inner) => {
                 matches!(
                     self.ast.expr(*inner).kind,
@@ -72,6 +77,21 @@ impl Checker<'_> {
         span: Span,
     ) -> TExprId {
         match op {
+            BinOp::Implies => {
+                if !self.f.in_contract {
+                    self.error_hint(
+                        codes::CONTRACT_ONLY,
+                        span,
+                        "`implies` is only allowed in contracts and `assert`",
+                        "in ordinary code write `not a or b`",
+                    );
+                }
+                let lv = self.expr(l, Some(&Ty::Bool));
+                self.require(lv, &Ty::Bool, "`implies` needs bools");
+                let rv = self.expr(r, Some(&Ty::Bool));
+                self.require(rv, &Ty::Bool, "`implies` needs bools");
+                self.add(TExprKind::Implies(lv, rv), Ty::Bool, span)
+            }
             BinOp::And | BinOp::Or => {
                 let lv = self.expr(l, Some(&Ty::Bool));
                 self.require(lv, &Ty::Bool, &format!("`{}` needs bools", op.as_str()));
@@ -197,22 +217,17 @@ impl Checker<'_> {
             },
             t => t.clone(),
         };
-        let ok = if matches!(op, BinOp::Eq | BinOp::Ne) {
-            matches!(
-                base,
-                Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str | Ty::Unit
-            )
-        } else {
-            base.is_numeric()
-        };
+        // `==` and `!=` compare any two values of the same type, field by
+        // field and element by element.
+        let ok = matches!(op, BinOp::Eq | BinOp::Ne) || base.is_numeric();
         if !ok {
             let msg = format!("`{sym}` is not available for {}", self.name(&lty));
-            let hint = if matches!(op, BinOp::Eq | BinOp::Ne) {
-                "`==` compares numbers, bool, Str and distinct types; use `match` for sum types, Option and Result"
-            } else {
-                "ordering comparisons work on numbers"
-            };
-            self.error_hint(codes::BAD_OPERAND, span, msg, hint);
+            self.error_hint(
+                codes::BAD_OPERAND,
+                span,
+                msg,
+                "ordering comparisons work on numbers",
+            );
         }
     }
 

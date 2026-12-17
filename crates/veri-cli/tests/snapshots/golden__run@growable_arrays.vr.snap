@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/growable_arrays.vr
+---
+6
+10
+10 0 0
+true
+2
+true
+0
+7
+true
+3
+true

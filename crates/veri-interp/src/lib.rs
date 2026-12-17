@@ -6,6 +6,7 @@
 //! `invariant`, `decreases`, `assert`) and too-deep recursion. A trap stops
 //! the program with a [`Trap`] that says what failed and where.
 
+mod collections;
 mod control;
 mod eval;
 mod format;

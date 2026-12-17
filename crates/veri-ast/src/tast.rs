@@ -256,7 +256,21 @@ pub enum TExprKind {
     Or(TExprId, TExprId),
     Array(Vec<TExprId>),
     Index(TExprId, TExprId),
+    /// Length of an array, or of a string in bytes.
     Len(TExprId),
+    /// `xs[lo..hi]` of an array or string: a new value. A missing bound is
+    /// the start or the end.
+    Slice(TExprId, Option<TExprId>, Option<TExprId>),
+    /// `xs.push(v)`: append to the array (shared by every alias).
+    Push(TExprId, TExprId),
+    /// `xs.pop()`: remove and return the last element, or `None`.
+    Pop(TExprId),
+    /// `Str.join(parts, sep)`.
+    Join(TExprId, TExprId),
+    /// `e is Variant`: whether `e` has this tag.
+    Is(TExprId, u32),
+    /// `a implies b`, which is `not a or b`; only in contracts.
+    Implies(TExprId, TExprId),
     Field(TExprId, u32),
     /// A struct value; fields in declaration order.
     Struct(Vec<TExprId>),

@@ -11,6 +11,6 @@ input_file: tests/golden/check/err_unknown_method.vr
    │                        ─┬─  
    │                         ╰─── invalid_call
    │ 
-   │ Help: phase 1 has one method, `x.try_into[T]()`; arrays have the field `.len`
+   │ Help: the built-in methods are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`
 ───╯
 --- exit code 1 ---

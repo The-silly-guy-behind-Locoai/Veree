@@ -1,0 +1,97 @@
+//! Arrays and strings: allocation, slices, `push`; and `implies`.
+
+use crate::FnGen;
+use veri_ast::tast::*;
+use veri_diagnostics::Span;
+
+impl FnGen<'_> {
+    /// A new array of `n` elements (not yet set), in a temporary.
+    pub fn new_array(&mut self, ty: &Ty, elem: &Ty, n: &str) -> String {
+        let ecty = self.cty(elem);
+        let cty = self.cty(ty);
+        let header = crate::types::struct_name(self.prog, ty);
+        let a = self.temp();
+        self.line(&format!(
+            "{cty} {a} = veri_alloc((int64_t)sizeof(struct {header}));"
+        ));
+        self.line(&format!("{a}->len = {n};"));
+        self.line(&format!("{a}->cap = {n};"));
+        self.line(&format!(
+            "{a}->ptr = veri_alloc({n} * (int64_t)sizeof({ecty}));"
+        ));
+        a
+    }
+
+    /// `base[lo..hi]`: a copy of part of an array, or a view of a string
+    /// (strings are never changed in place, so sharing bytes is safe).
+    pub fn slice(
+        &mut self,
+        base: TExprId,
+        lo: Option<TExprId>,
+        hi: Option<TExprId>,
+        ty: &Ty,
+        span: Span,
+    ) -> String {
+        let b = self.expr(base);
+        let lo = match lo {
+            Some(e) => self.expr(e),
+            None => "INT64_C(0)".into(),
+        };
+        let lo = self.bind(&Ty::I64, &lo);
+        let len = if *ty == Ty::Str {
+            format!("{b}.len")
+        } else {
+            format!("{b}->len")
+        };
+        let hi = match hi {
+            Some(e) => self.expr(e),
+            None => len.clone(),
+        };
+        let hi = self.bind(&Ty::I64, &hi);
+        let loc = self.loc(span);
+        let Ty::Array(elem) = ty else {
+            return self.bind(ty, &format!("veri_str_slice({b}, {lo}, {hi}, {loc})"));
+        };
+        self.line(&format!(
+            "veri_slice_check({lo}, {hi}, {len}, \"an array\", {loc});"
+        ));
+        let n = format!("({hi} - {lo})");
+        let a = self.new_array(ty, elem, &n);
+        let ecty = self.cty(elem);
+        self.line(&format!(
+            "if ({n} > 0) memcpy({a}->ptr, {b}->ptr + {lo}, (size_t){n} * sizeof({ecty}));"
+        ));
+        a
+    }
+
+    /// `xs.push(v)`: grow the buffer when it is full, then append.
+    pub fn push(&mut self, arr: TExprId, value: TExprId) -> String {
+        let a = self.expr(arr);
+        let v = self.expr(value);
+        let Ty::Array(elem) = &self.prog.expr(arr).ty else {
+            unreachable!("push to an array")
+        };
+        let ecty = self.cty(elem);
+        self.line(&format!("if ({a}->len == {a}->cap) {{"));
+        self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
+        self.line(&format!(
+            "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({ecty}));"
+        ));
+        self.line("}");
+        self.line(&format!("{a}->ptr[{a}->len++] = {v};"));
+        "0".into()
+    }
+
+    /// `a implies b`: `b` is evaluated only when `a` holds.
+    pub fn implies(&mut self, l: TExprId, r: TExprId) -> String {
+        let ls = self.expr(l);
+        let t = self.bind(&Ty::Bool, &format!("!{ls}"));
+        self.line(&format!("if (!{t}) {{"));
+        self.indent += 1;
+        let rs = self.expr(r);
+        self.line(&format!("{t} = {rs};"));
+        self.indent -= 1;
+        self.line("}");
+        t
+    }
+}

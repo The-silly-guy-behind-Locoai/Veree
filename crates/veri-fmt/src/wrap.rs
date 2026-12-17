@@ -82,7 +82,11 @@ impl Printer<'_> {
                     let ts: Vec<String> = type_args.iter().map(|t| self.ty(*t)).collect();
                     format!("[{}]", ts.join(", "))
                 };
-                let open = format!("{}.{}{targs}(", self.expr_prec(*recv, 8), name.text);
+                let open = format!(
+                    "{}.{}{targs}(",
+                    self.expr_prec(*recv, prec::POSTFIX),
+                    name.text
+                );
                 Some((open, args.iter().map(|a| Item::plain(*a)).collect(), ")"))
             }
             _ => None,

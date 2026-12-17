@@ -6,6 +6,7 @@
 //! does not cause a cascade of follow-on errors.
 
 mod calls;
+mod collections;
 mod control;
 mod exprs;
 mod fns;

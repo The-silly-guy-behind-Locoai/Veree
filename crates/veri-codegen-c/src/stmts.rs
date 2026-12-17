@@ -177,13 +177,21 @@ impl FnGen<'_> {
                 let ty = self.prog.expr(*array).ty.clone();
                 let a = self.expr(*array);
                 let a = self.bind(&ty, &a);
-                let k = self.temp();
-                self.line(&format!("for (int64_t {k} = 0; {k} < {a}.len; {k}++) {{"));
+                // The length is read once; each element is read (and
+                // bounds-checked) when its turn comes.
+                let (k, n) = (self.temp(), self.temp());
+                let loc = self.loc(self.prog.expr(*array).span);
+                self.line(&format!("int64_t {n} = {a}->len;"));
+                self.line(&format!("for (int64_t {k} = 0; {k} < {n}; {k}++) {{"));
                 if let TLoop::Each { var, .. } = kind {
                     let Ty::Array(elem) = &ty else {
                         unreachable!("for-each over an array")
                     };
-                    let line = format!("{} {} = {a}.ptr[{k}];", self.cty(elem), self.local(*var));
+                    let line = format!(
+                        "{} {} = {a}->ptr[veri_index({k}, {a}->len, {loc})];",
+                        self.cty(elem),
+                        self.local(*var)
+                    );
                     self.indent += 1;
                     self.line(&line);
                     self.indent -= 1;
@@ -224,7 +232,7 @@ impl FnGen<'_> {
         let lvalue = self.place(target, &mut checks);
         let v = self.expr(value);
         for (index, base, loc) in checks {
-            self.line(&format!("veri_index({index}, {base}.len, {loc});"));
+            self.line(&format!("veri_index({index}, {base}->len, {loc});"));
         }
         let ty = self.prog.expr(target).ty.clone();
         let span = self.prog.expr(target).span;
@@ -269,7 +277,7 @@ impl FnGen<'_> {
                 let i = self.expr(*index);
                 let i = self.bind(&Ty::I64, &i);
                 checks.push((i.clone(), b.clone(), self.loc(span)));
-                format!("{b}.ptr[{i}]")
+                format!("{b}->ptr[{i}]")
             }
             _ => unreachable!("checked program: assignment to a place"),
         }

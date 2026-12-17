@@ -1,0 +1,4 @@
+fn main():
+    let s = "café"
+    print(s[..3])
+    print(s[..4])

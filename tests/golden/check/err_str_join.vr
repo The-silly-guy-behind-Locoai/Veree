@@ -1,0 +1,3 @@
+fn main():
+    print(Str.join([1, 2], ", "))
+    print(Str.concat("a", "b"))

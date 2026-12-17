@@ -365,8 +365,8 @@ impl<'a> Printer<'a> {
                     ForKind::Range { var, lo, hi } => format!(
                         "for {} in {}..{}",
                         var.text,
-                        self.expr_prec(*lo, 5),
-                        self.expr_prec(*hi, 5)
+                        self.expr_prec(*lo, prec::ADD),
+                        self.expr_prec(*hi, prec::ADD)
                     ),
                 };
                 self.out.push_str(&header);
