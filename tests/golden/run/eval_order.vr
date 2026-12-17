@@ -51,7 +51,10 @@ fn main():
         Some(i): i
         None: -1
     print(n)
-    let t = Node(left: [Leaf(value: 3)], right: [Node(left: [Leaf(value: 4)], right: [Leaf(value: 5)])])
+    let t = Node(
+        left: [Leaf(value: 3)],
+        right: [Node(left: [Leaf(value: 4)], right: [Leaf(value: 5)])],
+    )
     print(sum_tree(t))
     let v = for i in 0..3: print(i)
     print("{v == ()}")

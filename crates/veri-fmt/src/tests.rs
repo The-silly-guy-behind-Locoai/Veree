@@ -65,3 +65,23 @@ fn strings_are_reescaped() {
     let out = fmt("fn f():\n    print(\"a\\tb {1 + 2} \\{x\\}\")\n");
     assert_eq!(out, "fn f(): print(\"a\\tb {1 + 2} \\{x\\}\")\n");
 }
+
+#[test]
+fn long_lists_are_broken_one_item_per_line() {
+    let src = "fn f():\n    let xs = [first_function_name(1, 2, 3), second_function_name(4, 5, 6), third_one(7)]\n    print(xs.len)\n";
+    let out = fmt(src);
+    assert_eq!(
+        out,
+        "fn f():\n    let xs = [\n        first_function_name(1, 2, 3),\n        second_function_name(4, 5, 6),\n        third_one(7),\n    ]\n    print(xs.len)\n"
+    );
+    // Broken lists join again when they fit.
+    assert_eq!(fmt("fn f(): print(g(\n    1,\n    2,\n))\n"), "fn f(): print(g(1, 2))\n");
+    // Items that are still too long are broken in turn; named arguments
+    // keep their names.
+    let src = "fn f():\n    let r = Rectangle(corner: Point(x: 1000000000000, y: 2000000000000, z: 3000000000000), width: 4)\n";
+    assert_eq!(
+        fmt(src),
+        "fn f():\n    let r = Rectangle(\n        corner: Point(x: 1000000000000, y: 2000000000000, z: 3000000000000),\n        width: 4,\n    )\n"
+    );
+    assert_eq!(fmt(&out), out);
+}

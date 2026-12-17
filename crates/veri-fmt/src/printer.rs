@@ -333,7 +333,9 @@ impl<'a> Printer<'a> {
         let rhs_tail = tail && matches!(s.kind, StmtKind::Expr(_) | StmtKind::Return(_));
         self.out.push_str(&prefix);
         if !self.block_expr(rhs, rhs_tail) {
-            let text = self.expr(rhs);
+            let comment = s.comment.as_ref().map(|c| 2 + comment_text(c).chars().count());
+            let start = self.current_line_width();
+            let text = self.wrapped(rhs, start, self.indent, comment.unwrap_or(0));
             self.out.push_str(&text);
             self.trailing(&s.comment);
             self.out.push('\n');

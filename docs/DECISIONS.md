@@ -178,3 +178,8 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 54. **The differential test** runs every program in `tests/golden/run/` and `examples/` through `veri run` and through compiled C, and requires identical stdout, stderr and exit code, traps included.
     Reason: the interpreter is the reference semantics; any difference is a bug in one of them.
+
+### Hardening (M5)
+
+55. **The formatter breaks long lists.** When a statement's line would pass 80 columns and its value ends in a bracketed list (an array literal or call arguments), each item goes on its own line with a trailing comma, and the closing bracket goes on its own line. Items still too wide are broken the same way. A single unnamed argument that is itself a list stays on the opening line (`print(describe(` ... `))`). Lists that fit are always joined onto one line. Other long lines (long conditions, long function headers) are left as they are for now.
+    Reason: one canonical layout that stays readable; joining whatever fits keeps the layout a function of the AST alone.

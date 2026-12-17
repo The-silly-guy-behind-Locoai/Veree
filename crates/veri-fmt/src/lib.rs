@@ -10,6 +10,7 @@
 
 mod expr;
 mod printer;
+mod wrap;
 
 use veri_ast::Ast;
 use veri_diagnostics::Diagnostic;
