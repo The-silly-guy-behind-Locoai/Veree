@@ -140,7 +140,7 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
     Reason: the runtime-safety rules in phase 1 cover integers; checked floats come with refinement types.
 
 42. **Printing an f64** shows the shortest digits that read back as the same value, in plain notation when the decimal exponent is in -5..16 (always with a fractional part, like `1.0`), and otherwise as `1.5e20`; special values print as `NaN`, `inf`, `-inf`.
-    Reason: an exact, simple rule that both backends implement identically. (At exact powers of two the C runtime's search for the shortest digits can, in rare cases, pick one more digit than Rust does; accepted for phase 1.)
+    Reason: an exact, simple rule that both backends implement identically.
 
 43. **Arrays are shared references**: `var b = a` makes `b` and `a` the same array. Structs and variants are copied.
     Reason: arrays are a pointer and a length in C. Ownership (phase 3) will make the sharing unobservable by moving `a`, so programs valid then will not depend on this choice.
@@ -205,3 +205,12 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 62. **String literals may appear inside `{...}` interpolation,** nested to any depth: `"{Str.join(xs, ", ")}"`.
     Reason: joining inside interpolation is the natural way to print a list.
+
+63. **The parser recovers at item level.** After a syntax error it skips to the next line that starts in column 1 and goes on, reporting at most 20 errors. It also parses after lexer errors, and leaves out parse errors from the line of a lexer error up to the start of the next line, since those are almost always caused by it.
+    Reason: an AI fixing a file wants every independent error in one run; recovery inside a function body would mostly produce follow-on noise.
+
+64. **The formatter breaks long logical conditions and function headers.** A chain of `and`, `or` or `implies` that does not fit is wrapped in parentheses with one operand per line, each after the first starting with its operator. A header that does not fit puts one parameter per line with a trailing comma. These join again when they fit.
+    Reason: the same layout rule as long lists (decision 55), applied to the two other kinds of long lines that real code has.
+
+65. **The C float printer matches Rust's shortest representation exactly.** For each length it tries the correctly rounded decimal, then the decimals one unit above and below, because a power of two has a lopsided rounding interval. On an exact tie it takes the larger magnitude, as Rust does, where printf would round to even. The golden test `float_powers.vr` prints every power of two through both backends.
+    Reason: byte-identical output is a hard rule, and the earlier version differed on about 1 value in 1,300 (found by printing 62,000 values through both backends).

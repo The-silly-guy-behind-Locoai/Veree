@@ -1,0 +1,12 @@
+# Every power of two from the smallest subnormal up: their lopsided
+# rounding intervals and exact ties are where shortest printing is hard.
+fn main():
+    var x = 5.0e-324
+    var line: [Str] = []
+    for i in 0..2098:
+        line.push("{x}")
+        if line.len == 6:
+            print(Str.join(line, " "))
+            line = []
+        x *= 2.0
+    print(Str.join(line, " "))

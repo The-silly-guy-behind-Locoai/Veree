@@ -241,7 +241,63 @@ VERI_RT void veri_layout_f64(char *out, bool neg, const char *digits, int n, int
     }
 }
 
-/* The shortest decimal digits that read back as x, laid out for printing. */
+/* True if the decimal number 0.d1d2...dn * 10^(exp+1) reads back as x. */
+VERI_RT bool veri_reads_back(bool neg, const char *digits, int n, int exp, double x) {
+    char buf[64];
+    int k = 0;
+    if (neg) buf[k++] = '-';
+    buf[k++] = digits[0];
+    buf[k++] = '.';
+    for (int i = 1; i < n; i++) buf[k++] = digits[i];
+    if (n == 1) buf[k++] = '0';
+    snprintf(buf + k, sizeof buf - (size_t)k, "e%d", exp);
+    return strtod(buf, NULL) == x;
+}
+
+/* True if x lies exactly halfway between two decimals of p significant
+ * digits: its exact expansion has digit p+1 equal to 5 and nothing after. */
+VERI_RT bool veri_exact_tie(double x, int p) {
+    static char buf[1200];
+    snprintf(buf, sizeof buf, "%.*e", 800, x);
+    const char *s = buf + (buf[0] == '-' ? 1 : 0);
+    int k = 0;
+    for (; *s != '\0' && *s != 'e'; s++) {
+        if (*s == '.') continue;
+        if (k == p && *s != '5') return false;
+        if (k > p && *s != '0') return false;
+        k++;
+    }
+    return k > p;
+}
+
+/* Add delta (+1 or -1) to the last of n decimal digits, keeping n digits
+ * and adjusting the exponent when the first digit carries or borrows. */
+VERI_RT void veri_step_digits(char *digits, int n, int *exp, int delta) {
+    int i = n - 1;
+    if (delta > 0) {
+        while (i >= 0 && digits[i] == '9') digits[i--] = '0';
+        if (i >= 0) {
+            digits[i]++;
+        } else {
+            digits[0] = '1';
+            *exp += 1;
+        }
+    } else {
+        while (i >= 0 && digits[i] == '0') digits[i--] = '9';
+        if (i >= 0) digits[i]--;
+        if (digits[0] == '0') {
+            memmove(digits, digits + 1, (size_t)(n - 1));
+            digits[n - 1] = '9';
+            *exp -= 1;
+        }
+    }
+}
+
+/* The shortest decimal digits that read back as x, laid out for printing:
+ * the same digits as Rust's `{}` for f64. For each length, the correctly
+ * rounded decimal is tried first; if it does not read back, the decimal one
+ * unit above or below may (the rounding interval of a power of two is
+ * lopsided), and at most one of them can. */
 VERI_RT void veri_fmt_f64(char *out, double x) {
     if (isnan(x)) {
         strcpy(out, "NaN");
@@ -251,21 +307,54 @@ VERI_RT void veri_fmt_f64(char *out, double x) {
         strcpy(out, x > 0 ? "inf" : "-inf");
         return;
     }
-    char buf[64];
-    for (int p = 1; p <= 17; p++) {
-        snprintf(buf, sizeof buf, "%.*e", p - 1, x);
-        if (strtod(buf, NULL) == x) break;
-    }
-    bool neg = buf[0] == '-';
-    const char *s = buf + (neg ? 1 : 0);
+    bool neg = signbit(x) != 0;
     char digits[32];
     int n = 0;
-    while (*s != '\0' && *s != 'e') {
-        if (*s != '.') digits[n++] = *s;
-        s++;
+    int exp = 0;
+    for (int p = 1; p <= 17; p++) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "%.*e", p - 1, x);
+        const char *s = buf + (buf[0] == '-' ? 1 : 0);
+        n = 0;
+        while (*s != '\0' && *s != 'e') {
+            if (*s != '.') digits[n++] = *s;
+            s++;
+        }
+        exp = *s == 'e' ? atoi(s + 1) : 0;
+        if (veri_reads_back(neg, digits, n, exp, x)) {
+            /* printf breaks an exact tie toward an even digit; Rust takes
+             * the larger magnitude. */
+            char up[32];
+            int up_exp = exp;
+            memcpy(up, digits, (size_t)n);
+            veri_step_digits(up, n, &up_exp, 1);
+            if (veri_reads_back(neg, up, n, up_exp, x) && veri_exact_tie(x, p)) {
+                memcpy(digits, up, (size_t)n);
+                exp = up_exp;
+            }
+            break;
+        }
+        if (x == 0.0) break;
+        char up[32];
+        int up_exp = exp;
+        memcpy(up, digits, (size_t)n);
+        veri_step_digits(up, n, &up_exp, 1);
+        if (veri_reads_back(neg, up, n, up_exp, x)) {
+            memcpy(digits, up, (size_t)n);
+            exp = up_exp;
+            break;
+        }
+        char down[32];
+        int down_exp = exp;
+        memcpy(down, digits, (size_t)n);
+        veri_step_digits(down, n, &down_exp, -1);
+        if (veri_reads_back(neg, down, n, down_exp, x)) {
+            memcpy(digits, down, (size_t)n);
+            exp = down_exp;
+            break;
+        }
     }
     while (n > 1 && digits[n - 1] == '0') n--;
-    int exp = *s == 'e' ? atoi(s + 1) : 0;
     veri_layout_f64(out, neg, digits, n, exp);
 }
 
