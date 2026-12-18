@@ -7,3 +7,4 @@
 /tests/golden/**/*.c
 /tests/golden/**/*.wasm
 /tests/golden/**/*.mjs
+/tests/golden/**/*.s

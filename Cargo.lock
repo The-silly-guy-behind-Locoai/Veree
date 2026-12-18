@@ -323,6 +323,7 @@ dependencies = [
  "veri-check",
  "veri-codegen-c",
  "veri-codegen-js",
+ "veri-codegen-native",
  "veri-codegen-wasm",
  "veri-diagnostics",
  "veri-explain",
@@ -347,6 +348,16 @@ version = "0.1.0"
 dependencies = [
  "serde_json",
  "veri-ast",
+ "veri-diagnostics",
+]
+
+[[package]]
+name = "veri-codegen-native"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
+ "veri-codegen-c",
+ "veri-codegen-wasm",
  "veri-diagnostics",
 ]
 

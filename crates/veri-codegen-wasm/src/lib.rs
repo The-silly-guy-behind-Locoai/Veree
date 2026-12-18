@@ -14,7 +14,7 @@
 mod calls;
 mod data;
 mod derived;
-mod encode;
+pub mod encode;
 mod exprs;
 mod func;
 mod layout;
@@ -88,6 +88,14 @@ pub fn generate(prog: &TProgram, file: &Sources) -> Vec<u8> {
 /// Like [`generate`], leaving out the runtime checks in `proved` (which
 /// `veri prove` showed can never fail) wherever that has no visible effect.
 pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> Vec<u8> {
+    module(prog, file, proved).encode()
+}
+
+/// The module [`generate_proved`] encodes, for a backend that translates
+/// it further (the native backend compiles it to machine code). Host
+/// imports are in module "veri", in the order of [`host_imports`]; exports
+/// are `alloc` and, with a `main`, `main`.
+pub fn module(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> Module {
     let erased = veri_ast::erase::erasable(prog, proved);
     let mut cx = Ctx {
         prog,
@@ -204,13 +212,13 @@ impl Ctx<'_> {
         !self.erased.contains(&c)
     }
 
-    fn finish(self, entry: Option<u32>) -> Vec<u8> {
+    fn finish(self, entry: Option<u32>) -> Module {
         let heap = self.data.end();
         let mut exports = vec![("alloc".to_string(), self.rt.alloc)];
         if let Some(e) = entry {
             exports.push(("main".to_string(), e));
         }
-        let module = Module {
+        Module {
             imports: host_imports(),
             funcs: self
                 .funcs
@@ -227,7 +235,6 @@ impl Ctx<'_> {
             pages: heap / 65536 + 1,
             data: self.data.bytes,
             data_base: data::BASE,
-        };
-        module.encode()
+        }
     }
 }

@@ -1,0 +1,23 @@
+# What native code must get right beyond the shared tests: 10000 nested
+# calls fit, i64 and i32 arithmetic wraps nowhere it should not (the
+# extremes, truncating division), floats print like the interpreter, and
+# a trap exits with code 101.
+
+fn depth(n: i64) -> i64:
+    if n == 0: return 0
+    1 + depth(n - 1)
+
+fn main():
+    print(depth(9998))
+    let big = 9223372036854775807
+    let low = -9223372036854775807 - 1
+    print("{big} {low} {low % -3} {-7 / 2} {-7 % 2}")
+    print(1.0 / 33554432.0)
+    print(0.1 + 0.2)
+    print(5.0e-324)
+    print(-0.0)
+    print(7.0 / 0.0)
+    var xs = [1, 2, 3]
+    for i in 0..100000: xs.push(i)
+    print(xs.len)
+    print(xs[depth(200000)])

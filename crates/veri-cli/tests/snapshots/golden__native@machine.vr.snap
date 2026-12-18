@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 274
+expression: shown
+input_file: tests/golden/native/machine.vr
+---
+9998
+9223372036854775807 -9223372036854775808 -2 -3 -1
+2.9802322387695313e-8
+0.30000000000000004
+5.0e-324
+-0.0
+inf
+100003
+--- stderr ---
+runtime error at machine.vr:8:9: stack overflow: more than 10000 nested calls
+--- exit code 101 ---

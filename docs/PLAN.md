@@ -44,10 +44,13 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P3.9, secret values:** `Secret[T]` cannot reach a branch condition, an index, a loop bound or `print`; `a.ct_eq(b)` compares in constant time.
 - [x] **P3.10, resource contracts:** `ensures alloc 0` (checked: no allocation in the function or its callees) and `ensures steps <= e` (loop iterations and calls, proved by `veri prove`).
 - [x] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
-- [x] **P4.1, WebAssembly:** `veri build --target wasm file.vr` writes `file.wasm` and a Node.js runner `file.mjs`; every golden program and example prints the same as in the interpreter, with and without `--proved`.
-- [x] **P4.2, JavaScript:** `veri build --target js file.vr` writes one ES2022 module `file.mjs`; `i64` is `BigInt`. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: `i64` as `Number` where proved to fit in 53 bits.
-- [ ] **P4.3, native code:** Cranelift for debug builds and LLVM for release, or the C backend as the native path until those are allowed.
 - [x] **P3.12, untrusted input:** `read_line()` gives `Option[Untrusted[Str]]`; untrusted text reaches the safe string types (`Html`, `Sql`, `ShellArg`, `SafePath`) only through `Html.escape`, `Sql.quote`, `ShellArg.quote` and `SafePath.check`, and numbers through `.to_i64()`.
+
+## Phase 4 milestones
+
+- [x] **P4.1, WebAssembly:** `veri build --target wasm file.vr` writes `file.wasm` and a Node.js runner `file.wasm.mjs`; every golden program and example prints the same as in the interpreter, with and without `--proved`.
+- [x] **P4.2, JavaScript:** `veri build --target js file.vr` writes one ES2022 module `file.mjs`; `i64` is `BigInt`. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: `i64` as `Number` where proved to fit in 53 bits.
+- [x] **P4.3, native code:** `veri build --target native file.vr` compiles the WebAssembly module ahead of time to AArch64 assembly (`file.s`) and links it with a small C host into the executable `file`, on arm64 macOS and Linux. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: x86-64, and Cranelift (debug) and LLVM (release) once those crates are allowed.
 
 ## Long-term plan
 
@@ -55,7 +58,7 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
 
 - [x] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
 - [x] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
-- [ ] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
+- [x] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
 - [ ] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
 - [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.
 - [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap.

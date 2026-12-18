@@ -246,6 +246,35 @@ fn js() {
     node_target("js");
 }
 
+/// Programs in tests/golden/native built as native code and run (skipped
+/// where native code cannot be made).
+#[test]
+fn native() {
+    if veri_codegen_native::Os::host().is_none() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("native");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../tests/golden", "native/*.vr", |path| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
+        let (asm, exe) = (work.join(format!("{stem}.s")), work.join(stem));
+        let shown = match veri_cli::compile_native(&load(path), &asm, &exe, false) {
+            Ok(_) => {
+                let out = std::process::Command::new(&exe)
+                    .output()
+                    .expect("program runs");
+                show(&veri_cli::Outcome {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                    code: out.status.code().unwrap_or(-1),
+                })
+            }
+            Err(o) => show(&o),
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
 /// Programs in tests/golden/TARGET built for a node target (`wasm` or
 /// `js`) and run with Node.js (skipped without `node`).
 fn node_target(target: &str) {

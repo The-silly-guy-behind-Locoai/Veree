@@ -32,6 +32,7 @@ veri check --strength file.vr  mutate proved code; report changes the specs allo
 veri build --target c --proved file.vr  leave proved checks out of the C
 veri build --target wasm file.vr        write file.wasm and file.wasm.mjs; run with node file.wasm.mjs
 veri build --target js file.vr          write file.mjs; run with node file.mjs
+veri build --target native file.vr      write file.s (AArch64) and link it into file
 ```
 
 Development:
@@ -56,6 +57,7 @@ crates/veri-interp/        tree-walking interpreter with runtime checks
 crates/veri-codegen-c/     C11 code generation
 crates/veri-codegen-wasm/  WebAssembly code generation (own encoder) and the Node.js runner
 crates/veri-codegen-js/    JavaScript code generation, and the host (host.js) both node targets share
+crates/veri-codegen-native/ AArch64 code from the WebAssembly module, and the C host (host.c)
 crates/veri-prove/         symbolic executor and Z3 (SMT-LIB) prover, spec strength check
 crates/veri-explain/       contracts as English sentences
 crates/veri-cli/           the `veri` binary, plus golden and differential tests
@@ -120,4 +122,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P3.12 done: untrusted input (veri-check src/untrusted.rs): `TExprKind::ReadLine`, `TExprKind::Text(TextOp, _)` (tast/text.rs; interp src/text.rs; C runtime src/runtime_text.c); `Ty::Untrusted` erased like `Secret`; safe types are distinct types made by `safe_type`. Tests feed `NAME.in` as input (`veri_cli::run_input`). Phase 3 is complete.
 - P4.1 done: WebAssembly (crates/veri-codegen-wasm): encode.rs (binary format), layout.rs (values in linear memory: boxes with 8-byte slots, copy on write in places.rs), runtime/ (helpers in WebAssembly), func.rs (per-function state, labels), runner.mjs (Node.js host: output, input, traps, float formatting; runs the module in a worker thread for stack depth). `veri_cli::compile_wasm`; the differential test also compares wasm (skipped without `node`); golden tests in tests/golden/wasm. `erasable` now lives in veri-ast src/erase.rs.
 - P4.2 done: JavaScript (crates/veri-codegen-js), one ES module per program, structured like the C backend (wrapper and body per function, a temporary per trapping step): exprs.rs, stmts.rs, values.rs, places.rs (copy on write of struct arrays, `&mut` as `[container, key]` references). src/host.js (output, input, traps, float formatting, text from outside, worker start) is shared with the wasm runner (`veri_codegen_js::HOST`); src/runtime.js mirrors runtime.c. i64 is BigInt. The wasm runner is now NAME.wasm.mjs; the differential and golden tests (tests/golden/js) cover both node targets.
-- Next: P4.3 native; see docs/PLAN.md.
+- P4.3 done: native code (crates/veri-codegen-native): `veri_codegen_wasm::module` gives the module before encoding; decode.rs reads its function bodies, func.rs and num.rs translate each to AArch64 (operand stack in fixed frame slots, x28 memory base, x27 globals, x0 points at arguments), lib.rs adds the C entry stubs and data. host.c (appended to the C runtime, given to `cc` on stdin) owns linear memory (a 8 GiB mmap reservation) and implements the imports. Only arm64 macOS and Linux (`Os::host`); tests skip elsewhere. Golden tests in tests/golden/native. Phase 4 is complete.
+- Next: phase 5 (AI and package tooling); see docs/PLAN.md.

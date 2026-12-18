@@ -1,5 +1,6 @@
 //! `veri build`: compile to C (and build it with the system C compiler),
-//! to WebAssembly (with a Node.js runner) or to JavaScript.
+//! to WebAssembly (with a Node.js runner), to JavaScript, or to native
+//! AArch64 code.
 
 use crate::{Outcome, failure, program, proving};
 use std::collections::BTreeSet;
@@ -25,6 +26,18 @@ pub fn build_wasm(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     let wasm_path = source.with_extension("wasm");
     let runner = source.with_extension("wasm.mjs");
     built(&runner, compile_wasm(file, &wasm_path, &runner, proved))
+}
+
+/// `veri build --target native [--proved]`: write the assembly `NAME.s`
+/// next to the source file and link it into the executable `NAME`.
+pub fn build_native(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+    let source = Path::new(path);
+    let asm_path = source.with_extension("s");
+    let exe_path = source.with_extension("");
+    built(
+        &exe_path,
+        compile_native(file, &asm_path, &exe_path, proved),
+    )
 }
 
 /// `veri build --target js [--proved]`: write the JavaScript module
@@ -164,4 +177,55 @@ fn needs_main(prog: &TProgram, target: &str) -> Result<(), Outcome> {
             "a program built for {target} needs a `main`"
         ))),
     }
+}
+
+/// Check `file`, compile it to AArch64 assembly in `asm_path`, and link it
+/// with the native host (given to the C compiler on standard input) into
+/// `exe_path`. `proved` works as for [`compile_c`].
+pub fn compile_native(
+    file: &SourceFile,
+    asm_path: &Path,
+    exe_path: &Path,
+    proved: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
+    let Some(os) = veri_codegen_native::Os::host() else {
+        return Err(failure(
+            "native code is made only for arm64 macOS and Linux; use `--target c`".into(),
+        ));
+    };
+    let (prog, sources) = program(file)?;
+    needs_main(&prog, "native code")?;
+    let erase = erasure(&prog, &sources, proved)?;
+    let none = BTreeSet::new();
+    let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
+    let code = veri_codegen_native::generate_proved(&prog, &sources, checks, os);
+    write(asm_path, code.as_bytes())?;
+    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
+    let child = std::process::Command::new(&cc)
+        .args(["-O2", "-w", "-o"])
+        .arg(exe_path)
+        .args(["-x", "c", "-", "-x", "none"])
+        .arg(asm_path)
+        .args(["-lm", "-lpthread"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn();
+    let mut child = child.map_err(|e| failure(format!("cannot run the C compiler `{cc}`: {e}")))?;
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().expect("stdin is piped");
+        let _ = stdin.write_all(veri_codegen_native::host().as_bytes());
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| failure(format!("the C compiler `{cc}` failed: {e}")))?;
+    if !out.status.success() {
+        return Err(failure(format!(
+            "linking {} failed:\n{}",
+            asm_path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        )));
+    }
+    Ok(erase.map(|(_, counts)| counts))
 }

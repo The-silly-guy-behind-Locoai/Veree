@@ -1,9 +1,9 @@
 //! Differential test: every program in tests/golden/run and examples/ runs
 //! under the interpreter, as compiled C, as WebAssembly and as JavaScript
-//! (both under Node.js). Standard output, standard error and the exit code
-//! must match exactly, also when the checks that `veri prove` proves are
-//! left out (if Z3 is installed). The Node.js comparisons are skipped
-//! without `node`.
+//! (both under Node.js), and as native code. Standard output, standard
+//! error and the exit code must match exactly, also when the checks that
+//! `veri prove` proves are left out (if Z3 is installed). The Node.js
+//! comparisons are skipped without `node`, the native one off arm64.
 
 use std::path::{Path, PathBuf};
 use veri_cli::Outcome;
@@ -112,50 +112,76 @@ fn interpreter_and_c_agree() {
     );
 }
 
-/// The node targets: WebAssembly with its runner, and JavaScript.
+/// The targets compared like C, each on machines that can run it:
+/// WebAssembly with its runner and JavaScript under Node.js, and native
+/// code on arm64.
 #[derive(Clone, Copy, Debug)]
-enum Node {
+enum Target {
     Wasm,
     Js,
+    Native,
 }
 
-/// Build `file` for a node target, run it with `input`, and collect what
-/// it printed.
-fn run_node(target: Node, file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> Outcome {
+impl Target {
+    /// Whether this machine can build and run the target.
+    fn available(self) -> bool {
+        match self {
+            Target::Native => veri_codegen_native::Os::host().is_some(),
+            Target::Wasm | Target::Js => std::process::Command::new("node")
+                .arg("--version")
+                .output()
+                .is_ok(),
+        }
+    }
+}
+
+/// Build `file` for a target, run it with `input`, and collect what it
+/// printed.
+fn run_built(
+    target: Target,
+    file: &SourceFile,
+    input: &[u8],
+    work: &Path,
+    proved: bool,
+) -> Outcome {
     let stem = file.name.trim_end_matches(".vr");
     let stem = if proved {
         format!("{stem}_proved")
     } else {
         stem.to_string()
     };
-    let (built, script) = match target {
-        Node::Wasm => {
+    let (built, program) = match target {
+        Target::Wasm => {
             let wasm = work.join(format!("{stem}.wasm"));
             let runner = work.join(format!("{stem}.wasm.mjs"));
             (veri_cli::compile_wasm(file, &wasm, &runner, proved), runner)
         }
-        Node::Js => {
+        Target::Js => {
             let js = work.join(format!("{stem}.mjs"));
             (veri_cli::compile_js(file, &js, proved), js)
+        }
+        Target::Native => {
+            let asm = work.join(format!("{stem}.s"));
+            let exe = work.join(&stem);
+            let built = veri_cli::compile_native(file, &asm, &exe, proved);
+            if built.is_ok() {
+                return run_with_input(std::process::Command::new(&exe), input);
+            }
+            (built, exe)
         }
     };
     if let Err(o) = built {
         panic!("{}: {target:?} build failed:\n{}", file.name, o.stderr);
     }
     let mut cmd = std::process::Command::new("node");
-    cmd.arg(&script);
+    cmd.arg(&program);
     run_with_input(cmd, input)
 }
 
-/// The comparison for a backend run with Node.js (skipped when `node` is
-/// not installed).
-fn interpreter_and_node_agree(target: Node) {
-    if std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        eprintln!("node is not installed: skipping the {target:?} comparison");
+/// The comparison for another target (skipped where it cannot run).
+fn interpreter_and_target_agree(target: Target) {
+    if !target.available() {
+        eprintln!("this machine cannot run {target:?}: skipping the comparison");
         return;
     }
     let root = repo_root();
@@ -172,7 +198,7 @@ fn interpreter_and_node_agree(target: Node) {
         let interpreted = veri_cli::run_input(&file, &input);
         let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
         for &proved in modes {
-            let built = run_node(target, &file, &input, &work, proved);
+            let built = run_built(target, &file, &input, &work, proved);
             if interpreted != built {
                 let flag = if proved { " (--proved)" } else { "" };
                 failures.push(format!(
@@ -191,12 +217,17 @@ fn interpreter_and_node_agree(target: Node) {
 
 #[test]
 fn interpreter_and_wasm_agree() {
-    interpreter_and_node_agree(Node::Wasm);
+    interpreter_and_target_agree(Target::Wasm);
 }
 
 #[test]
 fn interpreter_and_js_agree() {
-    interpreter_and_node_agree(Node::Js);
+    interpreter_and_target_agree(Target::Js);
+}
+
+#[test]
+fn interpreter_and_native_agree() {
+    interpreter_and_target_agree(Target::Native);
 }
 
 fn have_z3() -> bool {

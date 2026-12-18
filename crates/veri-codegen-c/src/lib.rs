@@ -25,9 +25,11 @@ use std::fmt::Write;
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
 
-const RUNTIME: &str = include_str!("runtime.c");
+/// The C runtime: checked arithmetic, traps, strings, float formatting and
+/// printing. The native backend's host uses it too.
+pub const RUNTIME: &str = include_str!("runtime.c");
 /// Input, and the functions on text from outside.
-const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
+pub const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
 
 /// Generate a C program from a checked program that has a `main`.
 pub fn generate(prog: &TProgram, file: &Sources) -> String {
