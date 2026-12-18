@@ -20,8 +20,19 @@ impl FnGen<'_> {
             TExprKind::Local(l) => self.local(*l),
             TExprKind::Call(f, args) => {
                 let mut values = vec![self.loc(span)];
-                for a in args {
-                    values.push(self.expr(*a));
+                let modes = self.prog.func(*f).modes.clone();
+                for (a, mode) in args.iter().zip(modes) {
+                    if mode == ParamMode::Mut {
+                        // A local or a field of one: no checks to run.
+                        let place = match self.prog.expr(*a).kind {
+                            TExprKind::Unwrap(inner) => inner,
+                            _ => *a,
+                        };
+                        let lvalue = self.place(place, &mut Vec::new());
+                        values.push(format!("&{lvalue}"));
+                    } else {
+                        values.push(self.expr(*a));
+                    }
                 }
                 let call = format!(
                     "v_{}({})",
@@ -166,6 +177,13 @@ impl FnGen<'_> {
                 self.bind(&ty, &value)
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
+            TExprKind::Clone(v) => {
+                let s = self.expr(*v);
+                self.bind(
+                    &ty,
+                    &format!("{}({s})", crate::clone::clone_fn(self.prog, &ty)),
+                )
+            }
             TExprKind::Refine(v) => {
                 let s = self.expr(*v);
                 if self.keeps(Check::Refine(id)) {

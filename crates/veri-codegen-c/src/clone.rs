@@ -1,0 +1,82 @@
+//! Deep copies: `vclone_T(a)` for every type the program uses, behind
+//! `x.clone()` and slices of arrays that hold arrays. A copy gets new
+//! arrays all the way down, so it shares nothing with the original.
+
+use crate::types::{c_type, mangle, struct_name, used_types};
+use std::collections::BTreeSet;
+use std::fmt::Write;
+use veri_ast::tast::*;
+
+pub fn clone_fn(prog: &TProgram, ty: &Ty) -> String {
+    format!("vclone_{}", mangle(prog, ty))
+}
+
+/// Prototypes, then definitions (a type may contain itself via an array).
+pub fn emit_clones(prog: &TProgram, out: &mut String) {
+    let mut seen = BTreeSet::new();
+    let types: Vec<Ty> = used_types(prog)
+        .into_iter()
+        .filter(|t| !matches!(t, Ty::Param(_) | Ty::Never | Ty::Error))
+        .filter(|t| seen.insert(clone_fn(prog, t)))
+        .collect();
+    for ty in &types {
+        let (f, t) = (clone_fn(prog, ty), c_type(prog, ty));
+        let _ = writeln!(out, "VERI_RT {t} {f}({t} a);");
+    }
+    out.push('\n');
+    for ty in &types {
+        let (f, t) = (clone_fn(prog, ty), c_type(prog, ty));
+        let body = clone_body(prog, ty);
+        let _ = writeln!(out, "VERI_RT {t} {f}({t} a) {{\n{body}}}\n");
+    }
+}
+
+fn clone_body(prog: &TProgram, ty: &Ty) -> String {
+    if prog.is_copy(ty) {
+        return "    return a;\n".into();
+    }
+    let copy = |t: &Ty, v: &str| format!("{}({v})", clone_fn(prog, t));
+    let mut s = String::new();
+    match ty {
+        Ty::Array(elem) => {
+            let header = struct_name(prog, ty);
+            let ecty = c_type(prog, elem);
+            let _ = write!(
+                s,
+                "    {t} r = veri_alloc((int64_t)sizeof(struct {header}));\n    r->len = a->len;\n    r->cap = a->len;\n    r->ptr = veri_alloc(a->len * (int64_t)sizeof({ecty}));\n    for (int64_t i = 0; i < a->len; i++) r->ptr[i] = {};\n    return r;\n",
+                copy(elem, "a->ptr[i]"),
+                t = c_type(prog, ty)
+            );
+            return s;
+        }
+        Ty::Option(t) => {
+            let _ = writeln!(s, "    if (a.tag == 1) a.value = {};", copy(t, "a.value"));
+        }
+        Ty::Result(t, e) => {
+            let _ = writeln!(s, "    if (a.tag == 0) a.ok = {};", copy(t, "a.ok"));
+            let _ = writeln!(s, "    if (a.tag == 1) a.err = {};", copy(e, "a.err"));
+        }
+        Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
+            TypeDef::Struct { fields, .. } => {
+                for f in fields.iter().filter(|f| !prog.is_copy(&f.ty)) {
+                    let n = format!("a.f_{}", f.name);
+                    let _ = writeln!(s, "    {n} = {};", copy(&f.ty, &n));
+                }
+            }
+            TypeDef::Sum { variants, .. } => {
+                for (i, v) in variants.iter().enumerate() {
+                    for f in v.fields.iter().filter(|f| !prog.is_copy(&f.ty)) {
+                        let n = format!("a.u.v{i}.f_{}", f.name);
+                        let _ = writeln!(s, "    if (a.tag == {i}) {n} = {};", copy(&f.ty, &n));
+                    }
+                }
+            }
+            TypeDef::Distinct { base, .. } => {
+                return format!("    return {};\n", copy(base, "a"));
+            }
+        },
+        _ => {}
+    }
+    s.push_str("    return a;\n");
+    s
+}

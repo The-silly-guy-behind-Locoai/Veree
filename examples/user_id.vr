@@ -8,7 +8,7 @@ type Order:
     owner: UserId
     cents: i64
 
-fn total_for(orders: [Order], user: UserId) -> i64:
+fn total_for(orders: &[Order], user: UserId) -> i64:
     var total: i64 = 0
     for o in orders:
         if o.owner == user: total += o.cents
@@ -22,7 +22,7 @@ fn main():
         Order(id: OrderId(101), owner: bob, cents: 399),
         Order(id: OrderId(102), owner: alice, cents: 75),
     ]
-    print("alice spent {total_for(orders, alice)} cents")
-    print("bob spent {total_for(orders, bob)} cents")
+    print("alice spent {total_for(&orders, alice)} cents")
+    print("bob spent {total_for(&orders, bob)} cents")
     let first = orders[0].id
     print("first order: {first.raw}")

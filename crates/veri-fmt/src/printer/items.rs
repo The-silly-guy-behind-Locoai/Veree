@@ -119,6 +119,7 @@ impl Printer<'_> {
             .iter()
             .map(|p| match p.ty {
                 Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
+                None if p.mut_self => "&mut self".to_string(),
                 None => p.name.text.clone(),
             })
             .collect();
@@ -213,6 +214,9 @@ impl Printer<'_> {
         match &self.ast.ty(id).kind {
             TypeExprKind::Unit => "()".into(),
             TypeExprKind::Array(inner) => format!("[{}]", self.ty(*inner)),
+            TypeExprKind::Ref { mutable, inner } => {
+                format!("&{}{}", if *mutable { "mut " } else { "" }, self.ty(*inner))
+            }
             TypeExprKind::Named { name, args } if args.is_empty() => name.text.clone(),
             TypeExprKind::Named { name, args } => {
                 let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();

@@ -29,6 +29,7 @@ pub(crate) struct TraitSig {
     pub has_self: bool,
     pub param_names: Vec<String>,
     pub params: Vec<Ty>,
+    pub modes: Vec<ParamMode>,
     pub ret: Ty,
 }
 
@@ -81,15 +82,31 @@ impl Checker<'_> {
                         self.duplicate(&name.text, name.span);
                         continue;
                     }
+                    let mut modes = Vec::new();
                     let types = params
                         .iter()
-                        .map(|p| p.ty.map_or(Ty::Param("Self".into()), |t| self.resolve(t)))
+                        .map(|p| match p.ty {
+                            None => {
+                                modes.push(if p.mut_self {
+                                    ParamMode::Mut
+                                } else {
+                                    ParamMode::Shared
+                                });
+                                Ty::Param("Self".into())
+                            }
+                            Some(t) => {
+                                let (mode, t) = self.param_type(t);
+                                modes.push(mode);
+                                self.resolve(t)
+                            }
+                        })
                         .collect();
                     sigs.push(TraitSig {
                         name: name.text.clone(),
                         has_self: params.first().is_some_and(|p| p.ty.is_none()),
                         param_names: params.iter().map(|p| p.name.text.clone()).collect(),
                         params: types,
+                        modes,
                         ret: ret.map_or(Ty::Unit, |t| self.resolve(t)),
                     });
                 }
@@ -172,7 +189,11 @@ impl Checker<'_> {
                     continue;
                 };
                 let s = &self.sources[src];
-                if s.has_self != sig.has_self || s.params != params || s.ret != ret {
+                if s.has_self != sig.has_self
+                    || s.params != params
+                    || s.ret != ret
+                    || s.modes != sig.modes
+                {
                     let span = s.decl.name.span;
                     let msg = format!(
                         "`{}` does not match its signature in `{}`",
@@ -205,10 +226,15 @@ impl Checker<'_> {
             .zip(params)
             .enumerate()
             .map(|(i, (n, t))| {
-                if i == 0 && sig.has_self {
-                    n.clone()
-                } else {
-                    format!("{n}: {}", self.name(t))
+                let lent = match sig.modes[i] {
+                    ParamMode::Owned => "",
+                    ParamMode::Shared => "&",
+                    ParamMode::Mut => "&mut ",
+                };
+                match (i == 0 && sig.has_self, sig.modes[i]) {
+                    (true, ParamMode::Mut) => "&mut self".to_string(),
+                    (true, _) => n.clone(),
+                    _ => format!("{n}: {lent}{}", self.name(t)),
                 }
             })
             .collect();
@@ -292,9 +318,10 @@ impl Checker<'_> {
             self.error(codes::ARG_COUNT, span, msg);
             return self.error_expr(span);
         }
-        for (a, p) in args.iter().zip(&sig.params[skip..]) {
+        for (i, (a, p)) in args.iter().zip(&sig.params[skip..]).enumerate() {
             let want = self.subst(p, &b);
-            let v = self.expr(*a, Some(&want));
+            let arg = self.argument(*a, sig.modes[skip + i], &sig.name);
+            let v = self.expr(arg, Some(&want));
             self.require(v, &want, &format!("an argument of `{}`", sig.name));
         }
         let ret = self.subst(&sig.ret, &b);

@@ -161,6 +161,11 @@ impl Parser {
 
     fn unary(&mut self) -> PResult<ExprId> {
         let start = self.span();
+        if self.eat(&TokenKind::Amp) {
+            let mutable = self.eat_mut();
+            let inner = self.unary()?;
+            return Ok(self.add(ExprKind::Borrow { mutable, inner }, start));
+        }
         if self.eat(&TokenKind::Minus) {
             let inner = self.unary()?;
             return Ok(self.add(ExprKind::Unary(UnaryOp::Neg, inner), start));

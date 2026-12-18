@@ -106,6 +106,27 @@ impl Interp<'_> {
         Ok(())
     }
 
+    /// Store `v` into a place (a local or a field of one).
+    pub fn write_place(
+        &mut self,
+        frame: &mut Frame,
+        target: TExprId,
+        v: Value,
+    ) -> Result<(), Flow> {
+        let target = match self.prog.expr(target).kind {
+            TExprKind::Unwrap(inner) => inner,
+            _ => target,
+        };
+        let mut steps = Vec::new();
+        let root = self.place(frame, target, &mut steps)?;
+        let ty = self.prog.expr(target).ty.clone();
+        let span = self.prog.expr(target).span;
+        let mut slot = std::mem::replace(&mut frame[root.0 as usize], Value::Unit);
+        let result = self.store(&mut slot, &steps, v, None, &ty, span);
+        frame[root.0 as usize] = slot;
+        result.map(|_| ())
+    }
+
     /// Walk a place expression down to its root local, recording the field
     /// and index steps (indices evaluated now, left to right).
     fn place(

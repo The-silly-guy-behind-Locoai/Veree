@@ -53,6 +53,7 @@ impl Checker<'_> {
             body: TExprId(0),
             span,
             effects: vec![],
+            modes: vec![ParamMode::Owned],
         });
         let text = self.text(span);
         if let TypeDef::Distinct { refine, .. } = &mut self.prog.types[id.0 as usize] {

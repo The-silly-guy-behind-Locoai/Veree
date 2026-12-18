@@ -4,13 +4,15 @@
 //! calls point at a [`FnId`], fields and variants are indices. Every
 //! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
 
+mod program;
+
 use veri_diagnostics::Span;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TExprId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FnId(pub u32);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct TypeId(pub u32);
@@ -152,66 +154,6 @@ pub struct TLaw {
     pub text: String,
 }
 
-impl TProgram {
-    /// The base type of a distinct or refinement type; any other type
-    /// unchanged.
-    pub fn base(&self, ty: &Ty) -> Ty {
-        match ty {
-            Ty::Distinct(id) => match self.type_def(*id) {
-                TypeDef::Distinct { base, .. } => base.clone(),
-                _ => ty.clone(),
-            },
-            _ => ty.clone(),
-        }
-    }
-
-    /// The refinement of `ty`, if it is a refinement type.
-    pub fn refinement(&self, ty: &Ty) -> Option<&Refinement> {
-        match ty {
-            Ty::Distinct(id) => match self.type_def(*id) {
-                TypeDef::Distinct { refine, .. } => refine.as_ref(),
-                _ => None,
-            },
-            _ => None,
-        }
-    }
-
-    pub fn expr(&self, id: TExprId) -> &TExpr {
-        &self.exprs[id.0 as usize]
-    }
-    pub fn func(&self, id: FnId) -> &TFn {
-        &self.fns[id.0 as usize]
-    }
-    pub fn type_def(&self, id: TypeId) -> &TypeDef {
-        &self.types[id.0 as usize]
-    }
-    pub fn add_expr(&mut self, kind: TExprKind, ty: Ty, span: Span) -> TExprId {
-        self.exprs.push(TExpr { kind, ty, span });
-        TExprId(self.exprs.len() as u32 - 1)
-    }
-
-    /// Readable name of a type, as written in source.
-    pub fn ty_name(&self, ty: &Ty) -> String {
-        match ty {
-            Ty::I32 => "i32".into(),
-            Ty::I64 => "i64".into(),
-            Ty::F64 => "f64".into(),
-            Ty::Bool => "bool".into(),
-            Ty::Str => "Str".into(),
-            Ty::Unit => "()".into(),
-            Ty::Never => "!".into(),
-            Ty::Error => "{error}".into(),
-            Ty::Param(name) => name.clone(),
-            Ty::Array(t) => format!("[{}]", self.ty_name(t)),
-            Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
-            Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),
-            Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {
-                self.type_def(*id).name().to_string()
-            }
-        }
-    }
-}
-
 #[derive(Clone, Debug)]
 pub struct Local {
     pub name: String,
@@ -248,6 +190,20 @@ pub struct TFn {
     /// What the function does besides computing its result, sorted:
     /// `diverge` (may run forever) and `io` (prints). Empty when pure.
     pub effects: Vec<String>,
+    /// How each parameter is passed, in order.
+    pub modes: Vec<ParamMode>,
+}
+
+/// How a parameter is passed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ParamMode {
+    /// `x: T`: the function owns the value (a copy, or a moved array).
+    Owned,
+    /// `x: &T` or `self`: lent to the call, read only.
+    Shared,
+    /// `x: &mut T` or `&mut self`: lent to the call, which may change its
+    /// contents; the caller sees the changes.
+    Mut,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -364,6 +320,8 @@ pub enum TExprKind {
     /// A value of the base type becoming the expression's refinement type:
     /// its predicate is checked.
     Refine(TExprId),
+    /// `x.clone()`: a deep copy, with new arrays.
+    Clone(TExprId),
     /// Lossless numeric conversion to the expression's type.
     Convert(TExprId),
     /// `x.try_into[T]()`: `Some` if the value fits in T.

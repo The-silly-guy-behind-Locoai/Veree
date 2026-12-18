@@ -13,6 +13,7 @@
 //! interpreter's left-to-right order. C itself leaves the order of
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
+mod clone;
 mod collections;
 mod erase;
 mod exprs;
@@ -56,6 +57,8 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
     types::emit_types(prog, &mut out);
     out.push_str("/* ---- Equality ---- */\n\n");
     types::emit_equality(prog, &mut out);
+    out.push_str("/* ---- Copies ---- */\n\n");
+    clone::emit_clones(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
     // Trait laws are proved, never run.
     let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
@@ -103,10 +106,12 @@ fn signature(prog: &TProgram, f: &TFn, name: &str, wrapper: bool) -> String {
     if wrapper {
         params.push("const char *site".into());
     }
-    for p in &f.params {
+    for (p, mode) in f.params.iter().zip(&f.modes) {
         let l = &f.locals[p.0 as usize];
+        // A `&mut` parameter points at the caller's value.
+        let star = if *mode == ParamMode::Mut { "*" } else { "" };
         params.push(format!(
-            "{} {}",
+            "{}{star} {}",
             types::c_type(prog, &l.ty),
             local_name(f, *p)
         ));
@@ -282,7 +287,17 @@ impl<'a> FnGen<'a> {
     }
 
     pub fn local(&self, id: LocalId) -> String {
-        local_name(self.f, id)
+        let lent = self
+            .f
+            .params
+            .iter()
+            .zip(&self.f.modes)
+            .any(|(p, m)| *p == id && *m == ParamMode::Mut);
+        if lent {
+            format!("(*{})", local_name(self.f, id))
+        } else {
+            local_name(self.f, id)
+        }
     }
 
     /// The source location of a span, as a C string literal.

@@ -1,0 +1,24 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/borrows.vr
+---
+Account.deposit(self, cents)
+  Changes: self.
+  Needs: cents is greater than 0 and at most 1000000.
+  Needs: self.cents is at most 1000000000.
+  Promises: self.cents equals self.cents on entry plus cents.
+  Promises: the length of self.history equals the length of self.history on entry plus 1.
+
+bump(n)
+  Changes: n.
+  Needs: n is less than 100.
+  Promises: n equals n on entry plus 1.
+
+first(xs)
+  Needs: the length of xs is greater than 0.
+
+main()
+  At borrows.vr:30:5, asserts that a.cents equals 750.
+  At borrows.vr:34:5, asserts that n equals 3.

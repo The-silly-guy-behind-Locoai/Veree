@@ -31,6 +31,7 @@ impl Dumper<'_> {
             .iter()
             .map(|p| match p.ty {
                 Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
+                None if p.mut_self => "&mut self".to_string(),
                 None => p.name.text.clone(),
             })
             .collect();

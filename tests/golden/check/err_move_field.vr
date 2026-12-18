@@ -1,0 +1,7 @@
+type Bag:
+    items: [i64]
+
+fn main():
+    let b = Bag(items: [1])
+    let items = b.items
+    print(items.len)

@@ -1,0 +1,50 @@
+# A stock list changed in place through `&mut self`, read through `&`,
+# and copied with `.clone()` for a snapshot that later changes leave alone.
+
+type Count = i64 where 0 <= self <= 1000
+
+type Item:
+    name: Str
+    count: Count
+
+type Stock:
+    items: [Item]
+
+impl Stock:
+    fn new() -> Stock: Stock(items: [])
+
+    fn add(&mut self, name: Str, count: Count):
+        requires self.items.len < 1000
+        ensures self.items.len == old(self.items.len) + 1
+        self.items.push(Item(name: name, count: count))
+
+    # Take `amount` from item `i`, if it has that many.
+    fn take(&mut self, i: i64, amount: i64) -> Result[i64, Str]:
+        requires 0 <= i < self.items.len
+        requires amount >= 0
+        ensures self.items.len == old(self.items.len)
+        let have = self.items[i].count
+        if amount > have: return Err("only {have} {self.items[i].name} left")
+        self.items[i].count = have - amount
+        Ok(have - amount)
+
+fn total(items: &[Item]) -> i64:
+    requires items.len <= 1000
+    var sum = 0
+    for i in 0..items.len:
+        invariant 0 <= sum <= i * 1000
+        sum += items[i].count
+    sum
+
+fn main():
+    var stock = Stock.new()
+    stock.add("apples", 40)
+    stock.add("pears", 12)
+    let before = stock.items.clone()
+    match stock.take(1, 5):
+        Ok(left): print("pears left: {left}")
+        Err(why): print(why)
+    match stock.take(1, 50):
+        Ok(left): print("pears left: {left}")
+        Err(why): print(why)
+    print("now {total(&stock.items)}, before {total(&before)}")

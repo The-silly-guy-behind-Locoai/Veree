@@ -18,7 +18,7 @@ struct Path {
 }
 
 /// Where an assignment stores.
-enum Place {
+pub(crate) enum Place {
     Local(LocalId),
     /// Field `index` of the struct at the inner place.
     Field(Box<Place>, u32, Ty),
@@ -285,7 +285,7 @@ impl Exec<'_> {
     }
 
     /// Evaluate the parts of an assignment target, in order.
-    fn place(&mut self, id: TExprId) -> Option<Place> {
+    pub(crate) fn place(&mut self, id: TExprId) -> Option<Place> {
         let e = self.prog.expr(id);
         Some(match &e.kind {
             TExprKind::Local(l) => Place::Local(*l),
@@ -349,7 +349,7 @@ impl Exec<'_> {
         }
     }
 
-    fn write(&mut self, place: &Place, value: String) {
+    pub(crate) fn write(&mut self, place: &Place, value: String) {
         match place {
             Place::Local(l) => self.set_local(*l, value),
             Place::Field(inner, i, ty) => {

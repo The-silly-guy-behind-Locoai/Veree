@@ -166,16 +166,39 @@ impl Exec<'_> {
             return None;
         }
         let name = f.name.split('[').next().unwrap_or(&f.name);
-        let values: Vec<&str> = inputs.iter().map(|(_, v)| v.as_str()).collect();
+        // A value lent with `&mut` needs a variable: set one up first.
+        let mut setup = String::new();
+        let mut values: Vec<String> = Vec::new();
+        for ((_, v), (p, mode)) in inputs.iter().zip(f.params.iter().zip(&f.modes)) {
+            let local = &f.locals[p.0 as usize].name;
+            values.push(match mode {
+                ParamMode::Owned => v.clone(),
+                ParamMode::Shared if local == "self" => v.clone(),
+                ParamMode::Shared => format!("&{v}"),
+                ParamMode::Mut => {
+                    let var = if local == "self" {
+                        "it"
+                    } else {
+                        local.as_str()
+                    };
+                    setup += &format!("var {var} = {v}\n");
+                    if local == "self" {
+                        var.to_string()
+                    } else {
+                        format!("&mut {var}")
+                    }
+                }
+            });
+        }
         let is_method = f
             .params
             .first()
             .is_some_and(|p| f.locals[p.0 as usize].name == "self");
         Some(if is_method {
             let method = name.rsplit('.').next().unwrap_or(name);
-            format!("{}.{method}({})", values[0], values[1..].join(", "))
+            format!("{setup}{}.{method}({})", values[0], values[1..].join(", "))
         } else {
-            format!("{name}({})", values.join(", "))
+            format!("{setup}{name}({})", values.join(", "))
         })
     }
 

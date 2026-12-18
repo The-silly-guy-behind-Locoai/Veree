@@ -61,9 +61,17 @@ impl FnGen<'_> {
         let n = format!("({hi} - {lo})");
         let a = self.new_array(ty, elem, &n);
         let ecty = self.cty(elem);
-        self.line(&format!(
-            "if ({n} > 0) memcpy({a}->ptr, {b}->ptr + {lo}, (size_t){n} * sizeof({ecty}));"
-        ));
+        if self.prog.is_copy(elem) {
+            self.line(&format!(
+                "if ({n} > 0) memcpy({a}->ptr, {b}->ptr + {lo}, (size_t){n} * sizeof({ecty}));"
+            ));
+        } else {
+            // Elements that hold arrays are copied: each has one owner.
+            let copy = crate::clone::clone_fn(self.prog, elem);
+            self.line(&format!(
+                "for (int64_t k = 0; k < {n}; k++) {a}->ptr[k] = {copy}({b}->ptr[{lo} + k]);"
+            ));
+        }
         a
     }
 

@@ -30,6 +30,18 @@ impl Exec<'_> {
             };
         }
         let callee = self.prog.func(fid);
+        // Arrays the callee may leave in a `&mut` parameter: its own, and
+        // those moved into the call; any other is new.
+        let mut kept: Vec<Vec<String>> = Vec::new();
+        let mut moved: Vec<String> = Vec::new();
+        for ((a, v), mode) in args.iter().zip(&values).zip(&callee.modes) {
+            let refs = self.direct_refs(v, self.ty(*a));
+            if *mode == ParamMode::Owned {
+                moved.extend(refs.iter().cloned());
+            }
+            kept.push(refs);
+        }
+        let alloc_before = self.state.alloc.clone();
         let saved_f = self.f;
         let saved_locals =
             std::mem::replace(&mut self.state.locals, vec![None; callee.locals.len()]);
@@ -51,11 +63,28 @@ impl Exec<'_> {
                 self.set_local(*local, v);
             }
         }
+        // `&mut` parameters that are not arrays: their final values go back
+        // to the caller's places (arrays change through the heap).
+        let lent: Vec<(usize, LocalId)> = callee
+            .params
+            .iter()
+            .zip(&callee.modes)
+            .enumerate()
+            .filter(|(_, (p, m))| {
+                **m == ParamMode::Mut && !matches!(callee.locals[p.0 as usize].ty, Ty::Array(_))
+            })
+            .map(|(i, (p, _))| (i, *p))
+            .collect();
+        let mut finals: Vec<(usize, String)> = Vec::new();
         let result = if self.inlinable[fid.0 as usize] && self.depth < MAX_CONTRACT_DEPTH {
             // Run the body in place: its own checks are proved with it.
             self.depth += 1;
             let v = self.exec(callee.body);
             self.depth -= 1;
+            for (i, p) in &lent {
+                let v = self.local(*p);
+                finals.push((*i, v));
+            }
             match v {
                 Some(_) if callee.ret == Ty::Unit => "0".to_string(),
                 Some(v) => v,
@@ -65,6 +94,24 @@ impl Exec<'_> {
             self.havoc_arrays(roots.as_deref());
             let result = self.fresh_ty(&callee.ret, &format!("{}_result", callee.name));
             self.set_local(callee.result, result.clone());
+            for (i, p) in &lent {
+                let ty = &callee.locals[p.0 as usize].ty;
+                let v = self.fresh_ty(ty, &callee.locals[p.0 as usize].name);
+                let fresh = self.direct_refs(&v, ty);
+                for (k, r) in fresh.iter().enumerate() {
+                    let same = kept[*i]
+                        .iter()
+                        .chain(&moved)
+                        .map(|o| format!(" (= {r} {o})"));
+                    let same: String = same.collect();
+                    self.assume(format!("(or (not (select {alloc_before} {r})){same})"));
+                    for o in &fresh[..k] {
+                        self.assume(format!("(not (= {r} {o}))"));
+                    }
+                }
+                self.set_local(*p, v.clone());
+                finals.push((*i, v));
+            }
             if self.depth < MAX_CONTRACT_DEPTH {
                 self.depth += 1;
                 for c in &callee.ensures {
@@ -79,6 +126,14 @@ impl Exec<'_> {
         self.goals_on = saved_goals;
         self.f = saved_f;
         self.state.locals = saved_locals;
+        for (i, v) in finals {
+            let arg = match self.prog.expr(args[i]).kind {
+                TExprKind::Unwrap(inner) => inner,
+                _ => args[i],
+            };
+            let place = self.place(arg)?;
+            self.write(&place, v);
+        }
         Some(result)
     }
 

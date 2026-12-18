@@ -142,13 +142,35 @@ impl Exec<'_> {
         self.state.lens = self.fresh("(Array Int Int)", "lens");
         self.length_facts();
         self.state.alloc = self.fresh("(Array Int Bool)", "alloc");
-        for p in &f.params {
+        // The arrays each parameter holds directly, and whether it is lent
+        // read-only.
+        let mut held: Vec<(Vec<String>, bool)> = Vec::new();
+        for (p, mode) in f.params.iter().zip(&f.modes) {
             let local = &f.locals[p.0 as usize];
             let v = self.fresh_ty(&local.ty, &local.name);
             // The arrays a parameter reaches exist already.
-            for r in self.direct_refs(&v, &local.ty) {
+            let refs = self.direct_refs(&v, &local.ty);
+            for r in &refs {
                 self.assume(format!("(select {} {r})", self.state.alloc));
             }
+            // Each array has one owner, so two places never hold the same
+            // array, except two read-only borrows of one value.
+            for (other, shared) in &held {
+                if *shared && *mode == ParamMode::Shared {
+                    continue;
+                }
+                for a in &refs {
+                    for b in other {
+                        self.assume(format!("(not (= {a} {b}))"));
+                    }
+                }
+            }
+            for (i, a) in refs.iter().enumerate() {
+                for b in &refs[..i] {
+                    self.assume(format!("(not (= {a} {b}))"));
+                }
+            }
+            held.push((refs, *mode == ParamMode::Shared));
             self.params
                 .push((local.name.clone(), v.clone(), local.ty.clone()));
             self.set_local(*p, v);

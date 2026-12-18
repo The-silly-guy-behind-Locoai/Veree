@@ -1,0 +1,91 @@
+//! Function bodies and their contracts: `requires`, `ensures` and the
+//! `old` values an `ensures` refers to.
+
+use crate::fns::Checked;
+use crate::{Checker, FnCtx, Mode};
+use veri_ast::tast::*;
+use veri_ast::{ContractKind, FnDecl, StmtKind};
+
+impl Checker<'_> {
+    pub(crate) fn check_body(&mut self, decl: &FnDecl, tfn: &TFn) -> Checked {
+        self.f = FnCtx {
+            ret: Some(tfn.ret.clone()),
+            ..FnCtx::default()
+        };
+        self.push_scope();
+        for ((p, local), mode) in decl.params.iter().zip(&tfn.locals).zip(&tfn.modes) {
+            let id = self.declare(
+                &p.name.text,
+                local.ty.clone(),
+                *mode == ParamMode::Mut,
+                p.name.span,
+            );
+            if *mode != ParamMode::Owned {
+                self.f.lent.push(id);
+            }
+        }
+        let result = self.hidden_local("result", tfn.ret.clone());
+        self.f.result = Some(result);
+
+        let block = self.ast.block(decl.body);
+        let mut requires = Vec::new();
+        let mut ensures = Vec::new();
+        let mut body_start = 0;
+        for (i, stmt) in block.stmts.iter().enumerate() {
+            match &stmt.kind {
+                StmtKind::Comment(_) => {}
+                StmtKind::Contract(ContractKind::Requires, e) => {
+                    requires.push(self.contract(*e, stmt.span, false));
+                }
+                StmtKind::Contract(ContractKind::Ensures, e) => {
+                    ensures.push(self.contract(*e, stmt.span, true));
+                }
+                _ => {
+                    body_start = i;
+                    break;
+                }
+            }
+            body_start = i + 1;
+        }
+        let mode = if tfn.ret == Ty::Unit {
+            Mode::Discard
+        } else {
+            Mode::Value(Some(tfn.ret.clone()))
+        };
+        let mut body = self.stmts(&block.stmts[body_start..], mode, true, block.span);
+        if tfn.ret != Ty::Unit {
+            body = self.coerce(body, &tfn.ret, "the function's result");
+        }
+        self.pop_scope();
+        let f = std::mem::take(&mut self.f);
+        Checked {
+            locals: f.locals,
+            requires,
+            ensures,
+            olds: f.olds,
+            result,
+            body,
+        }
+    }
+
+    /// Check a contract condition: a `bool` expression, where quantifiers
+    /// are allowed, and `result` and `old` too if `ensures` is true.
+    pub(crate) fn contract(
+        &mut self,
+        e: veri_ast::ExprId,
+        span: veri_diagnostics::Span,
+        ensures: bool,
+    ) -> TContract {
+        let saved = (self.f.in_contract, self.f.in_ensures);
+        self.f.in_contract = true;
+        self.f.in_ensures = ensures;
+        let cond = self.expr_mode(e, Mode::Value(Some(Ty::Bool)), false);
+        self.require(cond, &Ty::Bool, "a condition");
+        (self.f.in_contract, self.f.in_ensures) = saved;
+        TContract {
+            cond,
+            text: self.text(self.ast.expr(e).span),
+            span,
+        }
+    }
+}

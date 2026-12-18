@@ -30,7 +30,9 @@ impl Interp<'_> {
             Value::Array(items) => {
                 let items = items.borrow();
                 let (l, h) = self.slice_bounds(lo, hi, items.len(), "an array", span)?;
-                Ok(Value::Array(Rc::new(RefCell::new(items[l..h].to_vec()))))
+                // Elements that hold arrays are copied: each has one owner.
+                let part = items[l..h].iter().map(Value::deep_clone).collect();
+                Ok(Value::Array(Rc::new(RefCell::new(part))))
             }
             Value::Str(s) => {
                 let (l, h) = self.slice_bounds(lo, hi, s.len(), "a string", span)?;

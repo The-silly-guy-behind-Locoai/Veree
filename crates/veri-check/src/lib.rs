@@ -5,6 +5,9 @@
 //! expression gets type `Ty::Error`, which fits anywhere, so one mistake
 //! does not cause a cascade of follow-on errors.
 
+mod access;
+mod bodies;
+mod borrows;
 mod calls;
 mod collections;
 mod construct;
@@ -18,6 +21,8 @@ mod matches;
 mod methods;
 mod modules;
 mod ops;
+mod ownership;
+mod recursion;
 mod refine;
 mod stmts;
 mod traits;
@@ -59,6 +64,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.report_type_depth();
     if c.diags.is_empty() {
         c.check_effects();
+        c.check_ownership();
     }
     c.prog.open_types = c
         .instance_of
@@ -102,6 +108,8 @@ pub(crate) struct FnCtx {
     /// Locals initialized from an integer literal with no type annotation;
     /// they default to i64, and errors about them suggest an annotation.
     pub literal_locals: Vec<(LocalId, String)>,
+    /// Borrowed parameters (`&T`, `&mut T`, `self`): never replaced whole.
+    pub lent: Vec<LocalId>,
 }
 
 pub(crate) struct Checker<'a> {
@@ -180,6 +188,8 @@ pub(crate) struct FnSource<'a> {
     pub fixed: Option<FnId>,
     /// The traits each type parameter must implement.
     pub bounds: Vec<(String, Vec<String>)>,
+    /// How each parameter is passed.
+    pub modes: Vec<ParamMode>,
 }
 
 impl<'a> Checker<'a> {

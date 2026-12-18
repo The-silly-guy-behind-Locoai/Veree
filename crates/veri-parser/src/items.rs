@@ -246,6 +246,13 @@ impl Parser {
         self.expect(&TokenKind::LParen)?;
         let mut params = Vec::new();
         while !self.at(&TokenKind::RParen) {
+            let amp = self.at(&TokenKind::Amp)
+                && matches!(self.peek_at(1), TokenKind::Ident(w) if w == "mut")
+                && matches!(self.peek_at(2), TokenKind::Ident(w) if w == "self");
+            if amp {
+                self.bump();
+                self.bump();
+            }
             if matches!(self.peek(), TokenKind::Ident(w) if w == "self") {
                 let span = self.bump().span;
                 if !in_impl || !params.is_empty() {
@@ -261,7 +268,11 @@ impl Parser {
                     text: "self".into(),
                     span,
                 };
-                params.push(Param { name, ty: None });
+                params.push(Param {
+                    name,
+                    ty: None,
+                    mut_self: amp,
+                });
                 if !self.eat(&TokenKind::Comma) {
                     break;
                 }
@@ -270,7 +281,11 @@ impl Parser {
             let pname = self.value_name("a parameter name")?;
             self.expect(&TokenKind::Colon)?;
             let ty = Some(self.type_expr()?);
-            params.push(Param { name: pname, ty });
+            params.push(Param {
+                name: pname,
+                ty,
+                mut_self: false,
+            });
             if !self.eat(&TokenKind::Comma) {
                 break;
             }

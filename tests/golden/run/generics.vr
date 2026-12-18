@@ -29,12 +29,12 @@ fn first[T](xs: [T]) -> Option[T]:
     if xs.len == 0: return None
     Some(xs[0])
 
-fn count[T](t: Tree[T]) -> i64:
+fn count[T](t: &Tree[T]) -> i64:
     match t:
         Leaf: 0
         Node(value, children):
             var n = 1
-            for c in children: n += count(c)
+            for c in children: n += count(&c)
             n
 
 fn main():
@@ -48,4 +48,4 @@ fn main():
     let e: [Str] = []
     print(first(e) == None)
     let t = Node(value: "a", children: [Node(value: "b", children: []), Leaf])
-    print(count(t))
+    print(count(&t))

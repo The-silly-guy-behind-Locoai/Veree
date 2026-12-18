@@ -10,7 +10,7 @@ fn precedence(kind: &ExprKind) -> u8 {
         ExprKind::Binary(op, ..) => op.precedence(),
         ExprKind::Unary(UnaryOp::Not, _) => prec::NOT,
         ExprKind::Chain(..) | ExprKind::Is(..) => prec::CMP,
-        ExprKind::Unary(UnaryOp::Neg, _) => prec::NEG,
+        ExprKind::Unary(UnaryOp::Neg, _) | ExprKind::Borrow { .. } => prec::NEG,
         _ => prec::POSTFIX,
     }
 }
@@ -52,6 +52,10 @@ impl Printer<'_> {
                 }
                 s.push('"');
                 s
+            }
+            ExprKind::Borrow { mutable, inner } => {
+                let m = if *mutable { "mut " } else { "" };
+                format!("&{m}{}", self.expr_prec(*inner, prec::NEG))
             }
             ExprKind::Unary(UnaryOp::Not, inner) => {
                 format!("not {}", self.expr_prec(*inner, prec::NOT))

@@ -6,6 +6,7 @@
 
 pub mod ast;
 mod dump;
+mod dump_items;
 mod dump_traits;
 pub mod expr;
 pub mod tast;

@@ -1,21 +1,22 @@
-//! Function signatures and bodies, including `requires` and `ensures`.
+//! Function signatures: declaring every function, and checking each
+//! body (in `bodies`) and each generic copy.
 
-use crate::{Checker, FnCtx, FnSource, Mode};
+use crate::{Checker, FnSource};
 use veri_ast::tast::*;
-use veri_ast::{ContractKind, FnDecl, ItemKind, Member, Name, StmtKind};
+use veri_ast::{FnDecl, ItemKind, Member, Name};
 use veri_diagnostics::{Span, codes};
 
 /// Function names that are built in and cannot be redefined.
 const BUILTIN_FNS: &[&str] = &["print", "old", "i32", "i64", "f64"];
 
 /// What checking a function body produces.
-struct Checked {
-    locals: Vec<Local>,
-    requires: Vec<TContract>,
-    ensures: Vec<TContract>,
-    olds: Vec<(LocalId, TExprId)>,
-    result: LocalId,
-    body: TExprId,
+pub(crate) struct Checked {
+    pub(crate) locals: Vec<Local>,
+    pub(crate) requires: Vec<TContract>,
+    pub(crate) ensures: Vec<TContract>,
+    pub(crate) olds: Vec<(LocalId, TExprId)>,
+    pub(crate) result: LocalId,
+    pub(crate) body: TExprId,
 }
 
 impl<'a> Checker<'a> {
@@ -139,13 +140,28 @@ impl<'a> Checker<'a> {
                 .collect(),
         );
         let has_self = decl.params.first().is_some_and(|p| p.ty.is_none());
+        let mut modes = Vec::new();
         let params: Vec<Ty> = decl
             .params
             .iter()
             .map(|p| match (p.ty, owner) {
-                (Some(t), _) => self.resolve(t),
-                (None, Some(o)) => o.self_ty.clone(),
-                (None, None) => Ty::Error,
+                (Some(t), _) => {
+                    let (mode, t) = self.param_type(t);
+                    modes.push(mode);
+                    self.resolve(t)
+                }
+                (None, Some(o)) => {
+                    modes.push(if p.mut_self {
+                        ParamMode::Mut
+                    } else {
+                        ParamMode::Shared
+                    });
+                    o.self_ty.clone()
+                }
+                (None, None) => {
+                    modes.push(ParamMode::Owned);
+                    Ty::Error
+                }
             })
             .collect();
         let ret = decl.ret.map(|t| self.resolve(t)).unwrap_or(Ty::Unit);
@@ -182,7 +198,9 @@ impl<'a> Checker<'a> {
         }
         let fixed = generics.is_empty().then(|| {
             let id = FnId(self.prog.fns.len() as u32);
-            self.prog.fns.push(new_fn(&full, decl, &params, &ret, span));
+            self.prog
+                .fns
+                .push(new_fn(&full, decl, &params, &modes, &ret, span));
             id
         });
         if let (Some(id), None) = (fixed, owner) {
@@ -210,7 +228,23 @@ impl<'a> Checker<'a> {
             ret,
             fixed,
             bounds,
+            modes,
         });
+    }
+
+    /// The mode of a parameter's written type, and the type without `&`.
+    pub(crate) fn param_type(&self, t: veri_ast::TypeExprId) -> (ParamMode, veri_ast::TypeExprId) {
+        match self.ast.ty(t).kind {
+            veri_ast::TypeExprKind::Ref { mutable, inner } => {
+                let mode = if mutable {
+                    ParamMode::Mut
+                } else {
+                    ParamMode::Shared
+                };
+                (mode, inner)
+            }
+            _ => (ParamMode::Owned, t),
+        }
     }
 
     /// Check every function body. A generic one is checked once with its
@@ -233,7 +267,14 @@ impl<'a> Checker<'a> {
                     self.store(id, checked);
                 }
                 None => {
-                    let tfn = new_fn(&s.name, s.decl, &s.params, &s.ret, s.decl.name.span);
+                    let tfn = new_fn(
+                        &s.name,
+                        s.decl,
+                        &s.params,
+                        &s.modes,
+                        &s.ret,
+                        s.decl.name.span,
+                    );
                     self.check_body(s.decl, &tfn);
                 }
             }
@@ -271,80 +312,6 @@ impl<'a> Checker<'a> {
         out.result = c.result;
         out.body = c.body;
     }
-
-    fn check_body(&mut self, decl: &FnDecl, tfn: &TFn) -> Checked {
-        self.f = FnCtx {
-            ret: Some(tfn.ret.clone()),
-            ..FnCtx::default()
-        };
-        self.push_scope();
-        for (p, local) in decl.params.iter().zip(&tfn.locals) {
-            self.declare(&p.name.text, local.ty.clone(), false, p.name.span);
-        }
-        let result = self.hidden_local("result", tfn.ret.clone());
-        self.f.result = Some(result);
-
-        let block = self.ast.block(decl.body);
-        let mut requires = Vec::new();
-        let mut ensures = Vec::new();
-        let mut body_start = 0;
-        for (i, stmt) in block.stmts.iter().enumerate() {
-            match &stmt.kind {
-                StmtKind::Comment(_) => {}
-                StmtKind::Contract(ContractKind::Requires, e) => {
-                    requires.push(self.contract(*e, stmt.span, false));
-                }
-                StmtKind::Contract(ContractKind::Ensures, e) => {
-                    ensures.push(self.contract(*e, stmt.span, true));
-                }
-                _ => {
-                    body_start = i;
-                    break;
-                }
-            }
-            body_start = i + 1;
-        }
-        let mode = if tfn.ret == Ty::Unit {
-            Mode::Discard
-        } else {
-            Mode::Value(Some(tfn.ret.clone()))
-        };
-        let mut body = self.stmts(&block.stmts[body_start..], mode, true, block.span);
-        if tfn.ret != Ty::Unit {
-            body = self.coerce(body, &tfn.ret, "the function's result");
-        }
-        self.pop_scope();
-        let f = std::mem::take(&mut self.f);
-        Checked {
-            locals: f.locals,
-            requires,
-            ensures,
-            olds: f.olds,
-            result,
-            body,
-        }
-    }
-
-    /// Check a contract condition: a `bool` expression, where quantifiers
-    /// are allowed, and `result` and `old` too if `ensures` is true.
-    pub(crate) fn contract(
-        &mut self,
-        e: veri_ast::ExprId,
-        span: veri_diagnostics::Span,
-        ensures: bool,
-    ) -> TContract {
-        let saved = (self.f.in_contract, self.f.in_ensures);
-        self.f.in_contract = true;
-        self.f.in_ensures = ensures;
-        let cond = self.expr_mode(e, Mode::Value(Some(Ty::Bool)), false);
-        self.require(cond, &Ty::Bool, "a condition");
-        (self.f.in_contract, self.f.in_ensures) = saved;
-        TContract {
-            cond,
-            text: self.text(self.ast.expr(e).span),
-            span,
-        }
-    }
 }
 
 /// The type an `impl` block adds functions to.
@@ -364,7 +331,14 @@ fn type_params_text(params: &[String]) -> String {
 
 /// A function with its signature and an empty body, filled in when the
 /// body is checked.
-fn new_fn(name: &str, decl: &FnDecl, params: &[Ty], ret: &Ty, span: Span) -> TFn {
+fn new_fn(
+    name: &str,
+    decl: &FnDecl,
+    params: &[Ty],
+    modes: &[ParamMode],
+    ret: &Ty,
+    span: Span,
+) -> TFn {
     let locals: Vec<Local> = decl
         .params
         .iter()
@@ -387,5 +361,6 @@ fn new_fn(name: &str, decl: &FnDecl, params: &[Ty], ret: &Ty, span: Span) -> TFn
         body: TExprId(0),
         span,
         effects: vec![],
+        modes: modes.to_vec(),
     }
 }

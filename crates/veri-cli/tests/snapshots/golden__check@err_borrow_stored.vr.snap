@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_borrow_stored.vr
+---
+--- stderr ---
+[V0136] Error: a borrow can only be an argument of a call
+   ╭─[ err_borrow_stored.vr:3:17 ]
+   │
+ 3 │     let alias = &xs
+   │                 ─┬─  
+   │                  ╰─── invalid_borrow
+   │ 
+   │ Help: `&x` lends `x` to one call; elsewhere use `x`, or `x.clone()` for a copy
+───╯
+--- exit code 1 ---

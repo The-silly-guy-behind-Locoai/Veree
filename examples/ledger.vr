@@ -15,7 +15,7 @@ fn withdraw(balance: i64, cents: i64) -> Result[i64, Error]:
     if cents > balance: return Err(Overdrawn(short: cents - balance))
     Ok(balance - cents)
 
-fn total(entries: [Entry]) -> i64:
+fn total(entries: &[Entry]) -> i64:
     requires entries.len <= 1000
     requires forall i in 0..entries.len: 0 <= entries[i].cents <= 1000000
     ensures 0 <= result <= entries.len * 1000000
@@ -31,7 +31,7 @@ fn main():
         Entry(label: "food", cents: 25000),
         Entry(label: "books", cents: 4000),
     ]
-    let spent = total(entries)
+    let spent = total(&entries)
     print("spent {spent} cents on {entries.len} things")
     match withdraw(100000, spent):
         Ok(left): print("{left} cents left")

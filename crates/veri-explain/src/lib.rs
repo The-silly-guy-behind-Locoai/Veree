@@ -120,6 +120,18 @@ impl Explainer<'_> {
             out.push(format!("Promises: {}.", self.sentence(c.cond)));
         }
         self.body_lines(self.f.body, &mut out);
+        // What a call may change, said only alongside a contract.
+        let changed: Vec<String> = self
+            .f
+            .params
+            .iter()
+            .zip(&self.f.modes)
+            .filter(|(_, m)| **m == ParamMode::Mut)
+            .map(|(p, _)| self.f.locals[p.0 as usize].name.clone())
+            .collect();
+        if !out.is_empty() && !changed.is_empty() {
+            out.insert(0, format!("Changes: {}.", join(&changed, "and")));
+        }
         out
     }
 
@@ -269,11 +281,24 @@ impl Explainer<'_> {
                 None => self.f.locals[l.0 as usize].name.clone(),
             },
             TExprKind::Len(a) => format!("the length of {}", self.term(*a)),
+            TExprKind::Unwrap(a) => self.term(*a),
+            TExprKind::Arith(op @ (ArithOp::Add | ArithOp::Sub), a, b)
+                if self.plain(*a) && self.plain(*b) =>
+            {
+                let word = if *op == ArithOp::Add { "plus" } else { "minus" };
+                format!("{} {word} {}", self.term(*a), self.term(*b))
+            }
             TExprKind::Field(base, i) if self.is_result(*base) => {
                 format!("the result's {}", self.field(*base, *i))
             }
             _ => self.code(id),
         }
+    }
+
+    /// Whether a term reads as words rather than quoted code, so it can
+    /// stand in a sum.
+    fn plain(&self, id: TExprId) -> bool {
+        !self.term(id).contains('`')
     }
 
     fn is_result(&self, id: TExprId) -> bool {

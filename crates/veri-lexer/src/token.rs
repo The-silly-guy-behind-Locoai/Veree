@@ -58,6 +58,8 @@ pub enum TokenKind {
     Gt,
     GtEq,
     Bang,
+    /// `&`: a borrow, `&x` or `&mut x`.
+    Amp,
     Question,
     PlusPlus,
     MinusMinus,
@@ -157,6 +159,7 @@ impl TokenKind {
             Gt => ">",
             GtEq => ">=",
             Bang => "!",
+            Amp => "&",
             Question => "?",
             PlusPlus => "++",
             MinusMinus => "--",

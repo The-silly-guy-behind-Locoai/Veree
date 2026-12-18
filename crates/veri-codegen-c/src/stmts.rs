@@ -301,7 +301,11 @@ impl FnGen<'_> {
 
     /// The C lvalue of a place, evaluating its indices into temporaries and
     /// recording the bounds checks (index, array, location) to perform.
-    fn place(&mut self, id: TExprId, checks: &mut Vec<(String, String, String)>) -> String {
+    pub(crate) fn place(
+        &mut self,
+        id: TExprId,
+        checks: &mut Vec<(String, String, String)>,
+    ) -> String {
         let e = self.prog.expr(id);
         let span = e.span;
         match &e.kind {

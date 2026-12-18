@@ -18,8 +18,7 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 
 - **Phase 2 is done:** proving, erasure, found tests, `veri explain` and the spec strength check (see "Phase 2" below). There are no `@level`s per module yet, and no `examples:` blocks.
 - **No packages:** modules are found next to the main file; there is no manifest, versioning or `@level` per module yet.
-- **No traits or closures,** so generic code can only move, store and compare values (decision 69).
-- **`self` is a copy,** so methods return changed values instead of changing them in place; `&mut self` needs borrows (phase 3).
+- **No closures,** and traits cannot be generic or implemented for built-in types (decision 96).
 - **No `[x; n]` array literal,** and the C backend never frees arrays (allowed for now).
 - **The parser recovers only between top-level items,** not inside a function body.
 
@@ -36,3 +35,13 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 **P2.2, erasure and found tests** (decisions 83 to 86): `veri build --target c --proved` leaves out every check whose goals were all proved (ledger: all 15). The differential test builds every program that way too and requires output identical to the interpreter's. Every counterexample that can be written as a call is replayed in the interpreter, so the hint tells a real bug ("running `next(2147483647)` traps: integer overflow") from a weak spec ("running `gcd(2, 3)` does not trap"). `veri prove --save` keeps confirmed calls in `tests/found/`, and `veri test` reruns them.
 
 **P2.3, explain and strength** (decisions 87 to 89): `veri explain` prints each contract as an English sentence from fixed templates. `veri check --strength` flips comparisons, moves literals by one, swaps branches, deletes assignments and returns constants in proved functions, then proves each changed function again. On the examples it finds real weak specs (ledger's `total` promises only a range, so deleting the addition still proves) and equivalent changes (clamp's boundaries), which a `.strength` review file records once.
+
+## Phase 3
+
+**P3.1, effects** (decisions 90 to 92): every function's effects (`io` for printing, `diverge` for a loop without `decreases`) are inferred. A `pub fn` lists exactly its effects after `!`, and a function without `!` is pure. Contracts may call only pure functions, so a `--proved` build prints exactly what the interpreter prints.
+
+**P3.2, refinement types** (decisions 93 to 95): `type Percent = i64 where 0 <= self <= 100` is checked wherever a base value becomes a `Percent` and is read as an `i64` everywhere. `veri prove` proves each check and assumes the predicate for every value it receives, so `fn head(xs: NonEmpty) -> i64: xs[0]` needs no `requires`. examples/grades.vr proves completely.
+
+**P3.3, traits** (decisions 96 to 99): `trait` with signatures and `law`s, `impl Trait for Type:`, and bounds on generic functions, monomorphized like the rest of the generics, so trait calls cost nothing. `veri prove` proves each law for each `impl`.
+
+**P3.4, ownership and borrows** (decisions 100 to 104): every array has one owner. Binding, assigning, passing or returning a value that holds one moves it, and a moved local cannot be used again. `x.clone()` copies explicitly. Parameters are owned, `&T` or `&mut T`, and each call writes the borrow it makes (`f(&xs)`, `g(&mut xs)`). `&mut self` methods change values in place. Borrows live for one call, so no lifetimes are needed. Because nothing aliases, the interpreter's copy-in/copy-out and C's pointers agree, and the prover can assume that arrays reached through different parameters are distinct. examples/queue.vr now uses `&mut self`, and examples/inventory.vr proves completely. Known limits: only whole locals move (taking a field out needs `.clone()`), and a borrowed array cannot be replaced whole.

@@ -28,7 +28,7 @@ pub fn c_type(prog: &TProgram, ty: &Ty) -> String {
 }
 
 /// An unambiguous identifier fragment for a type.
-fn mangle(prog: &TProgram, ty: &Ty) -> String {
+pub fn mangle(prog: &TProgram, ty: &Ty) -> String {
     match ty {
         Ty::I32 => "i32".into(),
         Ty::I64 => "i64".into(),

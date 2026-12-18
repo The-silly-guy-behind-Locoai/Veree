@@ -22,6 +22,21 @@ pub enum Value {
 }
 
 impl Value {
+    /// A copy with new arrays: `x.clone()`.
+    pub fn deep_clone(&self) -> Value {
+        match self {
+            Value::Array(items) => {
+                let copy = items.borrow().iter().map(Value::deep_clone).collect();
+                Value::Array(Rc::new(RefCell::new(copy)))
+            }
+            Value::Struct(fields) => Value::Struct(fields.iter().map(Value::deep_clone).collect()),
+            Value::Variant(tag, fields) => {
+                Value::Variant(*tag, fields.iter().map(Value::deep_clone).collect())
+            }
+            other => other.clone(),
+        }
+    }
+
     pub fn int(&self) -> i64 {
         match self {
             Value::Int(i) => *i,

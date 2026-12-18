@@ -101,6 +101,10 @@ impl Exec<'_> {
             TExprKind::Struct(fields) => self.construct(ty, 0, fields),
             TExprKind::Variant(tag, fields) => self.construct(ty, *tag, fields),
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.exec(*v),
+            TExprKind::Clone(v) => {
+                let x = self.exec(*v)?;
+                Some(self.clone_value(&x, ty))
+            }
             TExprKind::Refine(v) => {
                 let x = self.exec(*v)?;
                 self.refine_goal(Check::Refine(id), ty, &x, span);

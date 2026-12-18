@@ -1,0 +1,35 @@
+# Contracts on `&mut` parameters: `old` is the value at the call, and the
+# caller sees the change.
+
+type Account:
+    cents: i64
+    history: [i64]
+
+impl Account:
+    fn deposit(&mut self, cents: i64):
+        requires 0 < cents <= 1000000
+        requires self.cents <= 1000000000
+        ensures self.cents == old(self.cents) + cents
+        ensures self.history.len == old(self.history.len) + 1
+        self.cents += cents
+        self.history.push(cents)
+
+fn bump(n: &mut i64):
+    requires n < 100
+    ensures n == old(n) + 1
+    n += 1
+
+fn first(xs: &[i64]) -> i64:
+    requires xs.len > 0
+    xs[0]
+
+fn main():
+    var a = Account(cents: 0, history: [])
+    a.deposit(500)
+    a.deposit(250)
+    assert a.cents == 750
+    var n = 1
+    bump(&mut n)
+    bump(&mut n)
+    assert n == 3
+    print(first(&a.history))

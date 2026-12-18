@@ -1,0 +1,18 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_borrow.vr
+---
+proved 3 of 4 checks
+--- stderr ---
+[V0300] Error: in `bump`, could not prove that `ensures` holds: n == old(n) + 1
+   ╭─[ fail_borrow.vr:3:5 ]
+   │
+ 3 │     ensures n == old(n) + 1
+   │     ───────────┬───────────  
+   │                ╰───────────── not_proved
+   │ 
+   │ Help: it fails when n = 5; running `var n = 5; bump(&mut n)` traps: ensures of `bump` failed: n == old(n) + 1
+───╯
+--- exit code 1 ---

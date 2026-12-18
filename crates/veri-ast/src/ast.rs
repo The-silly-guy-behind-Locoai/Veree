@@ -164,6 +164,8 @@ pub enum TraitItem {
 #[derive(Clone, Debug)]
 pub struct Param {
     pub name: Name,
+    /// `&mut self`: a method that changes its receiver.
+    pub mut_self: bool,
     /// `None` for `self`, whose type is the `impl` block's type.
     pub ty: Option<TypeExprId>,
 }
@@ -209,6 +211,8 @@ pub enum TypeExprKind {
     Named { name: Name, args: Vec<TypeExprId> },
     /// `[T]`
     Array(TypeExprId),
+    /// `&T` or `&mut T`: a borrowed parameter.
+    Ref { mutable: bool, inner: TypeExprId },
     /// `()`
     Unit,
 }

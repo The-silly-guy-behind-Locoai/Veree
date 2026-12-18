@@ -1,4 +1,5 @@
-# A generic queue made of two stacks, with methods and contracts.
+# A generic queue made of two stacks, with `&mut self` methods and
+# contracts.
 
 type Queue[T]:
     front: [T]
@@ -9,38 +10,25 @@ impl Queue[T]:
 
     fn size(self) -> i64: self.front.len + self.back.len
 
-    fn put(self, x: T) -> Queue[T]:
-        ensures result.size() == self.size() + 1
-        var back = self.back[..]
-        back.push(x)
-        Queue(front: self.front, back: back)
+    fn put(&mut self, x: T):
+        ensures self.size() == old(self.size()) + 1
+        self.back.push(x)
 
-    # The oldest item, and the queue without it.
-    fn take(self) -> Option[Pair[T, Queue[T]]]:
-        if self.size() == 0: return None
-        var front = self.front[..]
-        var back = self.back
-        if front.len == 0:
+    # The oldest item, if there is one.
+    fn take(&mut self) -> Option[T]:
+        if self.front.len == 0:
             # Move the back stack over, newest first, so the oldest is on top.
-            let n = back.len
-            for i in 0..n: front.push(back[n - 1 - i])
-            back = []
-        match front.pop():
-            Some(x):
-                Some(Pair(first: x, second: Queue(front: front, back: back)))
-            None: None
-
-type Pair[A, B]:
-    first: A
-    second: B
+            for:
+                match self.back.pop():
+                    Some(x): self.front.push(x)
+                    None: break
+        self.front.pop()
 
 fn main():
     var q: Queue[Str] = Queue.new()
-    for word in ["one", "two", "three"]: q = q.put(word)
+    for word in ["one", "two", "three"]: q.put(word)
     print("size {q.size()}")
     for:
         match q.take():
-            Some(p):
-                print(p.first)
-                q = p.second
+            Some(w): print(w)
             None: break

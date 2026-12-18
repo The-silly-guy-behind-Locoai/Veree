@@ -22,9 +22,16 @@ pub enum Replay {
     Stale,
 }
 
-/// Run `call` in the program `file`.
+/// Run `call` in the program `file`. Its last line is the call; lines
+/// before it set up variables to lend with `&mut`.
 pub fn replay(file: &SourceFile, call: &str) -> Replay {
-    let Some(text) = with_main(&file.text, &format!("let found = {call}")) else {
+    let (setup, last) = call.rsplit_once('\n').unwrap_or(("", call));
+    let body: String = setup
+        .lines()
+        .map(|l| format!("{l}\n    "))
+        .chain([format!("let found = {last}")])
+        .collect();
+    let Some(text) = with_main(&file.text, &body) else {
         return Replay::Stale;
     };
     let Ok(text) = veri_fmt::format_source(&text) else {
@@ -52,6 +59,11 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
         Ok(Err(veri_interp::Stop::Trap(t))) => Replay::Traps(without_location(&t.message)),
         Ok(Err(veri_interp::Stop::OutOfSteps)) | Err(_) => Replay::TooLong,
     }
+}
+
+/// A call on one line, for messages: `var n = 5; bump(&mut n)`.
+pub fn one_line(call: &str) -> String {
+    call.lines().collect::<Vec<_>>().join("; ")
 }
 
 /// `runtime error at a.vr:3:9: division by zero` → `division by zero`.

@@ -1,7 +1,7 @@
 //! `veri prove` and `veri test`: proofs, counterexamples replayed in the
 //! interpreter, and the failing inputs kept in `tests/found/`.
 
-use crate::replay::{Replay, replay};
+use crate::replay::{Replay, one_line, replay};
 use crate::{Outcome, failure, frontend};
 use std::path::{Path, PathBuf};
 use veri_diagnostics::{Diagnostic, SourceFile, codes};
@@ -42,7 +42,7 @@ pub fn prove_saving(file: &SourceFile, json: bool, save: bool) -> Outcome {
         }
         diags.extend(proof_diagnostic(
             g,
-            replayed.as_ref().map(|(c, r)| (c.as_str(), r)),
+            replayed.as_ref().map(|(c, r)| (one_line(c), r)),
         ));
     }
     let proved = goals.len() - diags.len();
@@ -58,7 +58,7 @@ pub fn prove_saving(file: &SourceFile, json: bool, save: bool) -> Outcome {
 }
 
 /// The error for a goal that was not proved.
-fn proof_diagnostic(g: &Goal, replayed: Option<(&str, &Replay)>) -> Option<Diagnostic> {
+fn proof_diagnostic(g: &Goal, replayed: Option<(String, &Replay)>) -> Option<Diagnostic> {
     match &g.status {
         Status::Proved => None,
         Status::Failed(example) => {
@@ -216,10 +216,12 @@ fn found_calls(file: &SourceFile) -> Vec<(PathBuf, String)> {
         .filter(|p| p.extension().is_some_and(|e| e == "found"))
         .filter_map(|p| {
             let text = std::fs::read_to_string(&p).ok()?;
-            let call = text
+            let lines: Vec<&str> = text
                 .lines()
-                .rfind(|l| !l.starts_with('#') && !l.trim().is_empty())?;
-            Some((p.clone(), call.trim().to_string()))
+                .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
+                .map(str::trim)
+                .collect();
+            (!lines.is_empty()).then(|| (p.clone(), lines.join("\n")))
         })
         .collect();
     out.sort();
@@ -281,7 +283,7 @@ pub fn test_found(file: &SourceFile) -> Outcome {
         if verdict != "ok" {
             failed += 1;
         }
-        out += &format!("{name}: `{call}` {verdict}\n");
+        out += &format!("{name}: `{}` {verdict}\n", one_line(call));
     }
     out += &format!("{} passed, {failed} failed\n", calls.len() - failed);
     let mut outcome = Outcome::ok(out);

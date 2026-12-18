@@ -158,6 +158,7 @@ impl Checker<'_> {
         {
             t = inner;
         }
+        self.check_not_lent(t);
         let tty = self.ty_of(t).clone();
         // `p += 1` computes in the base type; the backends check the new
         // value against the refinement.
@@ -242,7 +243,7 @@ impl Checker<'_> {
                     let params = self.f.scopes.first().map_or(0, |s| s.len());
                     let hint = if (local.0 as usize) < params {
                         format!(
-                            "parameters cannot be changed; copy it first: `var {name}_copy = {name}`"
+                            "parameters cannot be changed: take it as `&mut` to change the caller's value, or copy it first: `var {name}_copy = {name}`"
                         )
                     } else {
                         "only variables declared with `var` can be changed".to_string()
@@ -251,7 +252,7 @@ impl Checker<'_> {
                     self.error_hint(
                         codes::IMMUTABLE,
                         span,
-                        format!("cannot {what} `{name}`, which is not `var`"),
+                        format!("cannot {what} `{name}`: it is not `var`"),
                         hint,
                     );
                     return;

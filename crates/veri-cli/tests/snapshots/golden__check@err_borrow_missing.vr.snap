@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_borrow_missing.vr
+---
+--- stderr ---
+[V0136] Error: `total` borrows this argument
+   ╭─[ err_borrow_missing.vr:5:17 ]
+   │
+ 5 │     print(total(xs))
+   │                 ─┬  
+   │                  ╰── invalid_borrow
+   │ 
+   │ Help: write `&xs`
+───╯
+--- exit code 1 ---

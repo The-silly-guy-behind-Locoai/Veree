@@ -75,6 +75,7 @@ fn run_fn(
         out,
         depth: 0,
         steps,
+        lent_back: Vec::new(),
     };
     let span = prog.func(main).span;
     let result = interp.call(main, Vec::new(), span);

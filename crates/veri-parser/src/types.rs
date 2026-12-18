@@ -168,6 +168,14 @@ impl Parser {
 
     pub(crate) fn type_expr(&mut self) -> PResult<TypeExprId> {
         let start = self.span();
+        if self.eat(&TokenKind::Amp) {
+            let mutable = self.eat_mut();
+            let inner = self.type_expr()?;
+            let span = start.to(self.prev_span());
+            return Ok(self
+                .ast
+                .add_type(TypeExprKind::Ref { mutable, inner }, span));
+        }
         if self.eat(&TokenKind::LParen) {
             self.expect(&TokenKind::RParen)?;
             return Ok(self
@@ -205,5 +213,15 @@ impl Parser {
         }
         let span = start.to(self.prev_span());
         Ok(self.ast.add_type(TypeExprKind::Named { name, args }, span))
+    }
+
+    /// `mut` after `&`.
+    pub(crate) fn eat_mut(&mut self) -> bool {
+        if matches!(self.peek(), TokenKind::Ident(w) if w == "mut") {
+            self.bump();
+            true
+        } else {
+            false
+        }
     }
 }

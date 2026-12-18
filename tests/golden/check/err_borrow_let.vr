@@ -1,0 +1,6 @@
+fn grow(xs: &mut [i64]): xs.push(0)
+
+fn main():
+    let xs = [1, 2]
+    grow(&mut xs)
+    print(xs.len)

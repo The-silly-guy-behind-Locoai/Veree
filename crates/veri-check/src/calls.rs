@@ -237,9 +237,11 @@ impl Checker<'_> {
             self.error(codes::ARG_COUNT, span, msg);
             return self.error_expr(span);
         }
+        let modes = self.prog.func(fid).modes.clone();
         let mut values = Vec::new();
-        for (a, p) in args.iter().zip(&params) {
-            let v = self.expr(a.value, Some(p));
+        for ((a, p), mode) in args.iter().zip(&params).zip(modes) {
+            let arg = self.argument(a.value, mode, &name);
+            let v = self.expr(arg, Some(p));
             let v = self.coerce(v, p, &format!("an argument of `{name}`"));
             values.push(v);
         }
@@ -274,8 +276,11 @@ impl Checker<'_> {
             return v;
         }
         let r = self.expr(recv, None);
-        if let Some(v) = self.value_method(r, name, args, hint, span) {
+        if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;
+        }
+        if name.text == "clone" && args.is_empty() {
+            return self.clone_call(r, span);
         }
         if let Ty::Array(elem) = self.ty_of(r).clone()
             && name.text != "try_into"

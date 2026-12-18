@@ -72,6 +72,8 @@ pub const UNUSED_EFFECT: Code = code("V0131", "unused_effect");
 pub const INFERRED_EFFECT: Code = code("V0132", "effect_on_private_fn");
 pub const IMPURE_CONTRACT: Code = code("V0133", "impure_contract");
 pub const MISSING_IMPL: Code = code("V0134", "missing_impl");
+pub const USE_OF_MOVED: Code = code("V0135", "use_of_moved_value");
+pub const BAD_BORROW: Code = code("V0136", "invalid_borrow");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

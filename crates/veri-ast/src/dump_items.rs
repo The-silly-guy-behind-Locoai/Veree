@@ -1,0 +1,119 @@
+//! The tree dump of items: functions, types, `impl` blocks and `use`.
+
+use crate::ast::*;
+use crate::dump::{Dumper, type_params};
+
+impl Dumper<'_> {
+    pub(crate) fn fn_decl(&mut self, depth: usize, f: &FnDecl) {
+        let params: Vec<String> = f
+            .params
+            .iter()
+            .map(|p| match p.ty {
+                Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
+                None if p.mut_self => "&mut self".to_string(),
+                None => p.name.text.clone(),
+            })
+            .collect();
+        let ret = f.ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
+        let effects: Vec<&str> = f.effects.iter().map(|e| e.text.as_str()).collect();
+        let effects = if effects.is_empty() {
+            String::new()
+        } else {
+            format!(" ! {}", effects.join(", "))
+        };
+        let text = format!(
+            "{}Fn {}{}({}) -> {}{effects}",
+            if f.public { "Pub " } else { "" },
+            f.name.text,
+            crate::dump_traits::bounded(&f.type_params, &f.bounds),
+            params.join(", "),
+            ret
+        );
+        self.line(depth, &text);
+        self.block(depth + 1, f.body);
+    }
+
+    pub(crate) fn item(&mut self, item: &Item) {
+        if item.public {
+            self.line(0, "Pub");
+        }
+        match &item.kind {
+            ItemKind::Module { path, .. } => self.line(0, &format!("Module {}", path.text)),
+            ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
+            ItemKind::Fn(f) => self.fn_decl(0, f),
+            ItemKind::Trait { name, members, .. } => self.trait_decl(name, members),
+            ItemKind::Impl {
+                target,
+                params,
+                trait_name,
+                fns,
+                ..
+            } => {
+                let of = trait_name
+                    .as_ref()
+                    .map_or(String::new(), |t| format!("{} for ", t.text));
+                self.line(
+                    0,
+                    &format!("Impl {of}{}{}", target.text, type_params(params)),
+                );
+                for m in fns {
+                    match m {
+                        Member::Item { item, .. } => self.fn_decl(1, item),
+                        Member::Comment { comment, .. } => self.comment(1, comment),
+                    }
+                }
+            }
+            ItemKind::Struct {
+                name,
+                params,
+                fields,
+                ..
+            } => {
+                self.line(0, &format!("Struct {}{}", name.text, type_params(params)));
+                for m in fields {
+                    match m {
+                        Member::Item { item, .. } => {
+                            let text = format!("Field {}: {}", item.name.text, self.ty(item.ty));
+                            self.line(1, &text);
+                        }
+                        Member::Comment { comment, .. } => self.comment(1, comment),
+                    }
+                }
+            }
+            ItemKind::Sum {
+                name,
+                params,
+                variants,
+            } => {
+                self.line(0, &format!("Sum {}{}", name.text, type_params(params)));
+                for v in variants {
+                    let fields = match &v.fields {
+                        None => String::new(),
+                        Some(fs) => {
+                            let fs: Vec<String> = fs
+                                .iter()
+                                .map(|f| format!("{}: {}", f.name.text, self.ty(f.ty)))
+                                .collect();
+                            format!("({})", fs.join(", "))
+                        }
+                    };
+                    self.line(1, &format!("Variant {}{}", v.name.text, fields));
+                }
+            }
+            ItemKind::Distinct { name, base, pred } => {
+                let kind = if pred.is_some() {
+                    "Refined"
+                } else {
+                    "Distinct"
+                };
+                let text = format!("{kind} {} = {}", name.text, self.ty(*base));
+                self.line(0, &text);
+                if let Some(p) = pred {
+                    self.line(1, "Where");
+                    self.expr(2, *p);
+                }
+            }
+            ItemKind::Comment(c) => self.comment(0, c),
+        }
+    }
+}

@@ -43,13 +43,15 @@ impl Checker<'_> {
             let _ = self.unify(pat, &vty, &mut b);
         }
         let mut values = pre;
-        for (a, pat) in args.iter().zip(&s.params[values.len()..]) {
+        let skip = values.len();
+        for (i, (a, pat)) in args.iter().zip(&s.params[skip..]).enumerate() {
             let h = if self.all_bound(pat, &s.generics, &b) {
                 Some(self.subst(pat, &b))
             } else {
                 None
             };
-            let v = self.expr(*a, h.as_ref());
+            let arg = self.argument(*a, s.modes[skip + i], &s.name);
+            let v = self.expr(arg, h.as_ref());
             let vty = self.ty_of(v).clone();
             // A mismatch is reported below, against the substituted type.
             let _ = self.unify(pat, &vty, &mut b);
@@ -218,6 +220,7 @@ impl Checker<'_> {
     pub(crate) fn value_method(
         &mut self,
         r: TExprId,
+        recv: ExprId,
         name: &Name,
         args: &[ExprId],
         hint: Option<&Ty>,
@@ -235,6 +238,10 @@ impl Checker<'_> {
             let hint = format!("call it on the type: `{short}.{}(...)`", name.text);
             self.error_hint(codes::BAD_CALL, span, msg, hint);
             return Some(self.error_expr(span));
+        }
+        // `x.f()` lends `x`, mutably for a `&mut self` method.
+        if self.sources[src].modes.first() == Some(&ParamMode::Mut) {
+            self.lend_mut(recv);
         }
         Some(self.call_source(src, vec![r], args, hint, span))
     }

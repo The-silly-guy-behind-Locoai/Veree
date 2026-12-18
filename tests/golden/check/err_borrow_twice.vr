@@ -1,0 +1,7 @@
+fn move_all(from: &mut [i64], to: &mut [i64]):
+    for x in from: to.push(x)
+
+fn main():
+    var xs = [1, 2]
+    move_all(&mut xs, &mut xs)
+    print(xs.len)

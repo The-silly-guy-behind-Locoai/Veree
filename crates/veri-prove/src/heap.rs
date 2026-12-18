@@ -152,9 +152,32 @@ impl Exec<'_> {
             return Some(s);
         }
         let elem = Self::elem(self.ty(base)).clone();
+        if !self.prog.is_copy(&elem) {
+            // The elements are deep copies, which the prover does not
+            // follow: the new array's contents are unknown.
+            let sort = sorts::sort(self.prog, &elem);
+            let contents = self.fresh(&format!("(Array Int {sort})"), "items");
+            return Some(self.allocate(&elem, &n, &contents));
+        }
         let (contents, _) = self.contents(&elem, &x);
         let shifted = format!("(lambda ((k Int)) (select {contents} (+ k {lo_v})))");
         Some(self.allocate(&elem, &n, &shifted))
+    }
+
+    /// `x.clone()`: an array of copied elements gets a new reference with
+    /// the same length and contents; any deeper copy is a value the prover
+    /// knows only by its type.
+    pub fn clone_value(&mut self, x: &str, ty: &Ty) -> String {
+        if self.prog.is_copy(ty) {
+            return x.to_string();
+        }
+        match ty {
+            Ty::Array(elem) if self.prog.is_copy(elem) => {
+                let (contents, len) = self.contents(elem, x);
+                self.allocate(elem, &len, &contents)
+            }
+            _ => self.fresh_ty(ty, "copy"),
+        }
     }
 
     pub fn push(&mut self, arr: TExprId, v: TExprId) -> Option<String> {

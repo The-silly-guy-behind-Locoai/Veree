@@ -155,6 +155,11 @@ pub enum ExprKind {
     Unit,
     Name(String),
     Unary(UnaryOp, ExprId),
+    /// `&x` or `&mut x`: an argument lent to a call.
+    Borrow {
+        mutable: bool,
+        inner: ExprId,
+    },
     Binary(BinOp, ExprId, ExprId),
     /// A chain of two or more comparisons: `a <= b < c`.
     Chain(ExprId, Vec<(BinOp, ExprId)>),

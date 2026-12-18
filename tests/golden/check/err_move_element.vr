@@ -1,0 +1,4 @@
+fn main():
+    let grid = [[1], [2]]
+    let row = grid[0]
+    print(row.len)

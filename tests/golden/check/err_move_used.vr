@@ -1,0 +1,6 @@
+fn total(xs: [i64]) -> i64: xs.len
+
+fn main():
+    let xs = [1, 2]
+    let n = total(xs)
+    print("{n} {xs.len}")

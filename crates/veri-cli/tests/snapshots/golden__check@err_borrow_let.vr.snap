@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_borrow_let.vr
+---
+--- stderr ---
+[V0105] Error: cannot lend with `&mut` the variable `xs`: it is not `var`
+   ╭─[ err_borrow_let.vr:5:15 ]
+   │
+ 5 │     grow(&mut xs)
+   │               ─┬  
+   │                ╰── assign_to_immutable
+   │ 
+   │ Help: only variables declared with `var` can be changed
+───╯
+--- exit code 1 ---

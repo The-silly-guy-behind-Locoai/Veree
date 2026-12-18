@@ -28,6 +28,9 @@ pub struct Interp<'a> {
     pub depth: usize,
     /// Calls and loop iterations left, if the run is limited.
     pub steps: Option<u64>,
+    /// After a call: the final values of its `&mut` parameters, by
+    /// position, for the caller to store back.
+    pub lent_back: Vec<(usize, Value)>,
 }
 
 /// One call's local slots.
@@ -105,6 +108,14 @@ impl Interp<'_> {
             }
         }
         self.depth -= 1;
+        self.lent_back = f
+            .params
+            .iter()
+            .zip(&f.modes)
+            .enumerate()
+            .filter(|(_, (_, m))| **m == ParamMode::Mut)
+            .map(|(i, (p, _))| (i, frame[p.0 as usize].clone()))
+            .collect();
         Ok(result)
     }
 
@@ -133,7 +144,13 @@ impl Interp<'_> {
                 for a in args {
                     values.push(self.eval(frame, *a)?);
                 }
-                self.call(*f, values, span)?
+                let result = self.call(*f, values, span)?;
+                // `&mut` arguments: the caller's place gets the final value
+                // (no other access is possible during the call).
+                for (i, v) in std::mem::take(&mut self.lent_back) {
+                    self.write_place(frame, args[i], v)?;
+                }
+                result
             }
             TExprKind::Print(v) => {
                 let text = self.eval(frame, *v)?.display();
@@ -223,6 +240,7 @@ impl Interp<'_> {
                 Value::Variant(*tag, values)
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.eval(frame, *v)?,
+            TExprKind::Clone(v) => self.eval(frame, *v)?.deep_clone(),
             TExprKind::Refine(v) => {
                 let v = self.eval(frame, *v)?;
                 self.refined(&e.ty, v, span)?
