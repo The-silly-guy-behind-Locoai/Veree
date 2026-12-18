@@ -1,0 +1,9 @@
+# An input has a label and changes a `Str` state of its view.
+
+view App():
+    state age = 0
+    state name = ""
+    column:
+        input "" bind: name
+        input "Age" bind: age
+        input "Town" bind: town

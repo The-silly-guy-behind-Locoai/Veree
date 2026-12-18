@@ -38,6 +38,11 @@ pub enum TNode {
         src: FnId,
         alt: FnId,
     },
+    /// A labelled text field for the state with this index.
+    Input {
+        label: FnId,
+        state: usize,
+    },
     /// A link to the view with this index, which has no parameters.
     Link {
         label: FnId,

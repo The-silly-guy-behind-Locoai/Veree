@@ -52,6 +52,7 @@ pub fn views(g: &mut Grammar) {
         alt(vec![
             seq(vec![lit("text "), r("expr"), style.clone()]),
             seq(vec![lit("image "), r("expr"), lit(" alt: "), r("expr")]),
+            seq(vec![lit("input "), r("expr"), lit(" bind: "), r("ident")]),
             seq(vec![
                 lit("link "),
                 r("expr"),

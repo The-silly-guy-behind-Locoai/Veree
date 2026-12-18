@@ -195,6 +195,22 @@ impl Checker<'_> {
                     alt: str_fn(self, *alt, "image alt text"),
                 }
             }
+            ViewNodeKind::Input { label: text, bind } => {
+                if self.blank_text(*text) {
+                    let span = self.ast.expr(*text).span;
+                    self.error_hint(
+                        codes::NO_ALT,
+                        span,
+                        "an input's label is empty",
+                        "say what goes in the field, such as `input \"Your name\" bind: name`",
+                    );
+                }
+                let label = str_fn(self, *text, "an input's label");
+                TNode::Input {
+                    label,
+                    state: self.bound_state(bind, scope)?,
+                }
+            }
             ViewNodeKind::Link {
                 label: text,
                 to,
@@ -368,6 +384,34 @@ impl Checker<'_> {
             view: index,
             args: fns.into_iter().flatten().collect(),
         })
+    }
+
+    /// The index of the `Str` state an input changes.
+    fn bound_state(&mut self, bind: &Name, scope: &[Named]) -> Option<usize> {
+        let states: Vec<&Named> = scope.iter().filter(|n| n.state).collect();
+        let Some(i) = states.iter().position(|n| n.name == bind.text) else {
+            self.error_hint(
+                codes::BAD_VIEW,
+                bind.span,
+                format!("`{}` is not a state of this view", bind.text),
+                "an input changes a state: declare it with `state name = \"\"`",
+            );
+            return None;
+        };
+        if !matches!(states[i].ty, Ty::Str | Ty::Error) {
+            let name = self.name(&states[i].ty);
+            self.error_hint(
+                codes::BAD_VIEW,
+                bind.span,
+                format!(
+                    "an input changes a `Str` state, and `{}` is `{name}`",
+                    bind.text
+                ),
+                "keep the text in a `Str` state and convert it where it is used",
+            );
+            return None;
+        }
+        Some(i)
     }
 
     fn link_target(&mut self, to: &Name, sigs: &[Sig]) -> Option<usize> {

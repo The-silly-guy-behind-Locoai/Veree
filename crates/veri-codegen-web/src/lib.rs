@@ -12,6 +12,7 @@
 //!
 //! - `text`: `v` (the text), `s` (a class or null);
 //! - `button`: `v`, `s`, `on` (the click handler);
+//! - `input`: `v` (the label), `state` (the index of the state it changes);
 //! - `image`: `src`, `alt`;
 //! - `link`: `v`, `to` (a view's name), `s`;
 //! - `column`, `row`: `gap` (pixels or null), `s`, `c` (children);
@@ -40,6 +41,8 @@ body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #
 p { margin: 0; }
 img { max-width: 100%; }
 button { font: inherit; min-height: 44px; min-width: 44px; padding: 0.25rem 0.75rem; }
+input { font: inherit; min-height: 44px; padding: 0.25rem 0.5rem; }
+.v-input { display: flex; flex-direction: column; gap: 0.25rem; }
 :focus-visible { outline: 3px solid #1a5fb4; outline-offset: 2px; }
 .v-column { display: flex; flex-direction: column; }
 .v-row { display: flex; flex-direction: row; flex-wrap: wrap; align-items: center; }
@@ -154,6 +157,9 @@ fn node(prog: &TProgram, file: &Sources, n: &TNode, id: &mut usize) -> String {
             style(prog, *s),
             f(*on_click)
         ),
+        TNode::Input { label, state } => {
+            format!("k: 'input', v: {}, state: {state}", f(*label))
+        }
         TNode::Image { src, alt } => format!("k: 'image', src: {}, alt: {}", f(*src), f(*alt)),
         TNode::Link {
             label,

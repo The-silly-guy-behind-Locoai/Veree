@@ -60,6 +60,12 @@ pub enum ViewNodeKind {
         src: ExprId,
         alt: ExprId,
     },
+    /// `input "Label" bind: name`: a text field with a label, showing and
+    /// changing the `Str` state `name`.
+    Input {
+        label: ExprId,
+        bind: Name,
+    },
     /// `link e to: View`: shows the view named, which has no parameters.
     Link {
         label: ExprId,

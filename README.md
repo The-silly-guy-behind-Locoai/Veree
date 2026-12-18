@@ -236,7 +236,7 @@ view App():
         link "About" to: About
 ```
 
-The checker rejects text with too little contrast against its background (WCAG AA), images without `alt` text, links to views that do not exist, unknown style properties and handlers with effects. examples/todo.vr is a to-do list page whose functions also run with `veri run` and `veri test`.
+The checker rejects text with too little contrast against its background (WCAG AA), images without `alt` text, text fields without a label (`input "Your name" bind: name`), links to views that do not exist, unknown style properties and handlers with effects. examples/todo.vr is a to-do list page whose functions also run with `veri run` and `veri test`.
 
 ### No slop
 

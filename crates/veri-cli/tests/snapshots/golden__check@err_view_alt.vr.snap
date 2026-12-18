@@ -10,7 +10,7 @@ input_file: tests/golden/check/err_view_alt.vr
    │
  4 │     image "logo.png" alt: "  "
    │                           ──┬─  
-   │                             ╰─── no_alt
+   │                             ╰─── no_text_alternative
    │ 
    │ Help: say what the image shows, for people who cannot see it
 ───╯

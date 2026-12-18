@@ -6,6 +6,7 @@
 // ACTIONS is a file with one action per line:
 //   click LABEL   click the first button or link whose text is LABEL
 //   go #/Name     follow a link by hand
+//   type LABEL: TEXT   type TEXT at the end of the field labelled LABEL
 import { readFileSync } from 'node:fs';
 
 class El {
@@ -15,15 +16,19 @@ class El {
     this.children = [];
     this.text = null;
     this.listeners = {};
+    this.value = '';
   }
   setAttribute(k, v) { this.attrs.set(k, String(v)); }
   getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; }
   set textContent(t) { this.text = t; this.children = []; }
-  get textContent() { return this.text ?? this.children.map((c) => c.textContent).join(''); }
+  get textContent() {
+    return this.text ?? this.children.map((c) => (typeof c === 'string' ? c : c.textContent)).join('');
+  }
   append(...c) { this.children.push(...c); }
   replaceChildren(...c) { this.children = c; }
   addEventListener(type, f) { (this.listeners[type] ??= []).push(f); }
   focus() { document.activeElement = this; }
+  setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; }
 }
 
 const app = new El('main');
@@ -40,9 +45,14 @@ globalThis.window = {
 
 function show(e, depth, out) {
   const pad = '  '.repeat(depth);
+  if (typeof e === 'string') {
+    out.push(`${pad}${JSON.stringify(e)}`);
+    return;
+  }
   const attrs = [...e.attrs].filter(([k]) => k !== 'type').map(([k, v]) => ` ${k}=${JSON.stringify(v)}`);
   const focused = document.activeElement === e ? ' (focused)' : '';
-  const text = e.text !== null ? ` ${JSON.stringify(e.text)}` : '';
+  let text = e.text !== null ? ` ${JSON.stringify(e.text)}` : '';
+  if (e.tag === 'input') text = ` value=${JSON.stringify(e.value)}`;
   out.push(`${pad}${e.tag}${attrs.join('')}${text}${focused}`);
   for (const c of e.children) show(c, depth + 1, out);
 }
@@ -56,7 +66,19 @@ function print(title) {
 function find(e, label) {
   if ((e.tag === 'button' || e.tag === 'a') && e.textContent === label) return e;
   for (const c of e.children) {
+    if (typeof c === 'string') continue;
     const hit = find(c, label);
+    if (hit) return hit;
+  }
+  return null;
+}
+
+// The field inside the label whose text is `label`.
+function findField(e, label) {
+  if (e.tag === 'label' && e.children[0] === label) return e.children[1];
+  for (const c of e.children) {
+    if (typeof c === 'string') continue;
+    const hit = findField(c, label);
     if (hit) return hit;
   }
   return null;
@@ -84,6 +106,20 @@ for (const line of actions.map((l) => l.trim()).filter(Boolean)) {
     }
     if (e.tag === 'a') go(e.getAttribute('href'));
     else for (const f of e.listeners.click ?? []) f();
+  } else if (verb === 'type') {
+    const [label, ...typed] = arg.split(': ');
+    const field = findField(app, label);
+    if (!field) {
+      console.log(`--- ${line}: no field labelled ${label}`);
+      process.exit(1);
+    }
+    // One input event per character, as a browser sends them.
+    for (const ch of typed.join(': ')) {
+      const now = findField(app, label);
+      now.value += ch;
+      now.selectionStart = now.selectionEnd = now.value.length;
+      for (const f of now.listeners.input ?? []) f();
+    }
   } else if (verb === 'go') {
     go(arg);
   }

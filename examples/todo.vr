@@ -46,8 +46,14 @@ view TaskRow(task: Task):
 
 view App():
     state tasks = sample()
+    state draft = ""
     column(gap: 12, style: card):
         text summary(&tasks)
+        row(gap: 8):
+            input "New task" bind: draft
+            button "Add task" on click:
+                if draft.len > 0: tasks.push(Task(title: draft, done: false))
+                draft = ""
         for i in 0..tasks.len:
             row(gap: 8):
                 TaskRow(task: tasks[i])

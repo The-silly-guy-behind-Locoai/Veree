@@ -143,6 +143,9 @@ impl Printer<'_> {
             ViewNodeKind::Image { src, alt } => {
                 format!("image {} alt: {}", self.expr(*src), self.expr(*alt))
             }
+            ViewNodeKind::Input { label, bind } => {
+                format!("input {} bind: {}", self.expr(*label), bind.text)
+            }
             ViewNodeKind::Link { label, to, style } => {
                 format!(
                     "link {} to: {}{}",

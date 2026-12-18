@@ -8,6 +8,8 @@
 
 const store = new Map();
 let focusKey = null;
+// Where the caret was in the text field being typed in.
+let caret = null;
 
 function view(name, args, key, out, keys) {
   const v = VIEWS[name];
@@ -56,6 +58,23 @@ function node(n, sc, ctx, out) {
       });
       ctx.keys.set(at, e);
       out.push(e);
+      break;
+    }
+    case 'input': {
+      // A label around the field names it for screen readers.
+      const label = el('label', 'v-input');
+      const field = el('input', null);
+      field.setAttribute('type', 'text');
+      field.value = dec.decode(ctx.st[n.state]);
+      field.addEventListener('input', () => {
+        ctx.st[n.state] = enc.encode(field.value);
+        focusKey = at;
+        caret = [field.selectionStart, field.selectionEnd];
+        render();
+      });
+      label.append(dec.decode(n.v(sc)), field);
+      ctx.keys.set(at, field);
+      out.push(label);
       break;
     }
     case 'image': {
@@ -135,7 +154,11 @@ function render() {
   }
   root.replaceChildren(...out);
   const again = focusKey && keys.get(focusKey);
-  if (again) again.focus();
+  if (again) {
+    again.focus();
+    if (caret && again.setSelectionRange) again.setSelectionRange(...caret);
+  }
+  caret = null;
 }
 
 window.addEventListener('hashchange', () => {

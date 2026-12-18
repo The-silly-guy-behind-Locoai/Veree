@@ -67,6 +67,10 @@ impl Dumper<'_> {
                 self.line(depth + 1, "Alt");
                 self.expr(depth + 2, *alt);
             }
+            ViewNodeKind::Input { label, bind } => {
+                self.line(depth, &format!("Input bind {}", bind.text));
+                self.expr(depth + 1, *label);
+            }
             ViewNodeKind::Link { label, to, style } => {
                 self.line(depth, &styled(&format!("Link to {}", to.text), style));
                 self.expr(depth + 1, *label);

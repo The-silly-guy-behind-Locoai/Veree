@@ -1,0 +1,35 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_input.vr
+---
+--- stderr ---
+[V0154] Error: an input's label is empty
+   ╭─[ err_view_input.vr:7:15 ]
+   │
+ 7 │         input "" bind: name
+   │               ─┬  
+   │                ╰── no_text_alternative
+   │ 
+   │ Help: say what goes in the field, such as `input "Your name" bind: name`
+───╯
+[V0153] Error: an input changes a `Str` state, and `age` is `i64`
+   ╭─[ err_view_input.vr:8:27 ]
+   │
+ 8 │         input "Age" bind: age
+   │                           ─┬─  
+   │                            ╰─── bad_view
+   │ 
+   │ Help: keep the text in a `Str` state and convert it where it is used
+───╯
+[V0153] Error: `town` is not a state of this view
+   ╭─[ err_view_input.vr:9:28 ]
+   │
+ 9 │         input "Town" bind: town
+   │                            ──┬─  
+   │                              ╰─── bad_view
+   │ 
+   │ Help: an input changes a state: declare it with `state name = ""`
+───╯
+--- exit code 1 ---

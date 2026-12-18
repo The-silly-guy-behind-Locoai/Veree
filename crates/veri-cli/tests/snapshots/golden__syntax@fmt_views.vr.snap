@@ -14,6 +14,9 @@ Style card
 View App()
   State n
     Int 0
+  State note
+    Str
+      Text ""
   Column style card
     Gap
       Int 8
@@ -21,6 +24,9 @@ View App()
       Str
         Text "n is "
         Name n
+    Input bind note
+      Str
+        Text "Note"
     If
       Binary >
         Name n
@@ -67,8 +73,10 @@ style card:
 
 view App():
     state n = 0
+    state note = ""
     column(gap: 8, style: card):
         text "n is {n}"
+        input "Note" bind: note
         if n > 2: text "big"
         else: text "small"
 

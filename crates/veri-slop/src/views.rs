@@ -35,6 +35,11 @@ fn node(w: &mut Walk, n: &ViewNode) {
             w.expr(*alt);
         }
         ViewNodeKind::Link { label, .. } => w.expr(*label),
+        // The field shows the state and changes it: a read and a write.
+        ViewNodeKind::Input { label, bind } => {
+            w.expr(*label);
+            w.read_name(&bind.text);
+        }
         ViewNodeKind::Stack { gap, children, .. } => {
             if let Some(g) = gap {
                 w.expr(*g);

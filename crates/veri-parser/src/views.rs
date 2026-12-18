@@ -1,6 +1,7 @@
 //! `style` and `view` declarations. Their words (`style`, `state`,
-//! `text`, `button`, `image`, `link`, `column`, `row`, `on click`, `alt`,
-//! `to`) are only words in these places, so they stay usable as names.
+//! `text`, `button`, `input`, `image`, `link`, `column`, `row`,
+//! `on click`, `alt`, `bind`, `to`) are only words in these places, so
+//! they stay usable as names.
 
 use crate::{BlockCtx, PResult, Parser};
 use veri_ast::*;
@@ -236,6 +237,17 @@ impl Parser {
                 self.line_done()?;
                 ViewNodeKind::Image { src, alt }
             }
+            _ if word == "input" => {
+                self.bump();
+                let label = self.expr()?;
+                self.expect_word(
+                    "bind",
+                    "an input names the state it changes: `input \"Name\" bind: name`",
+                )?;
+                let bind = self.value_name("a state name")?;
+                self.line_done()?;
+                ViewNodeKind::Input { label, bind }
+            }
             _ if word == "link" => {
                 self.bump();
                 let label = self.expr()?;
@@ -297,7 +309,7 @@ impl Parser {
             _ => {
                 return Err(self
                     .unexpected("a line of a view")
-                    .with_hint("a view shows `text`, `button`, `image`, `link`, `column`, `row`, `if`, `for` or another view"));
+                    .with_hint("a view shows `text`, `button`, `input`, `image`, `link`, `column`, `row`, `if`, `for` or another view"));
             }
         };
         Ok(ViewNode {

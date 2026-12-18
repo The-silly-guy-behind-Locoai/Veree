@@ -82,6 +82,13 @@ impl<'a> Walk<'a> {
         self.ast
     }
 
+    /// Mark the local `name` as read.
+    pub fn read_name(&mut self, name: &str) {
+        if let Some(i) = self.resolve(name) {
+            self.found.locals[i].read = true;
+        }
+    }
+
     pub fn scoped(&mut self, f: impl FnOnce(&mut Self)) {
         self.scopes.push(Vec::new());
         f(self);

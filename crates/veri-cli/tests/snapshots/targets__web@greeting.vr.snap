@@ -1,0 +1,34 @@
+---
+source: crates/veri-cli/tests/targets.rs
+assertion_line: 157
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/greeting.vr
+---
+--- start
+div class="v-column" style="gap: 8px"
+  label class="v-input"
+    "Your name"
+    input value=""
+  p "Who are you?"
+  button "Clear"
+--- type Your name: Ana
+div class="v-column" style="gap: 8px"
+  label class="v-input"
+    "Your name"
+    input value="Ana" (focused)
+  p "Hello, Ana!"
+  button "Clear"
+--- click Clear
+div class="v-column" style="gap: 8px"
+  label class="v-input"
+    "Your name"
+    input value=""
+  p "Who are you?"
+  button "Clear" (focused)
+--- type Your name: Bo: the second
+div class="v-column" style="gap: 8px"
+  label class="v-input"
+    "Your name"
+    input value="Bo: the second" (focused)
+  p "Hello, Bo: the second!"
+  button "Clear"

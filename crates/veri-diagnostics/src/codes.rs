@@ -91,7 +91,7 @@ pub const NOT_SHAREABLE: Code = code("V0150", "not_shareable");
 pub const BAD_STYLE: Code = code("V0151", "bad_style");
 pub const LOW_CONTRAST: Code = code("V0152", "low_contrast");
 pub const BAD_VIEW: Code = code("V0153", "bad_view");
-pub const NO_ALT: Code = code("V0154", "no_alt");
+pub const NO_ALT: Code = code("V0154", "no_text_alternative");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

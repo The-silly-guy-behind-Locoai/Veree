@@ -5,8 +5,10 @@ style card:
 
 view App():
     state n = 0
+    state note   = ""
     column( gap: 8 , style: card ):
         text "n is {n}"
+        input   "Note" bind:note
         if n > 2:
             text "big"
         else:

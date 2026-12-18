@@ -631,3 +631,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 190. **The web target is tested with a Node.js driver and a small stand-in for the DOM (veri-codegen-web src/driver.mjs) that prints the page as a tree after each action in NAME.do; the interpreter does not run views, so views have no differential test yet. Examples with views also have a `main`, so the differential test still covers their functions. Only the main file's styles and views are read.**
     Reason: no browser is needed to test pages; a second view runtime in the interpreter would test the runtime against itself rather than the functions, which the differential test already covers.
+
+191. **`input "Label" bind: name` is a text field inside its `<label>`, changing the `Str` state `name` of its own view on every key typed; the label may not be a blank literal (V0154, now `no_text_alternative`), and the state must exist and be a `Str` (V0153). After the redraw the field gets the focus and its caret back.**
+    Reason: a field without a label is the most common accessibility error, so the grammar requires one; binding only to a `Str` state keeps parsing in ordinary code, where its failure is a `Result` the program handles.

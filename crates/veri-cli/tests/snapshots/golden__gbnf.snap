@@ -19,7 +19,7 @@ impl ::= "impl " ident (" for " ident)? type-params? ":" ("  " comment)? "\n" ("
 trait ::= "trait " ident ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "fn " ident params (" -> " type)? "\n" | "law " ident params block-1))+
 style-decl ::= "style " ident ":" "\n" ("\n"* "    " (comment | ident ": " expr) "\n")+
 view-decl ::= "view " ident params ":" "\n" ("    " "state " ident " = " expr "\n")* ("\n"* "    " vnode-1)+
-vleaf ::= "text " expr (" style: " ident)? | "image " expr " alt: " expr | "link " expr " to: " ident (" style: " ident)? | expr
+vleaf ::= "text " expr (" style: " ident)? | "image " expr " alt: " expr | "input " expr " bind: " ident | "link " expr " to: " ident (" style: " ident)? | expr
 stack-head ::= ("column" | "row") ("(" ("gap: " expr (", style: " ident)? | "style: " ident) ")")?
 vblock-1 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "        " vnode-2)+)
 vnode-1 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-1 | stack-head vblock-1 | "if " expr vblock-1 ("    " "elif " expr vblock-1)* ("    " "else" vblock-1)? | "for " ident " in " expr (".." expr)? vblock-1
