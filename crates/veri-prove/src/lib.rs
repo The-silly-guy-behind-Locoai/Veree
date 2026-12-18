@@ -111,6 +111,7 @@ pub fn prove_only(
                 heap: BTreeMap::new(),
                 lens: String::new(),
                 alloc: String::new(),
+                steps: "0".into(),
             },
             scopes: Vec::new(),
             loops: Vec::new(),
@@ -125,6 +126,8 @@ pub fn prove_only(
             heap_sorts: &heap_sorts,
             keeps_arrays: &keeps_arrays,
             inlinable: &inlinable,
+            steps_base: "0".into(),
+            spec: 0,
         };
         x.prove_fn();
     }
@@ -183,13 +186,13 @@ impl Exec<'_> {
         self.initial = Some(self.state.clone());
         self.goals_on = false;
         for c in &f.requires {
-            if let Some(v) = self.exec(c.cond) {
+            if let Some(v) = self.spec_exec(c.cond) {
                 self.assume(v);
             }
         }
         self.goals_on = true;
         for (local, e) in &f.olds {
-            if let Some(v) = self.exec(*e) {
+            if let Some(v) = self.spec_exec(*e) {
                 self.set_local(*local, v);
             }
         }

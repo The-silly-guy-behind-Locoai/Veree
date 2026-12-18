@@ -31,6 +31,12 @@ pub struct Interp<'a> {
     /// After a call: the final values of its `&mut` parameters, by
     /// position, for the caller to store back.
     pub lent_back: Vec<(usize, Value)>,
+    /// Loop iterations started and calls made so far, for `steps`.
+    pub done: i64,
+    /// `done` when each active call started, innermost last.
+    pub starts: Vec<i64>,
+    /// Above zero while a contract is checked: nothing is counted there.
+    pub spec: u32,
 }
 
 /// One call's local slots.
@@ -66,11 +72,23 @@ impl Interp<'_> {
         }
     }
 
+    /// Evaluate a contract's expression, without counting steps.
+    pub fn spec_eval(&mut self, frame: &mut Frame, id: TExprId) -> R {
+        self.spec += 1;
+        let v = self.eval(frame, id);
+        self.spec -= 1;
+        v
+    }
+
     /// Call a function: check `requires`, save `old` values, run the body,
     /// then check `ensures`.
     pub fn call(&mut self, id: FnId, args: Vec<Value>, call_site: Span) -> R {
         let f = self.prog.func(id);
         self.step()?;
+        if self.spec == 0 {
+            self.done += 1;
+        }
+        self.starts.push(self.done);
         if self.depth >= MAX_CALL_DEPTH {
             return Err(self.trap(
                 call_site,
@@ -83,13 +101,13 @@ impl Interp<'_> {
             frame[slot.0 as usize] = value;
         }
         for c in &f.requires {
-            if !self.eval(&mut frame, c.cond)?.bool() {
+            if !self.spec_eval(&mut frame, c.cond)?.bool() {
                 let msg = format!("requires of `{}` failed: {}", f.name, c.text);
                 return Err(self.trap(call_site, msg));
             }
         }
         for (slot, e) in &f.olds {
-            frame[slot.0 as usize] = self.eval(&mut frame, *e)?;
+            frame[slot.0 as usize] = self.spec_eval(&mut frame, *e)?;
         }
         let result = match self.eval(&mut frame, f.body) {
             Ok(v) | Err(Flow::Return(v)) => v,
@@ -102,11 +120,12 @@ impl Interp<'_> {
         };
         frame[f.result.0 as usize] = result.clone();
         for c in &f.ensures {
-            if !self.eval(&mut frame, c.cond)?.bool() {
+            if !self.spec_eval(&mut frame, c.cond)?.bool() {
                 let msg = format!("ensures of `{}` failed: {}", f.name, c.text);
                 return Err(self.trap(c.span, msg));
             }
         }
+        self.starts.pop();
         self.depth -= 1;
         self.lent_back = f
             .params
@@ -167,6 +186,7 @@ impl Interp<'_> {
                 let r = self.eval(frame, *r)?;
                 self.arith(*op, l, r, &e.ty, span)?
             }
+            TExprKind::Steps => Value::Int(self.done - self.starts.last().copied().unwrap_or(0)),
             TExprKind::CtEq(l, r) => {
                 let l = self.eval(frame, *l)?;
                 let r = self.eval(frame, *r)?;
@@ -300,7 +320,7 @@ impl Interp<'_> {
             TExprKind::Break => return Err(Flow::Break),
             TExprKind::Continue => return Err(Flow::Continue),
             TExprKind::Assert(c) => {
-                if !self.eval(frame, c.cond)?.bool() {
+                if !self.spec_eval(frame, c.cond)?.bool() {
                     return Err(self.trap(c.span, format!("assert failed: {}", c.text)));
                 }
                 Value::Unit

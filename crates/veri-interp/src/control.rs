@@ -133,12 +133,12 @@ impl Interp<'_> {
                 }
             }
             for c in invariants {
-                if !self.eval(frame, c.cond)?.bool() {
+                if !self.spec_eval(frame, c.cond)?.bool() {
                     return Err(self.trap(c.span, format!("invariant failed: {}", c.text)));
                 }
             }
             if let Some(c) = decreases {
-                let m = self.eval(frame, c.cond)?.int();
+                let m = self.spec_eval(frame, c.cond)?.int();
                 if m < 0 {
                     return Err(self.trap(
                         c.span,
@@ -155,6 +155,9 @@ impl Interp<'_> {
                     return Err(self.trap(c.span, msg));
                 }
                 measure = Some(m);
+            }
+            if self.spec == 0 {
+                self.done += 1;
             }
             match self.eval(frame, body) {
                 Ok(_) | Err(Flow::Continue) => {}

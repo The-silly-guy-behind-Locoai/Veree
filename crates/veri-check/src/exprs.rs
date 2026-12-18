@@ -184,6 +184,9 @@ impl Checker<'_> {
     }
 
     fn name_expr(&mut self, name: &str, hint: Option<&Ty>, span: Span) -> TExprId {
+        if name == "steps" && self.f.in_contract {
+            return self.steps(span);
+        }
         if name == "result" && self.f.in_ensures {
             let id = self.f.result.expect("result slot exists in ensures");
             let ty = self.f.locals[id.0 as usize].ty.clone();

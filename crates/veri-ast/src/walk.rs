@@ -11,6 +11,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Bool(_)
         | TExprKind::Str(_)
         | TExprKind::Unit
+        | TExprKind::Steps
         | TExprKind::Local(_)
         | TExprKind::Break
         | TExprKind::Continue

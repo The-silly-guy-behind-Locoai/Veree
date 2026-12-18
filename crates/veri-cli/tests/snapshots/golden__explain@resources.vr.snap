@@ -1,0 +1,23 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/resources.vr
+---
+total(xs)
+  Promises: the work done (loop iterations and calls) equals the length of xs.
+
+count_to(n)
+  Needs: n is at least 0.
+  Promises: the work done (loop iterations and calls) is at most n.
+  The loop at resources.vr:14:5 keeps this true each time its body starts: c equals i.
+
+add(a, b)
+  Needs: a is between 0 and 1000, inclusive and b is between 0 and 1000, inclusive.
+  Promises: the result equals a plus b.
+  Promises: the work done (loop iterations and calls) equals 0.
+  Promises: it allocates no memory, and neither does anything it calls.
+
+twice(a)
+  Needs: a is between 0 and 100, inclusive.
+  Promises: the work done (loop iterations and calls) is at most 2.

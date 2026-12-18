@@ -135,6 +135,7 @@ impl Checker<'_> {
             span: name.span,
             effects: vec![],
             modes: vec![ParamMode::Owned; types.len()],
+            no_alloc: None,
         });
         Some(id)
     }

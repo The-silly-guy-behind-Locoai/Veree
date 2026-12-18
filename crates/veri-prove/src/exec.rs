@@ -23,6 +23,9 @@ pub struct State {
     pub lens: String,
     /// Which references are in use: `(Array Int Bool)`.
     pub alloc: String,
+    /// Loop iterations started and calls made since the function being
+    /// proved was entered (`Int`).
+    pub steps: String,
 }
 
 #[derive(Clone, Debug)]
@@ -81,6 +84,12 @@ pub struct Exec<'a> {
     pub inlinable: &'a [bool],
     /// Each heap's element sort.
     pub heap_sorts: &'a BTreeMap<String, String>,
+    /// `steps` when the function whose contracts are being read started:
+    /// `steps` in a contract is `state.steps` minus this.
+    pub steps_base: String,
+    /// Above zero while contracts are read: work done there is not
+    /// counted, as at runtime.
+    pub spec: u32,
 }
 
 impl<'a> Exec<'a> {
@@ -348,6 +357,7 @@ pub fn merge(cond: &str, a: &State, b: &State) -> State {
         heap,
         lens: pick(&a.lens, &b.lens),
         alloc: pick(&a.alloc, &b.alloc),
+        steps: pick(&a.steps, &b.steps),
     }
 }
 

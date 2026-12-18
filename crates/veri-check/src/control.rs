@@ -159,10 +159,10 @@ impl Checker<'_> {
     /// A `decreases` measure: an integer that must shrink every iteration
     /// and never go below zero.
     fn measure(&mut self, e: ExprId, span: Span) -> TContract {
-        let saved = self.f.in_contract;
-        self.f.in_contract = true;
+        let saved = (self.f.in_contract, self.f.no_steps);
+        (self.f.in_contract, self.f.no_steps) = (true, true);
         let v = self.expr(e, None);
-        self.f.in_contract = saved;
+        (self.f.in_contract, self.f.no_steps) = saved;
         let ty = self.ty_of(v).clone();
         if !ty.is_int() && !ty.is_bottom() {
             let msg = format!("`decreases` needs an integer, found {}", self.name(&ty));

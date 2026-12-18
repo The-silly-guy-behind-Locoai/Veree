@@ -27,6 +27,7 @@ mod ops;
 mod ownership;
 mod recursion;
 mod refine;
+mod resources;
 mod secrets;
 mod states;
 mod stmts;
@@ -72,6 +73,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_linear_holders();
     if c.diags.is_empty() {
         c.check_effects();
+        c.check_allocs();
         c.check_ownership();
     }
     c.prog.open_types = c
@@ -112,6 +114,8 @@ pub(crate) struct FnCtx {
     pub in_contract: bool,
     /// Inside `ensures`: `result` and `old(...)` are allowed.
     pub in_ensures: bool,
+    /// Inside `requires` or `decreases`, where `steps` means nothing.
+    pub no_steps: bool,
     pub result: Option<LocalId>,
     pub olds: Vec<(LocalId, TExprId)>,
     /// Locals initialized from an integer literal with no type annotation;

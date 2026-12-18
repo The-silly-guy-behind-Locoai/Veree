@@ -223,6 +223,8 @@ pub struct TFn {
     pub effects: Vec<String>,
     /// How each parameter is passed, in order.
     pub modes: Vec<ParamMode>,
+    /// `ensures alloc 0`, where it is written.
+    pub no_alloc: Option<Span>,
 }
 
 /// How a parameter is passed.
@@ -353,6 +355,9 @@ pub enum TExprKind {
     Refine(TExprId),
     /// `x.clone()`: a deep copy, with new arrays.
     Clone(TExprId),
+    /// `steps` in a contract: the loop iterations started and calls made
+    /// since the function was entered, callees' steps included.
+    Steps,
     /// `a.ct_eq(b)`: equality of two secrets (or a secret and a plain
     /// value) that takes the same time whatever the contents.
     CtEq(TExprId, TExprId),

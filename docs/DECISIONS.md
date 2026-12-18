@@ -407,3 +407,17 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 120. **`Secret[T]` exists only in the checker and is erased to `T` before the backends, like units. The written types of parameters and fields that held a secret are kept (`TProgram.written_params`, `written_fields`), so the prover writes counterexamples as `Secret(5)` and replays them. A trap (overflow, bounds) on a secret still happens, and wiping a secret's memory when it is dropped is left for later, with the C backend's memory management.**
     Reason: once checked, a secret behaves exactly like its value, so the backends need no changes. The trap is a crash that ends the program, and the prover can rule it out.
+
+### Resource contracts (P3.10)
+
+121. **`ensures alloc 0` promises that a function allocates nothing, directly or through anything it calls. The checker enforces it over the typed AST (V0140). Array literals, `push`, array slices, string interpolation, `join` and `.clone()` of array-holding values allocate, and so does a call to a function that allocates (a fixpoint over the call graph). Contracts are not counted. Only `alloc 0` is accepted.**
+    Reason: the spec's main use is "this code never touches the heap", which needs no counting and can be decided exactly. Byte counts would depend on the backend's layout. `stack <= n` is left for the native backends, where stack size means something.
+
+122. **`steps` is a built-in name in `ensures`, `invariant` and `assert`, like `result`. It means the loop iterations started plus the calls made since the function was entered, callees included. It is counted at runtime in the interpreter and in C, so a violated bound traps, and the prover follows it like any value. It means nothing in `requires` or `decreases` (V0140). A variable named `steps` cannot appear in a contract (V0140, rename it).**
+    Reason: an ordinary contract is checked at runtime and proved when it can be, so a step bound works the same way, with no separate analysis. Making `steps` a keyword would take a common variable name; it is reserved only where it has a meaning.
+
+123. **Work done while a contract is evaluated (calls in `requires`, `old`, invariants) is not counted.**
+    Reason: otherwise a `--proved` build, which leaves proved contracts out, would count differently from a normal build. The count is about the code, not about checking it.
+
+124. **The prover counts one step per call (plus the callee's steps: the body's when it runs in place, else a fresh non-negative number bounded only by the callee's own `ensures steps ...`) and one per loop iteration. At a loop cut, `steps` is unknown except for user invariants, and except that it never decreases. For a range or for-each loop whose body has no loops or calls, it is exact: `steps` at the start equals the steps before the loop plus the iterations so far. That fact also holds after the loop.**
+    Reason: the common case, a simple loop, then needs no annotation (`ensures steps == data.len`). Loops with calls or nested loops need an invariant, as for any other quantity the prover cannot infer.

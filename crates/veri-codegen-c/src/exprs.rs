@@ -179,6 +179,7 @@ impl FnGen<'_> {
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
             TExprKind::Near(a, b, tol) => self.near(*a, *b, *tol),
             TExprKind::CtEq(a, b) => self.ct_eq(*a, *b),
+            TExprKind::Steps => "(veri_steps - veri_start)".into(),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),
             TExprKind::Refine(v) => {
                 let s = self.expr(*v);

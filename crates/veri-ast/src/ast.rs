@@ -304,6 +304,9 @@ pub struct Stmt {
 pub enum ContractKind {
     Requires,
     Ensures,
+    /// `ensures alloc 0`: the function allocates no memory. The
+    /// expression is the literal after `alloc`.
+    Alloc,
     Invariant,
     Decreases,
 }
@@ -313,6 +316,7 @@ impl ContractKind {
         match self {
             ContractKind::Requires => "requires",
             ContractKind::Ensures => "ensures",
+            ContractKind::Alloc => "ensures alloc",
             ContractKind::Invariant => "invariant",
             ContractKind::Decreases => "decreases",
         }

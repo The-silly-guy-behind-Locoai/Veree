@@ -13,6 +13,6 @@ proved 8 of 9 checks
    │         ─────┬─────  
    │              ╰─────── not_proved
    │ 
-   │ Help: it fails when n = 1; at the start of an iteration, steps = 0, i = 1; running `walk(1)` traps: decreases failed: `i` did not decrease (was 1, now 1)
+   │ Help: it fails when n = 1; at the start of an iteration, turns = 0, i = 1; running `walk(1)` traps: decreases failed: `i` did not decrease (was 1, now 1)
 ───╯
 --- exit code 1 ---

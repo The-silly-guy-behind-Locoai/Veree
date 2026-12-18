@@ -1,0 +1,21 @@
+# Adler-32, the checksum inside zlib, with resource contracts: it
+# allocates nothing and does exactly one step per byte. `veri prove`
+# shows both, along with the range of the result and that no sum
+# overflows.
+
+fn adler32(data: &[i64]) -> i64:
+    requires forall i in 0..data.len: 0 <= data[i] <= 255
+    ensures alloc 0
+    ensures steps == data.len
+    ensures 0 <= result < 4294967296
+    var a = 1
+    var b = 0
+    for i in 0..data.len:
+        invariant 0 <= a < 65521 and 0 <= b < 65521
+        a = (a + data[i]) % 65521
+        b = (b + a) % 65521
+    b * 65536 + a
+
+fn main():
+    let text = [87, 105, 107, 105, 112, 101, 100, 105, 97]
+    print("adler32 of \"Wikipedia\" = {adler32(&text)}")

@@ -58,10 +58,12 @@ impl FnGen<'_> {
             TExprKind::Continue => self.line("continue;"),
             TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
             TExprKind::Assert(c) => {
+                self.spec_begin();
                 let cond = self.expr(c.cond);
                 let msg = c_string(&format!("assert failed: {}", c.text));
                 let line = format!("veri_check({cond}, {}, {msg});", self.loc(span));
                 self.line(&line);
+                self.spec_end();
             }
             _ => {
                 let value = self.expr(id);
@@ -214,6 +216,7 @@ impl FnGen<'_> {
             self.line(&format!("if (!{c}) break;"));
         }
         let erased = self.erased;
+        self.spec_begin();
         for c in invariants
             .iter()
             .filter(|c| !erased.contains(&Check::Contract(c.cond)))
@@ -232,6 +235,8 @@ impl FnGen<'_> {
             );
             self.line(&line);
         }
+        self.spec_end();
+        self.count_step();
         self.emit_into(body, None);
         self.indent -= 1;
         self.line("}");

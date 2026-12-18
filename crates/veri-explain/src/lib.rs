@@ -119,6 +119,11 @@ impl Explainer<'_> {
         for c in &self.f.ensures {
             out.push(format!("Promises: {}.", self.sentence(c.cond)));
         }
+        if self.f.no_alloc.is_some() {
+            out.push(
+                "Promises: it allocates no memory, and neither does anything it calls.".into(),
+            );
+        }
         self.body_lines(self.f.body, &mut out);
         // What a call may change, said only alongside a contract.
         let changed: Vec<String> = self
@@ -292,6 +297,7 @@ impl Explainer<'_> {
                 None => self.f.locals[l.0 as usize].name.clone(),
             },
             TExprKind::Len(a) => format!("the length of {}", self.term(*a)),
+            TExprKind::Steps => "the work done (loop iterations and calls)".into(),
             TExprKind::Unwrap(a) => self.term(*a),
             TExprKind::Arith(op @ (ArithOp::Add | ArithOp::Sub), a, b)
                 if self.plain(*a) && self.plain(*b) =>

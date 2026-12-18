@@ -135,6 +135,9 @@ fn body_fn(
     erased: &BTreeSet<Check>,
 ) -> String {
     let mut g = FnGen::new(prog, file, f, erased);
+    if g.steps {
+        g.line("int64_t veri_start = veri_steps; (void)veri_start;");
+    }
     if f.ret == Ty::Unit {
         g.emit_into(f.body, None);
         g.line("return 0;");
@@ -156,6 +159,11 @@ fn wrapper_fn(
 ) -> String {
     let mut g = FnGen::new(prog, file, f, erased);
     g.line("veri_enter(site);");
+    g.count_step();
+    if g.steps {
+        g.line("int64_t veri_start = veri_steps; (void)veri_start;");
+    }
+    g.spec_begin();
     for c in f
         .requires
         .iter()
@@ -171,6 +179,7 @@ fn wrapper_fn(
         let name = local_name(f, *local);
         g.line(&format!("{ty} {name} = {v}; (void){name};"));
     }
+    g.spec_end();
     let args: Vec<String> = f.params.iter().map(|p| local_name(f, *p)).collect();
     let result = local_name(f, f.result);
     g.line(&format!(
@@ -178,6 +187,7 @@ fn wrapper_fn(
         g.cty(&f.ret),
         args.join(", ")
     ));
+    g.spec_begin();
     for c in f
         .ensures
         .iter()
@@ -188,6 +198,7 @@ fn wrapper_fn(
         let loc = g.loc(c.span);
         g.line(&format!("veri_check({cond}, {loc}, {msg});"));
     }
+    g.spec_end();
     g.line("veri_depth--;");
     g.line(&format!("return {result};"));
     format!("{} {{\n{}}}\n\n", signature(prog, f, name, true), g.out)
@@ -249,6 +260,8 @@ pub(crate) struct FnGen<'a> {
     pub temps: u32,
     /// The checks left out (proved).
     pub erased: &'a BTreeSet<Check>,
+    /// The program reads `steps` somewhere, so steps are counted.
+    pub steps: bool,
 }
 
 impl<'a> FnGen<'a> {
@@ -266,6 +279,30 @@ impl<'a> FnGen<'a> {
             indent: 1,
             temps: 0,
             erased,
+            steps: prog
+                .exprs
+                .iter()
+                .any(|e| matches!(e.kind, TExprKind::Steps)),
+        }
+    }
+
+    /// Around a contract's code: work done there is not counted.
+    pub fn spec_begin(&mut self) {
+        if self.steps {
+            self.line("veri_spec++;");
+        }
+    }
+
+    pub fn spec_end(&mut self) {
+        if self.steps {
+            self.line("veri_spec--;");
+        }
+    }
+
+    /// A step: a call starts, or a loop iteration does.
+    pub fn count_step(&mut self) {
+        if self.steps {
+            self.line("if (!veri_spec) veri_steps++;");
         }
     }
 

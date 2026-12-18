@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_alloc_array.vr
+---
+--- stderr ---
+[V0140] Error: `pair` promises `alloc 0`, but this array literal allocates
+   ╭─[ err_alloc_array.vr:3:5 ]
+   │
+ 3 │     [a, a]
+   │     ───┬──  
+   │        ╰──── resource_contract
+   │ 
+   │ Help: remove the allocation, or the `ensures alloc 0` line
+───╯
+--- exit code 1 ---

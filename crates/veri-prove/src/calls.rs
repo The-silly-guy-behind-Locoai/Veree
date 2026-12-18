@@ -42,6 +42,16 @@ impl Exec<'_> {
             kept.push(refs);
         }
         let alloc_before = self.state.alloc.clone();
+        // The call is a step, and so is all the callee does; inside a
+        // contract nothing is counted.
+        let steps_before = self.state.steps.clone();
+        let start = if self.spec == 0 {
+            format!("(+ {steps_before} 1)")
+        } else {
+            steps_before.clone()
+        };
+        let saved_base = std::mem::replace(&mut self.steps_base, start.clone());
+        self.state.steps = start.clone();
         let saved_f = self.f;
         let saved_locals =
             std::mem::replace(&mut self.state.locals, vec![None; callee.locals.len()]);
@@ -50,7 +60,7 @@ impl Exec<'_> {
             self.set_local(*p, v);
         }
         for c in &callee.requires {
-            if let Some(v) = self.exec(c.cond) {
+            if let Some(v) = self.spec_exec(c.cond) {
                 let msg = format!("`requires` of `{}` holds: {}", callee.name, c.text);
                 self.goal(Check::Contract(c.cond), &v, span, msg);
                 self.assume(v);
@@ -59,7 +69,7 @@ impl Exec<'_> {
         let saved_goals = self.goals_on;
         self.goals_on = false;
         for (local, e) in &callee.olds {
-            if let Some(v) = self.exec(*e) {
+            if let Some(v) = self.spec_exec(*e) {
                 self.set_local(*local, v);
             }
         }
@@ -92,6 +102,9 @@ impl Exec<'_> {
             }
         } else {
             self.havoc_arrays(roots.as_deref());
+            let s = self.fresh("Int", &format!("{}_steps", callee.name));
+            self.assume(format!("(>= {s} 0)"));
+            self.state.steps = format!("(+ {start} {s})");
             let result = self.fresh_ty(&callee.ret, &format!("{}_result", callee.name));
             self.set_local(callee.result, result.clone());
             for (i, p) in &lent {
@@ -115,7 +128,7 @@ impl Exec<'_> {
             if self.depth < MAX_CONTRACT_DEPTH {
                 self.depth += 1;
                 for c in &callee.ensures {
-                    if let Some(v) = self.exec(c.cond) {
+                    if let Some(v) = self.spec_exec(c.cond) {
                         self.assume(v);
                     }
                 }
@@ -126,6 +139,10 @@ impl Exec<'_> {
         self.goals_on = saved_goals;
         self.f = saved_f;
         self.state.locals = saved_locals;
+        self.steps_base = saved_base;
+        if self.spec > 0 {
+            self.state.steps = steps_before;
+        }
         for (i, v) in finals {
             let arg = match self.prog.expr(args[i]).kind {
                 TExprKind::Unwrap(inner) => inner,
@@ -185,7 +202,7 @@ impl Exec<'_> {
         let top = self.top;
         self.set_local(top.result, value.to_string());
         for c in &top.ensures {
-            if let Some(v) = self.exec(c.cond) {
+            if let Some(v) = self.spec_exec(c.cond) {
                 let msg = format!("`ensures` holds: {}", c.text);
                 self.clause(Check::Contract(c.cond), &v, c.span, msg);
             }

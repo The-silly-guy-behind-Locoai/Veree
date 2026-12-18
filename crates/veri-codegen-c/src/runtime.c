@@ -24,6 +24,11 @@ typedef struct {
     int64_t len;
 } veri_str;
 
+/* Loop iterations started and calls made, for `steps` in contracts; not
+   counted while a contract is checked (veri_spec > 0). */
+static int64_t veri_steps = 0;
+static int veri_spec = 0;
+
 #define VERI_MAX_DEPTH 10000
 static int64_t veri_depth = 0;
 

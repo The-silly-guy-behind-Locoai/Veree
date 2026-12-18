@@ -77,6 +77,7 @@ pub const BAD_BORROW: Code = code("V0136", "invalid_borrow");
 pub const FLOAT_EQUALITY: Code = code("V0137", "float_equality");
 pub const LINEAR: Code = code("V0138", "linear_value");
 pub const SECRET_LEAK: Code = code("V0139", "secret_leak");
+pub const RESOURCE: Code = code("V0140", "resource_contract");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

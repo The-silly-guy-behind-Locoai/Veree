@@ -30,12 +30,18 @@ impl Checker<'_> {
         let block = self.ast.block(decl.body);
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
+        let mut no_alloc = None;
         let mut body_start = 0;
         for (i, stmt) in block.stmts.iter().enumerate() {
             match &stmt.kind {
                 StmtKind::Comment(_) => {}
                 StmtKind::Contract(ContractKind::Requires, e) => {
+                    self.f.no_steps = true;
                     requires.push(self.contract(*e, stmt.span, false));
+                    self.f.no_steps = false;
+                }
+                StmtKind::Contract(ContractKind::Alloc, e) => {
+                    no_alloc = self.alloc_contract(*e, stmt.span, no_alloc);
                 }
                 StmtKind::Contract(ContractKind::Ensures, e) => {
                     ensures.push(self.contract(*e, stmt.span, true));
@@ -65,6 +71,7 @@ impl Checker<'_> {
             olds: f.olds,
             result,
             body,
+            no_alloc,
         }
     }
 

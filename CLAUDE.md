@@ -111,4 +111,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P3.7 done: state types (veri-check src/states.rs): `ItemKind::Struct.states`, `Ty::State`, `Checker.state_params`; copies of state types are in `TProgram.moves` (values move although they hold no array).
 - P3.8 done: linear and must-use types (`Item.attrs`; veri-check src/linear.rs and ownership/linear.rs): `TProgram.linear`/`must_use`; live linear locals tracked in the ownership state; V0138.
 - P3.9 done: secret values (veri-check src/secrets.rs): `Ty::Secret` erased with units in `erase_units`; `TExprKind::CtEq` (C `veri_ct_eq`); written types of secret params/fields in `TProgram.written_params`/`written_fields` for counterexamples; V0139.
-- Next: the rest of phase 3 (resource contracts, proof levels); see docs/PLAN.md.
+- P3.10 done: resource contracts (veri-check src/resources.rs): `ContractKind::Alloc`/`TFn.no_alloc` checked over the call graph; `TExprKind::Steps` counted by interp (`done`, `starts`, `spec`) and C (`veri_steps`, `veri_spec`), prover `State.steps`/`steps_base`/`spec_exec`; V0140.
+- Next: the rest of phase 3 (proof levels); see docs/PLAN.md.

@@ -254,6 +254,7 @@ impl Checker<'_> {
             span: s.decl.name.span,
             effects: vec![],
             modes: s.modes.clone(),
+            no_alloc: None,
         });
         self.fn_instances.insert(key, id);
         self.pending.push((id, src, args));

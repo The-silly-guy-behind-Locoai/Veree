@@ -7,6 +7,15 @@ use veri_ast::tast::*;
 use veri_diagnostics::Span;
 
 impl Exec<'_> {
+    /// The value of a contract's expression: work done there (calls) is
+    /// not counted in `steps`.
+    pub fn spec_exec(&mut self, id: TExprId) -> Option<String> {
+        self.spec += 1;
+        let v = self.exec(id);
+        self.spec -= 1;
+        v
+    }
+
     /// The value of expression `id`, or `None` if no path gets past it
     /// (it returned, broke out of a loop, or cannot be reached).
     pub fn exec(&mut self, id: TExprId) -> Option<String> {
@@ -18,6 +27,7 @@ impl Exec<'_> {
             TExprKind::Bool(b) => Some(b.to_string()),
             TExprKind::Str(s) => Some(self.str_literal(s)),
             TExprKind::Unit | TExprKind::Error => Some("0".into()),
+            TExprKind::Steps => Some(format!("(- {} {})", self.state.steps, self.steps_base)),
             TExprKind::Interp(parts) => {
                 for p in parts {
                     if let TInterp::Value(v) = p {

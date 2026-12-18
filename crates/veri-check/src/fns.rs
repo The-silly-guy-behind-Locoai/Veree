@@ -17,6 +17,7 @@ pub(crate) struct Checked {
     pub(crate) olds: Vec<(LocalId, TExprId)>,
     pub(crate) result: LocalId,
     pub(crate) body: TExprId,
+    pub(crate) no_alloc: Option<Span>,
 }
 
 impl<'a> Checker<'a> {
@@ -325,6 +326,7 @@ impl<'a> Checker<'a> {
         out.olds = c.olds;
         out.result = c.result;
         out.body = c.body;
+        out.no_alloc = c.no_alloc;
     }
 }
 
@@ -376,5 +378,6 @@ fn new_fn(
         span,
         effects: vec![],
         modes: modes.to_vec(),
+        no_alloc: None,
     }
 }

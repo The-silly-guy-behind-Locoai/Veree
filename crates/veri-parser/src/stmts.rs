@@ -156,8 +156,15 @@ impl Parser {
                 k @ (Keyword::Requires | Keyword::Ensures | Keyword::Invariant | Keyword::Decreases),
             ) => {
                 self.bump();
+                let alloc = k == Keyword::Ensures
+                    && matches!(self.peek(), TokenKind::Ident(w) if w == "alloc")
+                    && matches!(self.peek_at(1), TokenKind::Int(_));
+                if alloc {
+                    self.bump();
+                }
                 let kind = match k {
                     Keyword::Requires => ContractKind::Requires,
+                    Keyword::Ensures if alloc => ContractKind::Alloc,
                     Keyword::Ensures => ContractKind::Ensures,
                     Keyword::Invariant => ContractKind::Invariant,
                     _ => ContractKind::Decreases,
@@ -259,13 +266,17 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
             StmtKind::Comment(_) => {}
             StmtKind::Contract(kind, _) => {
                 let allowed = match kind {
-                    ContractKind::Requires | ContractKind::Ensures => ctx == BlockCtx::Fn,
+                    ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
+                        ctx == BlockCtx::Fn
+                    }
                     ContractKind::Invariant | ContractKind::Decreases => ctx == BlockCtx::Loop,
                 };
                 let name = kind.as_str();
                 if !allowed {
                     let place = match kind {
-                        ContractKind::Requires | ContractKind::Ensures => "a function body",
+                        ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
+                            "a function body"
+                        }
                         _ => "a `for` loop body",
                     };
                     return Err(misplaced(
@@ -281,7 +292,10 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                 }
                 if let Some(prev) = last {
                     let order = |k: ContractKind| {
-                        matches!(k, ContractKind::Ensures | ContractKind::Decreases)
+                        matches!(
+                            k,
+                            ContractKind::Ensures | ContractKind::Alloc | ContractKind::Decreases
+                        )
                     };
                     if order(prev) && !order(*kind) {
                         return Err(misplaced(

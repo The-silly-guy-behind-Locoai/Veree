@@ -96,7 +96,7 @@ impl Exec<'_> {
                 None
             }
             TExprKind::Assert(c) => {
-                let v = self.exec(c.cond)?;
+                let v = self.spec_exec(c.cond)?;
                 let msg = format!("`assert` holds: {}", c.text);
                 self.goal(Check::Contract(c.cond), &v, c.span, msg);
                 self.assume(v);

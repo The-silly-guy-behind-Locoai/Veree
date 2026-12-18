@@ -22,6 +22,10 @@ struct Header<'k> {
     hi: String,
     /// The array of a for-each loop and its length when the loop started.
     array: Option<(String, Ty, TExprId)>,
+    /// `steps` when the loop started.
+    s0: String,
+    /// Each iteration is exactly one step: the body has no loops or calls.
+    simple: bool,
 }
 
 /// A way out of the loop: path facts, state and iteration counter.
@@ -44,6 +48,8 @@ impl Exec<'_> {
             lo: "0".into(),
             hi: "0".into(),
             array: None,
+            s0: self.state.steps.clone(),
+            simple: !counts_steps(self.prog, body),
         };
         match kind {
             TLoop::Range { lo, hi, .. } => {
@@ -71,7 +77,7 @@ impl Exec<'_> {
             self.check(c, msg);
         }
         if let Some(d) = decreases {
-            let m = self.exec(d.cond)?;
+            let m = self.spec_exec(d.cond)?;
             let msg = format!("`decreases` is not negative: {}", d.text);
             self.clause(Check::Contract(d.cond), &format!("(>= {m} 0)"), d.span, msg);
         }
@@ -85,6 +91,7 @@ impl Exec<'_> {
         let changed = self.havoc_loop(body);
         self.iteration.extend(changed);
         let k = self.fresh("Int", "iter");
+        let steps = self.loop_steps(&h, &k);
         if let TLoop::Range { var, .. } = kind {
             let name = self.f.locals[var.0 as usize].name.clone();
             self.iteration.push((name, k.clone()));
@@ -101,6 +108,9 @@ impl Exec<'_> {
         }
         self.enter_iteration(&h, &k);
         let measure = self.assume_facts(invariants, decreases);
+        let _ = steps;
+        // The iteration starts: one step.
+        self.state.steps = format!("(+ {} 1)", self.state.steps);
         let inner = self.scopes.len();
         self.loops.push(LoopCtx {
             next: Vec::new(),
@@ -129,7 +139,7 @@ impl Exec<'_> {
                 self.check(c, msg);
             }
             if let (Some(d), Some(m)) = (decreases, &measure)
-                && let Some(m1) = self.exec(d.cond)
+                && let Some(m1) = self.spec_exec(d.cond)
             {
                 let msg = format!("`decreases` goes down and stays non-negative: {}", d.text);
                 let goal = format!("(and (>= {m1} 0) (< {m1} {m}))");
@@ -177,7 +187,7 @@ impl Exec<'_> {
     }
 
     fn check(&mut self, c: &TContract, msg: String) {
-        if let Some(v) = self.exec(c.cond) {
+        if let Some(v) = self.spec_exec(c.cond) {
             self.clause(Check::Contract(c.cond), &v, c.span, msg);
         }
     }
@@ -192,11 +202,11 @@ impl Exec<'_> {
         let saved = self.goals_on;
         self.goals_on = false;
         for c in invariants {
-            if let Some(v) = self.exec(c.cond) {
+            if let Some(v) = self.spec_exec(c.cond) {
                 self.assume(v);
             }
         }
-        let measure = decreases.and_then(|d| self.exec(d.cond));
+        let measure = decreases.and_then(|d| self.spec_exec(d.cond));
         if let Some(m) = &measure {
             self.assume(format!("(>= {m} 0)"));
         }
@@ -289,9 +299,10 @@ impl Exec<'_> {
         let saved_state = self.state.clone();
         let saved_goals = self.goals_on;
         self.goals_on = false;
-        // Candidate facts: each invariant, `not cond`, the final counter.
+        // Candidate facts: each invariant, `not cond`, the final counter,
+        // and two about `steps`.
         let mut proved = Vec::new();
-        let candidates = invariants.len() + 2;
+        let candidates = invariants.len() + 4;
         for fact in 0..candidates {
             let mut all = true;
             for exit in &exits {
@@ -314,6 +325,9 @@ impl Exec<'_> {
         self.state = saved_state;
         self.havoc_loop(body);
         let counter = self.fresh("Int", "count");
+        let st = self.fresh("Int", "steps");
+        self.assume(format!("(>= {st} {})", h.s0));
+        self.state.steps = st;
         for fact in proved {
             if let Some(f) = self.fact(h, invariants, fact, &counter) {
                 self.assume(f);
@@ -327,7 +341,7 @@ impl Exec<'_> {
     fn fact(&mut self, h: &Header, invariants: &[TContract], n: usize, k: &str) -> Option<String> {
         if n < invariants.len() {
             self.enter_iteration_quiet(h, k);
-            return self.exec(invariants[n].cond);
+            return self.spec_exec(invariants[n].cond);
         }
         match (n - invariants.len(), h.kind) {
             (0, TLoop::While(cond)) => Some(format!("(not {})", self.exec(*cond)?)),
@@ -335,8 +349,29 @@ impl Exec<'_> {
                 "(= {k} (ite (< {} {}) {} {}))",
                 h.lo, h.hi, h.hi, h.lo
             )),
+            // A `break` leaves one step more than the counter says.
+            (2 | 3, TLoop::Range { .. } | TLoop::Each { .. }) if h.simple => {
+                let rel = if n - invariants.len() == 2 { "=" } else { "<=" };
+                let extra = if rel == "=" { "" } else { " 1" };
+                Some(format!(
+                    "({rel} {} (+ {}{extra} (- {k} {})))",
+                    self.state.steps, h.s0, h.lo
+                ))
+            }
             _ => None,
         }
+    }
+
+    /// `steps` at the start of any iteration with counter `k`: unknown
+    /// but at least as when the loop started, and exact for a simple body.
+    fn loop_steps(&mut self, h: &Header, k: &str) -> String {
+        let st = self.fresh("Int", "steps");
+        self.assume(format!("(>= {st} {})", h.s0));
+        if h.simple && matches!(h.kind, TLoop::Range { .. } | TLoop::Each { .. }) {
+            self.assume(format!("(= {st} (+ {} (- {k} {})))", h.s0, h.lo));
+        }
+        self.state.steps = st.clone();
+        st
     }
 
     /// Set the loop variable without checking the element read.
@@ -345,5 +380,18 @@ impl Exec<'_> {
         self.goals_on = false;
         self.enter_iteration(h, k);
         self.goals_on = saved;
+    }
+}
+
+/// Whether running `id` can count steps besides the iteration itself: it
+/// has a loop or a call.
+fn counts_steps(prog: &TProgram, id: TExprId) -> bool {
+    match &prog.expr(id).kind {
+        TExprKind::Loop { .. } | TExprKind::Call(..) => true,
+        // Contracts are not counted.
+        TExprKind::Assert(_) | TExprKind::Quantified { .. } => false,
+        _ => veri_ast::walk::children(prog, id)
+            .into_iter()
+            .any(|c| counts_steps(prog, c)),
     }
 }
