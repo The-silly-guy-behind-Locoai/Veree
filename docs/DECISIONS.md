@@ -379,3 +379,17 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 112. **Values of a state type move even though they hold no array (`TProgram.moves`), so after `close(c)` the old `c` cannot be used (V0135). A function that only looks at a value, or changes it within one state, borrows it (`&Door[Open]`, `&mut Door[Open]`).**
     Reason: the spec's guarantee ("`send` after `close` does not compile") needs ownership: if state values were copied, the old copy would stay usable after the transition.
+
+### Linear and must-use types (P3.8)
+
+113. **Attributes are written on their own lines before a type: `@linear`, `@must_use`. They apply only to struct and sum types, and `veri fmt` prints them in alphabetical order. Any other attribute is a syntax error that lists the known ones.**
+    Reason: this is the spec's syntax. One attribute per line, in a fixed order, keeps one layout.
+
+114. **A `@linear` value must be used up exactly once: moved into a call, returned, stored in another linear value, or taken apart by `match`. A local still holding one at a `return`, at the end of its function, or (if declared in a loop) at the end of an iteration is V0138. So is overwriting one, ignoring one as a statement, or cloning one. Functions in the type's own `impl` block may drop its values, and that is how a value is finally used up (`Tx.commit(t)`).**
+    Reason: this enforces the spec's "a Transaction must end in commit or rollback". The type's own functions are its only exits, so a missing `commit` is a compile error everywhere else. Tracking runs in the ownership pass, which already follows moves through every path.
+
+115. **A `match` on a linear value uses it up, and its bindings own their parts, which must be used up in turn. A type that holds a linear value in a field must itself be `@linear` (Option and Result are exempt), and an array may not hold linear values.**
+    Reason: otherwise dropping the holder, or popping an array, would silently drop the linear value inside.
+
+116. **A `@must_use` value cannot be thrown away as a statement (V0112), like Option and Result. A bound but unused value is not checked yet.**
+    Reason: this is the spec's rule for the common mistake, calling a function for its result and ignoring that result.

@@ -73,6 +73,7 @@ impl Checker<'_> {
         self.fill_type(kind, id);
         self.type_depth -= 1;
         self.finish_state_copy(name, id, report);
+        self.apply_attrs(name, id);
         if !report {
             self.diags.truncate(errors);
         }

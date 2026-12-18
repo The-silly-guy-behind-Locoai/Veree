@@ -1,0 +1,12 @@
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn begin(id: i64) -> Tx: Tx(id: id)
+
+    fn commit(t: Tx) -> i64: t.id
+
+fn finish(t: Tx, ok: bool) -> i64:
+    if ok: return Tx.commit(t)
+    0

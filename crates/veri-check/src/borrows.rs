@@ -93,6 +93,12 @@ impl Checker<'_> {
     /// copied anyway, so cloning it is an error.
     pub(crate) fn clone_call(&mut self, r: TExprId, span: veri_diagnostics::Span) -> TExprId {
         let ty = self.ty_of(r).clone();
+        if self.prog.is_linear(&ty) {
+            let msg = format!("a linear {} cannot be copied", self.name(&ty));
+            let hint = "a linear value is used up exactly once, so there is never a second one";
+            self.error_hint(codes::LINEAR, span, msg, hint);
+            return self.error_expr(span);
+        }
         if self.prog.is_copy(&ty) && !ty.is_bottom() && !self.has_param(&ty) {
             let msg = format!(
                 "values of type `{}` are copied already, so `.clone()` does nothing",

@@ -1,0 +1,12 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: tests/golden/run/linear.vr
+---
+commit 1: a;
+1
+rollback 1
+0
+commit 3: 
+3

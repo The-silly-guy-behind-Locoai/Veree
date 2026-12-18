@@ -34,6 +34,9 @@ impl Dumper<'_> {
     }
 
     pub(crate) fn item(&mut self, item: &Item) {
+        for a in &item.attrs {
+            self.line(0, &format!("Attr {}", a.text));
+        }
         if item.public {
             self.line(0, "Pub");
         }

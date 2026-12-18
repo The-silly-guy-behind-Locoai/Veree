@@ -320,6 +320,7 @@ impl<'a> Lexer<'a> {
                 b'/' => (Slash, 1),
                 b'%' => (Percent, 1),
                 b'^' => (Caret, 1),
+                b'@' => (At, 1),
                 b'<' => (Lt, 1),
                 b'>' => (Gt, 1),
                 b'!' => (Bang, 1),

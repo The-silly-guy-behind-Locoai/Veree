@@ -109,4 +109,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P3.5 done: units of measure (veri-check src/units.rs; parser src/units.rs). `Ty::Measure(base, units)` exists only in the checker: `erase_units` replaces it with the base before returning. AST `TypeExprKind::Measure`, `ExprKind::Measure` (`f64[m](x)`), `ItemKind::Unit` (`type usd = unit`), `UnitExpr::canonical()`. Token `Caret` only in units.
 - P3.6 done: checked floats (veri-check src/floats.rs): `==`/`!=` on types holding f64 is V0137; `TExprKind::Near(a, b, tol)` for `a.near(b, tol)`.
 - P3.7 done: state types (veri-check src/states.rs): `ItemKind::Struct.states`, `Ty::State`, `Checker.state_params`; copies of state types are in `TProgram.moves` (values move although they hold no array).
-- Next: the rest of phase 3 (linear types, `Secret`, resource contracts, proof levels); see docs/PLAN.md.
+- P3.8 done: linear and must-use types (`Item.attrs`; veri-check src/linear.rs and ownership/linear.rs): `TProgram.linear`/`must_use`; live linear locals tracked in the ownership state; V0138.
+- Next: the rest of phase 3 (`Secret`, resource contracts, proof levels); see docs/PLAN.md.

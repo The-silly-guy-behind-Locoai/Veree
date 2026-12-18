@@ -15,6 +15,8 @@
 //! that moves a local from outside the loop is an error, because the next
 //! iteration would use it again.
 
+mod flow;
+mod linear;
 mod places;
 
 use crate::Checker;
@@ -38,6 +40,8 @@ enum Origin {
 struct State {
     /// Locals moved on some path to here, with where.
     moved: BTreeMap<LocalId, Span>,
+    /// Locals holding a linear value not yet used up, with where it came.
+    live: BTreeMap<LocalId, Span>,
     /// No path reaches here (after `return`, `break` or `continue`).
     dead: bool,
 }
@@ -47,11 +51,12 @@ fn join(a: State, b: State) -> State {
         (true, _) => b,
         (_, true) => a,
         _ => {
-            let mut moved = a.moved;
-            for (l, s) in b.moved {
-                moved.entry(l).or_insert(s);
+            let mut out = a;
+            for (l, s) in &b.moved {
+                out.moved.entry(*l).or_insert(*s);
             }
-            State { moved, dead: false }
+            linear::join_live(&mut out, &b);
+            out
         }
     }
 }
@@ -100,7 +105,15 @@ impl Checker<'_> {
                 declared: f.params.clone(),
                 diags: Vec::new(),
             };
+            for (pid, mode) in f.params.iter().zip(&f.modes) {
+                if *mode == ParamMode::Owned {
+                    p.hold(*pid, f.span);
+                }
+            }
+            p.check_linear_arrays();
             p.visit(f.body, true);
+            let end = p.body_end();
+            p.leave_function(end);
             for d in p.diags {
                 // A generic function's copies share its spans: report once.
                 if !out
@@ -160,6 +173,7 @@ impl Pass<'_> {
                 self.visit(*init, true);
                 self.state.moved.remove(l);
                 self.declared.push(*l);
+                self.hold(*l, e.span);
                 // `let r = grid[0]` is rejected above; a binding of a
                 // temporary or a local owns its value.
             }
@@ -168,6 +182,7 @@ impl Pass<'_> {
                 match &self.prog.expr(*target).kind {
                     TExprKind::Local(l) if op.is_none() => {
                         self.state.moved.remove(l);
+                        self.hold(*l, e.span);
                     }
                     _ => self.visit(*target, false),
                 }
@@ -219,6 +234,7 @@ impl Pass<'_> {
                 if let Some(v) = v {
                     self.visit(*v, true);
                 }
+                self.leave_function(e.span);
                 self.state.dead = true;
             }
             TExprKind::Break => {
@@ -247,11 +263,20 @@ impl Pass<'_> {
             let name = self.name(l).to_string();
             let line = format!("`{name}` was moved earlier");
             let _ = at;
+            let hint = if self.prog.is_linear(&self.f.locals[l.0 as usize].ty) {
+                format!(
+                    "{line}: a linear value is used up once; pass it borrowed with `&{name}` where it was moved, if that call only looks at it"
+                )
+            } else {
+                format!(
+                    "{line}: a value that moves has one owner; take a copy with `{name}.clone()` where it was moved, or pass it borrowed with `&{name}`"
+                )
+            };
             self.error(
                 codes::USE_OF_MOVED,
                 span,
                 format!("`{name}` is used after it was moved"),
-                format!("{line}: a value that moves has one owner; take a copy with `{name}.clone()` where it was moved, or pass it borrowed with `&{name}`"),
+                hint,
             );
             return;
         }
@@ -261,10 +286,13 @@ impl Pass<'_> {
         match self.origin[l.0 as usize] {
             Origin::Owned => {
                 self.state.moved.insert(l, span);
+                self.state.live.remove(&l);
             }
             Origin::PartOf(owner) => {
                 self.state.moved.insert(l, span);
                 self.state.moved.insert(owner, span);
+                self.state.live.remove(&l);
+                self.state.live.remove(&owner);
             }
             Origin::Borrowed => {
                 let name = self.name(l).to_string();
@@ -275,104 +303,6 @@ impl Pass<'_> {
                     format!("take a copy with `{name}.clone()`"),
                 );
             }
-        }
-    }
-
-    /// `match s:`: a binding is part of `s`, so moving it moves `s`.
-    fn matching(&mut self, scrutinee: TExprId, arms: &[TArm], moves: bool) {
-        self.visit(scrutinee, false);
-        let origin = match &self.prog.expr(scrutinee).kind {
-            TExprKind::Local(l) => match self.origin[l.0 as usize] {
-                Origin::Borrowed => Origin::Borrowed,
-                Origin::PartOf(o) => Origin::PartOf(o),
-                Origin::Owned => Origin::PartOf(*l),
-            },
-            TExprKind::Field(..) | TExprKind::Index(..) => Origin::Borrowed,
-            _ => Origin::Owned,
-        };
-        let mut out = State {
-            dead: true,
-            ..State::default()
-        };
-        for arm in arms {
-            if let TPattern::Tag { bindings, .. } = &arm.pattern {
-                for (_, b) in bindings {
-                    self.origin[b.0 as usize] = origin;
-                    self.parent[b.0 as usize] = self.root(scrutinee);
-                    self.declared.push(*b);
-                }
-            }
-            let saved = self.state.clone();
-            self.visit(arm.body, moves);
-            out = join(out, std::mem::replace(&mut self.state, saved));
-        }
-        self.state = out;
-    }
-
-    fn looping(&mut self, kind: &TLoop, body: TExprId) {
-        match kind {
-            TLoop::While(c) => self.visit(*c, false),
-            TLoop::Range { lo, hi, var } => {
-                self.visit(*lo, false);
-                self.visit(*hi, false);
-                self.declared.push(*var);
-            }
-            TLoop::Each { array, var } => {
-                self.visit(*array, false);
-                self.origin[var.0 as usize] = Origin::Borrowed;
-                self.parent[var.0 as usize] = self.root(*array);
-                self.declared.push(*var);
-            }
-            TLoop::Forever => {}
-        }
-        let entry = self.state.clone();
-        self.loops.push(Loop {
-            outer: self.declared.clone(),
-            before: entry.moved.keys().copied().collect(),
-            exits: Vec::new(),
-        });
-        self.visit(body, false);
-        self.end_of_iteration();
-        let lp = self.loops.pop().expect("in a loop");
-        let mut after = if matches!(kind, TLoop::Forever) {
-            State {
-                dead: true,
-                ..State::default()
-            }
-        } else {
-            join(entry, self.state.clone())
-        };
-        for s in lp.exits {
-            after = join(after, s);
-        }
-        self.state = after;
-    }
-
-    /// At the end of a loop body (or a `continue`): a local from outside
-    /// the loop must not stay moved, or the next iteration would use it.
-    fn end_of_iteration(&mut self) {
-        let Some(lp) = self.loops.last() else {
-            return;
-        };
-        if self.state.dead {
-            return;
-        }
-        let bad: Vec<(LocalId, Span)> = self
-            .state
-            .moved
-            .iter()
-            .filter(|(l, _)| lp.outer.contains(l) && !lp.before.contains(l))
-            .map(|(l, s)| (*l, *s))
-            .collect();
-        for (l, span) in bad {
-            let name = self.name(l).to_string();
-            self.error(
-                codes::USE_OF_MOVED,
-                span,
-                format!("`{name}` is moved inside a loop, so the next time around it is gone"),
-                format!("take a copy with `{name}.clone()`, or give `{name}` a new value before the loop body ends"),
-            );
-            self.state.moved.remove(&l);
         }
     }
 }

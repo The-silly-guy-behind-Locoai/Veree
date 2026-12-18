@@ -78,7 +78,7 @@ fn errors_are_reported() {
     assert_eq!(errors("\"\\q\""), vec!["V0005"]);
     assert_eq!(errors("99999999999999999999"), vec!["V0006"]);
     assert_eq!(errors("\"{\""), vec!["V0007"]);
-    assert_eq!(errors("a @ b"), vec!["V0003"]);
+    assert_eq!(errors("a $ b"), vec!["V0003"]);
 }
 
 #[test]

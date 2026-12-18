@@ -150,6 +150,10 @@ pub struct TProgram {
     /// Struct types whose values move although they hold no array:
     /// copies of state types.
     pub moves: std::collections::BTreeSet<TypeId>,
+    /// `@linear` types: every value is used up exactly once.
+    pub linear: std::collections::BTreeSet<TypeId>,
+    /// `@must_use` types: a value cannot be ignored as a statement.
+    pub must_use: std::collections::BTreeSet<TypeId>,
     pub fns: Vec<TFn>,
     pub exprs: Vec<TExpr>,
     pub main: Option<FnId>,

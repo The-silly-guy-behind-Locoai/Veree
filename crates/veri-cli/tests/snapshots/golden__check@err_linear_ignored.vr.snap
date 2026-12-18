@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_ignored.vr
+---
+--- stderr ---
+[V0112] Error: this Tx is ignored, and linear values must not be dropped
+    ╭─[ err_linear_ignored.vr:10:12 ]
+    │
+ 10 │ fn main(): Tx.begin(1)
+    │            ─────┬─────  
+    │                 ╰─────── unused_result
+    │ 
+    │ Help: bind it with `let` and use it
+────╯
+--- exit code 1 ---

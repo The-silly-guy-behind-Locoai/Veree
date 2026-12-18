@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_clone.vr
+---
+--- stderr ---
+[V0138] Error: a linear Tx cannot be copied
+    ╭─[ err_linear_clone.vr:10:13 ]
+    │
+ 10 │     let u = t.clone()
+    │             ────┬────  
+    │                 ╰────── linear_value
+    │ 
+    │ Help: a linear value is used up exactly once, so there is never a second one
+────╯
+--- exit code 1 ---

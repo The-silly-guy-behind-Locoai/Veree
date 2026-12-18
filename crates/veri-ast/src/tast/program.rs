@@ -16,6 +16,16 @@ impl TProgram {
         }
     }
 
+    /// Whether `ty` is a linear type, or an Option or Result of one.
+    pub fn is_linear(&self, ty: &Ty) -> bool {
+        match ty {
+            Ty::Struct(id) | Ty::Sum(id) => self.linear.contains(id),
+            Ty::Option(t) => self.is_linear(t),
+            Ty::Result(t, e) => self.is_linear(t) || self.is_linear(e),
+            _ => false,
+        }
+    }
+
     /// Whether values of `ty` are copied rather than moved: it holds no
     /// array.
     pub fn is_copy(&self, ty: &Ty) -> bool {

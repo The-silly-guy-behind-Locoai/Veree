@@ -1,0 +1,11 @@
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn begin(id: i64) -> Tx: Tx(id: id)
+
+    fn commit(t: Tx) -> i64: t.id
+
+type Batch:
+    first: Tx

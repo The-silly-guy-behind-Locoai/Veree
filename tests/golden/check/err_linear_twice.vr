@@ -1,0 +1,13 @@
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn begin(id: i64) -> Tx: Tx(id: id)
+
+    fn commit(t: Tx) -> i64: t.id
+
+fn main():
+    let t = Tx.begin(1)
+    print(Tx.commit(t))
+    print(Tx.commit(t))

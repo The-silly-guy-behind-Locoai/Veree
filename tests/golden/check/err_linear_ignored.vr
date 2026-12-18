@@ -1,0 +1,10 @@
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn begin(id: i64) -> Tx: Tx(id: id)
+
+    fn commit(t: Tx) -> i64: t.id
+
+fn main(): Tx.begin(1)

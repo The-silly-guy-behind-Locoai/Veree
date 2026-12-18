@@ -70,7 +70,13 @@ impl Parser {
             while self.eat(&TokenKind::Newline) {}
             let blank_before = self.blank_before();
             let start = self.span();
+            let attrs = self.attributes()?;
             let public = self.eat_kw(Keyword::Pub);
+            if !attrs.is_empty() && !matches!(self.peek(), TokenKind::Keyword(Keyword::Type)) {
+                return Err(self
+                    .unexpected("`type` after an attribute")
+                    .with_hint("`@linear` and `@must_use` mark a type declaration"));
+            }
             if public
                 && !matches!(
                     self.peek(),
@@ -125,69 +131,13 @@ impl Parser {
             ));
             self.ast.items.push(Item {
                 kind,
+                attrs,
                 public,
                 span,
                 blank_before,
             });
         }
         Ok(true)
-    }
-
-    /// `module a.b`, which must come first in the file.
-    fn module_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
-        if self
-            .ast
-            .items
-            .iter()
-            .any(|i| !matches!(i.kind, ItemKind::Comment(_)))
-        {
-            return Err(self
-                .error(
-                    codes::EXPECTED,
-                    start,
-                    "`module` must be the first line of the file",
-                )
-                .with_hint("move it above every `use` and declaration"));
-        }
-        self.bump();
-        let path = self.module_path()?;
-        let comment = self.end_line()?;
-        Ok(ItemKind::Module { path, comment })
-    }
-
-    /// `use a.b`, which must come before every declaration.
-    fn use_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
-        if self.ast.items.iter().any(|i| {
-            !matches!(
-                i.kind,
-                ItemKind::Comment(_) | ItemKind::Module { .. } | ItemKind::Use { .. }
-            )
-        }) {
-            return Err(self
-                .error(
-                    codes::EXPECTED,
-                    start,
-                    "`use` must come before every declaration",
-                )
-                .with_hint("put all `use` lines at the top of the file, after `module`"));
-        }
-        self.bump();
-        let path = self.module_path()?;
-        let comment = self.end_line()?;
-        Ok(ItemKind::Use { path, comment })
-    }
-
-    /// A dotted module path such as `net.http`, as one name.
-    fn module_path(&mut self) -> PResult<Name> {
-        let mut path = self.value_name("a module name")?;
-        while self.eat(&TokenKind::Dot) {
-            let next = self.value_name("a module name")?;
-            path = Name {
-                text: format!("{}.{}", path.text, next.text),
-                span: path.span.to(next.span),
-            };
-        }
-        Ok(path)
     }
 
     /// `[A, B]` after a type or function name, or nothing.

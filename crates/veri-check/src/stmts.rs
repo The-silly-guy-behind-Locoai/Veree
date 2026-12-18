@@ -146,6 +146,23 @@ impl Checker<'_> {
                 format!("this {kind} is ignored"),
                 "handle it with `match`, or bind it with `let` and use it; Option and Result values must not be dropped",
             );
+        } else if self.prog.is_linear(&ty) || self.is_must_use(&ty) {
+            let span = self.ast.expr(e).span;
+            let what = if self.prog.is_linear(&ty) {
+                "linear"
+            } else {
+                "must-use"
+            };
+            let msg = format!(
+                "this {} is ignored, and {what} values must not be dropped",
+                self.name(&ty)
+            );
+            self.error_hint(
+                codes::UNUSED_RESULT,
+                span,
+                msg,
+                "bind it with `let` and use it",
+            );
         }
         id
     }

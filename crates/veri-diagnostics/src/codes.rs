@@ -75,6 +75,7 @@ pub const MISSING_IMPL: Code = code("V0134", "missing_impl");
 pub const USE_OF_MOVED: Code = code("V0135", "use_of_moved_value");
 pub const BAD_BORROW: Code = code("V0136", "invalid_borrow");
 pub const FLOAT_EQUALITY: Code = code("V0137", "float_equality");
+pub const LINEAR: Code = code("V0138", "linear_value");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

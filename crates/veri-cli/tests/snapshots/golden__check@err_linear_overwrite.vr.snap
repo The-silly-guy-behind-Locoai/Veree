@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_overwrite.vr
+---
+--- stderr ---
+[V0138] Error: assigning to `t` drops the linear value it holds
+    ╭─[ err_linear_overwrite.vr:12:5 ]
+    │
+ 12 │     t = Tx.begin(2)
+    │     ───────┬───────  
+    │            ╰───────── linear_value
+    │ 
+    │ Help: use up `t` first, by passing it to a function that takes it
+────╯
+--- exit code 1 ---

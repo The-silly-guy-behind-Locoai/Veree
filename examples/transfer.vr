@@ -1,0 +1,40 @@
+# A money transfer between two accounts is a linear value: once started,
+# it must end in exactly one `commit` or `rollback`. Forgetting to finish
+# it, or finishing it twice, does not compile.
+
+type Account:
+    name: Str
+    cents: i64
+
+@linear
+type Transfer:
+    amount: i64
+
+impl Transfer:
+    fn start(amount: i64) -> Transfer:
+        requires amount > 0
+        Transfer(amount: amount)
+
+    fn commit(t: Transfer, from: &mut Account, to: &mut Account):
+        requires 0 < t.amount <= from.cents
+        requires to.cents <= 1000000000 and t.amount <= 1000000000
+        ensures from.cents == old(from.cents) - t.amount
+        ensures to.cents == old(to.cents) + t.amount
+        from.cents -= t.amount
+        to.cents += t.amount
+
+    fn rollback(t: Transfer): print("cancelled a transfer of {t.amount} cents")
+
+fn pay(from: &mut Account, to: &mut Account, amount: i64):
+    requires 0 < amount <= 1000000000
+    requires to.cents <= 1000000000
+    let t = Transfer.start(amount)
+    if amount <= from.cents: Transfer.commit(t, &mut from, &mut to)
+    else: Transfer.rollback(t)
+
+fn main():
+    var alice = Account(name: "alice", cents: 5000)
+    var bob = Account(name: "bob", cents: 100)
+    pay(&mut alice, &mut bob, 1500)
+    pay(&mut alice, &mut bob, 9000)
+    print("{alice.name}: {alice.cents}, {bob.name}: {bob.cents}")

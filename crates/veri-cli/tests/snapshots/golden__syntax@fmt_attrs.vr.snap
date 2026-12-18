@@ -1,0 +1,22 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_attrs.vr
+---
+Attr must_use
+Attr linear
+Struct Tx
+  Field id: i64
+Attr must_use
+Sum Receipt
+  Variant Paid(cents: i64)
+  Variant Refused
+--- fmt ---
+@linear
+@must_use
+type Tx:
+    id: i64
+
+@must_use
+type Receipt = Paid(cents: i64) or Refused

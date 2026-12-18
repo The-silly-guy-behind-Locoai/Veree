@@ -6,6 +6,12 @@ use veri_ast::*;
 
 impl Printer<'_> {
     pub(crate) fn item(&mut self, item: &Item) {
+        // Attributes in one order: `@linear` before `@must_use`.
+        let mut attrs: Vec<&str> = item.attrs.iter().map(|a| a.text.as_str()).collect();
+        attrs.sort();
+        for a in attrs {
+            self.out.push_str(&format!("@{a}\n"));
+        }
         if item.public {
             self.out.push_str("pub ");
         }

@@ -66,6 +66,7 @@ impl Checker<'_> {
         };
         let free = self.name_is_free(&name.text, name.span);
         if free {
+            self.declare_attrs(&key, item);
             self.decl_spans.insert(key.clone(), name.span);
             if item.public {
                 self.public.insert(key.clone());
@@ -115,6 +116,7 @@ impl Checker<'_> {
             },
         });
         if free {
+            self.apply_attrs(&key, id);
             self.type_names.insert(key, id);
             to_fill.push((m, index, id));
         }

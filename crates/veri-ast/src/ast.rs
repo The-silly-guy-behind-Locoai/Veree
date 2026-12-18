@@ -65,6 +65,8 @@ impl Ast {
 #[derive(Clone, Debug)]
 pub struct Item {
     pub kind: ItemKind,
+    /// `@linear` and `@must_use` on the lines before a type.
+    pub attrs: Vec<Name>,
     /// `pub`: visible to the files that `use` this one.
     pub public: bool,
     pub span: Span,

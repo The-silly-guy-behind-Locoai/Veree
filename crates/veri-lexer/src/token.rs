@@ -52,6 +52,8 @@ pub enum TokenKind {
     Slash,
     /// `^`, only for powers in units: `f64[m/s^2]`.
     Caret,
+    /// `@`, before an attribute: `@linear`.
+    At,
     Percent,
     EqEq,
     NotEq,
@@ -154,6 +156,7 @@ impl TokenKind {
             Star => "*",
             Slash => "/",
             Caret => "^",
+            At => "@",
             Percent => "%",
             EqEq => "==",
             NotEq => "!=",

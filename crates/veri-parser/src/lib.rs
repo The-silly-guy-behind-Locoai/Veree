@@ -7,6 +7,7 @@
 mod block_exprs;
 mod exprs;
 mod items;
+mod lines;
 mod names;
 mod stmts;
 mod traits;

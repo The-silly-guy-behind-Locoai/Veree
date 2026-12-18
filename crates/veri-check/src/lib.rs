@@ -18,6 +18,7 @@ mod floats;
 mod fns;
 mod generics;
 mod laws;
+mod linear;
 mod matches;
 mod methods;
 mod mismatch;
@@ -67,6 +68,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();
+    c.check_linear_holders();
     if c.diags.is_empty() {
         c.check_effects();
         c.check_ownership();
@@ -177,6 +179,8 @@ pub(crate) struct Checker<'a> {
     /// State types: name to the states of each type parameter (empty for
     /// an ordinary parameter).
     pub state_params: HashMap<String, Vec<Vec<String>>>,
+    /// Attributes (`linear`, `must_use`) of types, by qualified name.
+    pub type_attrs: HashMap<String, Vec<String>>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -238,6 +242,7 @@ impl<'a> Checker<'a> {
             bounds: Vec::new(),
             units: HashMap::new(),
             state_params: HashMap::new(),
+            type_attrs: HashMap::new(),
         }
     }
 
