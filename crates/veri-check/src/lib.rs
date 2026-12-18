@@ -35,6 +35,7 @@ mod stmts;
 mod traits;
 mod types;
 mod units;
+mod untrusted;
 
 use std::collections::HashMap;
 use veri_ast::Ast;

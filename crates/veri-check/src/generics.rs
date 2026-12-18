@@ -22,6 +22,15 @@ const MAX_FN_INSTANCES: usize = 2000;
 /// Only a type that contains itself with a larger argument goes deeper.
 const MAX_TYPE_DEPTH: usize = 64;
 
+/// How deeply `ty` nests other types.
+fn nesting(ty: &Ty) -> usize {
+    match ty {
+        Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => 1 + nesting(t),
+        Ty::Result(a, b) => 1 + nesting(a).max(nesting(b)),
+        _ => 0,
+    }
+}
+
 impl Checker<'_> {
     /// The type `name[args]` of a generic type.
     pub(crate) fn instance_ty(&mut self, name: &str, args: Vec<Ty>) -> Ty {
@@ -207,10 +216,19 @@ impl Checker<'_> {
         if let Some(&id) = self.fn_instances.get(&key) {
             return Some(id);
         }
-        if self.fn_instances.len() >= MAX_FN_INSTANCES {
-            if self.fn_instances.len() == MAX_FN_INSTANCES {
-                let msg =
-                    format!("too many copies of generic functions (more than {MAX_FN_INSTANCES})");
+        // A type argument nested deeper than generic types may be means the
+        // function calls itself with a larger type each time; stop before
+        // every pass over types has to recurse that deep.
+        let deep = args.iter().any(|a| nesting(a) > MAX_TYPE_DEPTH);
+        if deep || self.fn_instances.len() >= MAX_FN_INSTANCES {
+            if !self.fn_instances.contains_key(&(usize::MAX, vec![])) {
+                let msg = if deep {
+                    format!(
+                        "a copy of a generic function nests types more than {MAX_TYPE_DEPTH} deep"
+                    )
+                } else {
+                    format!("too many copies of generic functions (more than {MAX_FN_INSTANCES})")
+                };
                 self.error_hint(
                     codes::BAD_CALL,
                     span,

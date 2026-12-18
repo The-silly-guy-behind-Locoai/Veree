@@ -44,14 +44,14 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P3.9, secret values:** `Secret[T]` cannot reach a branch condition, an index, a loop bound or `print`; `a.ct_eq(b)` compares in constant time.
 - [x] **P3.10, resource contracts:** `ensures alloc 0` (checked: no allocation in the function or its callees) and `ensures steps <= e` (loop iterations and calls, proved by `veri prove`).
 - [x] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
-- Later, once programs can read input: `Untrusted[T]` and the safe string types (`Sql`, `Html`, `ShellArg`, `SafePath`).
+- [x] **P3.12, untrusted input:** `read_line()` gives `Option[Untrusted[Str]]`; untrusted text reaches the safe string types (`Html`, `Sql`, `ShellArg`, `SafePath`) only through `Html.escape`, `Sql.quote`, `ShellArg.quote` and `SafePath.check`, and numbers through `.to_i64()`.
 
 ## Long-term plan
 
 docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:
 
 - [x] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
-- [ ] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
+- [x] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
 - [ ] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
 - [ ] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
 - [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.

@@ -5,7 +5,7 @@ expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_generic_grow.vr
 ---
 --- stderr ---
-[V0121] Error: too many copies of generic functions (more than 2000)
+[V0121] Error: a copy of a generic function nests types more than 64 deep
    ╭─[ err_generic_grow.vr:4:5 ]
    │
  4 │     grow([x], n - 1)

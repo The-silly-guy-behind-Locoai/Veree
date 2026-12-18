@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 144
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/guestbook.vr
+---
+<li><b>Ana</b>: Lovely place!</li>
+INSERT INTO book VALUES ('Ana', 'Lovely place!')
+<li><b>Bob</b>: &lt;script&gt;alert(&#39;hi&#39;)&lt;/script&gt;</li>
+INSERT INTO book VALUES ('Bob', '<script>alert(''hi'')</script>')
+skipped a line with no `:`
+<li><b>O&#39;Brien</b>: It&#39;s &quot;fine&quot; &amp; cheap</li>
+INSERT INTO book VALUES ('O''Brien', 'It''s "fine" & cheap')
+3 entries

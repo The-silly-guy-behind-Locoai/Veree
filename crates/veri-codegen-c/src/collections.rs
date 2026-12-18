@@ -1,4 +1,5 @@
-//! Arrays and strings: allocation, slices, `push`; and `implies`.
+//! Arrays and strings: allocation, slices, `push`; `implies`; input and
+//! the functions on text from outside.
 
 use crate::FnGen;
 use veri_ast::tast::*;
@@ -104,5 +105,45 @@ impl FnGen<'_> {
         self.indent -= 1;
         self.line("}");
         t
+    }
+}
+
+impl FnGen<'_> {
+    /// `read_line()` and the functions on text from outside.
+    pub fn text(&mut self, id: TExprId) -> String {
+        let e = self.prog.expr(id);
+        let ty = e.ty.clone();
+        let oty = self.cty(&ty);
+        match &e.kind {
+            TExprKind::ReadLine => {
+                let line = self.temp();
+                self.line(&format!("veri_str {line};"));
+                let value = format!(
+                    "veri_read_line(&{line}) ? ({oty}){{.tag = 1, .value = {line}}} : ({oty}){{.tag = 0}}"
+                );
+                self.bind(&ty, &value)
+            }
+            TExprKind::Text(op, v) => {
+                let s = self.expr(*v);
+                let s = self.bind(&Ty::Str, &s);
+                let value = match op {
+                    TextOp::EscapeHtml => format!("veri_escape_html({s})"),
+                    TextOp::QuoteSql => format!("veri_quote({s}, \"''\", 2)"),
+                    TextOp::QuoteShell => format!("veri_quote({s}, \"'\\\\''\", 4)"),
+                    TextOp::CheckPath => format!(
+                        "veri_check_path({s}) ? ({oty}){{.tag = 1, .value = {s}}} : ({oty}){{.tag = 0}}"
+                    ),
+                    TextOp::ParseInt => {
+                        let n = self.temp();
+                        self.line(&format!("int64_t {n} = 0;"));
+                        format!(
+                            "veri_parse_i64({s}, &{n}) ? ({oty}){{.tag = 1, .value = {n}}} : ({oty}){{.tag = 0}}"
+                        )
+                    }
+                };
+                self.bind(&ty, &value)
+            }
+            _ => unreachable!("a text expression"),
+        }
     }
 }

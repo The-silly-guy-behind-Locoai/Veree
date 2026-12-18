@@ -28,6 +28,11 @@ impl Checker<'_> {
         let ty = self.ty_of(b).clone();
         match ty {
             Ty::Array(_) | Ty::Str => self.add(TExprKind::Slice(b, l, h), ty, span),
+            // A piece of untrusted text is untrusted too.
+            Ty::Untrusted(ref inner) if **inner == Ty::Str => {
+                let p = self.plain_text(b);
+                self.add(TExprKind::Slice(p, l, h), ty, span)
+            }
             Ty::Error => self.error_expr(span),
             other => {
                 let msg = format!("cannot slice a value of type {}", self.name(&other));

@@ -96,7 +96,11 @@ fn dispatch(args: &[String]) -> Outcome {
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
-        "run" => veri_cli::run_to(&file, &mut std::io::stdout()),
+        "run" => veri_cli::run_to(
+            &file,
+            &mut std::io::BufReader::new(std::io::stdin()),
+            &mut std::io::stdout(),
+        ),
         "build" => {
             if !has("--target=c") {
                 return usage("build needs `--target c` (the only target in phase 1)");

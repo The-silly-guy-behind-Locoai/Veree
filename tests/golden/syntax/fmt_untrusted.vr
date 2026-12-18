@@ -1,0 +1,5 @@
+fn f(name: Untrusted[Str]) -> Html:
+    let shown: Untrusted[Str] = "<{name}>"
+    Html.escape(shown)
+
+fn g(p: Option[SafePath], q: Sql, s: ShellArg) -> bool: q.raw.len > s.raw.len

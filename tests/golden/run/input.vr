@@ -1,0 +1,29 @@
+# Untrusted input: each line read is escaped or checked before it is used.
+# The input is input.in next to this file.
+
+type Page:
+    body: Html
+
+fn greet(name: Untrusted[Str]) -> Page:
+    let safe = Html.escape(name)
+    Page(body: Html("<p>Hello, {safe.raw}!</p>"))
+
+fn lookup(name: Untrusted[Str]) -> Sql:
+    Sql("SELECT * FROM users WHERE name = {Sql.quote(name).raw}")
+
+fn main():
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                if line == "quit": break
+                print("read {line.len} bytes: {line}")
+                print(greet(line).body.raw)
+                print(lookup(line).raw)
+                print(ShellArg.quote(line).raw)
+                match SafePath.check(line):
+                    Some(p): print("path {p.raw}")
+                    None: print("not a safe path")
+                match line.to_i64():
+                    Some(n): print("number {n}")
+                    None: print("not a number")

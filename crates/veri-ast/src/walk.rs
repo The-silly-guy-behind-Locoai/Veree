@@ -11,6 +11,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Bool(_)
         | TExprKind::Str(_)
         | TExprKind::Unit
+        | TExprKind::ReadLine
         | TExprKind::Steps
         | TExprKind::Local(_)
         | TExprKind::Break
@@ -39,7 +40,8 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Unwrap(a)
         | TExprKind::Convert(a)
         | TExprKind::TryInto(a)
-        | TExprKind::Let(_, a) => vec![*a],
+        | TExprKind::Let(_, a)
+        | TExprKind::Text(_, a) => vec![*a],
         TExprKind::Arith(_, a, b)
         | TExprKind::Compare(_, a, b)
         | TExprKind::CtEq(a, b)

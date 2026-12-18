@@ -25,8 +25,14 @@ fn vr_files(dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// Compile `path` to C, run the executable, and collect what it printed.
-fn run_compiled(file: &SourceFile, work: &Path, proved: bool) -> Outcome {
+/// The input of a program: `NAME.in` next to it, if there is one.
+fn input_of(path: &Path) -> Vec<u8> {
+    std::fs::read(path.with_extension("in")).unwrap_or_default()
+}
+
+/// Compile `path` to C, run the executable with `input`, and collect what
+/// it printed.
+fn run_compiled(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> Outcome {
     let stem = file.name.trim_end_matches(".vr");
     let stem = if proved {
         format!("{stem}_proved")
@@ -38,8 +44,19 @@ fn run_compiled(file: &SourceFile, work: &Path, proved: bool) -> Outcome {
     if let Err(o) = veri_cli::compile_c(file, &c_path, &exe_path, proved) {
         panic!("{}: C build failed:\n{}", file.name, o.stderr);
     }
-    let out = std::process::Command::new(&exe_path)
-        .output()
+    let mut child = std::process::Command::new(&exe_path)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap_or_else(|e| panic!("cannot run {}: {e}", exe_path.display()));
+    if let Some(mut stdin) = child.stdin.take() {
+        use std::io::Write;
+        // A program may stop reading early; that is not an error here.
+        let _ = stdin.write_all(input);
+    }
+    let out = child
+        .wait_with_output()
         .unwrap_or_else(|e| panic!("cannot run {}: {e}", exe_path.display()));
     Outcome {
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -61,8 +78,9 @@ fn interpreter_and_c_agree() {
         let text = std::fs::read_to_string(path).expect("program is readable");
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let file = SourceFile::new(name, text).at(path);
-        let interpreted = veri_cli::run(&file);
-        let compiled = run_compiled(&file, &work, false);
+        let input = input_of(path);
+        let interpreted = veri_cli::run_input(&file, &input);
+        let compiled = run_compiled(&file, &input, &work, false);
         if interpreted != compiled {
             failures.push(format!(
                 "{}\n--- interpreter ---\n{interpreted:#?}\n--- C ---\n{compiled:#?}",
@@ -71,7 +89,7 @@ fn interpreter_and_c_agree() {
         }
         // With the proved checks left out, nothing visible may change.
         if have_z3() {
-            let erased = run_compiled(&file, &work, true);
+            let erased = run_compiled(&file, &input, &work, true);
             if interpreted != erased {
                 failures.push(format!(
                     "{} (--proved)\n--- interpreter ---\n{interpreted:#?}\n--- C ---\n{erased:#?}",

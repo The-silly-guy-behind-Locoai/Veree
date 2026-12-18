@@ -224,7 +224,7 @@ impl Walk<'_> {
     fn code(&mut self, id: TExprId) {
         let e = self.prog.expr(id);
         match &e.kind {
-            TExprKind::Print(_) => self.add("io"),
+            TExprKind::Print(_) | TExprKind::ReadLine => self.add("io"),
             TExprKind::Call(f, _) => self.calls.push(*f),
             TExprKind::Assert(c) => {
                 self.contract(c.cond);

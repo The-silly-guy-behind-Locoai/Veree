@@ -133,6 +133,10 @@ impl Checker<'_> {
     /// its check always goes the same way and reveals nothing. There a
     /// secret operand is unwrapped to its plain value.
     pub(crate) fn secret_operands(&mut self, sym: &str, ids: &mut [TExprId]) -> bool {
+        // Comparing untrusted text is safe: compare it as plain text.
+        for id in ids.iter_mut() {
+            *id = self.plain_text(*id);
+        }
         let secret = |t: &Ty| matches!(t, Ty::Secret(_));
         let tys: Vec<Ty> = ids.iter().map(|i| self.ty_of(*i).clone()).collect();
         if !tys.iter().any(|t| self.holds(t, secret)) {

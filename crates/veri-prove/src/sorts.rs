@@ -19,7 +19,7 @@ pub fn sort(prog: &TProgram, ty: &Ty) -> String {
         Ty::Bool => "Bool".into(),
         Ty::F64 => "Float64".into(),
         Ty::Str => "Str".into(),
-        Ty::Measure(base, _) | Ty::Secret(base) => sort(prog, base),
+        Ty::Measure(base, _) | Ty::Secret(base) | Ty::Untrusted(base) => sort(prog, base),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) | Ty::Array(_) => {
             "Int".into()
         }

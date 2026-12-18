@@ -28,7 +28,7 @@ impl Checker<'_> {
             }
             let go = |t: &Ty| go(c, t, leaf, depth + 1);
             match ty {
-                Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) => go(t),
+                Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => go(t),
                 Ty::Result(t, e) => go(t) || go(e),
                 Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match c.prog.type_def(*id) {
                     TypeDef::Struct { fields, .. } => fields.iter().any(|f| go(&f.ty)),

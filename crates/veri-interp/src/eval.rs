@@ -24,6 +24,7 @@ pub type R = Result<Value, Flow>;
 pub struct Interp<'a> {
     pub prog: &'a TProgram,
     pub file: &'a Sources,
+    pub input: &'a mut dyn std::io::BufRead,
     pub out: &'a mut dyn Write,
     pub depth: usize,
     /// Calls and loop iterations left, if the run is limited.
@@ -185,6 +186,14 @@ impl Interp<'_> {
                 let l = self.eval(frame, *l)?;
                 let r = self.eval(frame, *r)?;
                 self.arith(*op, l, r, &e.ty, span)?
+            }
+            TExprKind::ReadLine => {
+                let _ = self.out.flush();
+                crate::text::read_line(self.input)
+            }
+            TExprKind::Text(op, v) => {
+                let s = self.eval(frame, *v)?;
+                crate::text::apply(*op, &s.text())
             }
             TExprKind::Steps => Value::Int(self.done - self.starts.last().copied().unwrap_or(0)),
             TExprKind::CtEq(l, r) => {

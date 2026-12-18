@@ -141,14 +141,24 @@ pub(crate) const INTERP_STACK: usize = 1 << 30;
 
 /// `veri run`, collecting the program's output.
 pub fn run(file: &SourceFile) -> Outcome {
+    run_input(file, b"")
+}
+
+/// `veri run` with `input` as the program's input.
+pub fn run_input(file: &SourceFile, input: &[u8]) -> Outcome {
     let mut out = Vec::new();
-    let mut outcome = run_to(file, &mut out);
+    let mut outcome = run_to(file, &mut &input[..], &mut out);
     outcome.stdout = String::from_utf8_lossy(&out).into_owned();
     outcome
 }
 
-/// `veri run`, writing the program's output to `out` as it runs.
-pub fn run_to(file: &SourceFile, out: &mut (dyn std::io::Write + Send)) -> Outcome {
+/// `veri run`, reading lines from `input` and writing the program's output
+/// to `out` as it runs.
+pub fn run_to(
+    file: &SourceFile,
+    input: &mut (dyn std::io::BufRead + Send),
+    out: &mut (dyn std::io::Write + Send),
+) -> Outcome {
     let (prog, sources) = match program(file) {
         Ok(p) => p,
         Err(outcome) => return outcome,
@@ -156,7 +166,7 @@ pub fn run_to(file: &SourceFile, out: &mut (dyn std::io::Write + Send)) -> Outco
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(INTERP_STACK)
-            .spawn_scoped(s, || veri_interp::run(&prog, &sources, out))
+            .spawn_scoped(s, || veri_interp::run(&prog, &sources, input, out))
             .expect("can start the interpreter thread")
             .join()
     });

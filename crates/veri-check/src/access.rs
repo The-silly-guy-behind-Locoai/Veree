@@ -12,7 +12,9 @@ impl Checker<'_> {
         match (&bty, name.text.as_str()) {
             (Ty::Error, _) => self.error_expr(span),
             (Ty::Array(_) | Ty::Str, "len") => self.add(TExprKind::Len(b), Ty::I64, span),
-            (Ty::Secret(inner), "len") if matches!(**inner, Ty::Array(_) | Ty::Str) => {
+            (Ty::Secret(inner) | Ty::Untrusted(inner), "len")
+                if matches!(**inner, Ty::Array(_) | Ty::Str) =>
+            {
                 self.add(TExprKind::Len(b), Ty::I64, span)
             }
             (Ty::Measure(base, _), "raw") => {

@@ -140,6 +140,12 @@ impl Exec<'_> {
                     x
                 })
             }
+            // Input and text functions: values the prover knows nothing about.
+            TExprKind::ReadLine => Some(self.fresh_ty(ty, "line")),
+            TExprKind::Text(_, v) => {
+                self.exec(*v)?;
+                Some(self.fresh_ty(ty, "text"))
+            }
             TExprKind::TryInto(v) => {
                 let x = self.exec(*v)?;
                 let Ty::Option(target) = ty else {

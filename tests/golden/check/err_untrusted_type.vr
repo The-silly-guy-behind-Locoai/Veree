@@ -1,0 +1,1 @@
+fn f(n: Untrusted[i64]) -> i64: 0

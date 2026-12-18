@@ -225,7 +225,7 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
     fn erase(ty: &mut Ty) {
         match ty {
             Ty::Measure(base, _) => *ty = (**base).clone(),
-            Ty::Secret(inner) => {
+            Ty::Secret(inner) | Ty::Untrusted(inner) => {
                 let mut inner = (**inner).clone();
                 erase(&mut inner);
                 *ty = inner;
@@ -264,7 +264,7 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
 fn remember_secrets(prog: &mut TProgram) {
     fn secret(ty: &Ty) -> bool {
         match ty {
-            Ty::Secret(_) => true,
+            Ty::Secret(_) | Ty::Untrusted(_) => true,
             Ty::Array(t) | Ty::Option(t) => secret(t),
             Ty::Result(t, e) => secret(t) || secret(e),
             _ => false,

@@ -49,7 +49,13 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
         std::thread::Builder::new()
             .stack_size(INTERP_STACK)
             .spawn_scoped(s, || {
-                veri_interp::run_limited(&prog, &sources, &mut sink, REPLAY_STEPS)
+                veri_interp::run_limited(
+                    &prog,
+                    &sources,
+                    &mut std::io::empty(),
+                    &mut sink,
+                    REPLAY_STEPS,
+                )
             })
             .expect("can start the interpreter thread")
             .join()

@@ -59,6 +59,13 @@ impl Value {
     }
 
     /// The text `print` shows for a printable value.
+    pub fn text(&self) -> Rc<str> {
+        match self {
+            Value::Str(s) => s.clone(),
+            _ => unreachable!("checked: a Str"),
+        }
+    }
+
     pub fn display(&self) -> String {
         match self {
             Value::Int(i) => i.to_string(),

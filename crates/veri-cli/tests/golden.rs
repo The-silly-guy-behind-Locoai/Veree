@@ -128,15 +128,20 @@ fn check_json() {
 #[test]
 fn run() {
     insta::glob!("../../../tests/golden", "run/*.vr", |path| {
-        insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
+        insta::assert_snapshot!(show(&veri_cli::run_input(&load(path), &input_of(path))));
     });
+}
+
+/// The input of a program: `NAME.in` next to it, if there is one.
+fn input_of(path: &std::path::Path) -> Vec<u8> {
+    std::fs::read(path.with_extension("in")).unwrap_or_default()
 }
 
 /// The output of every example under `veri run`.
 #[test]
 fn examples() {
     insta::glob!("../../../examples", "*.vr", |path| {
-        insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
+        insta::assert_snapshot!(show(&veri_cli::run_input(&load(path), &input_of(path))));
     });
 }
 
@@ -196,7 +201,7 @@ fn proved_programs_do_not_trap() {
     for path in files {
         let file = load(&path);
         let proved = veri_cli::prove(&file, false).code == 0;
-        let traps = veri_cli::run(&file).code != 0;
+        let traps = veri_cli::run_input(&file, &input_of(&path)).code != 0;
         assert!(
             !(proved && traps),
             "{} is proved but traps at runtime",

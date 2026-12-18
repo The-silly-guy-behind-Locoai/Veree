@@ -35,7 +35,7 @@ impl TProgram {
             }
             match ty {
                 Ty::Array(_) => false,
-                Ty::Option(t) | Ty::Secret(t) => go(prog, t, depth + 1),
+                Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => go(prog, t, depth + 1),
                 Ty::Result(t, e) => go(prog, t, depth + 1) && go(prog, e, depth + 1),
                 Ty::Struct(id) if prog.moves.contains(id) => false,
                 Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
@@ -99,6 +99,7 @@ impl TProgram {
             }
             Ty::Array(t) => format!("[{}]", self.ty_name(t)),
             Ty::Secret(t) => format!("Secret[{}]", self.ty_name(t)),
+            Ty::Untrusted(t) => format!("Untrusted[{}]", self.ty_name(t)),
             Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
             Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),
             Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {

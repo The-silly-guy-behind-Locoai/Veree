@@ -25,6 +25,9 @@ impl Exec<'_> {
         if let Ty::Secret(inner) = ty {
             return format!("Secret({})", self.show_value(term, inner, depth));
         }
+        if let Ty::Untrusted(inner) = ty {
+            return format!("Untrusted({})", self.show_value(term, inner, depth));
+        }
         let written = ty.clone();
         let ty = &erased(ty);
         if let Ty::Distinct(id) = ty {
@@ -257,7 +260,7 @@ fn mentions_param(ty: &Ty) -> bool {
 /// `ty` with every `Secret[T]` replaced by `T`, as the solver knows it.
 fn erased(ty: &Ty) -> Ty {
     match ty {
-        Ty::Secret(t) => erased(t),
+        Ty::Secret(t) | Ty::Untrusted(t) => erased(t),
         Ty::Array(t) => Ty::Array(Box::new(erased(t))),
         Ty::Option(t) => Ty::Option(Box::new(erased(t))),
         Ty::Result(t, e) => Ty::Result(Box::new(erased(t)), Box::new(erased(e))),

@@ -63,6 +63,8 @@ fn conversion_hint(got: &Ty, want: &Ty) -> Option<String> {
         }
         (Ty::Measure(..), _) => Some("take the unit away with `.raw`".into()),
         (_, Ty::Measure(..)) => Some("give a plain number a unit, like `f64[m](x)`".into()),
+        (Ty::Untrusted(_), _) => Some(crate::untrusted::UNTRUSTED_HINT.into()),
+        (_, Ty::Untrusted(_)) => Some("mark text as coming from outside with `Untrusted(s)`".into()),
         (Ty::Secret(_), Ty::Secret(_)) => None,
         (Ty::Secret(_), _) => Some(
             "a secret never turns back into a plain value, so it cannot decide a branch, a loop or an index; compare it with `a.ct_eq(b)`".into(),

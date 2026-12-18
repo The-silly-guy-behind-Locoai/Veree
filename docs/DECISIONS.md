@@ -432,3 +432,17 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 127. **Code calls only code at its own level or higher (V0141), in contracts too.**
     Reason: otherwise proved code could rest on code whose contracts are only checked at runtime, and its proof would mean less than it says.
+
+### Input and untrusted text (P3.12)
+
+128. **`read_line()` is the one way to read input. It returns `Option[Untrusted[Str]]`: the next line without `\n` or `\r\n`, or `None` at the end. It has the effect `io`. Golden run tests and the differential test give a program the contents of `NAME.in` next to it, or no input at all.**
+    Reason: phase 3 deferred `Untrusted[T]` until programs could read input. A line reader is the smallest input that makes the feature real, and an `Option` result needs no new error type. Test input in a file keeps runs repeatable, which the spec requires.
+
+129. **`Untrusted[Str]` (only `Str`) is its own type, erased like `Secret`. It can be printed, compared (as plain text), measured (`.len`), sliced and interpolated, and an interpolation or slice of untrusted text is untrusted. It turns into something else only through `Html.escape`, `Sql.quote`, `ShellArg.quote`, `SafePath.check` or `.to_i64()`. `Untrusted(s)` marks trusted text as untrusted, for tests and for counterexamples.**
+    Reason: these are the spec's rules. Taint follows the text through the operations that keep it text, so building a string around untrusted text cannot launder it. Printing to standard output is not an injection sink, so it is allowed.
+
+130. **`Html`, `Sql`, `ShellArg` and `SafePath` are built-in distinct types over `Str`, made on first use. `Html(s)`, `Sql(s)` and `ShellArg(s)` accept only trusted `Str` (text the program built itself). A `SafePath` comes only from `SafePath.check`. The escaping rules are fixed in veri-ast tast/text.rs, and the interpreter and the C runtime implement them alike. The prover treats the results as unknown values.**
+    Reason: a sink takes a safe type instead of `Str`, so injection becomes a type error. A programmer's own query text is fine, and the only way to put outside text into it is through a quoting function. A path cannot be made safe by quoting, so it has a validator instead.
+
+131. **A copy of a generic function whose type arguments nest more than 64 deep is an error (V0121), like a generic type nested that deep. The limit of 2000 copies stays as well.**
+    Reason: a function that calls itself with `[x]` used to make types nested 2000 deep before the copy limit stopped it. Every later pass over such a type then recursed 2000 levels, which overflowed a test thread's stack. Stopping at the same depth as generic types reports the real cause sooner.

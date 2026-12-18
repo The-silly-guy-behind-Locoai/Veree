@@ -26,6 +26,8 @@ use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
 
 const RUNTIME: &str = include_str!("runtime.c");
+/// Input, and the functions on text from outside.
+const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
 
 /// Generate a C program from a checked program that has a `main`.
 pub fn generate(prog: &TProgram, file: &Sources) -> String {
@@ -53,6 +55,7 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
         file.files[0].name
     );
     out.push_str(RUNTIME);
+    out.push_str(RUNTIME_TEXT);
     out.push_str("\n/* ---- Types ---- */\n\n");
     types::emit_types(prog, &mut out);
     out.push_str("/* ---- Equality ---- */\n\n");

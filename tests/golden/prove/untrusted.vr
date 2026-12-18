@@ -1,0 +1,18 @@
+# Text from outside is a Str to the prover: its length is known, its
+# contents are not, and parsing it may give anything.
+
+fn width(s: Untrusted[Str]) -> i64:
+    ensures result >= 2
+    s.len + 2
+
+fn percent(s: Untrusted[Str]) -> i64:
+    ensures 0 <= result <= 100
+    match s.to_i64():
+        Some(n):
+            if 0 <= n <= 100: n
+            else: 0
+        None: 0
+
+fn main():
+    print(width(Untrusted("abc")))
+    print(percent(Untrusted("42")))

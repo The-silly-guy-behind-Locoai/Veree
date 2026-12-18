@@ -1,0 +1,8 @@
+# Counterexamples write untrusted text as `Untrusted("...")`. Only a
+# 3-byte line breaks this.
+
+fn spread(s: Untrusted[Str]) -> i64:
+    requires s.len <= 3
+    10 / (3 - s.len)
+
+fn main(): print(spread(Untrusted("ab")))

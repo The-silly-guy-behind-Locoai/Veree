@@ -11,11 +11,12 @@ mod control;
 mod eval;
 mod format;
 mod ops;
+mod text;
 mod value;
 
 pub use format::format_f64;
 
-use std::io::Write;
+use std::io::{BufRead, Write};
 use veri_ast::tast::{FnId, TProgram};
 use veri_diagnostics::{Sources, Span};
 
@@ -32,10 +33,16 @@ pub struct Trap {
     pub message: String,
 }
 
-/// Run `main` of a checked program, writing its output to `out`.
-pub fn run(prog: &TProgram, file: &Sources, out: &mut dyn Write) -> Result<(), Trap> {
+/// Run `main` of a checked program, reading lines from `input` and
+/// writing its output to `out`.
+pub fn run(
+    prog: &TProgram,
+    file: &Sources,
+    input: &mut dyn BufRead,
+    out: &mut dyn Write,
+) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
-    match run_fn(prog, file, out, main, None) {
+    match run_fn(prog, file, input, out, main, None) {
         Ok(()) => Ok(()),
         Err(Stop::Trap(t)) => Err(t),
         Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
@@ -55,16 +62,18 @@ pub enum Stop {
 pub fn run_limited(
     prog: &TProgram,
     file: &Sources,
+    input: &mut dyn BufRead,
     out: &mut dyn Write,
     steps: u64,
 ) -> Result<(), Stop> {
     let main = prog.main.expect("run requires a main function");
-    run_fn(prog, file, out, main, Some(steps))
+    run_fn(prog, file, input, out, main, Some(steps))
 }
 
 fn run_fn(
     prog: &TProgram,
     file: &Sources,
+    input: &mut dyn BufRead,
     out: &mut dyn Write,
     main: FnId,
     steps: Option<u64>,
@@ -72,6 +81,7 @@ fn run_fn(
     let mut interp = eval::Interp {
         prog,
         file,
+        input,
         out,
         depth: 0,
         steps,

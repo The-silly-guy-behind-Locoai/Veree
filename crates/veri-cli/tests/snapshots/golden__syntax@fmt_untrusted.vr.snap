@@ -1,0 +1,31 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_untrusted.vr
+---
+Fn f(name: Untrusted[Str]) -> Html
+  Block
+    Let shown: Untrusted[Str]
+      Str
+        Text "<"
+        Name name
+        Text ">"
+    MethodCall escape
+      Name Html
+      Name shown
+Fn g(p: Option[SafePath], q: Sql, s: ShellArg) -> bool
+  Block
+    Binary >
+      Field len
+        Field raw
+          Name q
+      Field len
+        Field raw
+          Name s
+--- fmt ---
+fn f(name: Untrusted[Str]) -> Html:
+    let shown: Untrusted[Str] = "<{name}>"
+    Html.escape(shown)
+
+fn g(p: Option[SafePath], q: Sql, s: ShellArg) -> bool: q.raw.len > s.raw.len

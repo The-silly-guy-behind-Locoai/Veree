@@ -33,6 +33,11 @@ impl Checker<'_> {
             "i32" | "i64" | "f64" => self.convert(name, args, span),
             "Some" | "Ok" | "Err" => self.wrap_builtin(name, args, hint, span),
             "Secret" => self.secret_new(args, hint, span),
+            "Untrusted" => self.untrusted_new(args, span),
+            "read_line" => self.read_line(args, span),
+            "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
+                self.safe_new(name, args, span)
+            }
             _ => {
                 let Some(key) = self.resolve_key(name, callee.span) else {
                     for a in args {
@@ -277,6 +282,9 @@ impl Checker<'_> {
             );
             return self.error_expr(span);
         }
+        if let Some(v) = self.safe_call(recv, name, args, span) {
+            return v;
+        }
         if let Some(v) = self.module_call(recv, name, args, hint, span) {
             return v;
         }
@@ -289,6 +297,9 @@ impl Checker<'_> {
         }
         if name.text == "ct_eq" {
             return self.ct_eq_call(r, args, span);
+        }
+        if name.text == "to_i64" {
+            return self.parse_int_call(r, args, span);
         }
         if name.text == "near" && matches!(self.ty_of(r).plain(), Ty::F64) {
             return self.near_call(r, args, span);
