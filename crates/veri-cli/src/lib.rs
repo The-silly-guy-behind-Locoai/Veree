@@ -2,6 +2,7 @@
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
 mod build;
+mod context;
 mod load;
 mod proving;
 mod replay;
@@ -10,6 +11,7 @@ pub use build::{
     build_c, build_js, build_native, build_wasm, compile_c, compile_js, compile_native,
     compile_wasm,
 };
+pub use context::context;
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use replay::{Replay, replay};
 

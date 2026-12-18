@@ -19,6 +19,7 @@ veri-codegen-c.workspace = true
 veri-codegen-js.workspace = true
 veri-codegen-native.workspace = true
 veri-codegen-wasm.workspace = true
+veri-context.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true
 serde_json.workspace = true

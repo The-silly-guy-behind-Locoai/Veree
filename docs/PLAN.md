@@ -52,6 +52,16 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P4.2, JavaScript:** `veri build --target js file.vr` writes one ES2022 module `file.mjs`; `i64` is `BigInt`. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: `i64` as `Number` where proved to fit in 53 bits.
 - [x] **P4.3, native code:** `veri build --target native file.vr` compiles the WebAssembly module ahead of time to AArch64 assembly (`file.s`) and links it with a small C host into the executable `file`, on arm64 macOS and Linux. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: x86-64, and Cranelift (debug) and LLVM (release) once those crates are allowed.
 
+## Phase 5 milestones
+
+Package features (effect permissions, `veri publish`) wait for packages, and the concurrency explorer waits for tasks; the rest of the AI tooling comes first.
+
+- [x] **P5.1, `veri context`:** `veri context file.vr [symbol]` prints the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with the functions it calls and the types and traits they mention.
+- [ ] **P5.2, `veri diff`:** `veri diff old.vr new.vr` reports spec changes apart from code changes, marks an `ensures` that got weaker or a `requires` that got stronger (decided by Z3), and names the smallest allowed version bump.
+- [ ] **P5.3, `veri grammar`:** the grammar as GBNF for constrained decoding, and the AST as a JSON schema.
+- [ ] **P5.4, anti-slop rules:** unused variables, parameters, imports and private functions; stubs; filler comments. Errors at `checked` and `proved`, warnings at `sketch`.
+- [ ] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
+
 ## Long-term plan
 
 docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:

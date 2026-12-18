@@ -491,3 +491,11 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 144. **The host reserves 8 GiB of address space for linear memory (pages are backed only when touched), so memory accesses need no bounds checks, and runs the program in a thread with a 1 GiB stack. The host is the C runtime plus host.c, given to `cc` on standard input; `veri build --target native` writes only `NAME.s` and `NAME`. Native code is made only on arm64 macOS and Linux; elsewhere the command says to use `--target c`, and the tests skip it.**
     Reason: the generated code only touches memory the module allocated, as in WebAssembly engines that use guard regions. The large stack lets 10000 nested Veri calls fit, as in the Node.js runner. Reusing the C runtime keeps one implementation of float formatting, input and the text functions for C and native.
+
+### AI tooling (phase 5)
+
+145. **Phase 5 starts with the tools that need neither packages nor concurrency: `veri context`, `veri diff` (with the version bump `veri publish` would pick), `veri grammar`, the anti-slop rules, and record and replay. Effect permissions and `veri publish` wait for packages and a manifest; the concurrency explorer waits for tasks.**
+    Reason: a feature counts only with a golden test and an example, and those three have nothing to run on yet.
+
+146. **`veri context file.vr [symbol]` prints declarations as the formatter prints them, with each function's body cut down to the contracts at its top (a function with none ends without `:`). For a symbol it shows that declaration, every function, method, type or trait named by an identifier in its source (body included), and then every type and trait those headers name, until nothing changes; a type also brings its `impl` blocks. A comment directly above a declaration comes with it.**
+    Reason: the spec asks for "the signatures and contracts a task needs". Choosing by identifiers rather than by resolved names is simple, works on files that do not check yet (the usual state while a model is editing), and can only include too much, never too little: an extra header costs a few tokens, a missing one causes a wrong guess. Printing through the formatter keeps the output in canonical form.

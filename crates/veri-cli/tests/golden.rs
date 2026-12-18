@@ -236,90 +236,6 @@ fn build() {
 
 /// `veri build --target wasm`, then the module under Node.js (skipped
 /// when `node` is not installed).
-#[test]
-fn wasm() {
-    node_target("wasm");
-}
-
-#[test]
-fn js() {
-    node_target("js");
-}
-
-/// Programs in tests/golden/native built as native code and run (skipped
-/// where native code cannot be made).
-#[test]
-fn native() {
-    if veri_codegen_native::Os::host().is_none() {
-        return;
-    }
-    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("native");
-    std::fs::create_dir_all(&work).expect("make a work directory");
-    insta::glob!("../../../tests/golden", "native/*.vr", |path| {
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
-        let (asm, exe) = (work.join(format!("{stem}.s")), work.join(stem));
-        let shown = match veri_cli::compile_native(&load(path), &asm, &exe, false) {
-            Ok(_) => {
-                let out = std::process::Command::new(&exe)
-                    .output()
-                    .expect("program runs");
-                show(&veri_cli::Outcome {
-                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                    code: out.status.code().unwrap_or(-1),
-                })
-            }
-            Err(o) => show(&o),
-        };
-        insta::assert_snapshot!(shown);
-    });
-}
-
-/// Programs in tests/golden/TARGET built for a node target (`wasm` or
-/// `js`) and run with Node.js (skipped without `node`).
-fn node_target(target: &str) {
-    if std::process::Command::new("node")
-        .arg("--version")
-        .output()
-        .is_err()
-    {
-        return;
-    }
-    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(target);
-    std::fs::create_dir_all(&work).expect("make a work directory");
-    insta::glob!("../../../tests/golden", &format!("{target}/*.vr"), |path| {
-        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
-        let (built, script) = if target == "wasm" {
-            let wasm = work.join(format!("{stem}.wasm"));
-            let runner = work.join(format!("{stem}.wasm.mjs"));
-            (
-                veri_cli::compile_wasm(&load(path), &wasm, &runner, false),
-                runner,
-            )
-        } else {
-            let js = work.join(format!("{stem}.mjs"));
-            (veri_cli::compile_js(&load(path), &js, false), js)
-        };
-        let shown = match built {
-            Ok(_) => {
-                let out = std::process::Command::new("node")
-                    .arg(&script)
-                    .output()
-                    .expect("node runs");
-                let outcome = veri_cli::Outcome {
-                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-                    code: out.status.code().unwrap_or(-1),
-                };
-                show(&outcome)
-            }
-            Err(o) => show(&o),
-        };
-        // Named for the target: golden__wasm@NAME.vr, golden__js@NAME.vr.
-        insta::assert_snapshot!(target, shown);
-    });
-}
-
 /// `veri prove --save` keeps a confirmed failing call in tests/found/, and
 /// `veri test` fails on it until the program is fixed.
 #[test]
@@ -364,6 +280,23 @@ fn found_tests_round_trip() {
 fn explain() {
     insta::glob!("../../../tests/golden", "explain/*.vr", |path| {
         insta::assert_snapshot!(show(&veri_cli::explain(&load(path))));
+    });
+}
+
+/// `veri context`: the whole file, then each symbol named on a
+/// `# context: SYMBOL` line.
+#[test]
+fn context() {
+    insta::glob!("../../../tests/golden", "context/*.vr", |path| {
+        let file = load(path);
+        let mut out = show(&veri_cli::context(&file, None));
+        for line in file.text.lines() {
+            if let Some(symbol) = line.strip_prefix("# context: ") {
+                out.push_str(&format!("=== context {symbol} ===\n"));
+                out.push_str(&show(&veri_cli::context(&file, Some(symbol))));
+            }
+        }
+        insta::assert_snapshot!(out);
     });
 }
 

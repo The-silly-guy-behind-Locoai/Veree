@@ -16,11 +16,16 @@ commands:
                               fails; --save keeps failing calls in tests/found/
   test <file>                 run the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
+  context <file> [symbol]     print the specs a task needs, without bodies:
+                              the whole file, or a function, type or
+                              Type.method with what it uses
   run <file>                  check, then run with the interpreter
   build --target c|wasm|js|native [--proved] <file>
-                              check, then compile to C and build with cc, or
-                              to WebAssembly (run it with `node NAME.mjs`);
-                              --proved leaves out the checks Z3 proves
+                              check, then compile: to C and build it with cc,
+                              to WebAssembly (`node NAME.wasm.mjs`), to
+                              JavaScript (`node NAME.mjs`), or to native
+                              arm64 code; --proved leaves out the checks Z3
+                              proves
 ";
 
 fn main() -> ExitCode {
@@ -58,8 +63,10 @@ fn dispatch(args: &[String]) -> Outcome {
             paths.push(a.clone());
         }
     }
-    let [path] = paths.as_slice() else {
-        return usage("expected exactly one .vr file");
+    let (path, symbol) = match paths.as_slice() {
+        [path] => (path, None),
+        [path, symbol] if command == "context" => (path, Some(symbol.as_str())),
+        _ => return usage("expected exactly one .vr file"),
     };
     let text = match std::fs::read_to_string(path) {
         Ok(t) => t,
@@ -78,7 +85,7 @@ fn dispatch(args: &[String]) -> Outcome {
     let file = SourceFile::new(name, text).at(path);
     let has = |f: &str| flags.iter().any(|x| x == f);
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "ast" | "run" | "test" | "explain" => &[],
+        "tokens" | "ast" | "run" | "test" | "explain" | "context" => &[],
         "fmt" => &["--check"],
         "check" => &["--json", "--strength"],
         "prove" => &["--json", "--save"],
@@ -103,6 +110,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
+        "context" => veri_cli::context(&file, symbol),
         "run" => veri_cli::run_to(
             &file,
             &mut std::io::BufReader::new(std::io::stdin()),
