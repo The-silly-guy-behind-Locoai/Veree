@@ -93,6 +93,7 @@ Every command takes one `.vr` file.
 | `veri diff old.vr new.vr` | Report spec changes apart from code changes; mark a weaker `ensures` or a stronger `requires` (decided by Z3, with an example input) for review, and name the smallest allowed version bump |
 | `veri run --record trace file.vr` | Run, and save the input the run read and what it printed to a trace (JSON) |
 | `veri replay trace` | Rerun the recorded program, as it is now, on the recorded input; report the first difference in output, trap message, exit code or input read |
+| `veri approve dep effect` | Allow dependency `dep` the effect `effect` in `./veri.toml` |
 | `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
@@ -158,6 +159,22 @@ Code that checks can still be code nobody should ship. `veri check` also rejects
 ```
 
 In a `@level sketch` file these are warnings, so a draft can be run before it is finished.
+
+### Packages
+
+A `veri.toml` next to the main file names the package and its dependencies, each a folder with its own `veri.toml`. A dependency may use only the effects its user lists, so a library that starts printing or running forever cannot slip into a build:
+
+```toml
+[package]
+name = "receipt"
+version = "0.1.0"
+
+[deps]
+currency = { path = "../currency" }            # pure
+log = { path = "../log", effects = ["io"] }    # may print
+```
+
+`use currency.cents` reads `cents.vr` from the `currency` folder. If `currency` starts printing, `veri check` stops with "package `currency` 1.5.0 uses the effect `io`, which veri.toml does not allow", and `veri approve currency io` allows it.
 
 ### Errors as data
 

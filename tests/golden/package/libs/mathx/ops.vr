@@ -1,0 +1,7 @@
+module mathx.ops
+
+use log.fmt
+
+pub fn square(x: i64) -> i64: x * x
+
+pub fn named(x: i64) -> Str: "{fmt.tag("square")} {square(x)}"

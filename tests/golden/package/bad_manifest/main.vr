@@ -1,0 +1,3 @@
+# The manifest's version is not of the form `1.2.3`.
+
+fn main(): print("hello")

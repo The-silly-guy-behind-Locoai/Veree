@@ -1,0 +1,8 @@
+module currency.cents
+
+## An amount in cents as dollars and cents: 1234 is "12.34".
+pub fn show(c: i64) -> Str:
+    requires c >= 0
+    let rest = c % 100
+    if rest < 10: "{c / 100}.0{rest}"
+    else: "{c / 100}.{rest}"

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 176
+expression: shown
+input_file: tests/golden/package/undeclared/main.vr
+---
+--- stderr ---
+[V0128] Error: this program does not list `log` as a dependency
+   ╭─[ main.vr:2:5 ]
+   │
+ 2 │ use log.fmt
+   │     ───┬───  
+   │        ╰───── bad_module
+   │ 
+   │ Help: add `log` under `[deps]` in its veri.toml
+───╯
+--- exit code 1 ---

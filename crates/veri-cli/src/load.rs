@@ -2,9 +2,12 @@
 //! every module its `use` lines name, directly or not.
 //!
 //! `use a.b` names the file `a/b.vr` in the directory of the file given on
-//! the command line, which must start with `module a.b`. Each file gets
-//! its own range of offsets (see [`Sources`]), so a span names its file.
+//! the command line, which must start with `module a.b`. When `a` is a
+//! dependency in `veri.toml` (see packages.rs), the file is `b.vr` in that
+//! dependency's folder instead. Each file gets its own range of offsets
+//! (see [`Sources`]), so a span names its file; manifests come last.
 
+use crate::packages::{Packages, read_packages};
 use veri_ast::{Ast, ItemKind};
 use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes};
 
@@ -17,6 +20,10 @@ pub struct Program {
     pub names: Vec<String>,
     /// Each file's `use` lines: alias and index of the module.
     pub uses: Vec<Vec<(String, usize)>>,
+    /// Each file's package: `None` for the program's own.
+    pub packages: Vec<Option<String>>,
+    /// The manifests, read before the modules.
+    pub manifests: Packages,
 }
 
 impl Program {
@@ -42,6 +49,7 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
         .as_ref()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_default();
+    let manifests = read_packages(&dir);
     let mut l = Loader {
         dir,
         program: Program {
@@ -49,15 +57,22 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
             asts: Vec::new(),
             names: vec![String::new()],
             uses: vec![Vec::new()],
+            packages: vec![None],
+            manifests,
         },
         diags: Vec::new(),
         stack: Vec::new(),
+        files: Vec::new(),
     };
     match veri_parser::parse_at(&root.text, 0) {
         Ok(ast) => l.program.asts.push(ast),
         Err(d) => return Err((l.program.sources, d)),
     }
-    l.uses_of(0);
+    if l.program.manifests.errors.is_empty() {
+        l.uses_of(0);
+    }
+    let manifest_errors = l.program.manifests.add_files(&mut l.program.sources);
+    l.diags.extend(manifest_errors);
     if l.diags.is_empty() {
         Ok(l.program)
     } else {
@@ -71,6 +86,8 @@ struct Loader {
     diags: Vec<Diagnostic>,
     /// Module paths being loaded, to find cycles.
     stack: Vec<String>,
+    /// The files being loaded, innermost last.
+    files: Vec<usize>,
 }
 
 impl Loader {
@@ -85,6 +102,7 @@ impl Loader {
             })
             .collect();
         self.stack.push(self.program.names[i].clone());
+        self.files.push(i);
         for (path, span) in uses {
             let alias = path.rsplit('.').next().unwrap_or(&path).to_string();
             if self.program.uses[i].iter().any(|(a, _)| *a == alias) {
@@ -102,6 +120,12 @@ impl Loader {
             }
         }
         self.stack.pop();
+        self.files.pop();
+    }
+
+    /// The file whose `use` lines are being loaded.
+    fn current(&self) -> usize {
+        *self.files.last().expect("a file is being loaded")
     }
 
     /// The index of module `path`, loading it on first use.
@@ -118,16 +142,30 @@ impl Loader {
             );
             return None;
         }
+        let from = self.program.packages[self.current()].clone();
+        let (package, rel) = match self.program.manifests.locate(from.as_deref(), path) {
+            Ok(found) => found,
+            Err((msg, hint)) => {
+                self.error(codes::BAD_MODULE, span, msg, &hint);
+                return None;
+            }
+        };
         if let Some(m) = self.program.names.iter().position(|n| n == path) {
             return Some(m);
         }
-        let rel = format!("{}.vr", path.replace('.', "/"));
         let text = match std::fs::read_to_string(self.dir.join(&rel)) {
             Ok(text) => text,
             Err(_) => {
                 let msg = format!("cannot find module `{path}`: there is no file {rel}");
-                let hint = "a module `a.b` lives in `a/b.vr`, next to the program's main file";
-                self.error(codes::BAD_MODULE, span, msg, hint);
+                let hint = match &package {
+                    Some(p) => {
+                        format!("a module `{p}.a` lives in `a.vr` in the folder of package `{p}`")
+                    }
+                    None => {
+                        "a module `a.b` lives in `a/b.vr`, next to the program's main file".into()
+                    }
+                };
+                self.error(codes::BAD_MODULE, span, msg, &hint);
                 return None;
             }
         };
@@ -137,6 +175,7 @@ impl Loader {
         let m = self.program.names.len();
         self.program.names.push(path.to_string());
         self.program.uses.push(Vec::new());
+        self.program.packages.push(package);
         let text = &self.program.sources.files[m].text;
         let ast = match veri_parser::parse_at(text, base) {
             Ok(ast) => ast,

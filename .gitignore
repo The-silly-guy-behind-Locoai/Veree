@@ -5,6 +5,15 @@
 !/examples/*.vr
 !/examples/*.in
 !/examples/*.trace
+# Folders of examples (modules, packages) keep their sources only.
+!/examples/*/
+/examples/*/*
+!/examples/*/*.vr
+!/examples/*/*.toml
+!/examples/*/*/
+/examples/*/*/*
+!/examples/*/*/*.vr
+!/examples/*/*/*.toml
 /tests/golden/**/*.c
 /tests/golden/**/*.wasm
 /tests/golden/**/*.mjs

@@ -54,13 +54,15 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 
 ## Phase 5 milestones
 
-Package features (effect permissions, `veri publish`) wait for packages, and the concurrency explorer waits for tasks; the rest of the AI tooling comes first.
+The concurrency explorer waits for tasks; the rest of the AI tooling comes first, then packages.
 
 - [x] **P5.1, `veri context`:** `veri context file.vr [symbol]` prints the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with the functions it calls and the types and traits they mention.
 - [x] **P5.2, `veri diff`:** `veri diff old.vr new.vr` reports spec changes apart from code changes, marks an `ensures` that got weaker or a `requires` that got stronger (decided by Z3), and names the smallest allowed version bump.
 - [x] **P5.3, `veri grammar`:** the grammar of canonical Veri as GBNF for constrained decoding (`veri grammar`), and `veri grammar --check file.vr`. Later: the AST as a JSON schema, with a way to read a program back from JSON.
 - [x] **P5.4, anti-slop rules:** unused variables, parameters, imports and private functions; stubs (empty bodies); filler comments. Errors at `checked` and `proved`, warnings at `sketch`. Later, with the features they need: `todo()`, `ensures` or `examples` on every `pub fn`, duplicate blocks, one-use wrappers.
 - [x] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
+- [x] **P5.6, packages and effect permissions:** `veri.toml` next to the main file names the package and its dependencies (folders with their own `veri.toml`); `use log.fmt` reads `fmt.vr` from dependency `log`; a package uses only its own modules and its dependencies; each dependency may use only the effects its user's manifest lists, and `veri approve log io` allows one more.
+- [ ] **P5.7, `veri publish`:** compare the package's public specs with its last release and refuse a version in `veri.toml` smaller than the specs require.
 
 ## Long-term plan
 

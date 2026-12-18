@@ -30,6 +30,8 @@ commands:
                               --record saves the input and output to a trace
   replay <trace>              rerun a recorded program on its recorded input
                               and report the first difference
+  approve <dep> <effect>      allow dependency <dep> the effect <effect> in
+                              ./veri.toml
   build --target c|wasm|js|native [--proved] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to
@@ -110,6 +112,14 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     if command == "grammar" {
         return grammar(&flags, &paths);
+    }
+    if command == "approve" {
+        return match (flags.as_slice(), paths.as_slice()) {
+            ([], [dep, effect]) => {
+                veri_cli::approve(std::path::Path::new("veri.toml"), dep, effect)
+            }
+            _ => usage("`approve` takes a dependency and an effect: `veri approve log io`"),
+        };
     }
     if command == "replay" {
         return match (flags.as_slice(), paths.as_slice()) {

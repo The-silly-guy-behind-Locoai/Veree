@@ -1,0 +1,35 @@
+module stats.summary
+
+# Summary statistics over a list of integers.
+pub type Summary:
+    count: i64
+    total: i64
+    lowest: i64
+    highest: i64
+
+impl Summary:
+    pub fn of(xs: [i64]) -> Option[Summary]:
+        if xs.len == 0: return None
+        var s = Summary(count: 0, total: 0, lowest: xs[0], highest: xs[0])
+        for x in xs: s = s.with(x)
+        Some(s)
+
+    pub fn mean(self) -> i64:
+        requires self.count > 0
+        self.total / self.count
+
+    fn with(self, x: i64) -> Summary:
+        Summary(
+            count: self.count + 1,
+            total: self.total + x,
+            lowest: smaller(self.lowest, x),
+            highest: larger(self.highest, x),
+        )
+
+fn smaller(a: i64, b: i64) -> i64:
+    if a < b: a
+    else: b
+
+fn larger(a: i64, b: i64) -> i64:
+    if a > b: a
+    else: b

@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 184
+expression: "show(&veri_cli::run(&load(&path)))"
+---
+2.50
+19.99
+0.05
+total 22.54

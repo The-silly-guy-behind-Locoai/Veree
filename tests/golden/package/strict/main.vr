@@ -1,0 +1,4 @@
+# `log` prints, but this manifest allows it no effects.
+use log.fmt
+
+fn main(): fmt.line("hello")

@@ -82,6 +82,8 @@ pub const PROOF_LEVEL: Code = code("V0141", "proof_level");
 pub const UNUSED: Code = code("V0142", "unused");
 pub const STUB: Code = code("V0143", "stub");
 pub const FILLER_COMMENT: Code = code("V0144", "filler_comment");
+pub const EFFECT_NOT_ALLOWED: Code = code("V0145", "effect_not_allowed");
+pub const BAD_MANIFEST: Code = code("V0146", "bad_manifest");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

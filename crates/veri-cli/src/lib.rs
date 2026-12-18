@@ -5,6 +5,8 @@ mod build;
 mod context;
 mod diff;
 mod load;
+mod manifest;
+mod packages;
 mod proving;
 mod record;
 mod replay;
@@ -15,6 +17,7 @@ pub use build::{
 };
 pub use context::{context, grammar_check};
 pub use diff::diff;
+pub use packages::approve;
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
@@ -115,6 +118,9 @@ pub fn frontend_with(file: &SourceFile, slop: bool) -> Result<Checked, (Sources,
         if formatted != file.text {
             diags.push(not_formatted(file, &formatted));
         }
+    }
+    if let Ok(prog) = &checked {
+        diags.extend(packages::permissions(&program, prog));
     }
     let mut warnings = Vec::new();
     if slop && checked.is_ok() && diags.is_empty() {

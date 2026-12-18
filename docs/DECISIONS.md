@@ -535,3 +535,18 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 158. **A trace is a JSON file with the input a run read, what it printed, its trap message and exit code, and the program's path relative to the trace. `veri replay` runs the program as it is now on that input and reports the first difference, in the order a reader meets them: an output line, the error output, the exit code, recorded input left unread, input asked for after the recording ended.**
     Reason: reading lines and printing are the only effects Veri has, so they are the whole record; the spec's "result of every effect" reduces to them. Replaying the current program, not a saved copy, makes a trace a regression test for a run someone saw. The path is relative so a trace can live and move with its program. Replay uses the interpreter, which the differential tests tie to every compiled target.
+
+159. **A package is a folder with `veri.toml` next to the main file: `[package]` (name, version) and `[deps]` (`name = { path = "...", effects = [...] }`). Dependencies are folders only; there is no registry. The manifest format is a small subset of TOML read by hand.**
+    Reason: path dependencies are enough to give packages, effect permissions and version checks a real use, and a registry is a service, not a compiler feature. TOML is what the spec shows; the subset (sections, strings, string lists, one-line tables) is all a manifest needs, and no TOML crate is on the allowed list.
+
+160. **Module `log.fmt.x` of dependency `log` is the file `fmt/x.vr` in `log`'s folder, and must start with `module log.fmt.x`. `use log` alone is an error: a package is not a module. A package's files may use only its own modules and its direct dependencies; the program's files may use only the program's modules and its direct dependencies. A dependency named like a folder of the program wins.**
+    Reason: one rule for where a file is, with the package name in every module path, keeps names unique across packages without renaming. Using a dependency's dependency would make the program break when that package changes its own dependencies.
+
+161. **Effects as permissions: a dependency "uses" an effect when any function in its loaded modules has it, whoever calls it. Every manifest (the program's and each dependency's) is checked against the packages it lists. `veri approve dep effect` adds the effect to `./veri.toml`, keeping the list sorted. A manifest that leaves `effects` out allows none.**
+    Reason: the question a reviewer asks is "may this package do I/O at all?", not "does my code reach its I/O today"; a call added tomorrow should not need a new approval. Counting only loaded modules keeps unrelated parts of a large package from mattering.
+
+162. **Manifests are added to the program's files after its modules, so a manifest error, or an effect a manifest does not allow, points at the line in that `veri.toml`.**
+    Reason: errors are data with a place in a file, like every other diagnostic.
+
+163. **examples/ subfolders (modules and packages) are now tracked: .gitignore keeps their `.vr` and `.toml` files. examples/money and examples/stats, which invoice.vr and report.vr use, had never been committed.**
+    Reason: a fresh clone failed the example tests.

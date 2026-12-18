@@ -1,0 +1,7 @@
+[package]
+name = "shop"
+version = "2.0.0"
+
+[deps]
+log = { path = "../libs/log", effects = ["io"] }
+mathx = { path = "../libs/mathx" }

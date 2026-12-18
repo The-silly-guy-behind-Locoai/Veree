@@ -161,6 +161,29 @@ fn example_trace_replays() {
     assert_eq!(replayed.code, 0, "{}", replayed.stderr);
 }
 
+/// Packages: each tests/golden/package/*/main.vr with its veri.toml,
+/// checked and then run.
+#[test]
+fn package() {
+    insta::glob!("../../../tests/golden", "package/*/main.vr", |path| {
+        let file = load(path);
+        let checked = veri_cli::check(&file, false);
+        let shown = if checked.code == 0 {
+            show(&veri_cli::run(&file))
+        } else {
+            show(&checked)
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
+/// The example package: examples/packages/receipt uses currency.
+#[test]
+fn package_example() {
+    let path = repo_root().join("examples/packages/receipt/main.vr");
+    insta::assert_snapshot!(show(&veri_cli::run(&load(&path))));
+}
+
 /// Run tests: the output and exit code of `veri run`, including runtime
 /// traps.
 #[test]

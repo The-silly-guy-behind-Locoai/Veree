@@ -1,0 +1,8 @@
+# A package that uses another one. It calls only a pure function of
+# `log`, but `log` as a whole prints, so it must be allowed `io`.
+[package]
+name = "mathx"
+version = "0.3.1"
+
+[deps]
+log = { path = "../log", effects = ["io"] }
