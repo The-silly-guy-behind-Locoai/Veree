@@ -62,6 +62,28 @@ impl Checker<'_> {
             f.effects = effects[i].iter().map(|e| e.to_string()).collect();
         }
         self.check_signatures(&effects);
+        let preds: Vec<(String, FnId)> = self
+            .prog
+            .types
+            .iter()
+            .filter_map(|t| match t {
+                TypeDef::Distinct {
+                    name,
+                    refine: Some(r),
+                    ..
+                } => Some((name.clone(), r.pred)),
+                _ => None,
+            })
+            .collect();
+        for (name, pred) in preds {
+            let f = &self.prog.fns[pred.0 as usize];
+            if let Some(e) = f.effects.first() {
+                let msg =
+                    format!("the refinement of `{name}` must be pure, but it has the effect `{e}`");
+                let hint = "a refinement states a fact and is checked wherever a value is made; call only pure functions in it";
+                self.error_hint(codes::IMPURE_CONTRACT, f.span, msg, hint);
+            }
+        }
         for list in &contract_calls {
             for (callee, span) in list {
                 let f = &self.prog.fns[callee.0 as usize];

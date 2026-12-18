@@ -17,6 +17,7 @@ mod matches;
 mod methods;
 mod modules;
 mod ops;
+mod refine;
 mod stmts;
 mod types;
 
@@ -47,6 +48,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.declare_types();
     c.declare_fns();
     c.check_fns();
+    c.check_refinements();
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();
@@ -140,6 +142,8 @@ pub(crate) struct Checker<'a> {
     /// Concrete copies of generic functions, and those still to check.
     pub fn_instances: HashMap<(usize, Vec<Ty>), FnId>,
     pub pending: Vec<(FnId, usize, Vec<Ty>)>,
+    /// Refinement types: module, base type, predicate and its function.
+    pub refinements: Vec<(usize, Ty, veri_ast::ExprId, FnId)>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -190,6 +194,7 @@ impl<'a> Checker<'a> {
             methods: HashMap::new(),
             fn_instances: HashMap::new(),
             pending: Vec::new(),
+            refinements: Vec::new(),
         }
     }
 
@@ -310,9 +315,14 @@ impl<'a> Checker<'a> {
             self.name(want),
             self.name(&got)
         );
-        let hint = self
-            .literal_hint(id)
-            .or_else(|| conversion_hint(&got, want));
+        let hint = self.literal_hint(id).or_else(|| {
+            if self.prog.refinement(want).is_some() {
+                // A refinement type takes a value of its base type.
+                conversion_hint(&got, &self.prog.base(want))
+            } else {
+                conversion_hint(&got, want)
+            }
+        });
         match hint {
             Some(h) => self.error_hint(veri_diagnostics::codes::TYPE_MISMATCH, span, msg, h),
             None => self.error(veri_diagnostics::codes::TYPE_MISMATCH, span, msg),

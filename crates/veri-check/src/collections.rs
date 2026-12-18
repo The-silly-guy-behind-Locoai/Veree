@@ -117,7 +117,7 @@ impl Checker<'_> {
             ("push", [value]) => {
                 self.check_mutable(recv, "push to");
                 let v = self.expr(*value, Some(elem));
-                self.require(v, elem, "the pushed value");
+                let v = self.coerce(v, elem, "the pushed value");
                 self.add(TExprKind::Push(arr, v), Ty::Unit, span)
             }
             ("pop", []) => {

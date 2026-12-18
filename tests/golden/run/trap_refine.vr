@@ -1,0 +1,8 @@
+# A value that does not meet the refinement traps where it is made.
+type Percent = i64 where 0 <= self <= 100
+
+fn main():
+    var p: Percent = 95
+    print(p)
+    p += 10
+    print(p)

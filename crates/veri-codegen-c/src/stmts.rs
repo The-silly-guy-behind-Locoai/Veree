@@ -248,7 +248,8 @@ impl FnGen<'_> {
         for (index, base, loc) in checks {
             self.line(&format!("veri_index({index}, {base}->len, {loc});"));
         }
-        let ty = self.prog.expr(target).ty.clone();
+        let full = self.prog.expr(target).ty.clone();
+        let ty = self.prog.base(&full);
         let span = self.prog.expr(target).span;
         let new_value = match op {
             None => v,
@@ -276,6 +277,26 @@ impl FnGen<'_> {
             }
         };
         self.line(&format!("{lvalue} = {new_value};"));
+        // `p += 1` on a refinement type: check the new value.
+        if op.is_some() && self.keeps(Check::Refine(id)) {
+            let at = self.prog.expr(id).span;
+            self.refine_check(&full, &lvalue, at);
+        }
+    }
+
+    /// Check `value` against the predicate of refinement type `ty`, with
+    /// the interpreter's message.
+    pub fn refine_check(&mut self, ty: &Ty, value: &str, span: veri_diagnostics::Span) {
+        if let Some(r) = self.prog.refinement(ty) {
+            let loc = self.loc(span);
+            let msg = format!(
+                "refinement of `{}` failed: {}",
+                self.prog.ty_name(ty),
+                r.text
+            );
+            let call = format!("v_{}({loc}, {value})", crate::fn_c_name(self.prog, r.pred));
+            self.line(&format!("veri_check({call}, {loc}, {});", c_string(&msg)));
+        }
     }
 
     /// The C lvalue of a place, evaluating its indices into temporaries and

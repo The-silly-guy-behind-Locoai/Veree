@@ -166,6 +166,16 @@ impl FnGen<'_> {
                 self.bind(&ty, &value)
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
+            TExprKind::Refine(v) => {
+                let s = self.expr(*v);
+                if self.keeps(Check::Refine(id)) {
+                    let t = self.bind(&ty, &s);
+                    self.refine_check(&ty, &t, span);
+                    t
+                } else {
+                    s
+                }
+            }
             TExprKind::Convert(v) => {
                 let s = self.expr(*v);
                 format!("(({}){s})", self.cty(&ty))

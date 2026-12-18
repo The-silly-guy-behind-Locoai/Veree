@@ -1,0 +1,9 @@
+# A refinement type takes values of its base type only: no implicit
+# conversion from i32 to i64.
+type Percent = i64 where 0 <= self <= 100
+
+fn show(p: Percent): print(p)
+
+fn main():
+    let small: i32 = 5
+    show(small)

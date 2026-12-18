@@ -112,9 +112,18 @@ impl Dumper<'_> {
                     self.line(1, &format!("Variant {}{}", v.name.text, fields));
                 }
             }
-            ItemKind::Distinct { name, base } => {
-                let text = format!("Distinct {} = {}", name.text, self.ty(*base));
+            ItemKind::Distinct { name, base, pred } => {
+                let kind = if pred.is_some() {
+                    "Refined"
+                } else {
+                    "Distinct"
+                };
+                let text = format!("{kind} {} = {}", name.text, self.ty(*base));
                 self.line(0, &text);
+                if let Some(p) = pred {
+                    self.line(1, "Where");
+                    self.expr(2, *p);
+                }
             }
             ItemKind::Comment(c) => self.comment(0, c),
         }

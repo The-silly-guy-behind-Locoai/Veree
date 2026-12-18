@@ -81,7 +81,21 @@ pub enum TypeDef {
     Distinct {
         name: String,
         base: Ty,
+        /// Set for a refinement type (`type Percent = i64 where self <=
+        /// 100`): a value of the base type becomes one where it is
+        /// expected, after its predicate is checked, and a value of it is
+        /// read as the base type.
+        refine: Option<Refinement>,
     },
+}
+
+/// The fact a refinement type adds to its base type.
+#[derive(Clone, Debug)]
+pub struct Refinement {
+    /// The predicate as a function from the base type (`self`) to bool.
+    pub pred: FnId,
+    /// Its source text, for messages.
+    pub text: String,
 }
 
 impl TypeDef {
@@ -108,6 +122,8 @@ pub enum Check {
     /// A contract clause (`requires`, `ensures`, `invariant`,
     /// `decreases`, `assert`), by its condition, at every place it runs.
     Contract(TExprId),
+    /// The predicate of a refinement type, by its `Refine` expression.
+    Refine(TExprId),
 }
 
 /// A whole checked program.
@@ -123,6 +139,29 @@ pub struct TProgram {
 }
 
 impl TProgram {
+    /// The base type of a distinct or refinement type; any other type
+    /// unchanged.
+    pub fn base(&self, ty: &Ty) -> Ty {
+        match ty {
+            Ty::Distinct(id) => match self.type_def(*id) {
+                TypeDef::Distinct { base, .. } => base.clone(),
+                _ => ty.clone(),
+            },
+            _ => ty.clone(),
+        }
+    }
+
+    /// The refinement of `ty`, if it is a refinement type.
+    pub fn refinement(&self, ty: &Ty) -> Option<&Refinement> {
+        match ty {
+            Ty::Distinct(id) => match self.type_def(*id) {
+                TypeDef::Distinct { refine, .. } => refine.as_ref(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub fn expr(&self, id: TExprId) -> &TExpr {
         &self.exprs[id.0 as usize]
     }
@@ -305,8 +344,12 @@ pub enum TExprKind {
     Variant(u32, Vec<TExprId>),
     /// Wrap a value in a distinct type. No runtime effect.
     Wrap(TExprId),
-    /// `.raw` of a distinct value. No runtime effect.
+    /// `.raw` of a distinct value, or a refinement type's value read as its
+    /// base type. No runtime effect.
     Unwrap(TExprId),
+    /// A value of the base type becoming the expression's refinement type:
+    /// its predicate is checked.
+    Refine(TExprId),
     /// Lossless numeric conversion to the expression's type.
     Convert(TExprId),
     /// `x.try_into[T]()`: `Some` if the value fits in T.

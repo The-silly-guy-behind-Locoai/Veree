@@ -99,10 +99,12 @@ pub enum ItemKind {
         params: Vec<Name>,
         variants: Vec<Variant>,
     },
-    /// `type Name = distinct base`.
+    /// `type Name = distinct base`, or, with `pred`, the refinement type
+    /// `type Name = base where pred` (`pred` mentions `self`).
     Distinct {
         name: Name,
         base: TypeExprId,
+        pred: Option<ExprId>,
     },
     /// `impl Type:` (or `impl Type[A, B]:`) with indented methods.
     Impl {

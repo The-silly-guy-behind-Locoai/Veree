@@ -10,6 +10,26 @@ use veri_diagnostics::Sources;
 /// The explanation of every function that has a contract.
 pub fn explain(prog: &TProgram, sources: &Sources) -> String {
     let mut out = String::new();
+    // Refinement types first: the fact each one adds to its base type.
+    for t in &prog.types {
+        if let TypeDef::Distinct {
+            name,
+            base,
+            refine: Some(r),
+        } = t
+        {
+            let f = prog.func(r.pred);
+            let x = Explainer { prog, sources, f };
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&format!(
+                "type {name}\n  Is: any {} where {}.\n",
+                prog.ty_name(base),
+                x.sentence(f.body)
+            ));
+        }
+    }
     let mut seen: Vec<String> = Vec::new();
     for f in &prog.fns {
         // Copies of a generic function share its source: explain it once,

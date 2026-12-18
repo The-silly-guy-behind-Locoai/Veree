@@ -27,7 +27,33 @@ impl Parser {
             self.bump();
             let base = self.type_expr()?;
             self.end_line()?;
-            return Ok(ItemKind::Distinct { name, base });
+            return Ok(ItemKind::Distinct {
+                name,
+                base,
+                pred: None,
+            });
+        }
+        if self.line_has_where() {
+            if !params.is_empty() {
+                return Err(self
+                    .error(
+                        codes::EXPECTED,
+                        name.span,
+                        "a refinement type cannot have type parameters yet",
+                    )
+                    .with_hint(
+                        "refine one concrete type, like `type Percent = i64 where self <= 100`",
+                    ));
+            }
+            let base = self.type_expr()?;
+            self.bump(); // `where`
+            let pred = self.expr()?;
+            self.end_line()?;
+            return Ok(ItemKind::Distinct {
+                name,
+                base,
+                pred: Some(pred),
+            });
         }
         let mut variants = vec![self.variant()?];
         while self.eat_kw(Keyword::Or) {
@@ -39,6 +65,22 @@ impl Parser {
             params,
             variants,
         })
+    }
+
+    /// Whether the rest of the line has `where` outside brackets: then
+    /// `type Name = ...` declares a refinement type, not a sum type.
+    fn line_has_where(&self) -> bool {
+        let mut depth = 0usize;
+        for n in 0.. {
+            match self.peek_at(n) {
+                TokenKind::Newline | TokenKind::Eof => return false,
+                TokenKind::LBracket | TokenKind::LParen => depth += 1,
+                TokenKind::RBracket | TokenKind::RParen => depth = depth.saturating_sub(1),
+                TokenKind::Ident(s) if s == "where" && depth == 0 => return true,
+                _ => {}
+            }
+        }
+        false
     }
 
     pub(crate) fn variant(&mut self) -> PResult<Variant> {

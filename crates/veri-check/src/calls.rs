@@ -170,9 +170,9 @@ impl Checker<'_> {
                     Some(Ty::Option(t)) => Some((**t).clone()),
                     _ => None,
                 };
-                let v = self.expr(a, inner.as_ref());
+                let mut v = self.expr(a, inner.as_ref());
                 if let Some(t) = &inner {
-                    self.require(v, t, "the value in `Some`");
+                    v = self.coerce(v, t, "the value in `Some`");
                 }
                 let ty = Ty::Option(Box::new(inner.unwrap_or_else(|| self.ty_of(v).clone())));
                 self.add(TExprKind::Variant(1, vec![v]), ty, span)
@@ -184,9 +184,9 @@ impl Checker<'_> {
                     _ => (None, None),
                 };
                 let want = if is_ok { ok.clone() } else { err.clone() };
-                let v = self.expr(a, want.as_ref());
+                let mut v = self.expr(a, want.as_ref());
                 if let Some(t) = &want {
-                    self.require(v, t, &format!("the value in `{name}`"));
+                    v = self.coerce(v, t, &format!("the value in `{name}`"));
                 }
                 let got = self.ty_of(v).clone();
                 let (ok, err) = if is_ok {
@@ -240,7 +240,7 @@ impl Checker<'_> {
         let mut values = Vec::new();
         for (a, p) in args.iter().zip(&params) {
             let v = self.expr(a.value, Some(p));
-            self.require(v, p, &format!("an argument of `{name}`"));
+            let v = self.coerce(v, p, &format!("an argument of `{name}`"));
             values.push(v);
         }
         self.add(TExprKind::Call(fid, values), ret, span)

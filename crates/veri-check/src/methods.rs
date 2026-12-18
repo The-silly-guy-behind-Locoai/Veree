@@ -71,9 +71,9 @@ impl Checker<'_> {
             );
             return self.error_expr(span);
         }
-        for (v, pat) in values.iter().zip(&s.params) {
+        for (v, pat) in values.iter_mut().zip(&s.params) {
             let want = self.subst(pat, &b);
-            self.require(*v, &want, &format!("an argument of `{}`", s.name));
+            *v = self.coerce(*v, &want, &format!("an argument of `{}`", s.name));
         }
         let ret = self.subst(&s.ret, &b);
         let fid = match s.fixed {

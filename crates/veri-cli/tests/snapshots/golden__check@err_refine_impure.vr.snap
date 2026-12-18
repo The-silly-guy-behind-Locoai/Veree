@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_refine_impure.vr
+---
+--- stderr ---
+[V0133] Error: the refinement of `Positive` must be pure, but it has the effect `io`
+   ╭─[ err_refine_impure.vr:6:27 ]
+   │
+ 6 │ type Positive = i64 where loud(self)
+   │                           ─────┬────  
+   │                                ╰────── impure_contract
+   │ 
+   │ Help: a refinement states a fact and is checked wherever a value is made; call only pure functions in it
+───╯
+--- exit code 1 ---

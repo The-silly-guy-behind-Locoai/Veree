@@ -10,16 +10,28 @@ use veri_ast::walk::children;
 /// was proved, calls no function and prints nothing (a call could print,
 /// trap or recurse when the clause is evaluated), and every check inside
 /// it is left out too: then evaluating it can have no visible effect.
+/// A refinement check calls its predicate, so it is left out only when
+/// the predicate's body is quiet in the same way.
 pub fn erasable(prog: &TProgram, proved: &BTreeSet<Check>) -> BTreeSet<Check> {
     let mut out: BTreeSet<Check> = proved
         .iter()
-        .filter(|c| !matches!(c, Check::Contract(_)))
+        .filter(|c| !matches!(c, Check::Contract(_) | Check::Refine(_)))
         .copied()
         .collect();
     for c in proved {
-        if let Check::Contract(cond) = c
-            && quiet(prog, *cond, &out)
-        {
+        let quiet_check = match c {
+            Check::Contract(cond) => quiet(prog, *cond, &out),
+            Check::Refine(id) => {
+                let target = match &prog.expr(*id).kind {
+                    TExprKind::Assign(t, ..) => *t,
+                    _ => *id,
+                };
+                prog.refinement(&prog.expr(target).ty)
+                    .is_some_and(|r| quiet(prog, prog.func(r.pred).body, &out))
+            }
+            _ => false,
+        };
+        if quiet_check {
             out.insert(*c);
         }
     }

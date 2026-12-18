@@ -1,0 +1,8 @@
+# Passing a value as a refinement type checks it at the call.
+type Name = Str where self.len > 0
+
+fn greet(n: Name): print("hello {n}")
+
+fn main():
+    greet("ana")
+    greet("")

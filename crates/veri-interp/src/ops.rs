@@ -83,16 +83,27 @@ impl Interp<'_> {
         target: TExprId,
         op: Option<ArithOp>,
         value: TExprId,
+        at: Span,
     ) -> Result<(), Flow> {
         let mut steps = Vec::new();
         let root = self.place(frame, target, &mut steps)?;
         let v = self.eval(frame, value)?;
         let ty = self.prog.expr(target).ty.clone();
+        let base = match self.prog.refinement(&ty) {
+            Some(_) => self.prog.base(&ty),
+            None => ty.clone(),
+        };
         let span = self.prog.expr(target).span;
         let mut slot = std::mem::replace(&mut frame[root.0 as usize], Value::Unit);
-        let result = self.store(&mut slot, &steps, v, op, &ty, span);
+        let result = self.store(&mut slot, &steps, v, op, &base, span);
         frame[root.0 as usize] = slot;
-        result
+        let new = result?;
+        // `p += 1` on a refinement type: the new value is checked (a trap
+        // ends the program, so checking after the store is the same).
+        if op.is_some() {
+            self.refined(&ty, new, at)?;
+        }
+        Ok(())
     }
 
     /// Walk a place expression down to its root local, recording the field
@@ -129,13 +140,13 @@ impl Interp<'_> {
         op: Option<ArithOp>,
         ty: &Ty,
         span: Span,
-    ) -> Result<(), Flow> {
+    ) -> Result<Value, Flow> {
         let Some(((step, step_span), rest)) = steps.split_first() else {
             *slot = match op {
                 None => v,
                 Some(op) => self.arith(op, slot.clone(), v, ty, span)?,
             };
-            return Ok(());
+            return Ok(slot.clone());
         };
         match (step, slot) {
             (Step::Field(i), Value::Struct(fields)) => {

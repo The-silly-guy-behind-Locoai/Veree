@@ -38,6 +38,19 @@ impl Interp<'_> {
         Flow::Trap(trap_message(self.file, span, msg.as_ref()))
     }
 
+    /// Check a value against the predicate of refinement type `ty` (any
+    /// other type has none).
+    pub fn refined(&mut self, ty: &Ty, v: Value, span: Span) -> R {
+        if let Some(r) = self.prog.refinement(ty) {
+            let (pred, text) = (r.pred, r.text.clone());
+            if !self.call(pred, vec![v.clone()], span)?.bool() {
+                let msg = format!("refinement of `{}` failed: {text}", self.prog.ty_name(ty));
+                return Err(self.trap(span, msg));
+            }
+        }
+        Ok(v)
+    }
+
     /// Spend one step of a limited run.
     pub fn step(&mut self) -> Result<(), Flow> {
         match &mut self.steps {
@@ -210,6 +223,10 @@ impl Interp<'_> {
                 Value::Variant(*tag, values)
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.eval(frame, *v)?,
+            TExprKind::Refine(v) => {
+                let v = self.eval(frame, *v)?;
+                self.refined(&e.ty, v, span)?
+            }
             TExprKind::Convert(v) => {
                 let v = self.eval(frame, *v)?;
                 match e.ty {
@@ -241,7 +258,7 @@ impl Interp<'_> {
                 Value::Unit
             }
             TExprKind::Assign(target, op, v) => {
-                self.assign(frame, *target, *op, *v)?;
+                self.assign(frame, *target, *op, *v, span)?;
                 Value::Unit
             }
             TExprKind::Return(v) => {

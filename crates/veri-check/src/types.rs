@@ -108,6 +108,7 @@ impl Checker<'_> {
             _ => TypeDef::Distinct {
                 name: key.clone(),
                 base: Ty::Error,
+                refine: None,
             },
         });
         if free {
@@ -186,6 +187,17 @@ impl Checker<'_> {
                 if let TypeDef::Sum { variants, .. } = &mut self.prog.types[id.0 as usize] {
                     *variants = defs;
                 }
+            }
+            ItemKind::Distinct {
+                base,
+                pred: Some(pred),
+                ..
+            } => {
+                let ty = self.resolve(*base);
+                if let TypeDef::Distinct { base, .. } = &mut self.prog.types[id.0 as usize] {
+                    *base = ty.clone();
+                }
+                self.declare_refinement(id, &ty, *pred);
             }
             ItemKind::Distinct { base, .. } => {
                 let ty = self.resolve(*base);

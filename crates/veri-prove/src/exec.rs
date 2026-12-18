@@ -124,6 +124,10 @@ impl<'a> Exec<'a> {
     /// parameter, the heap, a field) guarantees: an integer is in range.
     /// An array read out of a value exists already.
     pub fn typed(&mut self, v: &str, ty: &Ty) {
+        // A value of a refinement type meets its predicate.
+        if let Some(fact) = self.refinement_fact(ty, v) {
+            self.assume(fact);
+        }
         let ty = sorts::resolve_distinct(self.prog, ty);
         if matches!(ty, Ty::Array(_)) && !self.state.alloc.is_empty() {
             self.assume(format!("(select {} {v})", self.state.alloc));

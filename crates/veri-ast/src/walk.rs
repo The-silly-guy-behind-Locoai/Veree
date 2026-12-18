@@ -33,6 +33,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Is(a, _)
         | TExprKind::Field(a, _)
         | TExprKind::Wrap(a)
+        | TExprKind::Refine(a)
         | TExprKind::Unwrap(a)
         | TExprKind::Convert(a)
         | TExprKind::TryInto(a)

@@ -22,6 +22,10 @@ impl Exec<'_> {
         }
         if let Ty::Distinct(id) = ty {
             let inner = self.show_value(term, &sorts::resolve_distinct(self.prog, ty), depth);
+            // A refinement type's value is written as its base value.
+            if self.prog.refinement(ty).is_some() {
+                return inner;
+            }
             return format!("{}({inner})", self.prog.type_def(*id).name());
         }
         let ty = ty.clone();

@@ -15,7 +15,12 @@ impl Checker<'_> {
                 };
                 self.add(TExprKind::Struct(values), Ty::Struct(tid), span)
             }
-            TypeDef::Distinct { name, base } => {
+            TypeDef::Distinct {
+                name,
+                refine: Some(_),
+                ..
+            } => self.refined_call(&name, span),
+            TypeDef::Distinct { name, base, .. } => {
                 let Some([a]) = self.positional::<1>(args, &name, span) else {
                     return self.error_expr(span);
                 };
@@ -90,7 +95,7 @@ impl Checker<'_> {
                     let context = format!("field `{}`", f.name);
                     if generics.is_empty() {
                         let v = self.expr(a.value, Some(&f.ty));
-                        self.require(v, &f.ty, &context);
+                        let v = self.coerce(v, &f.ty, &context);
                         values.push(v);
                         continue;
                     }

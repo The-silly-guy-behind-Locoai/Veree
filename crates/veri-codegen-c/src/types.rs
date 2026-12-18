@@ -152,19 +152,21 @@ fn is_compound(ty: &Ty) -> bool {
 /// then definitions with each type after the types it contains.
 pub fn emit_types(prog: &TProgram, out: &mut String) {
     let types = used_types(prog);
-    for ty in &types {
-        if let Ty::Distinct(id) = ty
-            && let TypeDef::Distinct { base, .. } = prog.type_def(*id)
-        {
-            let _ = writeln!(out, "typedef {} {};", c_type(prog, base), c_type(prog, ty));
-        }
-    }
     for ty in types.iter().filter(|t| is_compound(t)) {
         let name = c_type(prog, ty);
         if matches!(ty, Ty::Array(_)) {
             let _ = writeln!(out, "typedef struct {} *{name};", struct_name(prog, ty));
         } else {
             let _ = writeln!(out, "typedef struct {name} {name};");
+        }
+    }
+    // After the forward declarations: a refinement type's base may be an
+    // array or another compound type.
+    for ty in &types {
+        if let Ty::Distinct(id) = ty
+            && let TypeDef::Distinct { base, .. } = prog.type_def(*id)
+        {
+            let _ = writeln!(out, "typedef {} {};", c_type(prog, base), c_type(prog, ty));
         }
     }
     out.push('\n');

@@ -65,8 +65,12 @@ impl Exec<'_> {
                     None => v,
                     Some(op) => {
                         let old = self.read(&place);
-                        let ty = self.ty(*target);
-                        self.arith(Check::Op(id), *op, &old, &v, ty, span, *value)
+                        let full = self.ty(*target);
+                        let ty = self.prog.base(full);
+                        let v = self.arith(Check::Op(id), *op, &old, &v, &ty, span, *value);
+                        // `p += 1` on a refinement type: the new value is checked.
+                        self.refine_goal(Check::Refine(id), full, &v, span);
+                        v
                     }
                 };
                 self.write(&place, v);

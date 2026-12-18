@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_refine_type.vr
+---
+--- stderr ---
+[V0103] Error: an argument of `show`: expected Percent, found i32
+   ╭─[ err_refine_type.vr:9:10 ]
+   │
+ 9 │     show(small)
+   │          ──┬──  
+   │            ╰──── type_mismatch
+   │ 
+   │ Help: convert explicitly with `i64(x)`
+───╯
+--- exit code 1 ---

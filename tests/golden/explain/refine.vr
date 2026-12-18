@@ -1,0 +1,9 @@
+# Refinement types are explained as the fact they add to their base type.
+type Percent = i64 where 0 <= self <= 100
+
+type Words = [Str] where self.len > 0 and self.len <= 10
+
+fn main():
+    let p: Percent = 5
+    let w: Words = ["a"]
+    print("{p} {w.len}")

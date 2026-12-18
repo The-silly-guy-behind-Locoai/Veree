@@ -14,8 +14,20 @@ impl Checker<'_> {
         self.expr_mode(id, Mode::Value(hint.cloned()), false)
     }
 
-    /// Check an expression; block expressions get `mode` and `tail`.
+    /// Check an expression; block expressions get `mode` and `tail`. A
+    /// value of a refinement type is read as its base type, and a
+    /// refinement type as the hint stands for its base (the caller then
+    /// checks the value against the refinement with `coerce`).
     pub(crate) fn expr_mode(&mut self, id: ExprId, mode: Mode, tail: bool) -> TExprId {
+        let mode = match mode {
+            Mode::Value(Some(h)) => Mode::Value(Some(self.unrefined(&h))),
+            m => m,
+        };
+        let v = self.expr_inner(id, mode, tail);
+        self.read_refined(v)
+    }
+
+    fn expr_inner(&mut self, id: ExprId, mode: Mode, tail: bool) -> TExprId {
         let e = self.ast.expr(id);
         let span = e.span;
         let hint = match &mode {
@@ -333,11 +345,11 @@ impl Checker<'_> {
         }
         let mut out = Vec::new();
         for item in items {
-            let v = self.expr(*item, elem.as_ref());
+            let mut v = self.expr(*item, elem.as_ref());
             match &elem {
                 Some(t) => {
                     let t = t.clone();
-                    self.require(v, &t, "an array element");
+                    v = self.coerce(v, &t, "an array element");
                 }
                 None => elem = Some(self.ty_of(v).clone()),
             }

@@ -1,0 +1,22 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_refine.vr
+---
+Refined Percent = i64
+  Where
+    Chain <= <=
+      Int 0
+      Name self
+      Int 100
+Refined Words = [Str]
+  Where
+    Binary >
+      Field len
+        Name self
+      Int 0
+--- fmt ---
+type Percent = i64 where 0 <= self <= 100
+
+type Words = [Str] where self.len > 0

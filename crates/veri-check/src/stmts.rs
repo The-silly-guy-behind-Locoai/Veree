@@ -57,9 +57,9 @@ impl Checker<'_> {
                 value,
             } => {
                 let declared = ty.map(|t| self.resolve(t));
-                let v = self.expr_mode(*value, Mode::Value(declared.clone()), false);
+                let mut v = self.expr_mode(*value, Mode::Value(declared.clone()), false);
                 if let Some(d) = &declared {
-                    self.require(v, d, "the declared type");
+                    v = self.coerce(v, d, "the declared type");
                 }
                 let annotated = declared.is_some();
                 let ty = declared.unwrap_or_else(|| self.ty_of(v).clone());
@@ -84,8 +84,7 @@ impl Checker<'_> {
                 let v = match value {
                     Some(e) => {
                         let v = self.expr_mode(*e, Mode::Value(Some(ret.clone())), false);
-                        self.require(v, &ret, "the returned value");
-                        Some(v)
+                        Some(self.coerce(v, &ret, "the returned value"))
                     }
                     None => {
                         if ret != Ty::Unit && !ret.is_bottom() {
@@ -152,8 +151,21 @@ impl Checker<'_> {
     }
 
     fn assign(&mut self, target: ExprId, op: AssignOp, value: ExprId, span: Span) -> TExprId {
-        let t = self.expr(target, None);
+        let mut t = self.expr(target, None);
+        // A place of a refinement type is assigned as itself, not read.
+        if let TExprKind::Unwrap(inner) = self.prog.expr(t).kind
+            && self.prog.refinement(self.ty_of(inner)).is_some()
+        {
+            t = inner;
+        }
         let tty = self.ty_of(t).clone();
+        // `p += 1` computes in the base type; the backends check the new
+        // value against the refinement.
+        let tty = if op == AssignOp::Set {
+            tty
+        } else {
+            self.unrefined(&tty)
+        };
         match &self.prog.expr(t).kind {
             TExprKind::Local(_)
             | TExprKind::Field(..)
@@ -193,7 +205,7 @@ impl Checker<'_> {
                 self.error(codes::BAD_OPERAND, tspan, msg);
             }
         }
-        let v = self.expr_mode(value, Mode::Value(Some(tty.clone())), false);
+        let mut v = self.expr_mode(value, Mode::Value(Some(tty.clone())), false);
         let vty = self.ty_of(v).clone();
         match self.literal_hint(t) {
             Some(hint) if vty != tty && !vty.is_bottom() && !tty.is_bottom() => {
@@ -205,7 +217,7 @@ impl Checker<'_> {
                 let vspan = self.prog.expr(v).span;
                 self.error_hint(codes::TYPE_MISMATCH, vspan, msg, hint);
             }
-            _ => self.require(v, &tty, "the assigned value"),
+            _ => v = self.coerce(v, &tty, "the assigned value"),
         }
         self.add(TExprKind::Assign(t, arith, v), Ty::Unit, span)
     }

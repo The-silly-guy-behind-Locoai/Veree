@@ -111,9 +111,10 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Strings | `"Hello, {name}!"`; interpolation is the only way to build strings |
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
+| Refinement types | `type Percent = i64 where 0 <= self <= 100`; `let p: Percent = 50` checks the value, `p + 1` reads it as an i64, and `veri prove` uses the fact |
 | Effects | `pub fn log(s: Str) ! io:`; `io` (prints) and `diverge` (a loop without `decreases`); a `pub fn` lists exactly its effects, private ones are inferred, a function without `!` is pure |
 
-Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with methods), `report` (a program in two files), `ledger` (fully proved) and `scores` (effects).
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects) and `grades` (refinement types).
 
 ### One way to write it
 

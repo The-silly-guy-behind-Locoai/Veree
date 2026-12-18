@@ -82,6 +82,48 @@ impl Exec<'_> {
         Some(result)
     }
 
+    /// What the predicate of refinement type `ty` says about `value`, run
+    /// in place (its own checks are proved with the predicate itself), or
+    /// `None` if `ty` is not a refinement type.
+    pub fn refinement_fact(&mut self, ty: &Ty, value: &str) -> Option<String> {
+        let r = self.prog.refinement(ty)?;
+        if self.depth > MAX_CONTRACT_DEPTH + 2 {
+            return None;
+        }
+        let callee = self.prog.func(r.pred);
+        let saved_f = self.f;
+        let saved_locals =
+            std::mem::replace(&mut self.state.locals, vec![None; callee.locals.len()]);
+        let saved_goals = self.goals_on;
+        self.f = callee;
+        self.goals_on = false;
+        self.set_local(callee.params[0], value.to_string());
+        self.depth += 1;
+        let fact = self.exec(callee.body);
+        self.depth -= 1;
+        self.goals_on = saved_goals;
+        self.f = saved_f;
+        self.state.locals = saved_locals;
+        fact
+    }
+
+    /// Goal: `value`, about to be stored as refinement type `ty`, meets its
+    /// predicate.
+    pub fn refine_goal(&mut self, check: Check, ty: &Ty, value: &str, span: Span) {
+        if let Some(fact) = self.refinement_fact(ty, value) {
+            let text = self
+                .prog
+                .refinement(ty)
+                .map(|r| r.text.clone())
+                .unwrap_or_default();
+            let msg = format!(
+                "the refinement of `{}` holds: {text}",
+                self.prog.ty_name(ty)
+            );
+            self.goal(check, &fact, span, msg);
+        }
+    }
+
     /// Goals: every `ensures` of the function being proved holds when it
     /// returns `value`.
     pub fn check_ensures(&mut self, value: &str) {

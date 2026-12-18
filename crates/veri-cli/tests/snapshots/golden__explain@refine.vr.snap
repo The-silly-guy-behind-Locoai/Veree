@@ -1,0 +1,11 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/refine.vr
+---
+type Percent
+  Is: any i64 where self is between 0 and 100, inclusive.
+
+type Words
+  Is: any [Str] where the length of self is greater than 0 and the length of self is at most 10.

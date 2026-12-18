@@ -101,6 +101,11 @@ impl Exec<'_> {
             TExprKind::Struct(fields) => self.construct(ty, 0, fields),
             TExprKind::Variant(tag, fields) => self.construct(ty, *tag, fields),
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.exec(*v),
+            TExprKind::Refine(v) => {
+                let x = self.exec(*v)?;
+                self.refine_goal(Check::Refine(id), ty, &x, span);
+                Some(x)
+            }
             TExprKind::Convert(v) => {
                 let from = sorts::resolve_distinct(self.prog, self.ty(*v));
                 let x = self.exec(*v)?;

@@ -282,9 +282,9 @@ impl<'a> Checker<'a> {
         } else {
             Mode::Value(Some(tfn.ret.clone()))
         };
-        let body = self.stmts(&block.stmts[body_start..], mode, true, block.span);
+        let mut body = self.stmts(&block.stmts[body_start..], mode, true, block.span);
         if tfn.ret != Ty::Unit {
-            self.require(body, &tfn.ret, "the function's result");
+            body = self.coerce(body, &tfn.ret, "the function's result");
         }
         self.pop_scope();
         let f = std::mem::take(&mut self.f);

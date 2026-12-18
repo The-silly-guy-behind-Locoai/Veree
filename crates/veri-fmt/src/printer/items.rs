@@ -91,10 +91,13 @@ impl Printer<'_> {
                     vs.join(" or ")
                 ));
             }
-            ItemKind::Distinct { name, base } => {
+            ItemKind::Distinct { name, base, pred } => {
                 let base = self.ty(*base);
-                self.out
-                    .push_str(&format!("type {} = distinct {base}\n", name.text));
+                let text = match pred {
+                    Some(p) => format!("type {} = {base} where {}\n", name.text, self.expr(*p)),
+                    None => format!("type {} = distinct {base}\n", name.text),
+                };
+                self.out.push_str(&text);
             }
         }
     }

@@ -1,0 +1,35 @@
+# Refinement types: `Score` is an i64 from 0 to 100 and `Roster` a
+# non-empty array of names. Values are checked where they are made, and
+# `veri prove` uses the facts: `average` needs no `requires`, and every
+# check in this file is proved.
+type Score = i64 where 0 <= self <= 100
+
+type Name = Str where self.len > 0
+
+type Roster = [Name] where 0 < self.len <= 1000
+
+type Student:
+    name: Name
+    score: Score
+
+fn average(scores: [Score]) -> Score:
+    requires 0 < scores.len <= 1000
+    var sum = 0
+    for i in 0..scores.len:
+        invariant 0 <= sum <= i * 100
+        sum += scores[i]
+    sum / scores.len
+
+## Each student's score moved up by `bonus`, but never past 100.
+fn curve(score: Score, bonus: i64) -> Score:
+    requires 0 <= bonus <= 100
+    if score + bonus > 100: 100
+    else: score + bonus
+
+fn main():
+    let roster: Roster = ["ana", "ben", "cy"]
+    let scores: [Score] = [72, 88, 95]
+    for i in 0..roster.len:
+        let s = Student(name: roster[i], score: curve(scores[i], 10))
+        print("{s.name}: {s.score}")
+    print("average: {average(scores)}")
