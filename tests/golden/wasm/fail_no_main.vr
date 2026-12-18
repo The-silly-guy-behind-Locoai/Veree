@@ -1,3 +1,5 @@
 # A module needs an entry point.
 
-pub fn twice(x: i64) -> i64: x * 2
+pub fn twice(x: i64) -> i64:
+    ensures result == x * 2
+    x * 2

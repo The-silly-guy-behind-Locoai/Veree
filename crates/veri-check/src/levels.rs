@@ -53,7 +53,10 @@ impl Checker<'_> {
     /// Proved functions finish, and calls go to the same level or higher.
     pub(crate) fn check_levels(&mut self) {
         let mut errors: Vec<(Span, String, String)> = Vec::new();
-        for f in &self.prog.fns {
+        for (i, f) in self.prog.fns.iter().enumerate() {
+            if self.prog.is_test(FnId(i as u32)) {
+                continue;
+            }
             // Reported where the loop is, not at each caller.
             let diverges = |g: &TFn| g.effects.iter().any(|e| e == "diverge");
             if f.level == Level::Proved

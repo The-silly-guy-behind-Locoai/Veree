@@ -124,6 +124,11 @@ impl Checker<'_> {
                 self.error(codes::MISPLACED_CONTRACT, span, msg);
                 self.error_expr(span)
             }
+            StmtKind::Examples(_) => {
+                let msg = "`examples:` is not allowed here".to_string();
+                self.error(codes::MISPLACED_CONTRACT, span, msg);
+                self.error_expr(span)
+            }
             StmtKind::Comment(_) => self.add(TExprKind::Unit, Ty::Unit, span),
         }
     }

@@ -77,6 +77,8 @@ pub(crate) struct Parser {
 pub(crate) enum BlockCtx {
     Fn,
     Loop,
+    /// The lines of `examples:`.
+    Examples,
     Other,
 }
 

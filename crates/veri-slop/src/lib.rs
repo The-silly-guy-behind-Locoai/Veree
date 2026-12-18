@@ -31,6 +31,7 @@ pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
         }
     }
     unused_functions(&fns, &mut out);
+    unstated(ast, &mut out);
     unused_imports(ast, src, base, &mut out);
     comments::filler(src, base, &mut out);
     out.sort_by_key(|d| d.span.start);
@@ -104,6 +105,19 @@ fn functions(ast: &Ast) -> Vec<Func> {
                     }
                 }
             }
+            ItemKind::Test {
+                body,
+                name_span,
+                name,
+            } => {
+                let mut w = Walk::new(ast);
+                w.block(*body);
+                let name = Name {
+                    text: format!("test {name:?}"),
+                    span: *name_span,
+                };
+                out.push(root(&name, w.found));
+            }
             ItemKind::Distinct {
                 name,
                 pred: Some(pred),
@@ -117,6 +131,47 @@ fn functions(ast: &Ast) -> Vec<Func> {
         }
     }
     out
+}
+
+/// A `pub fn` with neither `ensures` nor `examples:` states no purpose.
+/// Functions with effects are left alone: their purpose is the effect.
+fn unstated(ast: &Ast, out: &mut Vec<Diagnostic>) {
+    let mut public: Vec<&FnDecl> = Vec::new();
+    for item in &ast.items {
+        match &item.kind {
+            ItemKind::Fn(d) if item.public => public.push(d),
+            ItemKind::Impl {
+                fns,
+                trait_name: None,
+                ..
+            } => public.extend(fns.iter().filter_map(|m| match m {
+                Member::Item { item: d, .. } if d.public => Some(d),
+                _ => None,
+            })),
+            _ => {}
+        }
+    }
+    for d in public {
+        if d.name.text == "main" || !d.effects.is_empty() {
+            continue;
+        }
+        let stated = ast.block(d.body).stmts.iter().any(|s| {
+            matches!(
+                s.kind,
+                StmtKind::Contract(ContractKind::Ensures, _) | StmtKind::Examples(_)
+            )
+        });
+        if !stated {
+            out.push(
+                Diagnostic::new(
+                    codes::NO_SPEC,
+                    d.name.span,
+                    format!("public function `{}` has no `ensures` and no `examples:`", d.name.text),
+                )
+                .with_hint("say what it does: add an `ensures` line, or `examples:` with calls and their results"),
+            );
+        }
+    }
 }
 
 fn root(name: &Name, found: Found) -> Func {

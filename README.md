@@ -149,9 +149,28 @@ The checker rejects the second way to write anything, and each rejection hints a
 
 `while`, `x++`, `a ? b : c`, `+` on strings, a final `return`, `_` on a program's own sum types, and unformatted code are all errors. So are habits from other languages, such as `&&`, `;`, `f"..."`, `null`, `True` and `range(n)`, each with a hint at the Veri form.
 
+### Examples and tests
+
+`examples:` lines after a function's contracts are calls with their expected results, and `test` blocks are ordinary code with `assert`s. `veri test` runs both. An example that breaks the function's own `ensures` fails too, so a wrong spec shows up as soon as someone writes down what they expect:
+
+```veri
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    examples:
+        clamp(-5, 0, 10) == 0
+        clamp(42, 0, 10) == 10
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+test "a value already in range is kept":
+    for x in 0..11: assert clamp(x, 0, 10) == x
+```
+
 ### No slop
 
-Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, and comments that only repeat the next line:
+Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, comments that only repeat the next line, and a `pub fn` with neither `ensures` nor `examples:` (unless its purpose is an effect, such as printing):
 
 ```
 [V0144] Error: this comment only repeats the next line

@@ -11,6 +11,7 @@ mod proving;
 mod publish;
 mod record;
 mod replay;
+mod testing;
 
 pub use build::{
     build_c, build_js, build_native, build_wasm, compile_c, compile_js, compile_native,

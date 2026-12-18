@@ -302,15 +302,16 @@ fn save_found(
     Ok(Some(path))
 }
 
-/// `veri test`: run every call saved in `tests/found/` for this file. A
-/// call that still traps, does not finish or no longer checks fails.
+/// `veri test`: run the file's examples and `test` blocks, then every
+/// call saved in `tests/found/` for it. A call that still traps, does not
+/// finish or no longer checks fails.
 pub fn test_found(file: &SourceFile) -> Outcome {
-    if let Err((sources, diags)) = frontend(file) {
-        return Outcome::errors(&diags, &sources, false);
-    }
+    let (prog, sources) = match frontend(file) {
+        Ok(p) => p,
+        Err((sources, diags)) => return Outcome::errors(&diags, &sources, false),
+    };
+    let (mut out, mut failed, ran) = crate::testing::run_tests(&prog, &sources);
     let calls = found_calls(file);
-    let mut out = String::new();
-    let mut failed = 0;
     for (path, call) in &calls {
         let name = path
             .file_name()
@@ -329,7 +330,8 @@ pub fn test_found(file: &SourceFile) -> Outcome {
         }
         out += &format!("{name}: `{}` {verdict}\n", one_line(call));
     }
-    out += &format!("{} passed, {failed} failed\n", calls.len() - failed);
+    let total = ran + calls.len();
+    out += &format!("{} passed, {failed} failed\n", total - failed);
     let mut outcome = Outcome::ok(out);
     if failed > 0 {
         outcome.code = 1;

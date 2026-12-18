@@ -1,0 +1,15 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+assertion_line: 139
+expression: "show(&veri_cli::test_found(&load(path)))"
+input_file: tests/golden/test/examples.vr
+---
+example clamp: `clamp(5, 0, 3) == 3` ok
+example clamp: `clamp(-1, 0, 3) == 0` ok
+example clamp: `clamp(2, 0, 3) == 2` ok
+example double: `double(2) == 4` FAILED: runtime error at examples.vr:19:5: ensures of `double` failed: result == 2 * x
+example half: `half(9) == 5` FAILED: it is false
+test "clamp keeps values in range" ok
+test "clamp of a value in range is the value" FAILED: runtime error at examples.vr:33:48: assert failed: clamp(1, 0, 3) == 2
+4 passed, 3 failed
+--- exit code 1 ---

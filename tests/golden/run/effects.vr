@@ -7,7 +7,9 @@ pub fn banner(title: Str) ! io:
     line(title)
     line("-----")
 
-pub fn square(x: i64) -> i64: x * x
+pub fn square(x: i64) -> i64:
+    ensures result == x * x
+    x * x
 
 pub fn first_square_over(limit: i64) -> i64 ! diverge:
     var n = 0

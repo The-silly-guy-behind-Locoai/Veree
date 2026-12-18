@@ -1,5 +1,5 @@
-//! Golden tests for the tooling around programs: packages, `veri publish`,
-//! and record and replay.
+//! Golden tests for the tooling around programs: `veri test`, packages,
+//! `veri publish`, and record and replay.
 
 use veri_cli::Outcome;
 use veri_diagnostics::SourceFile;
@@ -129,4 +129,13 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
             std::fs::copy(e.path(), target).expect("can copy");
         }
     }
+}
+
+/// `veri test`: the examples and `test` blocks of each
+/// tests/golden/test/*.vr.
+#[test]
+fn test() {
+    insta::glob!("../../../tests/golden", "test/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::test_found(&load(path))));
+    });
 }

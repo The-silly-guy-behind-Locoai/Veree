@@ -91,6 +91,10 @@ impl Dumper<'_> {
                 self.line(depth, &cap);
                 self.expr(depth + 1, *e);
             }
+            StmtKind::Examples(b) => {
+                self.line(depth, "Examples");
+                self.block(depth + 1, *b);
+            }
             StmtKind::Comment(c) => self.comment(depth, c),
         }
     }

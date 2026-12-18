@@ -4,6 +4,23 @@
 use super::*;
 
 impl TProgram {
+    /// Whether `f` is an example or a test: run only by `veri test`.
+    pub fn is_test(&self, f: FnId) -> bool {
+        self.examples.iter().any(|e| e.func == f) || self.tests.iter().any(|t| t.func == f)
+    }
+
+    /// The functions a compiled program leaves out: laws (proved, never
+    /// run), examples and tests.
+    pub fn not_compiled(&self) -> Vec<usize> {
+        let laws = self.laws.iter().map(|l| l.func);
+        let examples = self.examples.iter().map(|e| e.func);
+        let tests = self.tests.iter().map(|t| t.func);
+        laws.chain(examples)
+            .chain(tests)
+            .map(|f| f.0 as usize)
+            .collect()
+    }
+
     /// The base type of a distinct or refinement type; any other type
     /// unchanged.
     pub fn base(&self, ty: &Ty) -> Ty {

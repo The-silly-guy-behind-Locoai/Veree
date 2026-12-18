@@ -35,6 +35,8 @@ pub fn render(file: &File, picks: &[Pick]) -> String {
                     continue;
                 }
             }
+            // Tests are code, not specs.
+            ItemKind::Test { .. } => continue,
             ItemKind::Fn(d) if whole => strip(&mut ast, d.body),
             ItemKind::Impl { fns, .. } if whole || !methods.is_empty() => {
                 let kept: Vec<Member<_>> = fns
@@ -79,10 +81,10 @@ fn without_empty_blocks(text: &str) -> String {
     out
 }
 
-/// Keep only the contracts at the top of a function's body.
+/// Keep only the contracts and examples at the top of a function's body.
 fn strip(ast: &mut Ast, body: BlockId) {
     let block = &mut ast.blocks[body.0 as usize];
     block
         .stmts
-        .retain(|s| matches!(s.kind, StmtKind::Contract(..)));
+        .retain(|s| matches!(s.kind, StmtKind::Contract(..) | StmtKind::Examples(_)));
 }

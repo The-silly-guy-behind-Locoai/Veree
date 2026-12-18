@@ -64,6 +64,39 @@ impl Parser {
         false
     }
 
+    /// `test "name":` and its block.
+    fn test_decl(&mut self) -> PResult<ItemKind> {
+        self.bump();
+        let name_span = self.span();
+        let TokenKind::Str(parts) = self.peek().clone() else {
+            return Err(self
+                .unexpected("the test's name in quotes")
+                .with_hint("write `test \"what it shows\":`"));
+        };
+        let name = match parts.as_slice() {
+            [] => String::new(),
+            [veri_lexer::StrPart::Text(t)] => t.clone(),
+            _ => {
+                return Err(self
+                    .error(codes::EXPECTED, name_span, "a test's name is plain text")
+                    .with_hint("leave `{...}` out of the name"));
+            }
+        };
+        if name.trim().is_empty() {
+            return Err(self
+                .error(codes::EXPECTED, name_span, "a test needs a name")
+                .with_hint("say what the test shows: `test \"pops in order\":`"));
+        }
+        self.bump();
+        self.expect(&TokenKind::Colon)?;
+        let body = self.block(BlockCtx::Other)?;
+        Ok(ItemKind::Test {
+            name,
+            name_span,
+            body,
+        })
+    }
+
     /// Parse one top-level item. Returns false at the end of the file.
     fn item(&mut self) -> PResult<bool> {
         {
@@ -111,6 +144,7 @@ impl Parser {
                     ItemKind::Comment(c)
                 }
                 TokenKind::Keyword(Keyword::Fn) => ItemKind::Fn(self.fn_decl(false)?),
+                TokenKind::Keyword(Keyword::Test) => self.test_decl()?,
                 TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
                 TokenKind::Keyword(Keyword::Trait) => self.trait_decl()?,
                 TokenKind::Keyword(Keyword::Type) if self.at_unit_decl() => self.unit_decl()?,

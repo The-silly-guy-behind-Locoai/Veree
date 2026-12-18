@@ -1,0 +1,4 @@
+# A test needs a name in quotes.
+
+test:
+    assert true

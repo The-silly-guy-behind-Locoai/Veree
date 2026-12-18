@@ -140,6 +140,12 @@ pub enum ItemKind {
         comment: Option<Comment>,
         fns: Vec<Member<FnDecl>>,
     },
+    /// `test "name":` with a block of statements, run by `veri test`.
+    Test {
+        name: String,
+        name_span: Span,
+        body: BlockId,
+    },
     Comment(Comment),
 }
 
@@ -372,5 +378,8 @@ pub enum StmtKind {
     Continue,
     Assert(ExprId),
     Contract(ContractKind, ExprId),
+    /// `examples:` with one `bool` expression per line, after a function's
+    /// `requires` and `ensures`.
+    Examples(BlockId),
     Comment(Comment),
 }

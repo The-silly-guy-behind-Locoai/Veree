@@ -41,7 +41,7 @@ pub fn generate(prog: &TProgram, file: &Sources) -> String {
 pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> String {
     let erased = veri_ast::erase::erasable(prog, proved);
     let mut lits = Vec::new();
-    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
+    let laws: Vec<usize> = prog.not_compiled();
     let mut fns = String::new();
     for (i, f) in prog.fns.iter().enumerate() {
         if laws.contains(&i) {

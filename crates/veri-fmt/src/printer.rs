@@ -153,7 +153,7 @@ impl<'a> Printer<'a> {
             StmtKind::Let { value, .. } | StmtKind::Assign { value, .. } => not_block(value),
             StmtKind::Return(e) => e.as_ref().is_none_or(not_block),
             StmtKind::Break | StmtKind::Continue => true,
-            StmtKind::Contract(..) | StmtKind::Comment(_) => false,
+            StmtKind::Contract(..) | StmtKind::Examples(_) | StmtKind::Comment(_) => false,
         }
     }
 
@@ -188,6 +188,7 @@ impl<'a> Printer<'a> {
             StmtKind::Break => "break".into(),
             StmtKind::Continue => "continue".into(),
             StmtKind::Contract(kind, e) => format!("{} {}", kind.as_str(), self.expr(*e)),
+            StmtKind::Examples(_) => unreachable!("`examples:` is printed as a block"),
             StmtKind::Comment(c) => comment_text(c),
         }
     }
@@ -214,6 +215,11 @@ impl<'a> Printer<'a> {
             }
             StmtKind::Return(Some(e)) if tail => (String::new(), *e),
             StmtKind::Return(Some(e)) => ("return ".to_string(), *e),
+            StmtKind::Examples(b) => {
+                self.out.push_str("examples");
+                self.block(*b, false);
+                return;
+            }
             _ => {
                 let line = self.simple_stmt(s, tail);
                 self.out.push_str(&line);

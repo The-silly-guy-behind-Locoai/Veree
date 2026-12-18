@@ -96,7 +96,8 @@ pub fn prove_only(
     let keeps_arrays = walk::keeps_arrays(prog);
     let inlinable = walk::inlinable(prog);
     for (i, f) in prog.fns.iter().enumerate() {
-        if !which(FnId(i as u32)) {
+        // Examples and tests run; they are not proved.
+        if !which(FnId(i as u32)) || prog.is_test(FnId(i as u32)) {
             continue;
         }
         let mut x = Exec {

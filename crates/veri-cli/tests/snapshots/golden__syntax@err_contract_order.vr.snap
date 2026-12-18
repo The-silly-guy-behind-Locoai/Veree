@@ -1,5 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
 expression: out
 input_file: tests/golden/syntax/err_contract_order.vr
 ---
@@ -11,6 +12,6 @@ input_file: tests/golden/syntax/err_contract_order.vr
    │     ───────┬──────  
    │            ╰──────── misplaced_contract
    │ 
-   │ Help: a function body starts with `requires` then `ensures` lines; a loop body starts with `invariant` then `decreases` lines
+   │ Help: a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines
 ───╯
 --- exit code 1 ---

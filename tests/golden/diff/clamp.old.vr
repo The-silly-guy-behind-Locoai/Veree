@@ -19,6 +19,8 @@ pub fn double(x: i64) -> i64:
 
 fn helper(x: i64) -> i64: x + 1
 
-pub fn gone(x: i64) -> i64: x
+pub fn gone(x: i64) -> i64:
+    ensures result == x
+    x
 
 fn main(): print(clamp(5, 0, 3) + half(4) + double(helper(gone(1))))

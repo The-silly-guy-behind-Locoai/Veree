@@ -76,6 +76,7 @@ fn items(g: &mut Grammar) {
                 r("type-decl"),
             ]),
             seq(vec![opt(lit("pub ")), r("fn-0")]),
+            seq(vec![lit("test "), r("string"), r("block-0")]),
             r("impl"),
             r("trait"),
         ]),
@@ -274,6 +275,7 @@ fn statements(g: &mut Grammar, d: usize) {
         &format!("stmt-{d}"),
         alt(vec![
             seq(vec![r("simple"), trailing(), nl()]),
+            seq(vec![lit("examples"), block_d.clone()]),
             seq(vec![opt(head), bexpr]),
         ]),
     );

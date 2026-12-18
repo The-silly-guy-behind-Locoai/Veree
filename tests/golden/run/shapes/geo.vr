@@ -9,21 +9,30 @@ pub type Point:
 pub type Shape = Circle(center: Point, r: i64) or Square(corner: Point, side: i64)
 
 impl Point:
-    pub fn origin() -> Point: Point(x: 0, y: 0)
+    pub fn origin() -> Point:
+        ensures result.x == 0 and result.y == 0
+        Point(x: 0, y: 0)
 
     pub fn moved(self, dx: i64, dy: i64) -> Point:
+        ensures result.x == self.x + dx and result.y == self.y + dy
         Point(x: self.x + dx, y: self.y + dy)
 
 impl Shape:
     pub fn area(self) -> i64:
+        examples:
+            Square(corner: Point.origin(), side: 3).area() == 9
+            Circle(center: Point.origin(), r: 2).area() == 12
         match self:
             Circle(r): 3 * r * r
             Square(side): side * side
 
     pub fn describe(self) -> Str:
+        examples: unit_square().describe() == "square of area 1 m2"
         "{kind(self)} of area {units.with_unit(self.area())}"
 
-pub fn unit_square() -> Shape: Square(corner: Point.origin(), side: 1)
+pub fn unit_square() -> Shape:
+    examples: unit_square().area() == 1
+    Square(corner: Point.origin(), side: 1)
 
 fn kind(s: Shape) -> Str:
     match s:

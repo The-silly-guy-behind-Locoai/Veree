@@ -1,12 +1,20 @@
 # Clamp a value into a range. The contracts say what the result must be;
-# both backends check them at runtime.
+# both backends check them at runtime. The examples and the test run with
+# `veri test examples/clamp.vr`.
 fn clamp(x: i64, lo: i64, hi: i64) -> i64:
     requires lo <= hi
     ensures lo <= result <= hi
     ensures result == x or result == lo or result == hi
+    examples:
+        clamp(-5, 0, 10) == 0
+        clamp(7, 0, 10) == 7
+        clamp(42, 0, 10) == 10
     if x < lo: lo
     elif x > hi: hi
     else: x
+
+test "a value already in range is kept":
+    for x in 0..11: assert clamp(x, 0, 10) == x
 
 fn main():
     for x in [-5, 0, 7, 10, 42]: print("clamp({x}, 0, 10) = {clamp(x, 0, 10)}")

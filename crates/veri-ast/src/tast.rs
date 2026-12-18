@@ -130,6 +130,28 @@ pub struct TProgram {
     /// One function per trait law and `impl`: it must return `true` for
     /// all arguments. Laws are proved, never run.
     pub laws: Vec<TLaw>,
+    /// One function per line of each `examples:`, from nothing to `bool`.
+    /// Run by `veri test`, never compiled.
+    pub examples: Vec<TExample>,
+    /// One function per `test "name":` block. Run by `veri test`, never
+    /// compiled.
+    pub tests: Vec<TTest>,
+}
+
+/// One line of the `examples:` of function `function`.
+#[derive(Clone, Debug)]
+pub struct TExample {
+    pub function: String,
+    pub func: FnId,
+    /// The line's source text.
+    pub text: String,
+}
+
+/// A `test "name":` block.
+#[derive(Clone, Debug)]
+pub struct TTest {
+    pub name: String,
+    pub func: FnId,
 }
 
 /// Law `name` of trait `trait_name` for type `ty_name`.

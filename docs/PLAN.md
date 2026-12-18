@@ -63,6 +63,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 - [x] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
 - [x] **P5.6, packages and effect permissions:** `veri.toml` next to the main file names the package and its dependencies (folders with their own `veri.toml`); `use log.fmt` reads `fmt.vr` from dependency `log`; a package uses only its own modules and its dependencies; each dependency may use only the effects its user's manifest lists, and `veri approve log io` allows one more.
 - [x] **P5.7, `veri publish`:** compare the package's public specs with its last release (`.veri/release/`) as `veri diff` does; a `veri.toml` still at the released version gets the smallest allowed bump, and a version smaller than the specs require is refused.
+- [x] **P5.8, examples and tests:** `examples:` after a function's contracts (one `bool` expression per line) and top-level `test "name":` blocks, run by `veri test` in the interpreter, never compiled or proved; `veri explain` and `veri context` show examples. With them, the anti-slop rule that every `pub fn` without effects has `ensures` or `examples:`.
 
 ## Long-term plan
 

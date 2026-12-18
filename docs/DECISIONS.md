@@ -559,3 +559,18 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 166. **Known limit: a module file in a subfolder of a package (`money/a/b.vr`) that uses other modules cannot be checked on its own, because the manifest is found only next to the main file, so `veri publish` stops with that error. Keep a library's modules at the top of its folder.**
     Reason: rare in practice so far; looking for the manifest in parent folders would change where every program's modules are found.
+
+167. **`examples:` is a block after a function's `requires` and `ensures`, one `bool` expression per line. Each line is checked as a function of its own with no parameters (it cannot see the function's parameters), and `veri test` runs it in the interpreter. It fails when it is false or traps; a trap inside the function called, such as a broken `ensures`, is how an example catches a wrong spec. Examples are never compiled or proved.**
+    Reason: concrete calls with results are the cheapest spec to write and to read, and running them against the contracts checks the contracts too. Checking each line separately keeps examples independent of the body. Proving them would add nothing that running does not show, and failures would be about the solver.
+
+168. **`test "name":` is a top-level block of ordinary statements, checked like a function with no parameters, run by `veri test` (output discarded, a step budget of a million calls and loop iterations), never compiled or proved. `test` was already a reserved keyword; it is now used.**
+    Reason: some properties need several steps (build a value, change it, look at it), which one expression cannot say. The name is a string so it can say what the test shows in words.
+
+169. **Examples and tests are functions in `TProgram` like any other (so ownership, effects and generics apply to them), listed in `TProgram.examples` and `TProgram.tests`. Backends leave out `TProgram::not_compiled()` (laws, examples, tests); the prover and the `proved` level rules skip them.**
+    Reason: reusing the function machinery gave checking, instantiation of generic calls and interpretation for free; one list of what is not compiled keeps the backends from drifting apart.
+
+170. **`veri explain` lists a function's examples after its contracts ("For example: ..."), and `veri context` keeps `examples:` in headers but drops `test` blocks. `veri diff` treats examples as part of the body (a patch change).**
+    Reason: examples are spec a reader or model needs; tests are code. Examples do not change what callers may rely on, so changing them is not an API change.
+
+171. **The anti-slop rule "every `pub fn` has `ensures` or `examples:`" now applies, except to functions with effects (`! io`, `! diverge`), whose purpose is what they do rather than what they return. The 25 functions in the repository it found got an `ensures` or examples.**
+    Reason: the spec asks for it, and examples make it cheap to meet. A function that prints has no result to give examples of.

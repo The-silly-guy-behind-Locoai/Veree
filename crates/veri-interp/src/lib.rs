@@ -43,7 +43,7 @@ pub fn run(
 ) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
     match run_fn(prog, file, input, out, main, None) {
-        Ok(()) => Ok(()),
+        Ok(_) => Ok(()),
         Err(Stop::Trap(t)) => Err(t),
         Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
     }
@@ -67,7 +67,24 @@ pub fn run_limited(
     steps: u64,
 ) -> Result<(), Stop> {
     let main = prog.main.expect("run requires a main function");
-    run_fn(prog, file, input, out, main, Some(steps))
+    run_fn(prog, file, input, out, main, Some(steps)).map(|_| ())
+}
+
+/// Run `f`, a function without parameters (an example or a test), with at
+/// most `steps` calls and loop iterations. Returns its result if it is a
+/// `bool`.
+pub fn run_nullary(
+    prog: &TProgram,
+    file: &Sources,
+    out: &mut dyn Write,
+    f: FnId,
+    steps: u64,
+) -> Result<Option<bool>, Stop> {
+    let mut input: &[u8] = b"";
+    match run_fn(prog, file, &mut input, out, f, Some(steps))? {
+        value::Value::Bool(b) => Ok(Some(b)),
+        _ => Ok(None),
+    }
 }
 
 fn run_fn(
@@ -77,7 +94,7 @@ fn run_fn(
     out: &mut dyn Write,
     main: FnId,
     steps: Option<u64>,
-) -> Result<(), Stop> {
+) -> Result<value::Value, Stop> {
     let mut interp = eval::Interp {
         prog,
         file,
@@ -94,7 +111,7 @@ fn run_fn(
     let result = interp.call(main, Vec::new(), span);
     let _ = interp.out.flush();
     match result {
-        Ok(_) => Ok(()),
+        Ok(v) => Ok(v),
         Err(eval::Flow::Trap(message)) => Err(Stop::Trap(Trap { message })),
         Err(eval::Flow::OutOfSteps) => Err(Stop::OutOfSteps),
         Err(_) => unreachable!("break, continue and return never leave a function"),

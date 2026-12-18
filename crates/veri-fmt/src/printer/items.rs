@@ -32,6 +32,11 @@ impl Printer<'_> {
                 self.out.push('\n');
             }
             ItemKind::Fn(f) => self.fn_decl(f),
+            ItemKind::Test { name, body, .. } => {
+                self.out
+                    .push_str(&format!("test \"{}\"", crate::expr::escape(name)));
+                self.block(*body, false);
+            }
             ItemKind::Trait {
                 name,
                 comment,

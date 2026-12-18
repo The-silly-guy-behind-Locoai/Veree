@@ -171,6 +171,11 @@ impl Parser {
                 };
                 Ok(StmtKind::Contract(kind, self.rhs(inline)?))
             }
+            TokenKind::Ident(w) if w == "examples" && *self.peek_at(1) == TokenKind::Colon => {
+                self.bump();
+                self.bump();
+                Ok(StmtKind::Examples(self.block(BlockCtx::Examples)?))
+            }
             TokenKind::Keyword(Keyword::Elif | Keyword::Else) => Err(self
                 .error(codes::EXPECTED, start, "`elif` or `else` without a matching `if`")
                 .with_hint("`elif` and `else` must line up with their `if`")),
@@ -259,11 +264,36 @@ impl Parser {
 /// Contract clauses must be the first lines of a function body (`requires`
 /// then `ensures`) or of a loop body (`invariant` then `decreases`).
 fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
+    if ctx == BlockCtx::Examples {
+        return check_examples(stmts);
+    }
     let mut leading = true;
     let mut last: Option<ContractKind> = None;
+    let mut examples = false;
     for s in stmts {
         match &s.kind {
             StmtKind::Comment(_) => {}
+            StmtKind::Examples(_) => {
+                if ctx != BlockCtx::Fn {
+                    return Err(misplaced(
+                        s.span,
+                        "`examples:` is only allowed at the start of a function body".into(),
+                    ));
+                }
+                if !leading || examples {
+                    return Err(misplaced(
+                        s.span,
+                        "`examples:` comes once, after `requires` and `ensures` and before the other statements".into(),
+                    ));
+                }
+                examples = true;
+            }
+            StmtKind::Contract(kind, _) if examples => {
+                return Err(misplaced(
+                    s.span,
+                    format!("`{}` must come before `examples:`", kind.as_str()),
+                ));
+            }
             StmtKind::Contract(kind, _) => {
                 let allowed = match kind {
                     ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
@@ -312,8 +342,23 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
     Ok(())
 }
 
+/// Each line of `examples:` is an expression.
+fn check_examples(stmts: &[Stmt]) -> PResult<()> {
+    for s in stmts {
+        if !matches!(s.kind, StmtKind::Expr(_) | StmtKind::Comment(_)) {
+            return Err(veri_diagnostics::Diagnostic::new(
+                codes::EXPECTED,
+                s.span,
+                "each line of `examples:` is a `bool` expression",
+            )
+            .with_hint("write a call and its expected result, such as `double(2) == 4`"));
+        }
+    }
+    Ok(())
+}
+
 fn misplaced(span: Span, msg: String) -> veri_diagnostics::Diagnostic {
     veri_diagnostics::Diagnostic::new(codes::MISPLACED_CONTRACT, span, msg).with_hint(
-        "a function body starts with `requires` then `ensures` lines; a loop body starts with `invariant` then `decreases` lines",
+        "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines",
     )
 }

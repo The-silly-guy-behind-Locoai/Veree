@@ -23,6 +23,7 @@ fn helper(x: i64) -> i64: x + 2
 
 pub fn triple(x: i64) -> i64:
     requires 0 <= x <= 1000
+    ensures result == x * 3
     x * 3
 
 fn main(): print(clamp(5, 0, 3) + half(4) + double(helper(triple(1))))

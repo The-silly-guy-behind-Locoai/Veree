@@ -108,7 +108,7 @@ impl Keyword {
     /// Keywords that phase 1 reserves but does not give a meaning yet.
     pub fn is_reserved_only(self) -> bool {
         use Keyword::*;
-        matches!(self, Lemma | Ghost | By | Test | Unsafe | View)
+        matches!(self, Lemma | Ghost | By | Unsafe | View)
     }
 }
 

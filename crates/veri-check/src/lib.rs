@@ -32,6 +32,7 @@ mod resources;
 mod secrets;
 mod states;
 mod stmts;
+mod testing;
 mod traits;
 mod types;
 mod units;
@@ -70,6 +71,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_fns();
     c.check_refinements();
     c.check_laws();
+    c.check_tests();
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();

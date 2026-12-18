@@ -34,7 +34,7 @@ impl Checker<'_> {
         let mut body_start = 0;
         for (i, stmt) in block.stmts.iter().enumerate() {
             match &stmt.kind {
-                StmtKind::Comment(_) => {}
+                StmtKind::Comment(_) | StmtKind::Examples(_) => {}
                 StmtKind::Contract(ContractKind::Requires, e) => {
                     self.f.no_steps = true;
                     requires.push(self.contract(*e, stmt.span, false));

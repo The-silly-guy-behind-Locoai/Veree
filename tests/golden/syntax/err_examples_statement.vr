@@ -1,0 +1,6 @@
+# Each line of `examples:` is an expression, not a statement.
+
+fn double(x: i64) -> i64:
+    examples:
+        let y = double(2)
+    x * 2

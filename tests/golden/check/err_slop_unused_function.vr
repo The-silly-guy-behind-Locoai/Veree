@@ -5,7 +5,9 @@ type Counter:
     n: i64
 
 impl Counter:
-    pub fn next(self) -> Counter: Counter(n: self.n + 1)
+    pub fn next(self) -> Counter:
+        ensures result.n == self.n + 1
+        Counter(n: self.n + 1)
 
     fn reset(self) -> Counter: Counter(n: 0)
 

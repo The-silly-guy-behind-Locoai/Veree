@@ -66,7 +66,7 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
     clone::emit_clones(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
     // Trait laws are proved, never run.
-    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
+    let laws: Vec<usize> = prog.not_compiled();
     let fns = || {
         prog.fns
             .iter()

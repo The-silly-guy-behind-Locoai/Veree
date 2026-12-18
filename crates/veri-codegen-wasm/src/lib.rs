@@ -113,7 +113,7 @@ pub fn module(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> Modu
         queue: Vec::new(),
     };
     runtime::build(&mut cx);
-    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
+    let laws: Vec<usize> = prog.not_compiled();
     for i in (0..prog.fns.len()).filter(|i| !laws.contains(i)) {
         cx.user[i] = Some((cx.reserve(), cx.reserve()));
     }

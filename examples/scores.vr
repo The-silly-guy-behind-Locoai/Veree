@@ -4,6 +4,9 @@
 pub fn average(xs: [i64]) -> i64:
     requires xs.len > 0 and xs.len <= 1000
     requires forall i in 0..xs.len: 0 <= xs[i] <= 1000
+    examples:
+        average([2, 4, 9]) == 5
+        average([7]) == 7
     var sum = 0
     for i in 0..xs.len:
         invariant 0 <= sum <= i * 1000

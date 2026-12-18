@@ -1,0 +1,25 @@
+# A test may build values step by step and print; its output is not shown.
+
+type Stack:
+    items: [i64]
+
+impl Stack:
+    pub fn empty() -> Stack:
+        ensures result.items.len == 0
+        Stack(items: [])
+
+    pub fn push(&mut self, x: i64):
+        ensures self.items.len == old(self.items.len) + 1
+        self.items.push(x)
+
+test "push adds to the end":
+    var s = Stack.empty()
+    s.push(1)
+    s.push(2)
+    print("pushed {s.items.len}")
+    assert s.items == [1, 2]
+
+fn main():
+    var s = Stack.empty()
+    s.push(7)
+    print(s.items.len)

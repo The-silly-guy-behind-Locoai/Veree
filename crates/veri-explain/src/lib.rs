@@ -59,7 +59,9 @@ pub fn explain(prog: &TProgram, sources: &Sources) -> String {
             x.sentence(f.body)
         ));
     }
-    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
+    // Laws are explained above; examples and tests are not functions of
+    // the program.
+    let laws: Vec<usize> = prog.not_compiled();
     let mut seen: Vec<String> = Vec::new();
     for (i, f) in prog.fns.iter().enumerate() {
         if laws.contains(&i) {
@@ -123,6 +125,10 @@ impl Explainer<'_> {
             out.push(
                 "Promises: it allocates no memory, and neither does anything it calls.".into(),
             );
+        }
+        let name = template_name(&self.f.name);
+        for e in self.prog.examples.iter().filter(|e| e.function == name) {
+            out.push(format!("For example: `{}`.", e.text));
         }
         self.body_lines(self.f.body, &mut out);
         // What a call may change, said only alongside a contract.

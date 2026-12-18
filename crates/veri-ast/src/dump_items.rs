@@ -120,6 +120,10 @@ impl Dumper<'_> {
                     self.expr(2, *p);
                 }
             }
+            ItemKind::Test { name, body, .. } => {
+                self.line(0, &format!("Test {name:?}"));
+                self.block(1, *body);
+            }
             ItemKind::Comment(c) => self.comment(0, c),
         }
     }

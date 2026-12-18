@@ -9,6 +9,7 @@ pub type Summary:
 
 impl Summary:
     pub fn of(xs: [i64]) -> Option[Summary]:
+        ensures (result is None) == (xs.len == 0)
         if xs.len == 0: return None
         var s = Summary(count: 0, total: 0, lowest: xs[0], highest: xs[0])
         for x in xs: s = s.with(x)
@@ -16,6 +17,7 @@ impl Summary:
 
     pub fn mean(self) -> i64:
         requires self.count > 0
+        examples: Summary(count: 2, total: 9, lowest: 4, highest: 5).mean() == 4
         self.total / self.count
 
     fn with(self, x: i64) -> Summary:

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_slop_no_spec.vr
+---
+--- stderr ---
+[V0147] Error: public function `area` has no `ensures` and no `examples:`
+   ╭─[ err_slop_no_spec.vr:4:8 ]
+   │
+ 4 │ pub fn area(w: i64, h: i64) -> i64: w * h
+   │        ──┬─  
+   │          ╰─── no_spec
+   │ 
+   │ Help: say what it does: add an `ensures` line, or `examples:` with calls and their results
+───╯
+--- exit code 1 ---

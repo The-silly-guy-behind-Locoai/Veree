@@ -7,10 +7,14 @@ type Hidden:
     n: i64
 
 impl Open:
-    pub fn make() -> Open: Open(n: helper())
+    pub fn make() -> Open:
+        ensures result.n == 1
+        Open(n: helper())
 
     fn secret(self) -> i64: self.n
 
-pub fn visible() -> i64: helper()
+pub fn visible() -> i64:
+    ensures result == 1
+    helper()
 
 fn helper() -> i64: 1
