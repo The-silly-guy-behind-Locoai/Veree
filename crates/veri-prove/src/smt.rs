@@ -3,8 +3,15 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
-/// Milliseconds Z3 may spend on one check before answering `unknown`.
-pub const TIMEOUT_MS: u32 = 5000;
+/// The work Z3 may do on one check before answering `unknown`, in its
+/// own deterministic units (`rlimit`): the same goals are decided on
+/// every machine, however fast or busy. About 3 seconds on a laptop of
+/// 2025; the hardest goal the tests decide takes half of it.
+pub const RLIMIT: u64 = 15_000_000;
+
+/// Milliseconds Z3 may spend on one check, as a backstop only: the
+/// resource limit above ends every check well before this.
+pub const TIMEOUT_MS: u32 = 60_000;
 
 /// The answer to one check.
 #[derive(Debug, Clone, PartialEq)]
@@ -47,6 +54,7 @@ impl Session {
             log: String::new(),
         };
         s.send("(set-option :produce-models true)");
+        s.send(&format!("(set-option :rlimit {RLIMIT})"));
         Ok(s)
     }
 
