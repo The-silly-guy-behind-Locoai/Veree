@@ -24,7 +24,12 @@ pub fn views(g: &mut Grammar) {
     ]);
     g.rule(
         "style-decl",
-        seq(vec![lit("style "), r("ident"), lit(":"), nl(), plus(prop)]),
+        seq(vec![
+            alt(vec![seq(vec![lit("style "), r("ident")]), lit("theme")]),
+            lit(":"),
+            nl(),
+            plus(prop),
+        ]),
     );
     let state = seq(vec![
         ind(1),

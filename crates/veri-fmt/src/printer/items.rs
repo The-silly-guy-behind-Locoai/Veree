@@ -33,6 +33,7 @@ impl Printer<'_> {
             }
             ItemKind::Fn(f) => self.fn_decl(f),
             ItemKind::Style { name, lines } => self.style_decl(name, lines),
+            ItemKind::Theme { lines } => self.theme_decl(lines),
             ItemKind::View(v) => self.view_decl(v),
             ItemKind::Test { name, body, .. } => {
                 self.out

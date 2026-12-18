@@ -5,8 +5,17 @@ use crate::MAX_WIDTH;
 use veri_ast::*;
 
 impl Printer<'_> {
+    pub(crate) fn theme_decl(&mut self, lines: &[StyleLine]) {
+        self.out.push_str("theme:\n");
+        self.prop_lines(lines);
+    }
+
     pub(crate) fn style_decl(&mut self, name: &Name, lines: &[StyleLine]) {
         self.out.push_str(&format!("style {}:\n", name.text));
+        self.prop_lines(lines);
+    }
+
+    fn prop_lines(&mut self, lines: &[StyleLine]) {
         self.indent += 1;
         for l in lines {
             self.pad();

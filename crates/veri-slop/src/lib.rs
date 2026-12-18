@@ -48,6 +48,7 @@ pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
     shapes::wrappers(ast, &calls, &mut out);
     shapes::duplicates(ast, src, base, &mut out);
     unstated(ast, &mut out);
+    views::unused_theme(ast, &mut out);
     unused_imports(ast, src, base, &mut out);
     comments::filler(src, base, &mut out);
     out.sort_by_key(|d| d.span.start);

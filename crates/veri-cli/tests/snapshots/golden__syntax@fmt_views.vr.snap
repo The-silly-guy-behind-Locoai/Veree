@@ -4,9 +4,13 @@ assertion_line: 46
 expression: out
 input_file: tests/golden/syntax/fmt_views.vr
 ---
+Style theme
+  Prop space
+    Int 8
 Style card
   Prop padding
-    Int 8
+    Field space
+      Name theme
   Comment "A comment in a style."
   Prop background
     Str
@@ -66,8 +70,11 @@ View App()
         Str
           Name i
 --- fmt ---
+theme:
+    space: 8
+
 style card:
-    padding: 8
+    padding: theme.space
     # A comment in a style.
     background: "#fff"
 

@@ -71,7 +71,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 
 ## Phase 6 milestones
 
-- [x] **P6.1, the view layer:** `style` declarations (typed properties, written-out values, WCAG AA contrast) and `view` declarations (`state`, `text`, `button ... on click:`, `input ... bind:`, `image ... alt:`, `link ... to:`, `column`, `row`, `if`, `for`, other views), checked like any code and pure; `veri build --target web` writes one HTML page with scoped CSS, the program's functions as JavaScript and a small view runtime. Later: themes (`theme.text`), views in modules, a differential test of views against the interpreter.
+- [x] **P6.1, the view layer:** `style` declarations (typed properties, written-out values, WCAG AA contrast) and `view` declarations (`state`, `text`, `button ... on click:`, `input ... bind:`, `image ... alt:`, `link ... to:`, `column`, `row`, `if`, `for`, other views), checked like any code and pure; `veri build --target web` writes one HTML page with scoped CSS, the program's functions as JavaScript and a small view runtime. A `theme:` of named values for styles came later. Later: views in modules, a differential test of views against the interpreter.
 - [ ] **P6.2, proof export:** export proved functions and their contracts to Lean, Rocq and Isabelle (none is installed here yet).
 
 ## Long-term plan

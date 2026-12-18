@@ -643,3 +643,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 194. **`veri ast --json` writes the syntax tree as nested JSON: each child sits where it is used (`{"expr": KIND}`, `{"block": {...}}`, `{"type": KIND}`), enums as serde writes them, spans left out. `veri fmt --from-json tree.json` reads it (missing lists and flags are empty and false), prints it with the formatter and writes `tree.vr`, after checking the text parses back to the same layout.**
     Reason: a model that writes structure instead of text cannot make a layout mistake, and going through the canonical printer gives one source of truth: everything after it (checking, errors with locations) works on ordinary source. Serde's derived form keeps the JSON in step with the tree for free; nesting it makes it writable by hand, which the arena form with numeric IDs is not.
+
+195. **A program may have one `theme:` block of named, written-out values; a style uses one as `theme.name`, and the value is checked against the property that uses it and put in the CSS directly. Contrast is checked through theme values. A theme value no style uses is V0142.**
+    Reason: the spec's `theme.text` needs named values, and putting them in at compile time keeps every style checkable, contrast included; CSS variables would only matter for switching themes at run time, which views do not do yet.

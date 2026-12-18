@@ -46,6 +46,13 @@ impl Dumper<'_> {
             ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
             ItemKind::Fn(f) => self.fn_decl(0, f),
             ItemKind::Style { name, lines } => self.style_decl(name, lines),
+            ItemKind::Theme { lines } => {
+                let name = Name {
+                    text: "theme".into(),
+                    span: item.span,
+                };
+                self.style_decl(&name, lines);
+            }
             ItemKind::View(v) => self.view_decl(v),
             ItemKind::Trait { name, members, .. } => self.trait_decl(name, members),
             ItemKind::Impl {

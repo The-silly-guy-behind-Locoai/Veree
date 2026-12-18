@@ -2,14 +2,19 @@
 # todo.html; `veri run todo.vr` prints the summary of a sample list, with
 # the same functions the page uses.
 
+theme:
+    muted: "#555555"
+    line: "#c8c8c8"
+    space: 12
+
 style card:
-    padding: 12
+    padding: theme.space
     radius: 8
     border: 1
-    border_color: "#c8c8c8"
+    border_color: theme.line
 
 style finished:
-    color: "#555555"
+    color: theme.muted
     italic: true
 
 type Task:

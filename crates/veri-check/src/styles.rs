@@ -5,7 +5,7 @@
 
 use crate::Checker;
 use veri_ast::tast::view::TStyle;
-use veri_ast::{ExprKind, ItemKind, Name, StrPiece, StyleLine};
+use veri_ast::{ExprId, ExprKind, ItemKind, Name, StrPiece, StyleLine};
 use veri_diagnostics::{Span, codes};
 
 /// The least contrast between text and its background (WCAG AA).
@@ -41,6 +41,7 @@ impl Checker<'_> {
     /// Check every `style` of the main file into `TProgram.styles`.
     pub(crate) fn check_styles(&mut self) {
         let ast = self.ast;
+        let theme = self.theme();
         for item in &ast.items {
             if let ItemKind::Style { name, lines } = &item.kind {
                 if self.prog.styles.iter().any(|s| s.name == name.text) {
@@ -50,13 +51,53 @@ impl Checker<'_> {
                         format!("style `{}` is defined twice", name.text),
                     );
                 }
-                let style = self.style(name, lines, item.span);
+                let style = self.style(name, lines, item.span, &theme);
                 self.prog.styles.push(style);
             }
         }
     }
 
-    fn style(&mut self, name: &Name, lines: &[StyleLine], span: Span) -> TStyle {
+    /// The names of the file's `theme:` and their values.
+    fn theme(&mut self) -> Vec<(String, ExprId)> {
+        let ast = self.ast;
+        let mut theme: Vec<(String, ExprId)> = Vec::new();
+        let mut seen_theme = false;
+        for item in &ast.items {
+            let ItemKind::Theme { lines } = &item.kind else {
+                continue;
+            };
+            if seen_theme {
+                self.error_hint(
+                    codes::DUPLICATE,
+                    item.span,
+                    "a program has one `theme:`",
+                    "put every value in the first `theme:`",
+                );
+            }
+            seen_theme = true;
+            for line in lines {
+                let StyleLine::Prop(p) = line else { continue };
+                if theme.iter().any(|(n, _)| *n == p.name.text) {
+                    self.error(
+                        codes::DUPLICATE,
+                        p.name.span,
+                        format!("`theme.{}` is set twice", p.name.text),
+                    );
+                    continue;
+                }
+                theme.push((p.name.text.clone(), p.value));
+            }
+        }
+        theme
+    }
+
+    fn style(
+        &mut self,
+        name: &Name,
+        lines: &[StyleLine],
+        span: Span,
+        theme: &[(String, ExprId)],
+    ) -> TStyle {
         let mut props: Vec<(String, String)> = Vec::new();
         let mut seen: Vec<&str> = Vec::new();
         let (mut color, mut background) = (None, None);
@@ -81,7 +122,7 @@ impl Checker<'_> {
                 continue;
             }
             seen.push(veri);
-            let Some(value) = self.style_value(veri, kind, p.value) else {
+            let Some(value) = self.style_value(veri, kind, p.value, theme) else {
                 continue;
             };
             if veri == "color" {
@@ -125,7 +166,38 @@ impl Checker<'_> {
     }
 
     /// The CSS text of one property's value, or None after an error.
-    fn style_value(&mut self, prop: &str, kind: Kind, value: veri_ast::ExprId) -> Option<String> {
+    fn style_value(
+        &mut self,
+        prop: &str,
+        kind: Kind,
+        value: ExprId,
+        theme: &[(String, ExprId)],
+    ) -> Option<String> {
+        // `theme.text`: the value the theme gives that name.
+        let (mut value, used_at) = (value, self.ast.expr(value).span);
+        let mut from_theme = None;
+        if let ExprKind::Field(base, field) = &self.ast.expr(value).kind
+            && matches!(&self.ast.expr(*base).kind, ExprKind::Name(n) if n == "theme")
+        {
+            match theme.iter().find(|(n, _)| *n == field.text) {
+                Some((_, v)) => {
+                    value = *v;
+                    from_theme = Some(field.text.clone());
+                }
+                None => {
+                    let names: Vec<String> = theme.iter().map(|(n, _)| format!("`{n}`")).collect();
+                    let hint = if names.is_empty() {
+                        "declare values in a `theme:` block, such as `text: \"#1a1a1a\"`"
+                            .to_string()
+                    } else {
+                        format!("the theme has {}", names.join(", "))
+                    };
+                    let msg = format!("the theme has no `{}`", field.text);
+                    self.error_hint(codes::BAD_STYLE, field.span, msg, hint);
+                    return None;
+                }
+            }
+        }
         let e = self.ast.expr(value);
         let text = match &e.kind {
             ExprKind::Str(pieces) => match pieces.as_slice() {
@@ -159,12 +231,20 @@ impl Checker<'_> {
         if ok {
             return text;
         }
-        self.error_hint(
-            codes::BAD_STYLE,
-            e.span,
-            format!("`{prop}` needs {want}"),
-            "a style's values are written out, not computed",
-        );
+        match from_theme {
+            Some(name) => self.error_hint(
+                codes::BAD_STYLE,
+                used_at,
+                format!("`{prop}` needs {want}, and `theme.{name}` is not one"),
+                "use a theme value of the right kind, or write the value here",
+            ),
+            None => self.error_hint(
+                codes::BAD_STYLE,
+                e.span,
+                format!("`{prop}` needs {want}"),
+                "a style's values are written out, not computed",
+            ),
+        }
         None
     }
 }

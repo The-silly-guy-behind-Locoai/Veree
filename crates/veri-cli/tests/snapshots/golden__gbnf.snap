@@ -17,7 +17,7 @@ fn-0 ::= fn-head block-0
 fn-1 ::= fn-head block-1
 impl ::= "impl " ident (" for " ident)? type-params? ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "pub "? fn-1))+
 trait ::= "trait " ident ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "fn " ident params (" -> " type)? "\n" | "law " ident params block-1))+
-style-decl ::= "style " ident ":" "\n" ("\n"* "    " (comment | ident ": " expr) "\n")+
+style-decl ::= ("style " ident | "theme") ":" "\n" ("\n"* "    " (comment | ident ": " expr) "\n")+
 view-decl ::= "view " ident params ":" "\n" ("    " "state " ident " = " expr "\n")* ("\n"* "    " vnode-1)+
 vleaf ::= "text " expr (" style: " ident)? | "image " expr " alt: " expr | "input " expr " bind: " ident | "link " expr " to: " ident (" style: " ident)? | expr
 stack-head ::= ("column" | "row") ("(" ("gap: " expr (", style: " ident)? | "style: " ident) ")")?

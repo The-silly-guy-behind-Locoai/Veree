@@ -165,6 +165,12 @@ pub enum ItemKind {
         #[serde(default)]
         lines: Vec<crate::view::StyleLine>,
     },
+    /// `theme:` with indented `name: value` lines that styles use as
+    /// `theme.name`.
+    Theme {
+        #[serde(default)]
+        lines: Vec<crate::view::StyleLine>,
+    },
     /// `view Name(params):`.
     View(crate::view::ViewDecl),
     /// `test "name":` with a block of statements, run by `veri test`.

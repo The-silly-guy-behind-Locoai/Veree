@@ -16,11 +16,31 @@ impl Parser {
             && *self.peek_at(2) == TokenKind::Colon
     }
 
+    /// Whether the next tokens start `theme:`.
+    pub(crate) fn at_theme_decl(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "theme")
+            && *self.peek_at(1) == TokenKind::Colon
+    }
+
+    /// `theme:` and its indented `name: value` lines.
+    pub(crate) fn theme_decl(&mut self) -> PResult<ItemKind> {
+        let start = self.bump().span;
+        self.expect(&TokenKind::Colon)?;
+        let lines = self.prop_lines(start, "a theme")?;
+        Ok(ItemKind::Theme { lines })
+    }
+
     /// `style name:` and its indented `property: value` lines.
     pub(crate) fn style_decl(&mut self) -> PResult<ItemKind> {
         let start = self.bump().span;
         let name = self.value_name("a style name")?;
         self.expect(&TokenKind::Colon)?;
+        let lines = self.prop_lines(start, "a style")?;
+        Ok(ItemKind::Style { name, lines })
+    }
+
+    /// The indented `name: value` lines of a style or a theme.
+    fn prop_lines(&mut self, start: veri_diagnostics::Span, what: &str) -> PResult<Vec<StyleLine>> {
         self.open_lines()?;
         let mut lines = Vec::new();
         while !self.at(&TokenKind::Dedent) && !self.at(&TokenKind::Eof) {
@@ -29,7 +49,7 @@ impl Parser {
                 lines.push(StyleLine::Comment(c));
                 continue;
             }
-            let name = self.value_name("a style property, such as `padding`")?;
+            let name = self.value_name("a name, such as `padding`")?;
             self.expect(&TokenKind::Colon)?;
             let value = self.expr()?;
             self.line_done()?;
@@ -41,11 +61,11 @@ impl Parser {
                 .error(
                     codes::EXPECTED,
                     start,
-                    "a style needs at least one property",
+                    format!("{what} needs at least one value"),
                 )
-                .with_hint("write properties such as `padding: 8` on indented lines"));
+                .with_hint("write lines such as `padding: 8`, indented"));
         }
-        Ok(ItemKind::Style { name, lines })
+        Ok(lines)
     }
 
     /// `view Name(params):`, its `state` lines, then the nodes it shows.

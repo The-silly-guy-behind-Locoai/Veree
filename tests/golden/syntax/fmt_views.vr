@@ -1,5 +1,8 @@
+theme:
+    space:  8
+
 style card:
-    padding: 8
+    padding: theme.space
     # A comment in a style.
     background:   "#fff"
 

@@ -2,7 +2,44 @@
 //! its `for` nodes, and the functions its expressions call.
 
 use crate::walk::{Kind, Walk};
-use veri_ast::{ExprKind, ViewDecl, ViewNode, ViewNodeKind};
+use veri_ast::{Ast, ExprKind, ItemKind, StyleLine, ViewDecl, ViewNode, ViewNodeKind};
+use veri_diagnostics::{Diagnostic, codes};
+
+/// `theme:` values that no style uses.
+pub fn unused_theme(ast: &Ast, out: &mut Vec<Diagnostic>) {
+    let mut used = Vec::new();
+    for item in &ast.items {
+        if let ItemKind::Style { lines, .. } = &item.kind {
+            for line in lines {
+                if let StyleLine::Prop(p) = line
+                    && let ExprKind::Field(base, field) = &ast.expr(p.value).kind
+                    && matches!(&ast.expr(*base).kind, ExprKind::Name(n) if n == "theme")
+                {
+                    used.push(field.text.as_str());
+                }
+            }
+        }
+    }
+    for item in &ast.items {
+        let ItemKind::Theme { lines } = &item.kind else {
+            continue;
+        };
+        for line in lines {
+            if let StyleLine::Prop(p) = line
+                && !used.contains(&p.name.text.as_str())
+            {
+                out.push(
+                    Diagnostic::new(
+                        codes::UNUSED,
+                        p.name.span,
+                        format!("`theme.{}` is never used", p.name.text),
+                    )
+                    .with_hint("remove it, or use it in a style"),
+                );
+            }
+        }
+    }
+}
 
 pub fn view(w: &mut Walk, v: &ViewDecl) {
     for p in &v.params {

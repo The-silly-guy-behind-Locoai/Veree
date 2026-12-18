@@ -1,0 +1,22 @@
+# Styles use the theme's values by name; the theme is one block of
+# written-out values, and contrast is checked through it.
+
+theme:
+    ink: "#bbbbbb"
+    paper: "#ffffff"
+    space: 8
+    ink: "#000000"
+
+style card:
+    padding: theme.gap
+    color: theme.ink
+    background: theme.paper
+
+style wide:
+    padding: theme.ink
+
+theme:
+    accent: "#1a5fb4"
+
+view App():
+    column(style: wide): text "Hello" style: card
