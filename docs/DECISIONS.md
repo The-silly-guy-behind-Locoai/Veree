@@ -446,3 +446,26 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 131. **A copy of a generic function whose type arguments nest more than 64 deep is an error (V0121), like a generic type nested that deep. The limit of 2000 copies stays as well.**
     Reason: a function that calls itself with `[x]` used to make types nested 2000 deep before the copy limit stopped it. Every later pass over such a type then recursed 2000 levels, which overflowed a test thread's stack. Stopping at the same depth as generic types reports the real cause sooner.
+
+### WebAssembly (P4.1)
+
+132. **Phase 4 is split into P4.1 WebAssembly, P4.2 JavaScript and P4.3 native code, in that order (the order of docs/PLAN.md). Each new backend joins the differential test: its output must equal the interpreter's byte for byte, with and without `--proved`.**
+    Reason: the differential test has kept the C backend honest since M4. A backend that passes it on every golden program and example implements the same language.
+
+133. **The WebAssembly backend (crates/veri-codegen-wasm) writes the binary format itself, with a small encoder (encode.rs), and works from the typed AST like the C backend. It does not use the spec's shared VIR yet.**
+    Reason: no new crates (CLAUDE.md allows only four), and no `wat2wasm` or wasm-capable clang is installed. WebAssembly's structured control flow (`block`, `loop`, `if` with results, `br`) maps directly onto Veri's expression-oriented blocks, so an intermediate form is not needed for correctness. VIR is worth building when a third backend (JavaScript) would share its lowering.
+
+134. **The module imports a few functions from a generated Node.js runner (`NAME.mjs`): output, line input, traps (message and exit code 101), float formatting, `f64 %`, and the functions on text from outside. Everything else (memory, strings, checked arithmetic, bounds, contracts, equality, deep copies) is WebAssembly. `veri build --target wasm f.vr` writes `f.wasm` and `f.mjs`; run it with `node f.mjs`. WASI comes later.**
+    Reason: shortest round-trip float printing is long to write by hand in raw WebAssembly, while JavaScript has the pieces (`toExponential`, exact BigInt arithmetic). The runner follows the C runtime's algorithm (candidate digits, one unit up or down, exact ties to the larger) so the digits equal Rust's. Keeping the imports few and plain makes moving to WASI a change of the runner only.
+
+135. **Values in linear memory: i64/f64 directly; i32, bool and `()` as i32; everything else a pointer. `Str` is a length and the bytes; an array a shared header `{len, cap, data}` with 8-byte slots (as in C, every alias sees `push`); structs, sums, options and results are boxes with 8-byte slots. A struct box is copied before a field of it is changed (copy on write), and every enclosing struct on the place's path likewise, so boxes behave as values; within one call's `&mut` arguments a box is copied only once (`swap(&mut p.a, &mut p.b)`). Memory is a bump allocator and is never freed.**
+    Reason: C copies structs at every assignment; copying only when a field is written gives the same values with far fewer copies and no aliasing analysis. Arrays already move rather than copy, so sharing their header is safe, exactly as in the C backend. Never freeing matches the C backend's arrays (decision in CLAUDE.md).
+
+136. **A `&mut` argument that is a plain local is copied into an 8-byte cell, the cell's address passed, and the local read back after the call; a field of a local is passed as the address of its slot (after copy on write); a `&mut` parameter passed on is passed as the same address.**
+    Reason: WebAssembly locals have no address. Copy-in/copy-out is the interpreter's semantics (`lent_back`), and the field case is the C backend's `&p.f`.
+
+137. **The runner runs the module in a worker thread with a 256 MB stack limit.**
+    Reason: Veri allows 10000 nested calls (each a wrapper and a body frame); Node's default stack overflows near 9000 frames of ours, which would turn a valid program into a crash.
+
+138. **`erasable` (which proved checks a backend may leave out) moved from the C backend to veri-ast src/erase.rs.**
+    Reason: every backend must leave out exactly the same checks, or `--proved` builds could differ between targets.

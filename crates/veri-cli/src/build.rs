@@ -1,0 +1,136 @@
+//! `veri build`: compile to C (and build it with the system C compiler) or
+//! to WebAssembly (with a Node.js runner).
+
+use crate::{Outcome, failure, program, proving};
+use std::collections::BTreeSet;
+use std::path::Path;
+use veri_ast::tast::{Check, TProgram};
+use veri_diagnostics::{SourceFile, Sources};
+
+/// `veri build --target c [--proved]`: write `NAME.c` next to the source
+/// file and compile it into the executable `NAME`. With `--proved`, the
+/// runtime checks `veri prove` proves are left out.
+pub fn build_c(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+    let source = Path::new(path);
+    let c_path = source.with_extension("c");
+    let exe_path = source.with_extension("");
+    built(&exe_path, compile_c(file, &c_path, &exe_path, proved))
+}
+
+/// `veri build --target wasm [--proved]`: write `NAME.wasm` and its runner
+/// `NAME.mjs` next to the source file; run it with `node NAME.mjs`.
+pub fn build_wasm(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+    let source = Path::new(path);
+    let wasm_path = source.with_extension("wasm");
+    let runner = source.with_extension("mjs");
+    built(&runner, compile_wasm(file, &wasm_path, &runner, proved))
+}
+
+fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcome {
+    match result {
+        Ok(None) => Outcome::ok(format!("built {}\n", what.display())),
+        Ok(Some((left_out, total))) => Outcome::ok(format!(
+            "built {} (left out {left_out} of {total} runtime checks, proved)\n",
+            what.display()
+        )),
+        Err(outcome) => outcome,
+    }
+}
+
+/// The checks to leave out, if any, and how many of how many: with
+/// `proved`, every proved check; for code at `@level proved`, which must
+/// prove, the checks proved there.
+type Erasure = Option<(BTreeSet<Check>, (usize, usize))>;
+
+fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, Outcome> {
+    let leveled = prog
+        .fns
+        .iter()
+        .any(|f| f.level == veri_ast::tast::Level::Proved);
+    if !proved && !leveled {
+        return Ok(None);
+    }
+    let goals = veri_prove::prove(prog, sources).map_err(failure)?;
+    if leveled {
+        proving::require_proved(prog, sources, &goals)?;
+    }
+    let checks = if proved {
+        veri_prove::proved_checks(&goals)
+    } else {
+        proving::proved_at_level(prog, &goals)
+    };
+    let erased = veri_ast::erase::erasable(prog, &checks);
+    let total: BTreeSet<_> = goals.iter().map(|g| g.check).collect();
+    Ok(Some((checks, (erased.len(), total.len()))))
+}
+
+fn write(path: &Path, bytes: &[u8]) -> Result<(), Outcome> {
+    std::fs::write(path, bytes)
+        .map_err(|e| failure(format!("cannot write {}: {e}", path.display())))
+}
+
+/// Check `file`, generate C into `c_path`, and compile it with the system C
+/// compiler (`$CC`, or `cc`) into `exe_path`. With `proved`, prove the
+/// program first and leave out the checks that were proved; the result is
+/// then how many checks were left out, of how many.
+pub fn compile_c(
+    file: &SourceFile,
+    c_path: &Path,
+    exe_path: &Path,
+    proved: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
+    let (prog, sources) = program(file)?;
+    let erase = erasure(&prog, &sources, proved)?;
+    let code = match &erase {
+        Some((checks, _)) => veri_codegen_c::generate_proved(&prog, &sources, checks),
+        None => veri_codegen_c::generate(&prog, &sources),
+    };
+    write(c_path, code.as_bytes())?;
+    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
+    let result = std::process::Command::new(&cc)
+        .args(["-std=c11", "-O2", "-o"])
+        .arg(exe_path)
+        .arg(c_path)
+        .arg("-lm")
+        .output();
+    match result {
+        Ok(out) if out.status.success() => Ok(erase.map(|(_, counts)| counts)),
+        Ok(out) => Err(failure(format!(
+            "the C compiler failed on {}:\n{}",
+            c_path.display(),
+            String::from_utf8_lossy(&out.stderr)
+        ))),
+        Err(e) => Err(failure(format!("cannot run the C compiler `{cc}`: {e}"))),
+    }
+}
+
+/// Check `file` and write a WebAssembly module to `wasm_path` and its
+/// runner to `runner_path` (the two in one folder). `proved` works as for
+/// [`compile_c`].
+pub fn compile_wasm(
+    file: &SourceFile,
+    wasm_path: &Path,
+    runner_path: &Path,
+    proved: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
+    let (prog, sources) = program(file)?;
+    if prog.main.is_none() {
+        return Err(failure(
+            "a program built for WebAssembly needs a `main`".into(),
+        ));
+    }
+    let erase = erasure(&prog, &sources, proved)?;
+    let wasm = match &erase {
+        Some((checks, _)) => veri_codegen_wasm::generate_proved(&prog, &sources, checks),
+        None => veri_codegen_wasm::generate(&prog, &sources),
+    };
+    write(wasm_path, &wasm)?;
+    let name = |p: &Path| {
+        p.file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    };
+    let runner = veri_codegen_wasm::runner(&name(wasm_path), &name(runner_path));
+    write(runner_path, runner.as_bytes())?;
+    Ok(erase.map(|(_, counts)| counts))
+}

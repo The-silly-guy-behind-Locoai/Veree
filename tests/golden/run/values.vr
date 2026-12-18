@@ -1,0 +1,44 @@
+# Structs are values: a copy never sees a later change to the original,
+# whatever the backend does underneath (C copies structs; WebAssembly
+# copies a struct's box before changing it).
+
+type Point:
+    x: i64
+    y: i64
+
+type Line:
+    from: Point
+    to: Point
+
+fn moved(p: &mut Point, dx: i64):
+    requires p.x <= 1000
+    ensures p.x == old(p.x) + dx
+    p.x += dx
+
+fn swap(a: &mut i64, b: &mut i64):
+    let t = a
+    a = b
+    b = t
+
+fn main():
+    var p = Point(x: 1, y: 2)
+    let q = p
+    p.x = 10
+    print("{p.x} {q.x}")
+    var line = Line(from: p, to: q)
+    let saved = line
+    line.from.y = 20
+    line.to = Point(x: 7, y: 8)
+    print("{line.from.y} {saved.from.y} {line.to.x} {saved.to.x} {p.y}")
+    var points = [p, q]
+    let first = points[0]
+    points[0].x = 99
+    print("{points[0].x} {first.x}")
+    moved(&mut p, 5)
+    moved(&mut line.from, 1)
+    print("{p.x} {line.from.x} {saved.from.x}")
+    swap(&mut p.x, &mut p.y)
+    print("{p.x} {p.y} {q.x} {q.y}")
+    var lines = [line]
+    lines[0].to.y += 100
+    print("{lines[0].to.y} {line.to.y}")

@@ -1,7 +1,8 @@
 //! Differential test: every program in tests/golden/run and examples/ runs
-//! under the interpreter and as compiled C. Standard output, standard
-//! error and the exit code must match exactly, also when the checks that
-//! `veri prove` proves are left out of the C code (if Z3 is installed).
+//! under the interpreter, as compiled C, and as WebAssembly under Node.js.
+//! Standard output, standard error and the exit code must match exactly,
+//! also when the checks that `veri prove` proves are left out (if Z3 is
+//! installed). The WebAssembly comparison is skipped without `node`.
 
 use std::path::{Path, PathBuf};
 use veri_cli::Outcome;
@@ -44,12 +45,17 @@ fn run_compiled(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> O
     if let Err(o) = veri_cli::compile_c(file, &c_path, &exe_path, proved) {
         panic!("{}: C build failed:\n{}", file.name, o.stderr);
     }
-    let mut child = std::process::Command::new(&exe_path)
+    run_with_input(std::process::Command::new(&exe_path), input)
+}
+
+/// Run `cmd` with `input` on standard input and collect what it printed.
+fn run_with_input(mut cmd: std::process::Command, input: &[u8]) -> Outcome {
+    let mut child = cmd
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn()
-        .unwrap_or_else(|e| panic!("cannot run {}: {e}", exe_path.display()));
+        .unwrap_or_else(|e| panic!("cannot run {cmd:?}: {e}"));
     if let Some(mut stdin) = child.stdin.take() {
         use std::io::Write;
         // A program may stop reading early; that is not an error here.
@@ -57,7 +63,7 @@ fn run_compiled(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> O
     }
     let out = child
         .wait_with_output()
-        .unwrap_or_else(|e| panic!("cannot run {}: {e}", exe_path.display()));
+        .unwrap_or_else(|e| panic!("cannot finish {cmd:?}: {e}"));
     Outcome {
         stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
         stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
@@ -101,6 +107,68 @@ fn interpreter_and_c_agree() {
     assert!(
         failures.is_empty(),
         "the backends disagree:\n{}",
+        failures.join("\n\n")
+    );
+}
+
+/// Compile `file` to WebAssembly, run it with Node.js, and collect what it
+/// printed.
+fn run_wasm(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> Outcome {
+    let stem = file.name.trim_end_matches(".vr");
+    let stem = if proved {
+        format!("{stem}_proved")
+    } else {
+        stem.to_string()
+    };
+    let wasm = work.join(format!("{stem}.wasm"));
+    let runner = work.join(format!("{stem}.mjs"));
+    if let Err(o) = veri_cli::compile_wasm(file, &wasm, &runner, proved) {
+        panic!("{}: WebAssembly build failed:\n{}", file.name, o.stderr);
+    }
+    let mut cmd = std::process::Command::new("node");
+    cmd.arg(&runner);
+    run_with_input(cmd, input)
+}
+
+/// The same comparison for the WebAssembly backend, run with Node.js
+/// (skipped when `node` is not installed).
+#[test]
+fn interpreter_and_wasm_agree() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("node is not installed: skipping the WebAssembly comparison");
+        return;
+    }
+    let root = repo_root();
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("differential-wasm");
+    std::fs::create_dir_all(&work).expect("can create the work directory");
+    let mut files = vr_files(&root.join("tests/golden/run"));
+    files.extend(vr_files(&root.join("examples")));
+    let mut failures = Vec::new();
+    for path in &files {
+        let text = std::fs::read_to_string(path).expect("program is readable");
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let file = SourceFile::new(name, text).at(path);
+        let input = input_of(path);
+        let interpreted = veri_cli::run_input(&file, &input);
+        let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
+        for &proved in modes {
+            let wasm = run_wasm(&file, &input, &work, proved);
+            if interpreted != wasm {
+                let flag = if proved { " (--proved)" } else { "" };
+                failures.push(format!(
+                    "{}{flag}\n--- interpreter ---\n{interpreted:#?}\n--- wasm ---\n{wasm:#?}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "the interpreter and WebAssembly disagree:\n{}",
         failures.join("\n\n")
     );
 }

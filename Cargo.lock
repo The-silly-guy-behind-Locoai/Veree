@@ -322,6 +322,7 @@ dependencies = [
  "veri-ast",
  "veri-check",
  "veri-codegen-c",
+ "veri-codegen-wasm",
  "veri-diagnostics",
  "veri-explain",
  "veri-fmt",
@@ -333,6 +334,14 @@ dependencies = [
 
 [[package]]
 name = "veri-codegen-c"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
+ "veri-diagnostics",
+]
+
+[[package]]
+name = "veri-codegen-wasm"
 version = "0.1.0"
 dependencies = [
  "veri-ast",

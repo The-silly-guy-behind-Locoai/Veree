@@ -17,8 +17,9 @@ commands:
   test <file>                 run the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
   run <file>                  check, then run with the interpreter
-  build --target c [--proved] <file>
-                              check, then compile to C and build with cc;
+  build --target c|wasm [--proved] <file>
+                              check, then compile to C and build with cc, or
+                              to WebAssembly (run it with `node NAME.mjs`);
                               --proved leaves out the checks Z3 proves
 ";
 
@@ -81,7 +82,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "fmt" => &["--check"],
         "check" => &["--json", "--strength"],
         "prove" => &["--json", "--save"],
-        "build" => &["--target=c", "--proved"],
+        "build" => &["--target=c", "--target=wasm", "--proved"],
         other => return usage(&format!("unknown command `{other}`")),
     };
     if let Some(bad) = flags.iter().find(|f| !allowed.contains(&f.as_str())) {
@@ -102,8 +103,11 @@ fn dispatch(args: &[String]) -> Outcome {
             &mut std::io::stdout(),
         ),
         "build" => {
+            if has("--target=wasm") {
+                return veri_cli::build_wasm(path, &file, has("--proved"));
+            }
             if !has("--target=c") {
-                return usage("build needs `--target c` (the only target in phase 1)");
+                return usage("build needs a target: `--target c` or `--target wasm`");
             }
             veri_cli::build_c(path, &file, has("--proved"))
         }

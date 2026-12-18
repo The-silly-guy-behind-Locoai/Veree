@@ -1,0 +1,41 @@
+# Primes below a bound with the sieve of Eratosthenes. The same program
+# runs on every target, with the same output:
+#
+#     veri run sieve.vr
+#     veri build --target c sieve.vr && ./sieve
+#     veri build --target wasm sieve.vr && node sieve.mjs
+
+fn sieve(n: i64) -> [bool]:
+    requires 2 <= n <= 100000
+    ensures result.len == n
+    var prime: [bool] = []
+    for i in 0..n:
+        invariant prime.len == i
+        prime.push(i >= 2)
+    for i in 2..n:
+        invariant prime.len == n
+        if prime[i]:
+            var k = i * i
+            for k < n:
+                invariant k >= 0 and prime.len == n
+                decreases n - k
+                prime[k] = false
+                k += i
+    prime
+
+fn count(flags: &[bool]) -> i64:
+    ensures 0 <= result <= flags.len
+    var c = 0
+    for i in 0..flags.len:
+        invariant 0 <= c <= i
+        if flags[i]: c += 1
+    c
+
+fn main():
+    let prime = sieve(100)
+    var shown: [Str] = []
+    for i in 0..prime.len:
+        if prime[i]: shown.push("{i}")
+    print(Str.join(shown, " "))
+    print("{count(&prime)} primes below 100")
+    print("{count(&sieve(100000))} primes below 100000")

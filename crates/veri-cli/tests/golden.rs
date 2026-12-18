@@ -234,6 +234,42 @@ fn build() {
     });
 }
 
+/// `veri build --target wasm`, then the module under Node.js (skipped
+/// when `node` is not installed).
+#[test]
+fn wasm() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wasm");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../tests/golden", "wasm/*.vr", |path| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
+        let wasm = work.join(format!("{stem}.wasm"));
+        let runner = work.join(format!("{stem}.mjs"));
+        let shown = match veri_cli::compile_wasm(&load(path), &wasm, &runner, false) {
+            Ok(_) => {
+                let out = std::process::Command::new("node")
+                    .arg(&runner)
+                    .output()
+                    .expect("node runs");
+                let outcome = veri_cli::Outcome {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                    code: out.status.code().unwrap_or(-1),
+                };
+                show(&outcome)
+            }
+            Err(o) => show(&o),
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
 /// `veri prove --save` keeps a confirmed failing call in tests/found/, and
 /// `veri test` fails on it until the program is fixed.
 #[test]

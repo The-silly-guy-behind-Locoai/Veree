@@ -90,6 +90,7 @@ Every command takes one `.vr` file.
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
+| `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |
 
 Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 
@@ -124,7 +125,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Untrusted input | `read_line()` gives `Option[Untrusted[Str]]`; it reaches `Html`, `Sql`, `ShellArg` and `SafePath` only through `Html.escape`, `Sql.quote`, `ShellArg.quote` and `SafePath.check` |
 | Effects | `pub fn log(s: Str) ! io:`; `io` (prints) and `diverge` (a loop without `decreases`); a `pub fn` lists exactly its effects, private ones are inferred, a function without `!` is pure |
 
-Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`) and `guestbook` (untrusted input; reads guestbook.in).
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in) and `sieve` (the same program on every target, fully proved).
 
 ### One way to write it
 
@@ -178,7 +179,7 @@ cargo insta review                          # accept intended golden changes
 ```
 
 - **Golden tests** (`tests/golden/`): token dumps, ASTs and formatter output, checker errors (one file per rule), and program output, including one file per runtime trap.
-- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter and as compiled C, with and without `--proved`. Stdout, stderr and the exit code must be identical.
+- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter, as compiled C and as WebAssembly (under Node.js), with and without `--proved`. Stdout, stderr and the exit code must be identical. The WebAssembly comparison is skipped if `node` is not installed.
 - **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
 - **Proof tests** (`tests/golden/prove/`): one program whose every check is proved, and one per kind of goal that fails, each with a single possible counterexample. A soundness test requires that no fully proved program in `tests/golden/run/` or `examples/` traps at runtime. They skip if Z3 is not installed.
 

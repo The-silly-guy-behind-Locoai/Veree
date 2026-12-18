@@ -1,10 +1,12 @@
 //! The `veri` driver. Each command is a function from a source file to an
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
+mod build;
 mod load;
 mod proving;
 mod replay;
 
+pub use build::{build_c, build_wasm, compile_c, compile_wasm};
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use replay::{Replay, replay};
 
@@ -198,77 +200,6 @@ fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
         return Err(Outcome::errors(&[d], &sources, false));
     }
     Ok((prog, sources))
-}
-
-/// `veri build --target c [--proved]`: write `NAME.c` next to the source
-/// file and compile it into the executable `NAME`. With `--proved`, the
-/// runtime checks `veri prove` proves are left out.
-pub fn build_c(path: &str, file: &SourceFile, proved: bool) -> Outcome {
-    let source = std::path::Path::new(path);
-    let c_path = source.with_extension("c");
-    let exe_path = source.with_extension("");
-    match compile_c(file, &c_path, &exe_path, proved) {
-        Ok(None) => Outcome::ok(format!("built {}\n", exe_path.display())),
-        Ok(Some((left_out, total))) => Outcome::ok(format!(
-            "built {} (left out {left_out} of {total} runtime checks, proved)\n",
-            exe_path.display()
-        )),
-        Err(outcome) => outcome,
-    }
-}
-
-/// Check `file`, generate C into `c_path`, and compile it with the system C
-/// compiler (`$CC`, or `cc`) into `exe_path`. With `proved`, prove the
-/// program first and leave out the checks that were proved; the result is
-/// then how many checks were left out, of how many.
-pub fn compile_c(
-    file: &SourceFile,
-    c_path: &std::path::Path,
-    exe_path: &std::path::Path,
-    proved: bool,
-) -> Result<Option<(usize, usize)>, Outcome> {
-    let (prog, sources) = program(file)?;
-    let mut counts = None;
-    let leveled = prog
-        .fns
-        .iter()
-        .any(|f| f.level == veri_ast::tast::Level::Proved);
-    let code = if proved || leveled {
-        let goals = veri_prove::prove(&prog, &sources).map_err(failure)?;
-        if leveled {
-            proving::require_proved(&prog, &sources, &goals)?;
-        }
-        let checks = if proved {
-            veri_prove::proved_checks(&goals)
-        } else {
-            proving::proved_at_level(&prog, &goals)
-        };
-        let erased = veri_codegen_c::erasable(&prog, &checks);
-        let total: std::collections::BTreeSet<_> = goals.iter().map(|g| g.check).collect();
-        counts = Some((erased.len(), total.len()));
-        veri_codegen_c::generate_proved(&prog, &sources, &checks)
-    } else {
-        veri_codegen_c::generate(&prog, &sources)
-    };
-    if let Err(e) = std::fs::write(c_path, code) {
-        return Err(failure(format!("cannot write {}: {e}", c_path.display())));
-    }
-    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
-    let result = std::process::Command::new(&cc)
-        .args(["-std=c11", "-O2", "-o"])
-        .arg(exe_path)
-        .arg(c_path)
-        .arg("-lm")
-        .output();
-    match result {
-        Ok(out) if out.status.success() => Ok(counts),
-        Ok(out) => Err(failure(format!(
-            "the C compiler failed on {}:\n{}",
-            c_path.display(),
-            String::from_utf8_lossy(&out.stderr)
-        ))),
-        Err(e) => Err(failure(format!("cannot run the C compiler `{cc}`: {e}"))),
-    }
 }
 
 pub(crate) fn failure(message: String) -> Outcome {
