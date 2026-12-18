@@ -205,6 +205,9 @@ impl Checker<'_> {
             AssignOp::Sub => Some(ArithOp::Sub),
             AssignOp::Mul => Some(ArithOp::Mul),
         };
+        if let (Some(a), Ty::Secret(_)) = (arith, &tty) {
+            return self.secret_assign(t, a, value, span);
+        }
         if arith.is_some() && !tty.is_numeric() && !tty.is_bottom() {
             let tspan = self.ast.expr(target).span;
             if tty == Ty::Str {

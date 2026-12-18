@@ -41,6 +41,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Let(_, a) => vec![*a],
         TExprKind::Arith(_, a, b)
         | TExprKind::Compare(_, a, b)
+        | TExprKind::CtEq(a, b)
         | TExprKind::And(a, b)
         | TExprKind::Or(a, b)
         | TExprKind::Index(a, b)

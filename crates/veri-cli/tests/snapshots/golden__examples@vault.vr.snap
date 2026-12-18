@@ -1,0 +1,12 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: examples/vault.vr
+---
+guess 1111: open false, failures 1, locked false
+guess 4821: open true, failures 1, locked false
+guess 2222: open false, failures 2, locked false
+guess 3333: open false, failures 3, locked true
+guess 4444: open false, failures 3, locked true
+guess 4821: open false, failures 3, locked true

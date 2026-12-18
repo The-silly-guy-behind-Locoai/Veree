@@ -63,6 +63,11 @@ fn conversion_hint(got: &Ty, want: &Ty) -> Option<String> {
         }
         (Ty::Measure(..), _) => Some("take the unit away with `.raw`".into()),
         (_, Ty::Measure(..)) => Some("give a plain number a unit, like `f64[m](x)`".into()),
+        (Ty::Secret(_), Ty::Secret(_)) => None,
+        (Ty::Secret(_), _) => Some(
+            "a secret never turns back into a plain value, so it cannot decide a branch, a loop or an index; compare it with `a.ct_eq(b)`".into(),
+        ),
+        (_, Ty::Secret(_)) => Some("make a secret with `Secret(x)`".into()),
         (Ty::Distinct(_), _) => Some("unwrap a distinct value with `.raw`".into()),
         (_, Ty::Distinct(_)) => {
             Some("wrap the value with the distinct type's name, like `UserId(n)`".into())

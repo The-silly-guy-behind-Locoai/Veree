@@ -12,6 +12,9 @@ impl Checker<'_> {
         match (&bty, name.text.as_str()) {
             (Ty::Error, _) => self.error_expr(span),
             (Ty::Array(_) | Ty::Str, "len") => self.add(TExprKind::Len(b), Ty::I64, span),
+            (Ty::Secret(inner), "len") if matches!(**inner, Ty::Array(_) | Ty::Str) => {
+                self.add(TExprKind::Len(b), Ty::I64, span)
+            }
             (Ty::Measure(base, _), "raw") => {
                 let base = (**base).clone();
                 self.add(TExprKind::Unwrap(b), base, span)
@@ -63,13 +66,24 @@ impl Checker<'_> {
         let b = self.expr(base, None);
         let i = self.expr(index, Some(&Ty::I64));
         let ity = self.ty_of(i).clone();
-        if !ity.is_int() && !ity.is_bottom() {
+        if matches!(ity, Ty::Secret(_)) {
+            let ispan = self.ast.expr(index).span;
+            let msg = "a secret cannot be an index: which memory is read would reveal it";
+            let hint = "index with a plain value; to look a secret up, compare it with each entry using `ct_eq`";
+            self.error_hint(codes::SECRET_LEAK, ispan, msg, hint);
+        } else if !ity.is_int() && !ity.is_bottom() {
             let ispan = self.ast.expr(index).span;
             let msg = format!("an index must be i32 or i64, found {}", self.name(&ity));
             self.error(codes::TYPE_MISMATCH, ispan, msg);
         }
         match self.ty_of(b).clone() {
             Ty::Array(elem) => self.add(TExprKind::Index(b, i), *elem, span),
+            Ty::Secret(inner) if matches!(*inner, Ty::Array(_)) => {
+                let Ty::Array(elem) = *inner else {
+                    unreachable!("matched an array")
+                };
+                self.add(TExprKind::Index(b, i), Ty::Secret(elem), span)
+            }
             Ty::Error => self.error_expr(span),
             other => {
                 let msg = format!("cannot index a value of type {}", self.name(&other));

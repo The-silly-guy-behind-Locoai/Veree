@@ -190,6 +190,11 @@ impl Explainer<'_> {
                 _ => format!("it is not true that {}", self.sentence(*a)),
             },
             TExprKind::Is(v, tag) => format!("{} is {}", self.term(*v), self.variant(*v, *tag)),
+            TExprKind::CtEq(a, b) => format!(
+                "{} equals {} (compared in constant time)",
+                self.term(*a),
+                self.term(*b)
+            ),
             TExprKind::Near(a, b, tol) => format!(
                 "{} is within {} of {}",
                 self.term(*a),

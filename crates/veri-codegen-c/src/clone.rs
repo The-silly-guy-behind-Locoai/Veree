@@ -90,6 +90,26 @@ impl FnGen<'_> {
         self.bind(ty, &format!("{}({s})", clone_fn(self.prog, ty)))
     }
 
+    /// `a.ct_eq(b)`: every byte is compared, with no early exit. Lengths
+    /// are public.
+    pub fn ct_eq(&mut self, a: TExprId, b: TExprId) -> String {
+        let ty = self.prog.expr(a).ty.clone();
+        let x = self.expr(a);
+        let x = self.bind(&ty, &x);
+        let y = self.expr(b);
+        let y = self.bind(&ty, &y);
+        match &ty {
+            Ty::Str => format!("veri_ct_eq({x}.ptr, {x}.len, {y}.ptr, {y}.len)"),
+            Ty::Array(e) => {
+                let e = c_type(self.prog, e);
+                format!(
+                    "veri_ct_eq({x}->ptr, {x}->len * (int64_t)sizeof({e}), {y}->ptr, {y}->len * (int64_t)sizeof({e}))"
+                )
+            }
+            _ => format!("veri_ct_eq(&{x}, (int64_t)sizeof({x}), &{y}, (int64_t)sizeof({y}))"),
+        }
+    }
+
     /// `a.near(b, tol)`: `|a - b| <= tol`, false for NaN.
     pub fn near(&mut self, a: TExprId, b: TExprId, tol: TExprId) -> String {
         let a = self.expr(a);

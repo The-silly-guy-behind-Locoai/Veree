@@ -1,0 +1,31 @@
+# A PIN check that leaks nothing but the answer. The PINs are secret: they
+# cannot be printed, compared with `==`, or used to decide a branch, and
+# `ct_eq` takes the same time whether the first digit or the last one is
+# wrong. Failed attempts are public, and three of them lock the vault.
+
+type Vault:
+    pin: Secret[i64]
+    failures: i64
+
+impl Vault:
+    fn new(pin: i64) -> Vault:
+        requires 0 <= pin <= 9999
+        Vault(pin: Secret(pin), failures: 0)
+
+    fn locked(self) -> bool: self.failures >= 3
+
+    fn try_open(&mut self, guess: i64) -> bool:
+        requires 0 <= self.failures <= 3
+        ensures 0 <= self.failures <= 3
+        if self.locked(): return false
+        let ok = self.pin.ct_eq(guess)
+        if not ok: self.failures += 1
+        ok
+
+fn main():
+    var v = Vault.new(4821)
+    for guess in [1111, 4821, 2222, 3333, 4444, 4821]:
+        let opened = v.try_open(guess)
+        print(
+            "guess {guess}: open {opened}, failures {v.failures}, locked {v.locked()}",
+        )

@@ -40,6 +40,10 @@ pub enum Ty {
     /// unit with its power, sorted by name, no power zero. Never reaches a
     /// backend: the checker erases units when it is done.
     Measure(Box<Ty>, Vec<(String, i32)>),
+    /// `Secret[T]`: a value that must not leak through a branch, an index,
+    /// a loop bound or `print`. Never reaches a backend: the checker erases
+    /// it to `T` when it is done.
+    Secret(Box<Ty>),
     /// A state of a state type, as its type argument: `Open` in
     /// `Conn[Open]`. Never the type of a value.
     State(String),
@@ -154,6 +158,11 @@ pub struct TProgram {
     pub linear: std::collections::BTreeSet<TypeId>,
     /// `@must_use` types: a value cannot be ignored as a statement.
     pub must_use: std::collections::BTreeSet<TypeId>,
+    /// Types as written, for parameters and fields whose types the checker
+    /// erased (`Secret[T]` became `T`), so that values can be written back
+    /// as source: by function name, and by type with one list per variant.
+    pub written_params: std::collections::BTreeMap<String, Vec<Ty>>,
+    pub written_fields: std::collections::BTreeMap<TypeId, Vec<Vec<Ty>>>,
     pub fns: Vec<TFn>,
     pub exprs: Vec<TExpr>,
     pub main: Option<FnId>,
@@ -344,6 +353,9 @@ pub enum TExprKind {
     Refine(TExprId),
     /// `x.clone()`: a deep copy, with new arrays.
     Clone(TExprId),
+    /// `a.ct_eq(b)`: equality of two secrets (or a secret and a plain
+    /// value) that takes the same time whatever the contents.
+    CtEq(TExprId, TExprId),
     /// `a.near(b, tolerance)` on floats: `|a - b| <= tolerance`.
     Near(TExprId, TExprId, TExprId),
     /// Lossless numeric conversion to the expression's type.

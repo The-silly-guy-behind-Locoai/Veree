@@ -114,6 +114,8 @@ impl Checker<'_> {
         let ty = match hint {
             Some(Ty::I32) => Ty::I32,
             Some(m @ Ty::Measure(base, _)) if base.is_int() => m.clone(),
+            // A literal next to a secret is a plain value: `s * 31`.
+            Some(Ty::Secret(base)) if **base == Ty::I32 => Ty::I32,
             _ => Ty::I64,
         };
         let value = if negative { -(v as i128) } else { v as i128 };
@@ -164,6 +166,12 @@ impl Checker<'_> {
             return;
         }
         let span = self.prog.expr(v).span;
+        if self.holds(&ty, |t| matches!(t, Ty::Secret(_))) {
+            let msg = format!("{what} would reveal a secret");
+            let hint = "a secret is never printed; print a plain value computed without it, like the result of `a.ct_eq(b)`";
+            self.error_hint(codes::SECRET_LEAK, span, msg, hint);
+            return;
+        }
         let msg = format!(
             "{what} works on i32, i64, f64, bool and Str, not {}",
             self.name(&ty)

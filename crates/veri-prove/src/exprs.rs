@@ -46,6 +46,11 @@ impl Exec<'_> {
                 let (x, y) = (self.exec(*a)?, self.exec(*b)?);
                 Some(self.arith(Check::Op(id), *op, &x, &y, ty, span, *b))
             }
+            TExprKind::CtEq(a, b) => {
+                let operand_ty = self.ty(*a);
+                let (x, y) = (self.exec(*a)?, self.exec(*b)?);
+                Some(self.compare(CmpOp::Eq, &x, &y, operand_ty))
+            }
             TExprKind::Compare(op, a, b) => {
                 let operand_ty = self.ty(*a);
                 let (x, y) = (self.exec(*a)?, self.exec(*b)?);

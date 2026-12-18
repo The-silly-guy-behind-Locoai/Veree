@@ -32,6 +32,7 @@ impl Checker<'_> {
             "old" => self.old(args, span),
             "i32" | "i64" | "f64" => self.convert(name, args, span),
             "Some" | "Ok" | "Err" => self.wrap_builtin(name, args, hint, span),
+            "Secret" => self.secret_new(args, hint, span),
             _ => {
                 let Some(key) = self.resolve_key(name, callee.span) else {
                     for a in args {
@@ -285,6 +286,9 @@ impl Checker<'_> {
         let r = self.expr(recv, None);
         if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;
+        }
+        if name.text == "ct_eq" {
+            return self.ct_eq_call(r, args, span);
         }
         if name.text == "near" && matches!(self.ty_of(r).plain(), Ty::F64) {
             return self.near_call(r, args, span);

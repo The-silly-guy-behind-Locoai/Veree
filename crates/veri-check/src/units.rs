@@ -221,9 +221,15 @@ fn verb(op: ArithOp) -> &'static str {
 /// Every measure in the program becomes its number type: units are a
 /// check, not a representation.
 pub(crate) fn erase_units(prog: &mut TProgram) {
+    remember_secrets(prog);
     fn erase(ty: &mut Ty) {
         match ty {
             Ty::Measure(base, _) => *ty = (**base).clone(),
+            Ty::Secret(inner) => {
+                let mut inner = (**inner).clone();
+                erase(&mut inner);
+                *ty = inner;
+            }
             Ty::Array(t) | Ty::Option(t) => erase(t),
             Ty::Result(t, e) => {
                 erase(t);
@@ -249,6 +255,42 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
                 .flat_map(|v| v.fields.iter_mut())
                 .for_each(|f| erase(&mut f.ty)),
             TypeDef::Distinct { base, .. } => erase(base),
+        }
+    }
+}
+
+/// Before erasing: the written types of parameters and fields that hold
+/// a secret (`TProgram.written_params`, `written_fields`).
+fn remember_secrets(prog: &mut TProgram) {
+    fn secret(ty: &Ty) -> bool {
+        match ty {
+            Ty::Secret(_) => true,
+            Ty::Array(t) | Ty::Option(t) => secret(t),
+            Ty::Result(t, e) => secret(t) || secret(e),
+            _ => false,
+        }
+    }
+    for f in &prog.fns {
+        let tys: Vec<Ty> = f
+            .params
+            .iter()
+            .map(|p| f.locals[p.0 as usize].ty.clone())
+            .collect();
+        if tys.iter().any(secret) {
+            prog.written_params.insert(f.name.clone(), tys);
+        }
+    }
+    for (i, t) in prog.types.iter().enumerate() {
+        let lists: Vec<Vec<Ty>> = match t {
+            TypeDef::Struct { fields, .. } => vec![fields.iter().map(|f| f.ty.clone()).collect()],
+            TypeDef::Sum { variants, .. } => variants
+                .iter()
+                .map(|v| v.fields.iter().map(|f| f.ty.clone()).collect())
+                .collect(),
+            TypeDef::Distinct { .. } => continue,
+        };
+        if lists.iter().flatten().any(secret) {
+            prog.written_fields.insert(TypeId(i as u32), lists);
         }
     }
 }

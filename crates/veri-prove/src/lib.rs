@@ -171,8 +171,13 @@ impl Exec<'_> {
                 }
             }
             held.push((refs, *mode == ParamMode::Shared));
-            self.params
-                .push((local.name.clone(), v.clone(), local.ty.clone()));
+            // Shown as written: `Secret(5)` for a secret.
+            let i = self.params.len();
+            let shown = match self.prog.written_params.get(&f.name) {
+                Some(tys) => tys[i].clone(),
+                None => local.ty.clone(),
+            };
+            self.params.push((local.name.clone(), v.clone(), shown));
             self.set_local(*p, v);
         }
         self.initial = Some(self.state.clone());

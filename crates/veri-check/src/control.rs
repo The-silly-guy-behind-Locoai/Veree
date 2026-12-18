@@ -99,6 +99,10 @@ impl Checker<'_> {
                 let a = self.expr(*iter, None);
                 let elem = match self.ty_of(a).clone() {
                     Ty::Array(t) => *t,
+                    Ty::Secret(inner) if matches!(*inner, Ty::Array(_)) => match *inner {
+                        Ty::Array(t) => Ty::Secret(t),
+                        _ => unreachable!("matched an array"),
+                    },
                     Ty::Error => Ty::Error,
                     other => {
                         let msg =

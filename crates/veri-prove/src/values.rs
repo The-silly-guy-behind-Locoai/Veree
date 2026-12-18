@@ -20,6 +20,13 @@ impl Exec<'_> {
             self.exact = false;
             return "...".into();
         }
+        // A type as written: a secret is shown wrapped, and the solver's
+        // names come from the erased type.
+        if let Ty::Secret(inner) = ty {
+            return format!("Secret({})", self.show_value(term, inner, depth));
+        }
+        let written = ty.clone();
+        let ty = &erased(ty);
         if let Ty::Distinct(id) = ty {
             let inner = self.show_value(term, &sorts::resolve_distinct(self.prog, ty), depth);
             // A refinement type's value is written as its base value.
@@ -30,7 +37,12 @@ impl Exec<'_> {
         }
         let ty = ty.clone();
         match &ty {
-            Ty::Array(elem) => self.show_array(term, elem, depth),
+            Ty::Array(_) => {
+                let Ty::Array(elem) = &written else {
+                    unreachable!("an array")
+                };
+                self.show_array(term, elem, depth)
+            }
             Ty::Str => self.show_str(term),
             Ty::F64 => match crate::model::float(&self.value_of(term)) {
                 Some(x) if x.is_finite() => veri_interp::format_f64(x),
@@ -48,10 +60,7 @@ impl Exec<'_> {
                     return "?".into();
                 };
                 let (_, accessors) = sorts::ctor(self.prog, &ty, 0);
-                let fields: Vec<(String, Ty)> = fields
-                    .iter()
-                    .map(|f| (f.name.clone(), f.ty.clone()))
-                    .collect();
+                let fields = self.written_fields(*id, 0, fields);
                 let parts = self.show_fields(term, &fields, &accessors, depth);
                 format!("{name}({parts})")
             }
@@ -65,23 +74,25 @@ impl Exec<'_> {
                     return v.name.clone();
                 }
                 let (_, accessors) = sorts::ctor(self.prog, &ty, tag);
-                let fields: Vec<(String, Ty)> = v
-                    .fields
-                    .iter()
-                    .map(|f| (f.name.clone(), f.ty.clone()))
-                    .collect();
+                let fields = self.written_fields(*id, tag as usize, &v.fields);
                 let parts = self.show_fields(term, &fields, &accessors, depth);
                 format!("{}({parts})", v.name)
             }
-            Ty::Option(inner) => match self.tag_of(term, &ty) {
+            Ty::Option(_) => match self.tag_of(term, &ty) {
                 0 => "None".into(),
                 _ => {
                     let (_, acc) = sorts::ctor(self.prog, &ty, 1);
+                    let Ty::Option(inner) = &written else {
+                        unreachable!("an option")
+                    };
                     let v = self.show_value(&format!("({} {term})", acc[0]), inner, depth + 1);
                     format!("Some({v})")
                 }
             },
-            Ty::Result(ok, err) => {
+            Ty::Result(..) => {
+                let Ty::Result(ok, err) = &written else {
+                    unreachable!("a result")
+                };
                 let tag = self.tag_of(term, &ty);
                 let (_, acc) = sorts::ctor(self.prog, &ty, tag);
                 let (word, inner) = if tag == 0 { ("Ok", ok) } else { ("Err", err) };
@@ -90,6 +101,21 @@ impl Exec<'_> {
             }
             _ => self.value_of(term),
         }
+    }
+
+    /// The fields of variant `tag` of type `id`, with their written types.
+    fn written_fields(&self, id: TypeId, tag: usize, fields: &[FieldDef]) -> Vec<(String, Ty)> {
+        let written = self.prog.written_fields.get(&id).map(|lists| &lists[tag]);
+        fields
+            .iter()
+            .enumerate()
+            .map(|(i, f)| {
+                (
+                    f.name.clone(),
+                    written.map_or(f.ty.clone(), |w| w[i].clone()),
+                )
+            })
+            .collect()
     }
 
     fn show_fields(
@@ -119,7 +145,7 @@ impl Exec<'_> {
             self.exact = false;
             return format!("(an array of length {n})");
         }
-        let heap = init.heap[&sorts::heap_name(self.prog, elem)].clone();
+        let heap = init.heap[&sorts::heap_name(self.prog, &erased(elem))].clone();
         let items: Vec<String> = (0..n)
             .map(|i| {
                 self.show_value(
@@ -225,5 +251,16 @@ fn mentions_param(ty: &Ty) -> bool {
         Ty::Array(t) | Ty::Option(t) => mentions_param(t),
         Ty::Result(a, b) => mentions_param(a) || mentions_param(b),
         _ => false,
+    }
+}
+
+/// `ty` with every `Secret[T]` replaced by `T`, as the solver knows it.
+fn erased(ty: &Ty) -> Ty {
+    match ty {
+        Ty::Secret(t) => erased(t),
+        Ty::Array(t) => Ty::Array(Box::new(erased(t))),
+        Ty::Option(t) => Ty::Option(Box::new(erased(t))),
+        Ty::Result(t, e) => Ty::Result(Box::new(erased(t)), Box::new(erased(e))),
+        t => t.clone(),
     }
 }

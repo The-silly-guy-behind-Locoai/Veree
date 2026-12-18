@@ -167,6 +167,11 @@ impl Interp<'_> {
                 let r = self.eval(frame, *r)?;
                 self.arith(*op, l, r, &e.ty, span)?
             }
+            TExprKind::CtEq(l, r) => {
+                let l = self.eval(frame, *l)?;
+                let r = self.eval(frame, *r)?;
+                Value::Bool(crate::ops::compare(CmpOp::Eq, &l, &r))
+            }
             TExprKind::Compare(op, l, r) => {
                 let l = self.eval(frame, *l)?;
                 let r = self.eval(frame, *r)?;

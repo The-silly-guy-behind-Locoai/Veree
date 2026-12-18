@@ -10,28 +10,37 @@ use veri_diagnostics::{Span, codes};
 impl Checker<'_> {
     /// Whether `ty` is a float or holds one somewhere.
     pub(crate) fn holds_float(&self, ty: &Ty) -> bool {
-        fn go(c: &Checker, ty: &Ty, depth: usize) -> bool {
+        self.holds(ty, |t| match t {
+            Ty::F64 => true,
+            Ty::Measure(base, _) => **base == Ty::F64,
+            _ => false,
+        })
+    }
+
+    /// Whether `ty`, or a type somewhere inside it, satisfies `leaf`.
+    pub(crate) fn holds(&self, ty: &Ty, leaf: fn(&Ty) -> bool) -> bool {
+        fn go(c: &Checker, ty: &Ty, leaf: fn(&Ty) -> bool, depth: usize) -> bool {
             if depth > 32 {
                 return false;
             }
+            if leaf(ty) {
+                return true;
+            }
+            let go = |t: &Ty| go(c, t, leaf, depth + 1);
             match ty {
-                Ty::F64 => true,
-                Ty::Measure(base, _) => **base == Ty::F64,
-                Ty::Array(t) | Ty::Option(t) => go(c, t, depth + 1),
-                Ty::Result(t, e) => go(c, t, depth + 1) || go(c, e, depth + 1),
+                Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) => go(t),
+                Ty::Result(t, e) => go(t) || go(e),
                 Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match c.prog.type_def(*id) {
-                    TypeDef::Struct { fields, .. } => {
-                        fields.iter().any(|f| go(c, &f.ty, depth + 1))
+                    TypeDef::Struct { fields, .. } => fields.iter().any(|f| go(&f.ty)),
+                    TypeDef::Sum { variants, .. } => {
+                        variants.iter().any(|v| v.fields.iter().any(|f| go(&f.ty)))
                     }
-                    TypeDef::Sum { variants, .. } => variants
-                        .iter()
-                        .any(|v| v.fields.iter().any(|f| go(c, &f.ty, depth + 1))),
-                    TypeDef::Distinct { base, .. } => go(c, base, depth + 1),
+                    TypeDef::Distinct { base, .. } => go(base),
                 },
                 _ => false,
             }
         }
-        go(self, ty, 0)
+        go(self, ty, leaf, 0)
     }
 
     /// `a == b` or `a != b` on values of type `ty`.

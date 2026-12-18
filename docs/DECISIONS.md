@@ -393,3 +393,17 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 116. **A `@must_use` value cannot be thrown away as a statement (V0112), like Option and Result. A bound but unused value is not checked yet.**
     Reason: this is the spec's rule for the common mistake, calling a function for its result and ignoring that result.
+
+### Secret values (P3.9)
+
+117. **`Secret[T]` holds an integer, a Str or an array of integers. It is its own type, so it never fits where a bool, an index, a range bound or a printable value is expected. Allowed: `Secret(x)` to make one; `+`, `-`, `*` (and their op-assignments) with a secret or a plain value of the same base, giving a secret; `s[i]` with a plain `i` and `for x in s`, giving secret elements; and `s.len`, which is plain. `/` and `%` are errors (their time depends on the operands). Comparisons, ordering, `==` on types holding a secret, printing and interpolation are V0139. There is no `Secret[bool]`.**
+    Reason: these are the spec's rules, enforced by types, which needs no separate information-flow analysis: a secret can only flow into other secrets. Lengths are public, as in most constant-time libraries, so `.len` and loops over a secret array are allowed.
+
+118. **`a.ct_eq(b)` takes a secret and a secret or plain value of the same base, and returns a plain bool. It is the only way out of a secret. In C it reads every byte with no early exit (`veri_ct_eq`), and lengths that differ give false at once. The interpreter and the prover treat it as `==`.**
+    Reason: the program has to learn something from a secret, such as whether a password matched. The result of an equality is that one bit, and computing it in constant time leaks nothing else. There is no general `reveal`, so the escape hatch is easy to find.
+
+119. **Contracts may compare secrets, including ordering (`requires 0 <= a <= 1000`). In a contract, a secret operand is unwrapped to its plain value.**
+    Reason: a contract holds on every run that does not trap, so its check always goes the same way and reveals nothing more than the trap itself. Without this, no contract could bound a secret, and arithmetic on secrets could never be proved free of overflow.
+
+120. **`Secret[T]` exists only in the checker and is erased to `T` before the backends, like units. The written types of parameters and fields that held a secret are kept (`TProgram.written_params`, `written_fields`), so the prover writes counterexamples as `Secret(5)` and replays them. A trap (overflow, bounds) on a secret still happens, and wiping a secret's memory when it is dropped is left for later, with the C backend's memory management.**
+    Reason: once checked, a secret behaves exactly like its value, so the backends need no changes. The trap is a crash that ends the program, and the prover can rule it out.

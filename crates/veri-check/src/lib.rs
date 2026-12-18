@@ -27,6 +27,7 @@ mod ops;
 mod ownership;
 mod recursion;
 mod refine;
+mod secrets;
 mod states;
 mod stmts;
 mod traits;

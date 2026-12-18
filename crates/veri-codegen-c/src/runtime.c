@@ -190,6 +190,16 @@ VERI_RT bool veri_str_eq(veri_str a, veri_str b) {
     return a.len == b.len && memcmp(a.ptr, b.ptr, (size_t)a.len) == 0;
 }
 
+/* Equality in constant time for secrets: every byte is read, with no
+   early exit, so the time does not depend on where they differ. */
+VERI_RT bool veri_ct_eq(const void *a, int64_t na, const void *b, int64_t nb) {
+    if (na != nb) return false;
+    const volatile unsigned char *x = a, *y = b;
+    unsigned char d = 0;
+    for (int64_t i = 0; i < na; i++) d |= (unsigned char)(x[i] ^ y[i]);
+    return d == 0;
+}
+
 /* True if byte offset i of s starts a character (or is the end). */
 VERI_RT bool veri_char_boundary(veri_str s, int64_t i) {
     return i == 0 || i == s.len || (((unsigned char)s.ptr[i]) & 0xC0) != 0x80;

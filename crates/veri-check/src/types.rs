@@ -6,7 +6,9 @@ use veri_ast::{ItemKind, TypeExprId, TypeExprKind};
 use veri_diagnostics::{Span, codes};
 
 /// Names that user types and variants may not take.
-const BUILTIN_TYPE_NAMES: &[&str] = &["Str", "Option", "Result", "Some", "None", "Ok", "Err"];
+const BUILTIN_TYPE_NAMES: &[&str] = &[
+    "Str", "Option", "Result", "Secret", "Some", "None", "Ok", "Err",
+];
 
 impl Checker<'_> {
     /// Register every type name first, then resolve field types, so types
@@ -286,7 +288,7 @@ impl Checker<'_> {
                 }
                 let builtin = matches!(
                     name.text.as_str(),
-                    "i32" | "i64" | "f64" | "bool" | "Str" | "Option" | "Result"
+                    "i32" | "i64" | "f64" | "bool" | "Str" | "Option" | "Result" | "Secret"
                 );
                 let key = if builtin {
                     name.text.clone()
@@ -314,7 +316,7 @@ impl Checker<'_> {
                     return self.instance_ty(&key, args);
                 }
                 let want = match name.text.as_str() {
-                    "Option" => 1,
+                    "Option" | "Secret" => 1,
                     "Result" => 2,
                     _ => 0,
                 };
@@ -335,6 +337,7 @@ impl Checker<'_> {
                     "bool" => Ty::Bool,
                     "Str" => Ty::Str,
                     "Option" => Ty::Option(Box::new(args.next().unwrap_or(Ty::Error))),
+                    "Secret" => self.secret_type(args.next().unwrap_or(Ty::Error), span),
                     "Result" => {
                         let ok = args.next().unwrap_or(Ty::Error);
                         let err = args.next().unwrap_or(Ty::Error);

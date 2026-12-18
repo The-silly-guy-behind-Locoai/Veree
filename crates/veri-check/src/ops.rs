@@ -130,7 +130,9 @@ impl Checker<'_> {
                     _ => ArithOp::Rem,
                 };
                 let (lty, rty) = (self.ty_of(lv).clone(), self.ty_of(rv).clone());
-                let ty = if (matches!(lty, Ty::Measure(..)) || matches!(rty, Ty::Measure(..)))
+                let ty = if matches!(lty, Ty::Secret(_)) || matches!(rty, Ty::Secret(_)) {
+                    self.secret_arith(op.as_str(), lv, rv, span)
+                } else if (matches!(lty, Ty::Measure(..)) || matches!(rty, Ty::Measure(..)))
                     && !lty.is_bottom()
                     && !rty.is_bottom()
                     && lty.plain().is_numeric()
@@ -144,7 +146,11 @@ impl Checker<'_> {
             }
             _ => {
                 let (lv, rv) = self.operands(l, r, None);
-                self.comparable(op, lv, rv);
+                let mut ids = [lv, rv];
+                if self.secret_operands(op.as_str(), &mut ids) {
+                    self.comparable(op, ids[0], ids[1]);
+                }
+                let [lv, rv] = ids;
                 self.add(TExprKind::Compare(cmp_op(op), lv, rv), Ty::Bool, span)
             }
         }
@@ -281,12 +287,14 @@ impl Checker<'_> {
                 checked[i] = Some(self.expr(*e, hint.as_ref()));
             }
         }
-        let ids: Vec<TExprId> = checked
+        let mut ids: Vec<TExprId> = checked
             .into_iter()
             .map(|c| c.expect("every operand checked"))
             .collect();
-        for (i, (op, _)) in rest.iter().enumerate() {
-            self.comparable(*op, ids[i], ids[i + 1]);
+        if self.secret_operands(rest[0].0.as_str(), &mut ids) {
+            for (i, (op, _)) in rest.iter().enumerate() {
+                self.comparable(*op, ids[i], ids[i + 1]);
+            }
         }
         let ops = rest.iter().map(|(op, _)| cmp_op(*op)).collect();
         self.add(TExprKind::Chain(ids, ops), Ty::Bool, span)
