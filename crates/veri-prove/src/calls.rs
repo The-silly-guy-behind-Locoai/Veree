@@ -40,7 +40,7 @@ impl Exec<'_> {
         for c in &callee.requires {
             if let Some(v) = self.exec(c.cond) {
                 let msg = format!("`requires` of `{}` holds: {}", callee.name, c.text);
-                self.goal(&v, span, msg);
+                self.goal(Check::Contract(c.cond), &v, span, msg);
                 self.assume(v);
             }
         }
@@ -90,7 +90,7 @@ impl Exec<'_> {
         for c in &top.ensures {
             if let Some(v) = self.exec(c.cond) {
                 let msg = format!("`ensures` holds: {}", c.text);
-                self.clause(&v, c.span, msg);
+                self.clause(Check::Contract(c.cond), &v, c.span, msg);
             }
         }
     }

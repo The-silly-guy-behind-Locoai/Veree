@@ -105,6 +105,7 @@ impl Interp<'_> {
         };
         let mut measure: Option<i64> = None;
         loop {
+            self.step()?;
             match kind {
                 TLoop::Forever => {}
                 TLoop::While(cond) => {

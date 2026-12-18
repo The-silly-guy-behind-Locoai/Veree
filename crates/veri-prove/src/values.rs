@@ -1,4 +1,5 @@
-//! Showing the values of a counterexample as Veri would print them.
+//! Showing the values of a counterexample as Veri source text, so that
+//! the failing call can be written down and run.
 
 use crate::exec::Exec;
 use crate::sorts;
@@ -8,24 +9,35 @@ use veri_ast::tast::*;
 const MAX_SHOWN: i64 = 12;
 /// Values nested deeper than this are shown as `...`.
 const MAX_DEPTH: usize = 4;
+/// Strings longer than this are shown by their length only.
+const MAX_STR: i64 = 40;
 
 impl Exec<'_> {
     /// The value of `term`, of type `ty`, in the current model. Arrays are
     /// read from the heap at function entry: this shows inputs.
     pub fn show_value(&mut self, term: &str, ty: &Ty, depth: usize) -> String {
         if depth > MAX_DEPTH {
+            self.exact = false;
             return "...".into();
         }
-        let ty = sorts::resolve_distinct(self.prog, ty);
+        if let Ty::Distinct(id) = ty {
+            let inner = self.show_value(term, &sorts::resolve_distinct(self.prog, ty), depth);
+            return format!("{}({inner})", self.prog.type_def(*id).name());
+        }
+        let ty = ty.clone();
         match &ty {
             Ty::Array(elem) => self.show_array(term, elem, depth),
-            Ty::Str => {
-                let n = self.value_of(&format!("(str_len {term})"));
-                format!("(a string of length {n})")
-            }
+            Ty::Str => self.show_str(term),
             Ty::F64 => match crate::model::float(&self.value_of(term)) {
-                Some(x) => veri_interp::format_f64(x),
-                None => "?".into(),
+                Some(x) if x.is_finite() => veri_interp::format_f64(x),
+                Some(x) => {
+                    self.exact = false;
+                    veri_interp::format_f64(x)
+                }
+                None => {
+                    self.exact = false;
+                    "?".into()
+                }
             },
             Ty::Struct(id) => {
                 let TypeDef::Struct { name, fields } = self.prog.type_def(*id) else {
@@ -100,6 +112,7 @@ impl Exec<'_> {
             return "?".into();
         };
         if n > MAX_SHOWN {
+            self.exact = false;
             return format!("(an array of length {n})");
         }
         let heap = init.heap[&sorts::heap_name(self.prog, elem)].clone();
@@ -113,6 +126,53 @@ impl Exec<'_> {
             })
             .collect();
         format!("[{}]", items.join(", "))
+    }
+
+    /// A string: a literal of the program if the model makes it equal to
+    /// one, else any text of the right length (the prover knows nothing
+    /// else about strings).
+    fn show_str(&mut self, term: &str) -> String {
+        let value = self.value_of(term);
+        let literals: Vec<(String, String)> = self
+            .strings
+            .iter()
+            .map(|(t, c)| (t.clone(), c.clone()))
+            .collect();
+        for (text, constant) in literals {
+            if self.value_of(&constant) == value {
+                return format!("{text:?}");
+            }
+        }
+        let n = crate::model::int(&self.value_of(&format!("(str_len {term})"))).unwrap_or(-1);
+        if (0..=MAX_STR).contains(&n) {
+            format!("\"{}\"", "a".repeat(n as usize))
+        } else {
+            self.exact = false;
+            format!("(a string of length {n})")
+        }
+    }
+
+    /// The failing call written as Veri source, if the function can be
+    /// called from `main` and every input could be written down.
+    pub fn call_text(&self, inputs: &[(String, String)]) -> Option<String> {
+        let f = self.top;
+        let in_main_file = self.sources.file_of(f.span.start).base == 0;
+        let generic = f.locals.iter().any(|l| mentions_param(&l.ty));
+        if !self.exact || !in_main_file || generic || f.name == "main" {
+            return None;
+        }
+        let name = f.name.split('[').next().unwrap_or(&f.name);
+        let values: Vec<&str> = inputs.iter().map(|(_, v)| v.as_str()).collect();
+        let is_method = f
+            .params
+            .first()
+            .is_some_and(|p| f.locals[p.0 as usize].name == "self");
+        Some(if is_method {
+            let method = name.rsplit('.').next().unwrap_or(name);
+            format!("{}.{method}({})", values[0], values[1..].join(", "))
+        } else {
+            format!("{name}({})", values.join(", "))
+        })
     }
 
     /// Which variant `term` is.
@@ -129,5 +189,14 @@ impl Exec<'_> {
     fn value_of(&mut self, term: &str) -> String {
         let mut v = self.smt.values(&[term.to_string()]);
         v.pop().unwrap_or_else(|| "?".into())
+    }
+}
+
+fn mentions_param(ty: &Ty) -> bool {
+    match ty {
+        Ty::Param(_) => true,
+        Ty::Array(t) | Ty::Option(t) => mentions_param(t),
+        Ty::Result(a, b) => mentions_param(a) || mentions_param(b),
+        _ => false,
     }
 }

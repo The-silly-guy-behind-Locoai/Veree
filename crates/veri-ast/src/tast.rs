@@ -6,7 +6,7 @@
 
 use veri_diagnostics::Span;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TExprId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct FnId(pub u32);
@@ -92,6 +92,22 @@ impl TypeDef {
             | TypeDef::Distinct { name, .. } => name,
         }
     }
+}
+
+/// A runtime check, named by the expression it belongs to. The prover
+/// says which checks can never fail; a backend may then leave them out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Check {
+    /// The trap of an operation: integer overflow and division by zero
+    /// (`Arith`, `Neg`, an op-assignment's `Assign`), or bounds (`Index`,
+    /// `Slice`).
+    Op(TExprId),
+    /// The bounds of the element a for-each loop reads, by its array
+    /// expression.
+    Element(TExprId),
+    /// A contract clause (`requires`, `ensures`, `invariant`,
+    /// `decreases`, `assert`), by its condition, at every place it runs.
+    Contract(TExprId),
 }
 
 /// A whole checked program.

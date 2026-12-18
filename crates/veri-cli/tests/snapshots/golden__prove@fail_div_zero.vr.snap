@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 162
+assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_div_zero.vr
 ---
@@ -13,6 +13,6 @@ proved 2 of 3 checks
    │     ───────┬──────  
    │            ╰──────── not_proved
    │ 
-   │ Help: it fails when total = 100, people = 0
+   │ Help: it fails when total = 100, people = 0; running `share(100, 0)` traps: division by zero
 ───╯
 --- exit code 1 ---

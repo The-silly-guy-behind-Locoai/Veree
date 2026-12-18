@@ -22,8 +22,9 @@ enum Place {
     Local(LocalId),
     /// Field `index` of the struct at the inner place.
     Field(Box<Place>, u32, Ty),
-    /// Element `index` of array `reference`.
+    /// Element `index` of array `reference`, written `at`.
     Index {
+        at: TExprId,
         reference: String,
         index: String,
         array_ty: Ty,
@@ -64,7 +65,8 @@ impl Exec<'_> {
                     None => v,
                     Some(op) => {
                         let old = self.read(&place);
-                        self.arith(*op, &old, &v, self.ty(*target), span, *value)
+                        let ty = self.ty(*target);
+                        self.arith(Check::Op(id), *op, &old, &v, ty, span, *value)
                     }
                 };
                 self.write(&place, v);
@@ -92,7 +94,7 @@ impl Exec<'_> {
             TExprKind::Assert(c) => {
                 let v = self.exec(c.cond)?;
                 let msg = format!("`assert` holds: {}", c.text);
-                self.goal(&v, c.span, msg);
+                self.goal(Check::Contract(c.cond), &v, c.span, msg);
                 self.assume(v);
                 Some("0".into())
             }
@@ -291,6 +293,7 @@ impl Exec<'_> {
                 let reference = self.exec(*base)?;
                 let index = self.exec(*index)?;
                 Place::Index {
+                    at: id,
                     reference,
                     index,
                     array_ty: self.ty(*base).clone(),
@@ -306,12 +309,15 @@ impl Exec<'_> {
             Place::Local(_) => {}
             Place::Field(inner, _, _) => self.place_bounds(inner, span),
             Place::Index {
-                reference, index, ..
+                reference,
+                index,
+                at,
+                ..
             } => {
                 let len = self.array_len(reference);
                 let msg = format!("the index in `{}` is within bounds", self.text(span));
                 let goal = format!("(and (<= 0 {index}) (< {index} {len}))");
-                self.goal(&goal, span, msg);
+                self.goal(Check::Op(*at), &goal, span, msg);
             }
         }
     }
@@ -328,6 +334,7 @@ impl Exec<'_> {
                 reference,
                 index,
                 array_ty,
+                ..
             } => {
                 let Ty::Array(elem) = array_ty else {
                     unreachable!("array")
@@ -361,6 +368,7 @@ impl Exec<'_> {
                 reference,
                 index,
                 array_ty,
+                ..
             } => {
                 let (r, i, t) = (reference.clone(), index.clone(), array_ty.clone());
                 self.store_index(&t, &r, &i, &value);

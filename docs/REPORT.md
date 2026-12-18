@@ -16,7 +16,7 @@ Phase 1 is done: milestones M0 to M5 are ticked in docs/PLAN.md, `cargo test` an
 
 Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length and slicing, `Str.join`, structural `==` on every type, `is`, `implies`, parser error recovery, formatter breaking of long conditions and headers, and exact float printing in C. M7 added methods (`impl Type:`) and generic functions and types; M8 added modules (`module`, `use`, `pub`). What is still missing:
 
-- **Proving (P2.1) is done** (see "Phase 2" below), but proved checks still run at runtime (P2.2), and there is no `veri explain` or spec strength check yet (P2.3).
+- **Proving (P2.1) and erasure (P2.2) are done** (see "Phase 2" below); there is no `veri explain` or spec strength check yet (P2.3).
 - **No packages:** modules are found next to the main file; there is no manifest, versioning or `@level` per module yet.
 - **No traits or closures,** so generic code can only move, store and compare values (decision 69).
 - **`self` is a copy,** so methods return changed values instead of changing them in place; `&mut self` needs borrows (phase 3).
@@ -32,3 +32,5 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 ## Phase 2
 
 **P2.1, `veri prove`** (crates/veri-prove, decisions 76 to 82): Z3 over SMT-LIB proves, function by function, that every runtime check can never fail. That covers each `requires` at each call, `ensures`, loop invariants and `decreases`, `assert`, integer ranges, division by zero, and index and slice bounds. Each unproved goal is an error with a counterexample in Veri syntax. Loops are cut at their invariants with the same timing as the interpreter. Arrays are a heap model with frame rules, so `push` through an alias is seen without forgetting everything at each call. In examples/, clamp, max_of, point, queue, shapes and ledger prove completely. The rest fail on real gaps: `fib` overflows for large `n`, `gcd`'s `ensures` needs a divisibility invariant, and sums of unbounded inputs can overflow. Known limits: string contents, `==` on values holding arrays or floats, and float `%` are not modeled (V0301); call depth is not proved; and a loop that changes arrays reached through other arrays forgets the whole heap.
+
+**P2.2, erasure and found tests** (decisions 83 to 86): `veri build --target c --proved` leaves out every check whose goals were all proved (ledger: all 15). The differential test builds every program that way too and requires output identical to the interpreter's. Every counterexample that can be written as a call is replayed in the interpreter, so the hint tells a real bug ("running `next(2147483647)` traps: integer overflow") from a weak spec ("running `gcd(2, 3)` does not trap"). `veri prove --save` keeps confirmed calls in `tests/found/`, and `veri test` reruns them.

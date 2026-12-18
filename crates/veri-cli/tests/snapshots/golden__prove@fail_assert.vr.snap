@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 162
+assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_assert.vr
 ---
@@ -13,6 +13,6 @@ proved 1 of 2 checks
    │     ──────┬──────  
    │           ╰──────── not_proved
    │ 
-   │ Help: it fails when x = 3
+   │ Help: it fails when x = 3; running `check(3)` traps: assert failed: x != 3
 ───╯
 --- exit code 1 ---

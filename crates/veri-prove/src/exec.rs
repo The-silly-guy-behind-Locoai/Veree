@@ -70,6 +70,8 @@ pub struct Exec<'a> {
     /// Inside the inductive step of loops: the locals the loops assign,
     /// with their values at the start of the iteration.
     pub iteration: Vec<(String, String)>,
+    /// Whether the counterexample being shown is exact Veri source.
+    pub exact: bool,
     pub counter: &'a mut usize,
     /// String literals declared so far: text to constant.
     pub strings: &'a mut BTreeMap<String, String>,
@@ -190,17 +192,24 @@ impl<'a> Exec<'a> {
     /// Record a goal: `term` must hold whenever the program gets here.
     /// Afterwards it is assumed: past this point the program would have
     /// stopped with a trap if it did not hold.
-    pub fn goal(&mut self, term: &str, span: Span, message: String) {
-        self.goal_then(term, span, message, true);
+    pub fn goal(&mut self, check: Check, term: &str, span: Span, message: String) {
+        self.goal_then(check, term, span, message, true);
     }
 
     /// A goal that is not assumed afterwards: one of several contract
     /// clauses checked side by side, each reported on its own.
-    pub fn clause(&mut self, term: &str, span: Span, message: String) {
-        self.goal_then(term, span, message, false);
+    pub fn clause(&mut self, check: Check, term: &str, span: Span, message: String) {
+        self.goal_then(check, term, span, message, false);
     }
 
-    fn goal_then(&mut self, term: &str, span: Span, message: String, then_assume: bool) {
+    fn goal_then(
+        &mut self,
+        check: Check,
+        term: &str,
+        span: Span,
+        message: String,
+        then_assume: bool,
+    ) {
         if !self.goals_on {
             self.assume(term.to_string());
             return;
@@ -220,6 +229,7 @@ impl<'a> Exec<'a> {
             message,
             span,
             status,
+            check,
         });
         if then_assume {
             self.assume(term.to_string());
@@ -228,13 +238,14 @@ impl<'a> Exec<'a> {
 
     /// A goal that cannot be checked, because the prover does not model
     /// what it is about.
-    pub fn unsupported(&mut self, span: Span, message: String, why: &str) {
+    pub fn unsupported(&mut self, check: Check, span: Span, message: String, why: &str) {
         if self.goals_on {
             self.goals.push(Goal {
                 function: self.top.name.clone(),
                 message,
                 span,
                 status: crate::Status::Unknown(Some(why.to_string())),
+                check,
             });
         }
     }
@@ -242,7 +253,9 @@ impl<'a> Exec<'a> {
     /// The inputs and, inside a loop, the values at the start of the
     /// iteration in the current model.
     fn counterexample(&mut self) -> crate::Counterexample {
+        self.exact = true;
         let inputs = self.inputs();
+        let call = self.call_text(&inputs);
         let pairs = self.iteration.clone();
         let terms: Vec<String> = pairs.iter().map(|(_, t)| t.clone()).collect();
         let values = if terms.is_empty() {
@@ -256,7 +269,11 @@ impl<'a> Exec<'a> {
             iteration.retain(|(n, _)| *n != name);
             iteration.push((name, value));
         }
-        crate::Counterexample { inputs, iteration }
+        crate::Counterexample {
+            inputs,
+            iteration,
+            call,
+        }
     }
 
     /// The parameters' values in the current model, as `name = value`.

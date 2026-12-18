@@ -26,6 +26,7 @@ impl FnGen<'_> {
     /// (strings are never changed in place, so sharing bytes is safe).
     pub fn slice(
         &mut self,
+        id: TExprId,
         base: TExprId,
         lo: Option<TExprId>,
         hi: Option<TExprId>,
@@ -52,9 +53,11 @@ impl FnGen<'_> {
         let Ty::Array(elem) = ty else {
             return self.bind(ty, &format!("veri_str_slice({b}, {lo}, {hi}, {loc})"));
         };
-        self.line(&format!(
-            "veri_slice_check({lo}, {hi}, {len}, \"an array\", {loc});"
-        ));
+        if self.keeps(Check::Op(id)) {
+            self.line(&format!(
+                "veri_slice_check({lo}, {hi}, {len}, \"an array\", {loc});"
+            ));
+        }
         let n = format!("({hi} - {lo})");
         let a = self.new_array(ty, elem, &n);
         let ecty = self.cty(elem);

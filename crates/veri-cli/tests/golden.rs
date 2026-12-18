@@ -204,3 +204,42 @@ fn proved_programs_do_not_trap() {
         );
     }
 }
+
+/// `veri prove --save` keeps a confirmed failing call in tests/found/, and
+/// `veri test` fails on it until the program is fixed.
+#[test]
+fn found_tests_round_trip() {
+    if !have_z3() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("found");
+    let _ = std::fs::remove_dir_all(&work);
+    std::fs::create_dir_all(&work).unwrap();
+    let path = work.join("next.vr");
+    let buggy = "fn next(x: i32) -> i32:\n    requires x >= 2147483640\n    x + 1\n\nfn main(): print(next(2147483640))\n";
+    std::fs::write(&path, buggy).unwrap();
+    let file = load(&path);
+    let proved = veri_cli::prove_saving(&file, false, true);
+    assert!(proved.stdout.contains("saved "), "{}", proved.stdout);
+    let saved = std::fs::read_to_string(work.join("tests/found/next/next-1.found")).unwrap();
+    assert!(saved.ends_with("next(2147483647)\n"), "{saved}");
+    // Saving again adds nothing.
+    let again = veri_cli::prove_saving(&file, false, true);
+    assert!(!again.stdout.contains("saved "), "{}", again.stdout);
+    let failing = veri_cli::test_found(&file);
+    assert_eq!(failing.code, 1, "{}", failing.stdout);
+    assert!(
+        failing.stdout.contains("FAILED: integer overflow"),
+        "{}",
+        failing.stdout
+    );
+    // After the fix, the saved call passes.
+    let fixed = "fn next(x: i32) -> i32:\n    if x == 2147483647: x\n    else: x + 1\n\nfn main(): print(next(2147483640))\n";
+    std::fs::write(&path, fixed).unwrap();
+    let passing = veri_cli::test_found(&load(&path));
+    assert_eq!(passing.code, 0, "{}", passing.stdout);
+    assert_eq!(
+        passing.stdout,
+        "next-1.found: `next(2147483647)` ok\n1 passed, 0 failed\n"
+    );
+}

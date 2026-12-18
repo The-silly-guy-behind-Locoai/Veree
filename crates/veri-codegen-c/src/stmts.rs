@@ -37,10 +37,16 @@ impl FnGen<'_> {
             TExprKind::Let(local, v) => {
                 let value = self.expr(*v);
                 let ty = self.f.locals[local.0 as usize].ty.clone();
-                let line = format!("{} {} = {value};", self.cty(&ty), self.local(*local));
+                let name = self.local(*local);
+                let line = if self.erased.is_empty() {
+                    format!("{} {name} = {value};", self.cty(&ty))
+                } else {
+                    // Erased checks can leave a local only they read.
+                    format!("{} {name} = {value}; (void){name};", self.cty(&ty))
+                };
                 self.line(&line);
             }
-            TExprKind::Assign(target, op, v) => self.assign(*target, *op, *v),
+            TExprKind::Assign(target, op, v) => self.assign(id, *target, *op, *v),
             TExprKind::Return(v) => match v {
                 Some(v) => {
                     let value = self.expr(*v);
@@ -50,6 +56,7 @@ impl FnGen<'_> {
             },
             TExprKind::Break => self.line("break;"),
             TExprKind::Continue => self.line("continue;"),
+            TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
             TExprKind::Assert(c) => {
                 let cond = self.expr(c.cond);
                 let msg = c_string(&format!("assert failed: {}", c.text));
@@ -119,7 +126,8 @@ impl FnGen<'_> {
                 for (field, local) in bindings {
                     let source = self.variant_field(&sty, &s, *tag, *field);
                     let ty = self.f.locals[local.0 as usize].ty.clone();
-                    let line = format!("{} {} = {source};", self.cty(&ty), self.local(*local));
+                    let name = self.local(*local);
+                    let line = format!("{} {name} = {source}; (void){name};", self.cty(&ty));
                     self.line(&line);
                 }
             }
@@ -155,6 +163,7 @@ impl FnGen<'_> {
     ) {
         self.line("{");
         self.indent += 1;
+        let decreases = decreases.filter(|c| self.keeps(Check::Contract(c.cond)));
         let measure = decreases.map(|_| {
             let (has, prev) = (self.temp(), self.temp());
             self.line(&format!("bool {has} = false;"));
@@ -187,11 +196,12 @@ impl FnGen<'_> {
                     let Ty::Array(elem) = &ty else {
                         unreachable!("for-each over an array")
                     };
-                    let line = format!(
-                        "{} {} = {a}->ptr[veri_index({k}, {a}->len, {loc})];",
-                        self.cty(elem),
-                        self.local(*var)
-                    );
+                    let read = if self.keeps(Check::Element(*array)) {
+                        format!("{a}->ptr[veri_index({k}, {a}->len, {loc})]")
+                    } else {
+                        format!("{a}->ptr[{k}]")
+                    };
+                    let line = format!("{} {} = {read};", self.cty(elem), self.local(*var));
                     self.indent += 1;
                     self.line(&line);
                     self.indent -= 1;
@@ -203,7 +213,11 @@ impl FnGen<'_> {
             let c = self.expr(*cond);
             self.line(&format!("if (!{c}) break;"));
         }
-        for c in invariants {
+        let erased = self.erased;
+        for c in invariants
+            .iter()
+            .filter(|c| !erased.contains(&Check::Contract(c.cond)))
+        {
             let cond = self.expr(c.cond);
             let msg = c_string(&format!("invariant failed: {}", c.text));
             let line = format!("veri_check({cond}, {}, {msg});", self.loc(c.span));
@@ -227,7 +241,7 @@ impl FnGen<'_> {
 
     /// `target op= value`: the target's indices first, then the value, then
     /// the bounds checks, then the store.
-    fn assign(&mut self, target: TExprId, op: Option<ArithOp>, value: TExprId) {
+    fn assign(&mut self, id: TExprId, target: TExprId, op: Option<ArithOp>, value: TExprId) {
         let mut checks = Vec::new();
         let lvalue = self.place(target, &mut checks);
         let v = self.expr(value);
@@ -242,6 +256,10 @@ impl FnGen<'_> {
                 ArithOp::Rem => format!("fmod({lvalue}, {v})"),
                 _ => format!("{lvalue} {} {v}", arith_symbol(op)),
             },
+            Some(op) if !self.keeps(Check::Op(id)) => {
+                let cty = self.cty(&ty);
+                format!("({cty})({lvalue} {} {v})", arith_symbol(op))
+            }
             Some(op) => {
                 let name = match op {
                     ArithOp::Add => "add",
@@ -276,7 +294,9 @@ impl FnGen<'_> {
                 let b = self.place(*base, checks);
                 let i = self.expr(*index);
                 let i = self.bind(&Ty::I64, &i);
-                checks.push((i.clone(), b.clone(), self.loc(span)));
+                if self.keeps(Check::Op(id)) {
+                    checks.push((i.clone(), b.clone(), self.loc(span)));
+                }
                 format!("{b}->ptr[{i}]")
             }
             _ => unreachable!("checked program: assignment to a place"),

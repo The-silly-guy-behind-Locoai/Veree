@@ -35,22 +35,54 @@ pub struct Trap {
 /// Run `main` of a checked program, writing its output to `out`.
 pub fn run(prog: &TProgram, file: &Sources, out: &mut dyn Write) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
-    run_fn(prog, file, out, main)
+    match run_fn(prog, file, out, main, None) {
+        Ok(()) => Ok(()),
+        Err(Stop::Trap(t)) => Err(t),
+        Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
+    }
 }
 
-fn run_fn(prog: &TProgram, file: &Sources, out: &mut dyn Write, main: FnId) -> Result<(), Trap> {
+/// Why a limited run stopped early.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stop {
+    Trap(Trap),
+    /// More than the allowed calls and loop iterations.
+    OutOfSteps,
+}
+
+/// Run `main` with at most `steps` calls and loop iterations, for running
+/// programs that may not end (such as replays of counterexamples).
+pub fn run_limited(
+    prog: &TProgram,
+    file: &Sources,
+    out: &mut dyn Write,
+    steps: u64,
+) -> Result<(), Stop> {
+    let main = prog.main.expect("run requires a main function");
+    run_fn(prog, file, out, main, Some(steps))
+}
+
+fn run_fn(
+    prog: &TProgram,
+    file: &Sources,
+    out: &mut dyn Write,
+    main: FnId,
+    steps: Option<u64>,
+) -> Result<(), Stop> {
     let mut interp = eval::Interp {
         prog,
         file,
         out,
         depth: 0,
+        steps,
     };
     let span = prog.func(main).span;
     let result = interp.call(main, Vec::new(), span);
     let _ = interp.out.flush();
     match result {
         Ok(_) => Ok(()),
-        Err(eval::Flow::Trap(message)) => Err(Trap { message }),
+        Err(eval::Flow::Trap(message)) => Err(Stop::Trap(Trap { message })),
+        Err(eval::Flow::OutOfSteps) => Err(Stop::OutOfSteps),
         Err(_) => unreachable!("break, continue and return never leave a function"),
     }
 }

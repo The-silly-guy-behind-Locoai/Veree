@@ -38,13 +38,13 @@ impl Exec<'_> {
                     return Some(format!("(fp.neg {x})"));
                 }
                 let r = format!("(- {x})");
-                self.range_goal(&r, ty, span);
+                self.range_goal(Check::Op(id), &r, ty, span);
                 Some(r)
             }
             TExprKind::Not(v) => Some(format!("(not {})", self.exec(*v)?)),
             TExprKind::Arith(op, a, b) => {
                 let (x, y) = (self.exec(*a)?, self.exec(*b)?);
-                Some(self.arith(*op, &x, &y, ty, span, *b))
+                Some(self.arith(Check::Op(id), *op, &x, &y, ty, span, *b))
             }
             TExprKind::Compare(op, a, b) => {
                 let operand_ty = self.ty(*a);
@@ -68,7 +68,7 @@ impl Exec<'_> {
                 Some(format!("(=> {x} {y})"))
             }
             TExprKind::Array(items) => self.array_literal(items, ty),
-            TExprKind::Index(base, i) => self.index(*base, *i, span),
+            TExprKind::Index(base, i) => self.index(id, *base, *i, span),
             TExprKind::Len(v) => {
                 let x = self.exec(*v)?;
                 Some(match self.ty(*v) {
@@ -76,7 +76,7 @@ impl Exec<'_> {
                     _ => format!("(select {} {x})", self.state.lens),
                 })
             }
-            TExprKind::Slice(base, lo, hi) => self.slice(*base, *lo, *hi, span),
+            TExprKind::Slice(base, lo, hi) => self.slice(id, *base, *lo, *hi, span),
             TExprKind::Push(arr, v) => self.push(*arr, *v),
             TExprKind::Pop(arr) => self.pop(*arr, ty),
             TExprKind::Join(parts, sep) => {
@@ -175,7 +175,7 @@ impl Exec<'_> {
     }
 
     /// Goal: integer `r` fits its type.
-    pub fn range_goal(&mut self, r: &str, ty: &Ty, span: Span) {
+    pub fn range_goal(&mut self, check: Check, r: &str, ty: &Ty, span: Span) {
         let ty = sorts::resolve_distinct(self.prog, ty);
         let (lo, hi) = int_range(&ty);
         let name = if ty == Ty::I32 { "i32" } else { "i64" };
@@ -185,11 +185,13 @@ impl Exec<'_> {
             int_literal(hi)
         );
         let msg = format!("`{}` stays within {name}", self.text(span));
-        self.goal(&goal, span, msg);
+        self.goal(check, &goal, span, msg);
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn arith(
         &mut self,
+        check: Check,
         op: ArithOp,
         x: &str,
         y: &str,
@@ -214,7 +216,7 @@ impl Exec<'_> {
             ArithOp::Mul => format!("(* {x} {y})"),
             ArithOp::Div | ArithOp::Rem => {
                 let msg = format!("the divisor `{}` is not zero", self.text(self.span(rhs)));
-                self.goal(&format!("(not (= {y} 0))"), span, msg);
+                self.goal(check, &format!("(not (= {y} 0))"), span, msg);
                 // Truncating division, as in C and Rust.
                 let q = format!(
                     "(ite (= (< {x} 0) (< {y} 0)) (div (abs {x}) (abs {y})) (- (div (abs {x}) (abs {y}))))"
@@ -229,14 +231,14 @@ impl Exec<'_> {
                             "(not (and (= {x} {}) (= {y} (- 1))))",
                             int_literal(i64::MIN)
                         );
-                        self.goal(&goal, span, msg);
+                        self.goal(check, &goal, span, msg);
                     }
                     format!("(- {x} (* {y} {q}))")
                 }
             }
         };
         if op != ArithOp::Rem {
-            self.range_goal(&r, ty, span);
+            self.range_goal(check, &r, ty, span);
         }
         r
     }

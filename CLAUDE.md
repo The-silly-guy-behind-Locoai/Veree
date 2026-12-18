@@ -25,7 +25,9 @@ veri fmt file.vr               rewrite into canonical layout (--check: only repo
 veri check file.vr [--json]    syntax, format, names, types, one-way rules
 veri run file.vr               check, then interpret
 veri build --target c file.vr  check, then emit file.c and compile it with cc
-veri prove file.vr [--json]    check, then prove with Z3 that no runtime check can fail
+veri prove file.vr [--json] [--save]   prove with Z3 that no runtime check can fail
+veri test file.vr              rerun the failing calls saved in tests/found/
+veri build --target c --proved file.vr  leave proved checks out of the C
 ```
 
 Development:
@@ -95,4 +97,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - M7 done: `impl Type:` blocks with `self` methods and `Type.f()` associated functions; generic functions and types (`fn f[T]`, `type Pair[A, B]`), monomorphized in the checker (crates/veri-check/src/generics.rs, methods.rs): templates checked once with `Ty::Param`, concrete copies made on use and checked in `check_instances`; type arguments inferred from arguments and the expected type. Backends unchanged except name cleaning (`fn_c_name`, `type_ident`) and skipping `TProgram.open_types`.
 - M8 done: `module a.b` / `use a.b` / `pub`. The CLI loader (crates/veri-cli/src/load.rs) reads `a/b.vr` next to the main file and gives each file a base offset (`SourceFile.base`, `Sources`), so spans are global; the checker (`check_modules`, src/modules.rs) keys every item by qualified name and switches `ast`/`src` per module.
 - P2.1 done: `veri prove file.vr [--json]` (crates/veri-prove) proves with Z3 (`z3 -in` subprocess, SMT-LIB) that no runtime check can fail; unproved goals are V0300 with counterexamples, undecided ones V0301. Symbolic execution over the typed AST: exec.rs (state, goals), exprs.rs, control.rs, loops.rs (invariant cuts), calls.rs (modular, small helpers run in place), heap.rs (arrays as heap references, frame rules), values.rs (counterexamples as Veri values). Golden tests in tests/golden/prove (each failing test has one possible counterexample); `VERI_SMT_LOG=file` saves the solver conversation.
-- Next: P2.2 (drop proved checks from C, save failing inputs as tests), P2.3 (`veri explain`, spec strength check), then phase 3 (ownership and borrows, effects, refinement types, traits).
+- P2.2 done: `Check` (veri-ast tast.rs) names each runtime check; `veri_prove::proved_checks` + `veri_codegen_c::generate_proved` (src/erase.rs) leave proved checks out with `build --proved`; the differential test also runs `--proved` builds. Counterexamples become calls (`values.rs` `call_text`) replayed in the interpreter with a step budget (veri-cli src/replay.rs, `veri_interp::run_limited`); `prove --save` writes confirmed ones to tests/found/<file>/*.found, `veri test` reruns them (src/proving.rs).
+- Next: P2.3 (`veri explain`, spec strength check), then phase 3 (ownership and borrows, effects, refinement types, traits).

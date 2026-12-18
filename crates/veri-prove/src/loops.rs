@@ -21,7 +21,7 @@ struct Header<'k> {
     lo: String,
     hi: String,
     /// The array of a for-each loop and its length when the loop started.
-    array: Option<(String, Ty, veri_diagnostics::Span)>,
+    array: Option<(String, Ty, TExprId)>,
 }
 
 /// A way out of the loop: path facts, state and iteration counter.
@@ -53,7 +53,7 @@ impl Exec<'_> {
             TLoop::Each { array, .. } => {
                 let r = self.exec(*array)?;
                 h.hi = self.array_len(&r);
-                h.array = Some((r, self.ty(*array).clone(), self.span(*array)));
+                h.array = Some((r, self.ty(*array).clone(), *array));
             }
             _ => {}
         }
@@ -73,7 +73,7 @@ impl Exec<'_> {
         if let Some(d) = decreases {
             let m = self.exec(d.cond)?;
             let msg = format!("`decreases` is not negative: {}", d.text);
-            self.clause(&format!("(>= {m} 0)"), d.span, msg);
+            self.clause(Check::Contract(d.cond), &format!("(>= {m} 0)"), d.span, msg);
         }
         self.scopes.truncate(depth);
         self.state = start.clone();
@@ -132,7 +132,8 @@ impl Exec<'_> {
                 && let Some(m1) = self.exec(d.cond)
             {
                 let msg = format!("`decreases` goes down and stays non-negative: {}", d.text);
-                self.clause(&format!("(and (>= {m1} 0) (< {m1} {m}))"), d.span, msg);
+                let goal = format!("(and (>= {m1} 0) (< {m1} {m}))");
+                self.clause(Check::Contract(d.cond), &goal, d.span, msg);
             }
             self.scopes.truncate(at_end);
             exits.push(self.exit(at_end, &format!("(not {g})"), &k1));
@@ -167,8 +168,8 @@ impl Exec<'_> {
         match h.kind {
             TLoop::Range { var, .. } => self.set_local(*var, k.to_string()),
             TLoop::Each { var, .. } => {
-                let (r, ty, span) = h.array.clone().expect("array of a for-each loop");
-                let v = self.element(&r, &ty, k, span);
+                let (r, ty, array) = h.array.clone().expect("array of a for-each loop");
+                let v = self.element(array, &r, &ty, k);
                 self.set_local(*var, v);
             }
             _ => {}
@@ -177,7 +178,7 @@ impl Exec<'_> {
 
     fn check(&mut self, c: &TContract, msg: String) {
         if let Some(v) = self.exec(c.cond) {
-            self.clause(&v, c.span, msg);
+            self.clause(Check::Contract(c.cond), &v, c.span, msg);
         }
     }
 

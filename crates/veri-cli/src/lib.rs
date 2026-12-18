@@ -2,6 +2,11 @@
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
 mod load;
+mod proving;
+mod replay;
+
+pub use proving::{prove, prove_saving, test_found};
+pub use replay::{Replay, replay};
 
 use veri_ast::tast::TProgram;
 use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};
@@ -126,71 +131,9 @@ pub fn check(file: &SourceFile, json: bool) -> Outcome {
     }
 }
 
-/// `veri prove`: check the file, then try to prove that none of its
-/// runtime checks can fail. Prints how many checks were proved; each one
-/// that was not is an error, with a counterexample when Z3 found one.
-pub fn prove(file: &SourceFile, json: bool) -> Outcome {
-    let (prog, sources) = match frontend(file) {
-        Ok(p) => p,
-        Err((sources, diags)) => return Outcome::errors(&diags, &sources, json),
-    };
-    let goals = match veri_prove::prove(&prog, &sources) {
-        Ok(goals) => goals,
-        Err(message) => return failure(message),
-    };
-    let diags: Vec<Diagnostic> = goals.iter().filter_map(proof_diagnostic).collect();
-    let proved = goals.len() - diags.len();
-    let summary = format!("proved {proved} of {} checks\n", goals.len());
-    if diags.is_empty() {
-        return Outcome::ok(if json { "[]\n".into() } else { summary });
-    }
-    let mut out = Outcome::errors(&diags, &sources, json);
-    if !json {
-        out.stdout = summary;
-    }
-    out
-}
-
-/// The error for a goal that was not proved.
-fn proof_diagnostic(g: &veri_prove::Goal) -> Option<Diagnostic> {
-    match &g.status {
-        veri_prove::Status::Proved => None,
-        veri_prove::Status::Failed(example) => {
-            let msg = format!("in `{}`, could not prove that {}", g.function, g.message);
-            let show = |pairs: &[(String, String)]| {
-                let parts: Vec<String> = pairs.iter().map(|(n, v)| format!("{n} = {v}")).collect();
-                parts.join(", ")
-            };
-            let mut hint = if example.inputs.is_empty() {
-                "it can fail".to_string()
-            } else {
-                format!("it fails when {}", show(&example.inputs))
-            };
-            if !example.iteration.is_empty() {
-                hint += &format!(
-                    "; at the start of an iteration, {}",
-                    show(&example.iteration)
-                );
-            }
-            Some(Diagnostic::new(codes::NOT_PROVED, g.span, msg).with_hint(hint))
-        }
-        veri_prove::Status::Unknown(why) => {
-            let msg = format!(
-                "in `{}`, could not decide whether {}",
-                g.function, g.message
-            );
-            let hint = match why {
-                Some(why) => format!("{why}; the check stays in the program and runs at runtime"),
-                None => "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold".to_string(),
-            };
-            Some(Diagnostic::new(codes::PROOF_UNKNOWN, g.span, msg).with_hint(hint))
-        }
-    }
-}
-
 /// Stack size of the interpreter's thread: enough for the deepest
 /// recursion the interpreter allows.
-const INTERP_STACK: usize = 1 << 30;
+pub(crate) const INTERP_STACK: usize = 1 << 30;
 
 /// `veri run`, collecting the program's output.
 pub fn run(file: &SourceFile) -> Outcome {
@@ -243,27 +186,45 @@ fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
     Ok((prog, sources))
 }
 
-/// `veri build --target c`: write `NAME.c` next to the source file and
-/// compile it into the executable `NAME`.
-pub fn build_c(path: &str, file: &SourceFile) -> Outcome {
+/// `veri build --target c [--proved]`: write `NAME.c` next to the source
+/// file and compile it into the executable `NAME`. With `--proved`, the
+/// runtime checks `veri prove` proves are left out.
+pub fn build_c(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     let source = std::path::Path::new(path);
     let c_path = source.with_extension("c");
     let exe_path = source.with_extension("");
-    match compile_c(file, &c_path, &exe_path) {
-        Ok(()) => Outcome::ok(format!("built {}\n", exe_path.display())),
+    match compile_c(file, &c_path, &exe_path, proved) {
+        Ok(None) => Outcome::ok(format!("built {}\n", exe_path.display())),
+        Ok(Some((left_out, total))) => Outcome::ok(format!(
+            "built {} (left out {left_out} of {total} runtime checks, proved)\n",
+            exe_path.display()
+        )),
         Err(outcome) => outcome,
     }
 }
 
 /// Check `file`, generate C into `c_path`, and compile it with the system C
-/// compiler (`$CC`, or `cc`) into `exe_path`.
+/// compiler (`$CC`, or `cc`) into `exe_path`. With `proved`, prove the
+/// program first and leave out the checks that were proved; the result is
+/// then how many checks were left out, of how many.
 pub fn compile_c(
     file: &SourceFile,
     c_path: &std::path::Path,
     exe_path: &std::path::Path,
-) -> Result<(), Outcome> {
+    proved: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
     let (prog, sources) = program(file)?;
-    let code = veri_codegen_c::generate(&prog, &sources);
+    let mut counts = None;
+    let code = if proved {
+        let goals = veri_prove::prove(&prog, &sources).map_err(failure)?;
+        let checks = veri_prove::proved_checks(&goals);
+        let erased = veri_codegen_c::erasable(&prog, &checks);
+        let total: std::collections::BTreeSet<_> = goals.iter().map(|g| g.check).collect();
+        counts = Some((erased.len(), total.len()));
+        veri_codegen_c::generate_proved(&prog, &sources, &checks)
+    } else {
+        veri_codegen_c::generate(&prog, &sources)
+    };
     if let Err(e) = std::fs::write(c_path, code) {
         return Err(failure(format!("cannot write {}: {e}", c_path.display())));
     }
@@ -275,7 +236,7 @@ pub fn compile_c(
         .arg("-lm")
         .output();
     match result {
-        Ok(out) if out.status.success() => Ok(()),
+        Ok(out) if out.status.success() => Ok(counts),
         Ok(out) => Err(failure(format!(
             "the C compiler failed on {}:\n{}",
             c_path.display(),
@@ -285,7 +246,7 @@ pub fn compile_c(
     }
 }
 
-fn failure(message: String) -> Outcome {
+pub(crate) fn failure(message: String) -> Outcome {
     Outcome {
         stderr: format!("error: {}\n", message.trim_end()),
         code: EXIT_ERRORS,

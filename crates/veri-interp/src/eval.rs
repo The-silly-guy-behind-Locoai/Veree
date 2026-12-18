@@ -15,6 +15,8 @@ pub enum Flow {
     Continue,
     /// A runtime error, with its full message.
     Trap(String),
+    /// The step budget ran out (only when one was given).
+    OutOfSteps,
 }
 
 pub type R = Result<Value, Flow>;
@@ -24,6 +26,8 @@ pub struct Interp<'a> {
     pub file: &'a Sources,
     pub out: &'a mut dyn Write,
     pub depth: usize,
+    /// Calls and loop iterations left, if the run is limited.
+    pub steps: Option<u64>,
 }
 
 /// One call's local slots.
@@ -34,10 +38,23 @@ impl Interp<'_> {
         Flow::Trap(trap_message(self.file, span, msg.as_ref()))
     }
 
+    /// Spend one step of a limited run.
+    pub fn step(&mut self) -> Result<(), Flow> {
+        match &mut self.steps {
+            Some(0) => Err(Flow::OutOfSteps),
+            Some(n) => {
+                *n -= 1;
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    }
+
     /// Call a function: check `requires`, save `old` values, run the body,
     /// then check `ensures`.
     pub fn call(&mut self, id: FnId, args: Vec<Value>, call_site: Span) -> R {
         let f = self.prog.func(id);
+        self.step()?;
         if self.depth >= MAX_CALL_DEPTH {
             return Err(self.trap(
                 call_site,

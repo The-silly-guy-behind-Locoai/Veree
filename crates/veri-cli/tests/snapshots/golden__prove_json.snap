@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 173
+assertion_line: 176
 expression: "show(&veri_cli::prove(&load(&path), true))"
 ---
 [
@@ -15,7 +15,7 @@ expression: "show(&veri_cli::prove(&load(&path), true))"
       "line": 5,
       "column": 5
     },
-    "hint": "it fails when xs = [7, 7], i = 2"
+    "hint": "it fails when xs = [7, 7], i = 2; running `get([7, 7], 2)` traps: index 2 is out of bounds for an array of length 2"
   }
 ]
 --- exit code 1 ---

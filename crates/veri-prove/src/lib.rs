@@ -21,7 +21,7 @@ mod values;
 mod walk;
 
 use exec::{Exec, State};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
 
@@ -34,6 +34,8 @@ pub struct Goal {
     pub message: String,
     pub span: Span,
     pub status: Status,
+    /// The runtime check this goal is about.
+    pub check: Check,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -54,6 +56,9 @@ pub struct Counterexample {
     /// For a goal inside a loop body: the values at the start of an
     /// iteration (that satisfy the invariants) from which it fails.
     pub iteration: Vec<(String, String)>,
+    /// The failing call as Veri source (`next(2147483647)`), when the
+    /// function can be called from `main` and every input written down.
+    pub call: Option<String>,
 }
 
 /// Prove every function of `prog`. Goals come in source order, one per
@@ -100,6 +105,7 @@ pub fn prove(prog: &TProgram, sources: &Sources) -> Result<Vec<Goal>, String> {
             params: Vec::new(),
             initial: None,
             iteration: Vec::new(),
+            exact: true,
             counter: &mut counter,
             strings: &mut strings,
             heap_sorts: &heap_sorts,
@@ -196,6 +202,20 @@ fn used_types(prog: &TProgram) -> Vec<Ty> {
         }
     }
     out
+}
+
+/// The checks whose every goal is proved: they can never fail at runtime.
+pub fn proved_checks(goals: &[Goal]) -> BTreeSet<Check> {
+    let failed: BTreeSet<Check> = goals
+        .iter()
+        .filter(|g| g.status != Status::Proved)
+        .map(|g| g.check)
+        .collect();
+    goals
+        .iter()
+        .map(|g| g.check)
+        .filter(|c| !failed.contains(c))
+        .collect()
 }
 
 /// One goal per (place, message): a check reached on several paths is

@@ -14,10 +14,12 @@
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
 mod collections;
+mod erase;
 mod exprs;
 mod stmts;
 mod types;
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
@@ -26,6 +28,23 @@ const RUNTIME: &str = include_str!("runtime.c");
 
 /// Generate a C program from a checked program that has a `main`.
 pub fn generate(prog: &TProgram, file: &Sources) -> String {
+    generate_proved(prog, file, &BTreeSet::new())
+}
+
+/// Like [`generate`], leaving out the runtime checks in `proved` (which
+/// `veri prove` showed can never fail) wherever that has no visible
+/// effect.
+pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> String {
+    let erased = erase::erasable(prog, proved);
+    generate_erasing(prog, file, &erased)
+}
+
+/// The checks of `proved` that [`generate_proved`] leaves out.
+pub fn erasable(prog: &TProgram, proved: &BTreeSet<Check>) -> BTreeSet<Check> {
+    erase::erasable(prog, proved)
+}
+
+fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -> String {
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -46,8 +65,8 @@ pub fn generate(prog: &TProgram, file: &Sources) -> String {
     out.push('\n');
     for (i, f) in prog.fns.iter().enumerate() {
         let name = fn_c_name(prog, FnId(i as u32));
-        out.push_str(&body_fn(prog, file, f, &name));
-        out.push_str(&wrapper_fn(prog, file, f, &name));
+        out.push_str(&body_fn(prog, file, f, &name, erased));
+        out.push_str(&wrapper_fn(prog, file, f, &name, erased));
     }
     if let Some(main) = prog.main {
         let site = c_string(&file.location(prog.func(main).span.start));
@@ -95,8 +114,14 @@ fn signature(prog: &TProgram, f: &TFn, name: &str, wrapper: bool) -> String {
     )
 }
 
-fn body_fn(prog: &TProgram, file: &Sources, f: &TFn, name: &str) -> String {
-    let mut g = FnGen::new(prog, file, f);
+fn body_fn(
+    prog: &TProgram,
+    file: &Sources,
+    f: &TFn,
+    name: &str,
+    erased: &BTreeSet<Check>,
+) -> String {
+    let mut g = FnGen::new(prog, file, f, erased);
     if f.ret == Ty::Unit {
         g.emit_into(f.body, None);
         g.line("return 0;");
@@ -109,10 +134,20 @@ fn body_fn(prog: &TProgram, file: &Sources, f: &TFn, name: &str) -> String {
     format!("{} {{\n{}}}\n\n", signature(prog, f, name, false), g.out)
 }
 
-fn wrapper_fn(prog: &TProgram, file: &Sources, f: &TFn, name: &str) -> String {
-    let mut g = FnGen::new(prog, file, f);
+fn wrapper_fn(
+    prog: &TProgram,
+    file: &Sources,
+    f: &TFn,
+    name: &str,
+    erased: &BTreeSet<Check>,
+) -> String {
+    let mut g = FnGen::new(prog, file, f, erased);
     g.line("veri_enter(site);");
-    for c in &f.requires {
+    for c in f
+        .requires
+        .iter()
+        .filter(|c| !erased.contains(&Check::Contract(c.cond)))
+    {
         let cond = g.expr(c.cond);
         let msg = c_string(&format!("requires of `{}` failed: {}", f.name, c.text));
         g.line(&format!("veri_check({cond}, site, {msg});"));
@@ -120,7 +155,8 @@ fn wrapper_fn(prog: &TProgram, file: &Sources, f: &TFn, name: &str) -> String {
     for (local, e) in &f.olds {
         let v = g.expr(*e);
         let ty = g.cty(&f.locals[local.0 as usize].ty);
-        g.line(&format!("{ty} {} = {v};", local_name(f, *local)));
+        let name = local_name(f, *local);
+        g.line(&format!("{ty} {name} = {v}; (void){name};"));
     }
     let args: Vec<String> = f.params.iter().map(|p| local_name(f, *p)).collect();
     let result = local_name(f, f.result);
@@ -129,7 +165,11 @@ fn wrapper_fn(prog: &TProgram, file: &Sources, f: &TFn, name: &str) -> String {
         g.cty(&f.ret),
         args.join(", ")
     ));
-    for c in &f.ensures {
+    for c in f
+        .ensures
+        .iter()
+        .filter(|c| !erased.contains(&Check::Contract(c.cond)))
+    {
         let cond = g.expr(c.cond);
         let msg = c_string(&format!("ensures of `{}` failed: {}", f.name, c.text));
         let loc = g.loc(c.span);
@@ -194,10 +234,17 @@ pub(crate) struct FnGen<'a> {
     pub out: String,
     pub indent: usize,
     pub temps: u32,
+    /// The checks left out (proved).
+    pub erased: &'a BTreeSet<Check>,
 }
 
 impl<'a> FnGen<'a> {
-    fn new(prog: &'a TProgram, file: &'a Sources, f: &'a TFn) -> FnGen<'a> {
+    fn new(
+        prog: &'a TProgram,
+        file: &'a Sources,
+        f: &'a TFn,
+        erased: &'a BTreeSet<Check>,
+    ) -> FnGen<'a> {
         FnGen {
             prog,
             file,
@@ -205,6 +252,7 @@ impl<'a> FnGen<'a> {
             out: String::new(),
             indent: 1,
             temps: 0,
+            erased,
         }
     }
 

@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 162
+assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_struct.vr
 ---
@@ -13,6 +13,6 @@ proved 4 of 5 checks
    │     ────────────┬───────────  
    │                 ╰───────────── not_proved
    │ 
-   │ Help: it fails when b = Box(items: [], limit: 2)
+   │ Help: it fails when b = Box(items: [], limit: 2); running `last(Box(items: [], limit: 2))` traps: index -1 is out of bounds for an array of length 0
 ───╯
 --- exit code 1 ---

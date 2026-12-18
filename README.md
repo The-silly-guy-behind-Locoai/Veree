@@ -55,6 +55,8 @@ proved 15 of 15 checks
    │ Help: it fails when b = Box(items: [], limit: 2)
 ```
 
+Each counterexample is also run in the interpreter, so the hint says whether it is a real bug (`running next(2147483647) traps: integer overflow in + (i32)`) or only a contract too weak for the proof. `veri prove --save` keeps the real ones as tests in `tests/found/`, and `veri test` reruns them. `veri build --target c --proved` leaves the proved checks out of the C code.
+
 Contracts are also checked at runtime. A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
 
 ```
@@ -81,8 +83,9 @@ Every command takes one `.vr` file.
 | `veri fmt file.vr` | Rewrite the file into its canonical layout (`--check` only reports) |
 | `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
 | `veri run file.vr` | Check, then run with the interpreter |
-| `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors) |
-| `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` |
+| `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors, `--save` to keep confirmed failing calls in `tests/found/`) |
+| `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
+| `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 
 Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 
@@ -159,7 +162,7 @@ cargo insta review                          # accept intended golden changes
 ```
 
 - **Golden tests** (`tests/golden/`): token dumps, ASTs and formatter output, checker errors (one file per rule), and program output, including one file per runtime trap.
-- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter and as compiled C. Stdout, stderr and the exit code must be identical.
+- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter and as compiled C, with and without `--proved`. Stdout, stderr and the exit code must be identical.
 - **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
 - **Proof tests** (`tests/golden/prove/`): one program whose every check is proved, and one per kind of goal that fails, each with a single possible counterexample. A soundness test requires that no fully proved program in `tests/golden/run/` or `examples/` traps at runtime. They skip if Z3 is not installed.
 

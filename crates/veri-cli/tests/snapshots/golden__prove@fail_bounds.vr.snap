@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 162
+assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_bounds.vr
 ---
@@ -13,6 +13,6 @@ proved 3 of 4 checks
    │     ──┬──  
    │       ╰──── not_proved
    │ 
-   │ Help: it fails when xs = [7, 7], i = 2
+   │ Help: it fails when xs = [7, 7], i = 2; running `get([7, 7], 2)` traps: index 2 is out of bounds for an array of length 2
 ───╯
 --- exit code 1 ---

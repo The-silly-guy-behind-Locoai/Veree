@@ -1,0 +1,206 @@
+//! `veri prove` and `veri test`: proofs, counterexamples replayed in the
+//! interpreter, and the failing inputs kept in `tests/found/`.
+
+use crate::replay::{Replay, replay};
+use crate::{Outcome, failure, frontend};
+use std::path::{Path, PathBuf};
+use veri_diagnostics::{Diagnostic, SourceFile, codes};
+use veri_prove::{Goal, Status};
+
+/// `veri prove`: check the file, then try to prove that none of its
+/// runtime checks can fail. Prints how many checks were proved; each one
+/// that was not is an error, with a counterexample when Z3 found one. A
+/// counterexample that can be written as a call is run, to confirm it.
+pub fn prove(file: &SourceFile, json: bool) -> Outcome {
+    prove_saving(file, json, false)
+}
+
+/// `veri prove [--save]`: with `save`, each confirmed failing call is also
+/// written to `tests/found/` next to the file, unless it is there already.
+pub fn prove_saving(file: &SourceFile, json: bool, save: bool) -> Outcome {
+    let (prog, sources) = match frontend(file) {
+        Ok(p) => p,
+        Err((sources, diags)) => return Outcome::errors(&diags, &sources, json),
+    };
+    let goals = match veri_prove::prove(&prog, &sources) {
+        Ok(goals) => goals,
+        Err(message) => return failure(message),
+    };
+    let mut diags = Vec::new();
+    let mut saved = String::new();
+    for g in &goals {
+        let replayed = match &g.status {
+            Status::Failed(c) => c.call.as_ref().map(|call| (call, replay(file, call))),
+            _ => None,
+        };
+        if save && let Some((call, Replay::Traps(trap))) = &replayed {
+            match save_found(file, g, call, trap) {
+                Ok(Some(path)) => saved += &format!("saved {}\n", path.display()),
+                Ok(None) => {}
+                Err(e) => return failure(e),
+            }
+        }
+        diags.extend(proof_diagnostic(
+            g,
+            replayed.as_ref().map(|(c, r)| (c.as_str(), r)),
+        ));
+    }
+    let proved = goals.len() - diags.len();
+    let summary = format!("proved {proved} of {} checks\n{saved}", goals.len());
+    if diags.is_empty() {
+        return Outcome::ok(if json { "[]\n".into() } else { summary });
+    }
+    let mut out = Outcome::errors(&diags, &sources, json);
+    if !json {
+        out.stdout = summary;
+    }
+    out
+}
+
+/// The error for a goal that was not proved.
+fn proof_diagnostic(g: &Goal, replayed: Option<(&str, &Replay)>) -> Option<Diagnostic> {
+    match &g.status {
+        Status::Proved => None,
+        Status::Failed(example) => {
+            let msg = format!("in `{}`, could not prove that {}", g.function, g.message);
+            let show = |pairs: &[(String, String)]| {
+                let parts: Vec<String> = pairs.iter().map(|(n, v)| format!("{n} = {v}")).collect();
+                parts.join(", ")
+            };
+            let mut hint = if example.inputs.is_empty() {
+                "it can fail".to_string()
+            } else {
+                format!("it fails when {}", show(&example.inputs))
+            };
+            if !example.iteration.is_empty() {
+                hint += &format!(
+                    "; at the start of an iteration, {}",
+                    show(&example.iteration)
+                );
+            }
+            match replayed {
+                Some((call, Replay::Traps(trap))) => {
+                    hint += &format!("; running `{call}` traps: {trap}");
+                }
+                Some((call, Replay::Runs)) => {
+                    hint += &format!(
+                        "; running `{call}` does not trap, so the proof needs a stronger contract or invariant to rule this state out"
+                    )
+                }
+                Some((call, Replay::TooLong)) => {
+                    hint += &format!("; running `{call}` did not finish");
+                }
+                Some((_, Replay::Stale)) | None => {}
+            }
+            Some(Diagnostic::new(codes::NOT_PROVED, g.span, msg).with_hint(hint))
+        }
+        Status::Unknown(why) => {
+            let msg = format!(
+                "in `{}`, could not decide whether {}",
+                g.function, g.message
+            );
+            let hint = match why {
+                Some(why) => format!("{why}; the check stays in the program and runs at runtime"),
+                None => "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold".to_string(),
+            };
+            Some(Diagnostic::new(codes::PROOF_UNKNOWN, g.span, msg).with_hint(hint))
+        }
+    }
+}
+
+/// `tests/found/<stem>/` next to the file.
+fn found_dir(file: &SourceFile) -> PathBuf {
+    let dir = file
+        .path
+        .as_ref()
+        .and_then(|p| p.parent())
+        .unwrap_or(Path::new("."));
+    let stem = file.name.trim_end_matches(".vr");
+    dir.join("tests").join("found").join(stem)
+}
+
+/// The calls saved for `file`, as (path, call), sorted by path.
+fn found_calls(file: &SourceFile) -> Vec<(PathBuf, String)> {
+    let Ok(entries) = std::fs::read_dir(found_dir(file)) else {
+        return Vec::new();
+    };
+    let mut out: Vec<(PathBuf, String)> = entries
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|e| e == "found"))
+        .filter_map(|p| {
+            let text = std::fs::read_to_string(&p).ok()?;
+            let call = text
+                .lines()
+                .rfind(|l| !l.starts_with('#') && !l.trim().is_empty())?;
+            Some((p.clone(), call.trim().to_string()))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// Write a confirmed failing call, unless it is saved already. Returns
+/// the new file's path.
+fn save_found(
+    file: &SourceFile,
+    g: &Goal,
+    call: &str,
+    trap: &str,
+) -> Result<Option<PathBuf>, String> {
+    if found_calls(file).iter().any(|(_, c)| c == call) {
+        return Ok(None);
+    }
+    let dir = found_dir(file);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    let base: String = g
+        .function
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let path = (1..)
+        .map(|k| dir.join(format!("{base}-{k}.found")))
+        .find(|p| !p.exists())
+        .expect("some name is free");
+    let text = format!(
+        "# Found by `veri prove`: in `{}`, {} could fail.\n# Running this call trapped: {trap}\n{call}\n",
+        g.function, g.message
+    );
+    std::fs::write(&path, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    Ok(Some(path))
+}
+
+/// `veri test`: run every call saved in `tests/found/` for this file. A
+/// call that still traps, does not finish or no longer checks fails.
+pub fn test_found(file: &SourceFile) -> Outcome {
+    if let Err((sources, diags)) = frontend(file) {
+        return Outcome::errors(&diags, &sources, false);
+    }
+    let calls = found_calls(file);
+    let mut out = String::new();
+    let mut failed = 0;
+    for (path, call) in &calls {
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let verdict = match replay(file, call) {
+            Replay::Runs => "ok".to_string(),
+            Replay::Traps(trap) => format!("FAILED: {trap}"),
+            Replay::TooLong => "FAILED: did not finish".to_string(),
+            Replay::Stale => {
+                "FAILED: the call no longer checks; update or delete the file".to_string()
+            }
+        };
+        if verdict != "ok" {
+            failed += 1;
+        }
+        out += &format!("{name}: `{call}` {verdict}\n");
+    }
+    out += &format!("{} passed, {failed} failed\n", calls.len() - failed);
+    let mut outcome = Outcome::ok(out);
+    if failed > 0 {
+        outcome.code = 1;
+    }
+    outcome
+}

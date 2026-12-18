@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 162
+assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_requires.vr
 ---
@@ -13,6 +13,6 @@ proved 1 of 2 checks
    │     ───┬───  
    │        ╰───── not_proved
    │ 
-   │ Help: it fails when y = -1
+   │ Help: it fails when y = -1; running `caller(-1)` traps: requires of `root` failed: x >= 0
 ───╯
 --- exit code 1 ---

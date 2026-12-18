@@ -57,21 +57,29 @@ impl Exec<'_> {
         )
     }
 
-    fn bounds_goal(&mut self, i: &str, len: &str, span: Span, index: TExprId, base: TExprId) {
+    fn bounds_goal(&mut self, at: TExprId, i: &str, len: &str, index: TExprId, base: TExprId) {
+        let span = self.span(at);
         let msg = format!(
             "index `{}` is within the bounds of `{}`",
             self.text(self.span(index)),
             self.text(self.span(base))
         );
-        self.goal(&format!("(and (<= 0 {i}) (< {i} {len}))"), span, msg);
+        let goal = format!("(and (<= 0 {i}) (< {i} {len}))");
+        self.goal(Check::Op(at), &goal, span, msg);
     }
 
-    pub fn index(&mut self, base: TExprId, index: TExprId, span: Span) -> Option<String> {
+    pub fn index(
+        &mut self,
+        at: TExprId,
+        base: TExprId,
+        index: TExprId,
+        _span: Span,
+    ) -> Option<String> {
         let r = self.exec(base)?;
         let i = self.exec(index)?;
         let elem = Self::elem(self.ty(base));
         let (contents, len) = self.contents(elem, &r);
-        self.bounds_goal(&i, &len, span, index, base);
+        self.bounds_goal(at, &i, &len, index, base);
         let v = format!("(select {contents} {i})");
         self.typed(&v, elem);
         Some(v)
@@ -79,11 +87,13 @@ impl Exec<'_> {
 
     /// Element `k` of array `r` read by a for-each loop: in bounds of the
     /// array's current length (a `pop` in the loop can shrink it).
-    pub fn element(&mut self, r: &str, ty: &Ty, k: &str, span: Span) -> String {
+    pub fn element(&mut self, array: TExprId, r: &str, ty: &Ty, k: &str) -> String {
+        let span = self.span(array);
         let elem = Self::elem(ty);
         let (contents, len) = self.contents(elem, r);
         let msg = format!("each element `{}` reads is in bounds", self.text(span));
-        self.goal(&format!("(and (<= 0 {k}) (< {k} {len}))"), span, msg);
+        let goal = format!("(and (<= 0 {k}) (< {k} {len}))");
+        self.goal(Check::Element(array), &goal, span, msg);
         let v = format!("(select {contents} {k})");
         self.typed(&v, elem);
         v
@@ -104,6 +114,7 @@ impl Exec<'_> {
 
     pub fn slice(
         &mut self,
+        at: TExprId,
         base: TExprId,
         lo: Option<TExprId>,
         hi: Option<TExprId>,
@@ -127,10 +138,11 @@ impl Exec<'_> {
         let what = if is_str { "string" } else { "array" };
         let msg = format!("`{}` is within the bounds of the {what}", self.text(span));
         let goal = format!("(and (<= 0 {lo_v}) (<= {lo_v} {hi_v}) (<= {hi_v} {len}))");
-        self.goal(&goal, span, msg);
+        self.goal(Check::Op(at), &goal, span, msg);
         let n = format!("(- {hi_v} {lo_v})");
         if is_str {
             self.unsupported(
+                Check::Op(at),
                 span,
                 format!("`{}` falls on character boundaries", self.text(span)),
                 "the prover does not model the characters of strings",

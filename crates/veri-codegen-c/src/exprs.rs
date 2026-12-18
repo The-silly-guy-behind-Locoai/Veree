@@ -46,6 +46,10 @@ impl FnGen<'_> {
                 let s = self.expr(*v);
                 match ty {
                     Ty::F64 => format!("(-{s})"),
+                    _ if !self.keeps(Check::Op(id)) => {
+                        let cty = self.cty(&ty);
+                        self.bind(&ty, &format!("({cty})(-{s})"))
+                    }
                     _ => {
                         let call = format!("veri_neg_{}({s}, {})", int_suffix(&ty), self.loc(span));
                         self.bind(&ty, &call)
@@ -61,6 +65,13 @@ impl FnGen<'_> {
                         ArithOp::Rem => format!("fmod({ls}, {rs})"),
                         _ => format!("({ls} {} {rs})", arith_symbol(*op)),
                     };
+                }
+                if !self.keeps(Check::Op(id)) {
+                    // Proved in range: plain C arithmetic has no undefined
+                    // behavior here.
+                    let cty = self.cty(&ty);
+                    let value = format!("({cty})({ls} {} {rs})", arith_symbol(*op));
+                    return self.bind(&ty, &value);
                 }
                 let name = match op {
                     ArithOp::Add => "add",
@@ -99,7 +110,11 @@ impl FnGen<'_> {
             TExprKind::Index(base, index) => {
                 let b = self.expr(*base);
                 let i = self.expr(*index);
-                let value = format!("{b}->ptr[veri_index({i}, {b}->len, {})]", self.loc(span));
+                let value = if self.keeps(Check::Op(id)) {
+                    format!("{b}->ptr[veri_index({i}, {b}->len, {})]", self.loc(span))
+                } else {
+                    format!("{b}->ptr[{i}]")
+                };
                 self.bind(&ty, &value)
             }
             TExprKind::Len(base) => {
@@ -110,7 +125,7 @@ impl FnGen<'_> {
                     format!("{b}->len")
                 }
             }
-            TExprKind::Slice(base, lo, hi) => self.slice(*base, *lo, *hi, &ty, span),
+            TExprKind::Slice(base, lo, hi) => self.slice(id, *base, *lo, *hi, &ty, span),
             TExprKind::Push(arr, v) => self.push(*arr, *v),
             TExprKind::Pop(arr) => {
                 let a = self.expr(*arr);

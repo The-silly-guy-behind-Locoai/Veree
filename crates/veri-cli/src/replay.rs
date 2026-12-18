@@ -1,0 +1,105 @@
+//! Running a counterexample: the program with its `main` replaced by the
+//! failing call, under the interpreter with a step budget. A replay that
+//! traps confirms the counterexample; `veri prove --save` keeps confirmed
+//! calls in `tests/found/`, and `veri test` runs them again.
+
+use crate::{INTERP_STACK, frontend};
+use veri_diagnostics::SourceFile;
+
+/// Calls and loop iterations a replay may take.
+const REPLAY_STEPS: u64 = 1_000_000;
+
+/// What running a call did.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Replay {
+    /// It trapped, with this message (without the location).
+    Traps(String),
+    /// It returned normally.
+    Runs,
+    /// It did not finish within the step budget.
+    TooLong,
+    /// The program with the call does not check (the call is stale).
+    Stale,
+}
+
+/// Run `call` in the program `file`.
+pub fn replay(file: &SourceFile, call: &str) -> Replay {
+    let Some(text) = with_main(&file.text, &format!("let found = {call}")) else {
+        return Replay::Stale;
+    };
+    let Ok(text) = veri_fmt::format_source(&text) else {
+        return Replay::Stale;
+    };
+    let mut replayed = SourceFile::new(file.name.clone(), text);
+    if let Some(path) = &file.path {
+        replayed = replayed.at(path);
+    }
+    let Ok((prog, sources)) = frontend(&replayed) else {
+        return Replay::Stale;
+    };
+    let mut sink = std::io::sink();
+    let result = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(INTERP_STACK)
+            .spawn_scoped(s, || {
+                veri_interp::run_limited(&prog, &sources, &mut sink, REPLAY_STEPS)
+            })
+            .expect("can start the interpreter thread")
+            .join()
+    });
+    match result {
+        Ok(Ok(())) => Replay::Runs,
+        Ok(Err(veri_interp::Stop::Trap(t))) => Replay::Traps(without_location(&t.message)),
+        Ok(Err(veri_interp::Stop::OutOfSteps)) | Err(_) => Replay::TooLong,
+    }
+}
+
+/// `runtime error at a.vr:3:9: division by zero` → `division by zero`.
+fn without_location(message: &str) -> String {
+    let rest = message.strip_prefix("runtime error at ").unwrap_or(message);
+    match rest.split_once(": ") {
+        Some((_, msg)) => msg.to_string(),
+        None => rest.to_string(),
+    }
+}
+
+/// The source with the top-level `fn main` replaced by one whose body is
+/// `body`. The file is formatted, so `main` starts a line and ends where
+/// the next unindented line begins.
+fn with_main(text: &str, body: &str) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let start = lines.iter().position(|l| l.starts_with("fn main("))?;
+    let end = (start + 1..lines.len())
+        .find(|&i| !lines[i].is_empty() && !lines[i].starts_with(' '))
+        .unwrap_or(lines.len());
+    let mut out: Vec<String> = lines[..start].iter().map(|l| l.to_string()).collect();
+    out.push(format!("fn main():\n    {body}"));
+    if end < lines.len() {
+        out.push(String::new());
+        out.extend(lines[end..].iter().map(|l| l.to_string()));
+    }
+    Some(out.join("\n") + "\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn replaces_main() {
+        let src = "fn f(x: i64) -> i64: x\n\nfn main():\n    print(1)\n    print(2)\n\nfn g(): print(3)\n";
+        let out = with_main(src, "let found = f(1)").unwrap();
+        assert_eq!(
+            out,
+            "fn f(x: i64) -> i64: x\n\nfn main():\n    let found = f(1)\n\nfn g(): print(3)\n"
+        );
+    }
+
+    #[test]
+    fn strips_location() {
+        assert_eq!(
+            without_location("runtime error at a.vr:3:9: division by zero"),
+            "division by zero"
+        );
+    }
+}
