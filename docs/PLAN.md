@@ -25,7 +25,7 @@ The gaps listed in docs/REPORT.md, filled in before proving starts. Ownership, e
 
 ## Phase 2 milestones
 
-- [ ] **P2.1:** `veri prove`: verification conditions from the typed AST, sent to Z3 as SMT-LIB, for `requires`, `ensures`, loop invariants, `decreases`, `assert`, overflow, division and bounds. Unproved goals are diagnostics with counterexamples.
+- [x] **P2.1:** `veri prove`: verification conditions from the typed AST, sent to Z3 as SMT-LIB, for `requires`, `ensures`, loop invariants, `decreases`, `assert`, overflow, division and bounds. Unproved goals are diagnostics with counterexamples.
 - [ ] **P2.2:** proved checks are dropped from the C output; failing inputs are saved as tests.
 - [ ] **P2.3:** `veri explain` and the spec strength check.
 

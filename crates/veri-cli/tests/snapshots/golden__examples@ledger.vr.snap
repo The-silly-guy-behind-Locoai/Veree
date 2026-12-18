@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: examples/ledger.vr
+---
+spent 119000 cents on 3 things
+short by 19000 cents

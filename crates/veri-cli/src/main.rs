@@ -9,6 +9,7 @@ commands:
   ast <file>                  print the parsed syntax tree
   fmt [--check] <file>        rewrite the file in canonical layout
   check [--json] <file>       check syntax, layout, names and types
+  prove [--json] <file>       check, then prove with Z3 that no runtime check fails
   run <file>                  check, then run with the interpreter
   build --target c <file>     check, then compile to C and build with cc
 ";
@@ -70,7 +71,7 @@ fn dispatch(args: &[String]) -> Outcome {
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "ast" | "run" => &[],
         "fmt" => &["--check"],
-        "check" => &["--json"],
+        "check" | "prove" => &["--json"],
         "build" => &["--target=c"],
         other => return usage(&format!("unknown command `{other}`")),
     };
@@ -82,6 +83,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "ast" => veri_cli::ast(&file),
         "fmt" => fmt(path, &file, has("--check")),
         "check" => veri_cli::check(&file, has("--json")),
+        "prove" => veri_cli::prove(&file, has("--json")),
         "run" => veri_cli::run_to(&file, &mut std::io::stdout()),
         "build" => {
             if !has("--target=c") {

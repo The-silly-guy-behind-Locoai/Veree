@@ -1,0 +1,9 @@
+# The `ensures` is wrong when x is zero.
+fn sign(x: i64) -> i64:
+    requires -1 <= x <= 1
+    ensures result == 1 or result == -1
+    if x > 0: 1
+    elif x < 0: -1
+    else: 0
+
+fn main(): print(sign(1))

@@ -1,0 +1,18 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 162
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_bounds.vr
+---
+proved 3 of 4 checks
+--- stderr ---
+[V0300] Error: in `get`, could not prove that index `i` is within the bounds of `xs`
+   ╭─[ fail_bounds.vr:5:5 ]
+   │
+ 5 │     xs[i]
+   │     ──┬──  
+   │       ╰──── not_proved
+   │ 
+   │ Help: it fails when xs = [7, 7], i = 2
+───╯
+--- exit code 1 ---

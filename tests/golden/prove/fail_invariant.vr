@@ -1,0 +1,13 @@
+# The first invariant does not hold on entry, and neither is preserved.
+fn total(n: i64) -> i64:
+    requires n == 2
+    var t = 1
+    var k = 0
+    for i in 0..n:
+        invariant t == 0
+        invariant 0 <= k <= 0
+        t += 1
+        k += 1
+    t
+
+fn main(): print(total(2))

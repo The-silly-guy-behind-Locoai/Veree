@@ -1,0 +1,225 @@
+//! `veri prove`: show with the Z3 solver that a checked program's runtime
+//! checks can never fail.
+//!
+//! Every check the interpreter and the C code make at runtime becomes a
+//! proof goal: `requires` at each call, `ensures`, loop invariants and
+//! `decreases`, `assert`, integer overflow, division by zero and bounds.
+//! Each function is proved on its own, assuming its `requires` and the
+//! contracts of the functions it calls. A goal is proved, refuted with a
+//! counterexample (the parameters' values), or left unknown.
+
+mod calls;
+mod control;
+mod exec;
+mod exprs;
+mod heap;
+mod loops;
+pub mod model;
+mod smt;
+mod sorts;
+mod values;
+mod walk;
+
+use exec::{Exec, State};
+use std::collections::BTreeMap;
+use veri_ast::tast::*;
+use veri_diagnostics::{Sources, Span};
+
+/// One proof goal and what became of it.
+#[derive(Debug, Clone)]
+pub struct Goal {
+    /// The function being proved.
+    pub function: String,
+    /// What must hold, as a sentence: "`a + b` stays within i64".
+    pub message: String,
+    pub span: Span,
+    pub status: Status,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Status {
+    Proved,
+    /// Refuted, with values that break the goal.
+    Failed(Counterexample),
+    /// Not decided: the solver gave up (`None`), or the goal is about
+    /// something the prover does not model (why, as a sentence).
+    Unknown(Option<String>),
+}
+
+/// Values that make a goal fail, as `(name, value)` pairs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Counterexample {
+    /// The function's parameters.
+    pub inputs: Vec<(String, String)>,
+    /// For a goal inside a loop body: the values at the start of an
+    /// iteration (that satisfy the invariants) from which it fails.
+    pub iteration: Vec<(String, String)>,
+}
+
+/// Prove every function of `prog`. Goals come in source order, one per
+/// check (a check reached on several paths keeps its worst result).
+pub fn prove(prog: &TProgram, sources: &Sources) -> Result<Vec<Goal>, String> {
+    let mut smt = smt::Session::start()?;
+    let types = used_types(prog);
+    for decl in sorts::declarations(prog, &types) {
+        smt.send(&decl);
+    }
+    smt.send(&format!(
+        "(assert (forall ((s Str)) (and (>= (str_len s) 0) (<= (str_len s) {}))))",
+        sorts::MAX_LEN
+    ));
+    let mut heap_sorts = BTreeMap::new();
+    for ty in &types {
+        if let Ty::Array(elem) = ty {
+            heap_sorts.insert(sorts::heap_name(prog, elem), sorts::sort(prog, elem));
+        }
+    }
+    let mut goals = Vec::new();
+    let mut counter = 0;
+    let mut strings = BTreeMap::new();
+    let keeps_arrays = walk::keeps_arrays(prog);
+    let inlinable = walk::inlinable(prog);
+    for f in &prog.fns {
+        let mut x = Exec {
+            prog,
+            sources,
+            smt: &mut smt,
+            goals: &mut goals,
+            top: f,
+            f,
+            state: State {
+                locals: vec![None; f.locals.len()],
+                heap: BTreeMap::new(),
+                lens: String::new(),
+                alloc: String::new(),
+            },
+            scopes: Vec::new(),
+            loops: Vec::new(),
+            goals_on: true,
+            depth: 0,
+            params: Vec::new(),
+            initial: None,
+            iteration: Vec::new(),
+            counter: &mut counter,
+            strings: &mut strings,
+            heap_sorts: &heap_sorts,
+            keeps_arrays: &keeps_arrays,
+            inlinable: &inlinable,
+        };
+        x.prove_fn();
+    }
+    Ok(dedupe(goals))
+}
+
+impl Exec<'_> {
+    fn prove_fn(&mut self) {
+        let f = self.top;
+        for h in self.heap_sorts.keys().cloned().collect::<Vec<_>>() {
+            let sort = self.heap_sort(&h);
+            let v = self.fresh(&sort, &h);
+            self.state.heap.insert(h, v);
+        }
+        self.state.lens = self.fresh("(Array Int Int)", "lens");
+        self.length_facts();
+        self.state.alloc = self.fresh("(Array Int Bool)", "alloc");
+        for p in &f.params {
+            let local = &f.locals[p.0 as usize];
+            let v = self.fresh_ty(&local.ty, &local.name);
+            // The arrays a parameter reaches exist already.
+            for r in self.direct_refs(&v, &local.ty) {
+                self.assume(format!("(select {} {r})", self.state.alloc));
+            }
+            self.params
+                .push((local.name.clone(), v.clone(), local.ty.clone()));
+            self.set_local(*p, v);
+        }
+        self.initial = Some(self.state.clone());
+        self.goals_on = false;
+        for c in &f.requires {
+            if let Some(v) = self.exec(c.cond) {
+                self.assume(v);
+            }
+        }
+        self.goals_on = true;
+        for (local, e) in &f.olds {
+            if let Some(v) = self.exec(*e) {
+                self.set_local(*local, v);
+            }
+        }
+        if let Some(v) = self.exec(f.body) {
+            let v = if f.ret == Ty::Unit {
+                "0".to_string()
+            } else {
+                v
+            };
+            self.check_ensures(&v);
+        }
+    }
+}
+
+/// Every type the functions use, with the types inside them.
+fn used_types(prog: &TProgram) -> Vec<Ty> {
+    let mut out: Vec<Ty> = Vec::new();
+    fn add(prog: &TProgram, ty: &Ty, out: &mut Vec<Ty>) {
+        if out.contains(ty) {
+            return;
+        }
+        out.push(ty.clone());
+        match ty {
+            Ty::Array(t) | Ty::Option(t) => add(prog, t, out),
+            Ty::Result(t, e) => {
+                add(prog, t, out);
+                add(prog, e, out);
+            }
+            Ty::Struct(_) | Ty::Sum(_) => {
+                for tag in 0..sorts::tags(prog, ty) {
+                    for t in sorts::field_types(prog, ty, tag) {
+                        add(prog, &t, out);
+                    }
+                }
+            }
+            Ty::Distinct(_) => add(prog, &sorts::resolve_distinct(prog, ty), out),
+            _ => {}
+        }
+    }
+    for f in &prog.fns {
+        for l in &f.locals {
+            add(prog, &l.ty, &mut out);
+        }
+        add(prog, &f.ret, &mut out);
+        let mut stack = vec![f.body];
+        stack.extend(f.requires.iter().chain(&f.ensures).map(|c| c.cond));
+        stack.extend(f.olds.iter().map(|(_, e)| *e));
+        while let Some(e) = stack.pop() {
+            add(prog, &prog.expr(e).ty, &mut out);
+            stack.extend(walk::children(prog, e));
+        }
+    }
+    out
+}
+
+/// One goal per (place, message): a check reached on several paths is
+/// proved only if it is proved on all of them.
+fn dedupe(goals: Vec<Goal>) -> Vec<Goal> {
+    let mut out: Vec<Goal> = Vec::new();
+    for g in goals {
+        match out
+            .iter_mut()
+            .find(|o| o.span == g.span && o.message == g.message && o.function == g.function)
+        {
+            Some(o) => {
+                let rank = |s: &Status| match s {
+                    Status::Proved => 0,
+                    Status::Unknown(_) => 1,
+                    Status::Failed(_) => 2,
+                };
+                if rank(&g.status) > rank(&o.status) {
+                    o.status = g.status;
+                }
+            }
+            None => out.push(g),
+        }
+    }
+    out.sort_by_key(|g| (g.span.start, g.span.end));
+    out
+}

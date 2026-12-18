@@ -10,6 +10,7 @@ Work through this list in order. Skip a step only when the feature does not touc
 6. **Checker** (`crates/veri-check`): names, types, mutability and any new rule. Every new error gets a new stable code (`V....`), a message and a hint. Never reuse or renumber a code.
 7. **Interpreter** (`crates/veri-interp`): evaluate it, with runtime checks for anything that can trap.
 8. **C backend** (`crates/veri-codegen-c`): generate C that only uses defined behavior. Traps must print the same message as the interpreter.
+8b. **Prover** (`crates/veri-prove`): give every new runtime check a proof goal at the same place, with the same meaning, and encode the new expression for Z3 (or report its goals as V0301 if it is not modeled). Add a `tests/golden/prove` test with one possible counterexample.
 9. **Golden tests** (`tests/golden/`): one passing program and one test per new error. Run `cargo insta review` and read the diff.
 10. **Differential test:** the passing program must give the same output under `veri run` and the compiled C.
 11. **Example** (`examples/`): add or update a small program that uses the feature. It must already be formatted.

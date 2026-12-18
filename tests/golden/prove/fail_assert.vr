@@ -1,0 +1,7 @@
+# The assertion fails for one input.
+fn check(x: i64) -> i64:
+    requires 0 <= x <= 3
+    assert x != 3
+    x
+
+fn main(): print(check(1))

@@ -67,5 +67,9 @@ pub const BAD_MATCH: Code = code("V0126", "invalid_match");
 pub const PRIVATE: Code = code("V0127", "private_item");
 pub const BAD_MODULE: Code = code("V0128", "bad_module");
 
+// ---- Proofs ----
+pub const NOT_PROVED: Code = code("V0300", "not_proved");
+pub const PROOF_UNKNOWN: Code = code("V0301", "proof_unknown");
+
 // ---- Formatting ----
 pub const NOT_FORMATTED: Code = code("V0200", "not_formatted");

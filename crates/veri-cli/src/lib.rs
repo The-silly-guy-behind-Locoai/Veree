@@ -126,6 +126,68 @@ pub fn check(file: &SourceFile, json: bool) -> Outcome {
     }
 }
 
+/// `veri prove`: check the file, then try to prove that none of its
+/// runtime checks can fail. Prints how many checks were proved; each one
+/// that was not is an error, with a counterexample when Z3 found one.
+pub fn prove(file: &SourceFile, json: bool) -> Outcome {
+    let (prog, sources) = match frontend(file) {
+        Ok(p) => p,
+        Err((sources, diags)) => return Outcome::errors(&diags, &sources, json),
+    };
+    let goals = match veri_prove::prove(&prog, &sources) {
+        Ok(goals) => goals,
+        Err(message) => return failure(message),
+    };
+    let diags: Vec<Diagnostic> = goals.iter().filter_map(proof_diagnostic).collect();
+    let proved = goals.len() - diags.len();
+    let summary = format!("proved {proved} of {} checks\n", goals.len());
+    if diags.is_empty() {
+        return Outcome::ok(if json { "[]\n".into() } else { summary });
+    }
+    let mut out = Outcome::errors(&diags, &sources, json);
+    if !json {
+        out.stdout = summary;
+    }
+    out
+}
+
+/// The error for a goal that was not proved.
+fn proof_diagnostic(g: &veri_prove::Goal) -> Option<Diagnostic> {
+    match &g.status {
+        veri_prove::Status::Proved => None,
+        veri_prove::Status::Failed(example) => {
+            let msg = format!("in `{}`, could not prove that {}", g.function, g.message);
+            let show = |pairs: &[(String, String)]| {
+                let parts: Vec<String> = pairs.iter().map(|(n, v)| format!("{n} = {v}")).collect();
+                parts.join(", ")
+            };
+            let mut hint = if example.inputs.is_empty() {
+                "it can fail".to_string()
+            } else {
+                format!("it fails when {}", show(&example.inputs))
+            };
+            if !example.iteration.is_empty() {
+                hint += &format!(
+                    "; at the start of an iteration, {}",
+                    show(&example.iteration)
+                );
+            }
+            Some(Diagnostic::new(codes::NOT_PROVED, g.span, msg).with_hint(hint))
+        }
+        veri_prove::Status::Unknown(why) => {
+            let msg = format!(
+                "in `{}`, could not decide whether {}",
+                g.function, g.message
+            );
+            let hint = match why {
+                Some(why) => format!("{why}; the check stays in the program and runs at runtime"),
+                None => "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold".to_string(),
+            };
+            Some(Diagnostic::new(codes::PROOF_UNKNOWN, g.span, msg).with_hint(hint))
+        }
+    }
+}
+
 /// Stack size of the interpreter's thread: enough for the deepest
 /// recursion the interpreter allows.
 const INTERP_STACK: usize = 1 << 30;

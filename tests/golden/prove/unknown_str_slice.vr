@@ -1,0 +1,6 @@
+# Whether a string slice falls on character boundaries is not modeled.
+fn head(s: Str) -> Str:
+    requires s.len >= 2
+    s[..2]
+
+fn main(): print(head("hello"))

@@ -1,0 +1,6 @@
+# `x + 1` overflows i32 for exactly one allowed input.
+fn next(x: i32) -> i32:
+    requires x >= 2147483640
+    x + 1
+
+fn main(): print(next(2147483640))

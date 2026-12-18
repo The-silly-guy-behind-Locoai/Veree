@@ -1,0 +1,11 @@
+# Inside the loop only the invariant is known, so `c += 1` can overflow:
+# the hint shows the values at the start of the failing iteration.
+fn climb(n: i32) -> i32:
+    requires n == 0
+    var c = n
+    for c >= 0:
+        invariant c >= 0
+        c += 1
+    c
+
+fn main(): print(climb(0))

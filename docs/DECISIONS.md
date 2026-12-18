@@ -248,3 +248,26 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 75. **Each file of a program gets its own range of source offsets, one byte apart, so a span names its file.** Diagnostics and runtime errors show the file's path relative to the main file (`shapes/geo.vr:12:5`). Inside the compiler, items have qualified names (`shapes.geo.Point`); plain names stay plain in the main file, so single-file output did not change.
     Reason: spans stayed two integers and every stage kept its shape; only the lexer (a base offset), the renderer and the loader in the CLI know about files.
+
+### Proving (P2.1)
+
+76. **`veri prove` talks SMT-LIB to `z3 -in` over a pipe, one solver process per run, and needs no new crate.** Every goal is asked as `(push) (assert (not goal)) (check-sat) (pop)` with a 5 second timeout per query; `VERI_Z3` picks another binary and `VERI_SMT_LOG=file` saves the conversation. If Z3 is missing, `veri prove` says how to install it, and the proof tests skip with a message.
+    Reason: SMT-LIB over stdin is Z3's stable interface; a subprocess keeps the build free of C++ bindings, and the other commands do not depend on Z3 at all.
+
+77. **The prover walks the typed AST symbolically (crates/veri-prove), and every check the interpreter makes at runtime is a goal at the same place:** integer results within their type, divisors not zero, `i64::MIN % -1`, indexes and slices in bounds, each `requires` at each call, each `ensures` at each way out, loop invariants and `decreases`, and `assert`. A goal reached on several paths is proved only if it is proved on all of them. Integers are mathematical integers with explicit range goals; `/` and `%` truncate as in C.
+    Reason: "proved" then means exactly "this runtime check can never fail", the property P2.2 needs to delete the check. Symbolic execution gives each goal its own path condition, so counterexamples are concrete.
+
+78. **Functions are proved one at a time.** A call checks the callee's `requires` and then knows only its `ensures`, except for a function without `ensures` whose body has no loop and no `return`: that body is run in place (two calls deep at most), so small helpers like `size(self)` need no contract. Recursion is fine, since each function's proof uses only the contracts of what it calls. Stack depth (call-depth traps) is not proved.
+    Reason: modular proofs stay fast and their failures point at one function; running tiny helpers in place avoids writing `ensures result == self.a + self.b` for every getter.
+
+79. **A loop is cut at its invariants, as they are checked at runtime: when the body is about to run.** The prover shows (1) they hold the first time the body runs, (2) from any state where they hold and the body runs, they hold the next time, with every local the loop assigns made unknown; and (3) after the loop it keeps only what is proved at every way out (each invariant, the negated condition, a range loop's final counter). `decreases` must be non-negative at each iteration and strictly smaller at the next.
+    Reason: it matches the interpreter's semantics, so a loop whose body runs zero or one times does not have to preserve anything, and the facts after the loop are sound even with `break`.
+
+80. **Arrays are references into a heap: one SMT array of contents per element type, one of lengths, and one set of references in use.** Lengths are between 0 and 2^56 (no machine holds more); a reference read out of any value is in use. A call to a function that changes no existing array (it only changes arrays it made itself, from a literal or a slice) changes nothing; any other call may change exactly the arrays its arguments reach. A loop forgets only the arrays its body changes, when those are named by locals it does not assign; otherwise all of them. Every array in use and not changed keeps its length and contents.
+    Reason: arrays are shared (decision 40), so a `push` through an alias must be seen; but forgetting the whole heap at every call or loop would make almost nothing provable. These frame rules are sound without alias analysis, and phase 3's ownership will make them exact.
+
+81. **After a check, the prover assumes it held, except for contract clauses (`ensures`, invariants, `decreases`), which are each reported on their own.** Past a failing `x / y` the program would have trapped, so `x / y stays within i64` is not reported a second time for `y = 0`.
+    Reason: one error per real problem; independent contract clauses still each say whether they hold.
+
+82. **An unproved goal is error V0300 with a counterexample in the hint: the function's inputs, printed as Veri values (`b = Box(items: [], limit: 2)`), and, inside a loop, the values at the start of the failing iteration.** A goal the solver cannot decide, or one about something not modeled (string slices on character boundaries, `==` on values holding arrays or floats, float `%`), is V0301. `veri prove` prints `proved N of M checks` and exits with 1 when anything is not proved; `--json` prints the diagnostics.
+    Reason: errors are data, as everywhere else in Veri; counterexamples in the program's own syntax are what an AI or a person needs to fix the contract or the code.

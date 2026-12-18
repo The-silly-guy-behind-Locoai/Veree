@@ -25,6 +25,7 @@ veri fmt file.vr               rewrite into canonical layout (--check: only repo
 veri check file.vr [--json]    syntax, format, names, types, one-way rules
 veri run file.vr               check, then interpret
 veri build --target c file.vr  check, then emit file.c and compile it with cc
+veri prove file.vr [--json]    check, then prove with Z3 that no runtime check can fail
 ```
 
 Development:
@@ -47,6 +48,7 @@ crates/veri-fmt/           canonical formatter
 crates/veri-check/         names, types, mutability, match coverage, one-way rules
 crates/veri-interp/        tree-walking interpreter with runtime checks
 crates/veri-codegen-c/     C11 code generation
+crates/veri-prove/         symbolic executor and Z3 (SMT-LIB) prover
 crates/veri-cli/           the `veri` binary, plus golden and differential tests
 tests/golden/              name.vr with snapshots of output or errors
 examples/                  small .vr programs
@@ -92,4 +94,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - M6 done: push/pop, slices, Str len/slices/Str.join, structural ==, `is`, `implies`, parser error recovery, formatter breaks long conditions and headers, exact float printing in C.
 - M7 done: `impl Type:` blocks with `self` methods and `Type.f()` associated functions; generic functions and types (`fn f[T]`, `type Pair[A, B]`), monomorphized in the checker (crates/veri-check/src/generics.rs, methods.rs): templates checked once with `Ty::Param`, concrete copies made on use and checked in `check_instances`; type arguments inferred from arguments and the expected type. Backends unchanged except name cleaning (`fn_c_name`, `type_ident`) and skipping `TProgram.open_types`.
 - M8 done: `module a.b` / `use a.b` / `pub`. The CLI loader (crates/veri-cli/src/load.rs) reads `a/b.vr` next to the main file and gives each file a base offset (`SourceFile.base`, `Sources`), so spans are global; the checker (`check_modules`, src/modules.rs) keys every item by qualified name and switches `ast`/`src` per module.
-- Next: phase 2: install Z3 (`brew install z3`), talk SMT-LIB to `z3 -in` over a subprocess (no new crate).
+- P2.1 done: `veri prove file.vr [--json]` (crates/veri-prove) proves with Z3 (`z3 -in` subprocess, SMT-LIB) that no runtime check can fail; unproved goals are V0300 with counterexamples, undecided ones V0301. Symbolic execution over the typed AST: exec.rs (state, goals), exprs.rs, control.rs, loops.rs (invariant cuts), calls.rs (modular, small helpers run in place), heap.rs (arrays as heap references, frame rules), values.rs (counterexamples as Veri values). Golden tests in tests/golden/prove (each failing test has one possible counterexample); `VERI_SMT_LOG=file` saves the solver conversation.
+- Next: P2.2 (drop proved checks from C, save failing inputs as tests), P2.3 (`veri explain`, spec strength check), then phase 3 (ownership and borrows, effects, refinement types, traits).

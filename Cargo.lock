@@ -327,6 +327,7 @@ dependencies = [
  "veri-interp",
  "veri-lexer",
  "veri-parser",
+ "veri-prove",
 ]
 
 [[package]]
@@ -378,6 +379,15 @@ dependencies = [
  "veri-ast",
  "veri-diagnostics",
  "veri-lexer",
+]
+
+[[package]]
+name = "veri-prove"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
+ "veri-diagnostics",
+ "veri-interp",
 ]
 
 [[package]]

@@ -12,15 +12,20 @@ This repository holds the phase 1 compiler, written in Rust. It has a lexer, par
 ## A taste
 
 ```veri
-# The largest element of a non-empty array, with a loop invariant.
+# The largest element of a non-empty array, with loop invariants that
+# `veri prove` uses to prove both `ensures`.
 fn max_of(xs: [i32]) -> i32:
     requires xs.len > 0
     ensures forall j in 0..xs.len: result >= xs[j]
     ensures exists j in 0..xs.len: result == xs[j]
     var best = xs[0]
+    var at = 0
     for i in 1..xs.len:
         invariant forall j in 0..i: best >= xs[j]
-        if xs[i] > best: best = xs[i]
+        invariant 0 <= at < xs.len and best == xs[at]
+        if xs[i] > best:
+            best = xs[i]
+            at = i
     best
 
 fn main():
@@ -38,9 +43,19 @@ $ veri build --target c examples/max_of.vr && ./examples/max_of
 built examples/max_of
 max temperature: 27
 max of one: -8
+$ veri prove examples/max_of.vr
+proved 15 of 15 checks
 ```
 
-Contracts are checked at runtime in phase 1 (phase 2 will prove them). A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
+`veri prove` uses the Z3 solver to show that no runtime check can fail: every contract, and every integer overflow, division by zero and index. What it cannot prove comes back as an error with a counterexample written as Veri values:
+
+```
+[V0300] Error: in `last`, could not prove that index `b.items.len - 1` is within the bounds of `b.items`
+ 9 │     b.items[b.items.len - 1]
+   │ Help: it fails when b = Box(items: [], limit: 2)
+```
+
+Contracts are also checked at runtime. A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
 
 ```
 runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
@@ -48,7 +63,7 @@ runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
 
 ## Build
 
-You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`).
+You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`). `veri prove` also needs the Z3 solver on the `PATH` (`brew install z3`, or set `$VERI_Z3`); nothing else does.
 
 ```sh
 cargo build --release
@@ -66,6 +81,7 @@ Every command takes one `.vr` file.
 | `veri fmt file.vr` | Rewrite the file into its canonical layout (`--check` only reports) |
 | `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
 | `veri run file.vr` | Check, then run with the interpreter |
+| `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors) |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` |
 
 Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
@@ -120,17 +136,17 @@ $ veri check --json err_null.vr
 ]
 ```
 
-Codes are stable: V00xx for lexing and parsing, V01xx for checking, V02xx for formatting. The full list is in `crates/veri-diagnostics/src/codes.rs`.
+Codes are stable: V00xx for lexing and parsing, V01xx for checking, V02xx for formatting, V03xx for proofs. The full list is in `crates/veri-diagnostics/src/codes.rs`.
 
 ## How it is built
 
 ```
 source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─┬─▶ interpreter
-                              │                            └─▶ C generator ─▶ cc
-                              └─▶ formatter
+                              │                            ├─▶ C generator ─▶ cc
+                              └─▶ formatter                └─▶ prover ─▶ z3
 ```
 
-One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
+One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-prove`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
 
 The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm.
 
@@ -145,6 +161,7 @@ cargo insta review                          # accept intended golden changes
 - **Golden tests** (`tests/golden/`): token dumps, ASTs and formatter output, checker errors (one file per rule), and program output, including one file per runtime trap.
 - **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter and as compiled C. Stdout, stderr and the exit code must be identical.
 - **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
+- **Proof tests** (`tests/golden/prove/`): one program whose every check is proved, and one per kind of goal that fails, each with a single possible counterexample. A soundness test requires that no fully proved program in `tests/golden/run/` or `examples/` traps at runtime. They skip if Z3 is not installed.
 
 ## Docs
 

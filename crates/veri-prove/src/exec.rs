@@ -1,0 +1,350 @@
+//! The symbolic executor: walks a function's typed AST, keeping each
+//! local's value as an SMT term, and turns every runtime check into a
+//! proof goal that Z3 answers on the spot.
+//!
+//! Facts known on the current path live in a stack of scopes: assumptions
+//! (branch conditions, `requires`, callee `ensures`) and binders (the
+//! variable of a `forall`). A goal is proved under all of them.
+
+use crate::Goal;
+use crate::smt::{Answer, Session};
+use crate::sorts;
+use std::collections::BTreeMap;
+use veri_ast::tast::*;
+use veri_diagnostics::{Sources, Span};
+
+/// The values on one path: locals of the current function, and the heap.
+#[derive(Clone, Debug)]
+pub struct State {
+    pub locals: Vec<Option<String>>,
+    /// Array contents by element type: `(Array Int (Array Int E))`.
+    pub heap: BTreeMap<String, String>,
+    /// Array lengths: `(Array Int Int)`.
+    pub lens: String,
+    /// Which references are in use: `(Array Int Bool)`.
+    pub alloc: String,
+}
+
+#[derive(Clone, Debug)]
+pub enum Scope {
+    Assume(String),
+    /// A quantified variable with its range `lo <= var < hi`.
+    Bind {
+        var: String,
+        lo: String,
+        hi: String,
+    },
+}
+
+/// What `break` and `continue` leave behind in the loop they belong to.
+pub struct LoopCtx {
+    /// End states of iterations: normal ends and `continue`s.
+    pub next: Vec<(String, State)>,
+    /// States at `break`, with the path condition reaching them.
+    pub breaks: Vec<(String, State)>,
+    /// The scope depth where the body began.
+    pub depth: usize,
+}
+
+pub struct Exec<'a> {
+    pub prog: &'a TProgram,
+    pub sources: &'a Sources,
+    pub smt: &'a mut Session,
+    pub goals: &'a mut Vec<Goal>,
+    /// The function being proved.
+    pub top: &'a TFn,
+    /// The function whose locals `state.locals` holds: `top`, or a callee
+    /// whose contract is being read.
+    pub f: &'a TFn,
+    pub state: State,
+    pub scopes: Vec<Scope>,
+    pub loops: Vec<LoopCtx>,
+    /// Off while reading facts that are assumed, not checked.
+    pub goals_on: bool,
+    /// How deeply callee contracts are being expanded.
+    pub depth: usize,
+    /// The parameters of `top` as (name, initial value, type), for
+    /// counterexamples, and the initial heap.
+    pub params: Vec<(String, String, Ty)>,
+    pub initial: Option<State>,
+    /// Inside the inductive step of loops: the locals the loops assign,
+    /// with their values at the start of the iteration.
+    pub iteration: Vec<(String, String)>,
+    pub counter: &'a mut usize,
+    /// String literals declared so far: text to constant.
+    pub strings: &'a mut BTreeMap<String, String>,
+    /// For each function: whether it leaves existing arrays alone.
+    pub keeps_arrays: &'a [bool],
+    /// For each function: whether a call can run its body in place.
+    pub inlinable: &'a [bool],
+    /// Each heap's element sort.
+    pub heap_sorts: &'a BTreeMap<String, String>,
+}
+
+impl<'a> Exec<'a> {
+    /// A new constant of `sort`. Inside a `forall` it is a function of the
+    /// bound variables, since it may differ for each of them.
+    pub fn fresh(&mut self, sort: &str, hint: &str) -> String {
+        *self.counter += 1;
+        let clean: String = hint
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+            .collect();
+        let name = format!("{clean}_{}", self.counter);
+        let bound: Vec<&str> = self
+            .scopes
+            .iter()
+            .filter_map(|s| match s {
+                Scope::Bind { var, .. } => Some(var.as_str()),
+                Scope::Assume(_) => None,
+            })
+            .collect();
+        if bound.is_empty() {
+            self.smt.send(&format!("(declare-const {name} {sort})"));
+            name
+        } else {
+            let args = vec!["Int"; bound.len()].join(" ");
+            self.smt
+                .send(&format!("(declare-fun {name} ({args}) {sort})"));
+            format!("({name} {})", bound.join(" "))
+        }
+    }
+
+    /// A new value of type `ty`, within the type's range.
+    pub fn fresh_ty(&mut self, ty: &Ty, hint: &str) -> String {
+        let sort = sorts::sort(self.prog, ty);
+        let v = self.fresh(&sort, hint);
+        self.typed(&v, ty);
+        v
+    }
+
+    /// Assume what the type of a value read from somewhere unknown (a
+    /// parameter, the heap, a field) guarantees: an integer is in range.
+    /// An array read out of a value exists already.
+    pub fn typed(&mut self, v: &str, ty: &Ty) {
+        let ty = sorts::resolve_distinct(self.prog, ty);
+        if matches!(ty, Ty::Array(_)) && !self.state.alloc.is_empty() {
+            self.assume(format!("(select {} {v})", self.state.alloc));
+        }
+        if matches!(ty, Ty::I32 | Ty::I64) {
+            let (lo, hi) = sorts::int_range(&ty);
+            self.assume(format!(
+                "(and (<= {} {v}) (<= {v} {}))",
+                sorts::int_literal(lo),
+                sorts::int_literal(hi)
+            ));
+        }
+    }
+
+    pub fn assume(&mut self, fact: String) {
+        if fact != "true" {
+            self.scopes.push(Scope::Assume(fact));
+        }
+    }
+
+    /// `term` under every scope: assumptions as implications, binders as
+    /// `forall`.
+    pub fn wrap(&self, term: &str) -> String {
+        let mut out = term.to_string();
+        for s in self.scopes.iter().rev() {
+            out = match s {
+                Scope::Assume(a) => format!("(=> {a} {out})"),
+                Scope::Bind { var, lo, hi } => format!(
+                    "(forall (({var} Int)) (=> (and (<= {lo} {var}) (< {var} {hi})) {out}))"
+                ),
+            };
+        }
+        out
+    }
+
+    /// Does `term` hold on the current path? Used for facts that are only
+    /// assumed when they are proved; nothing is reported.
+    pub fn holds(&mut self, term: &str) -> bool {
+        let wrapped = self.wrap(term);
+        match self.smt.check(&format!("(not {wrapped})")) {
+            Answer::Unsat => true,
+            Answer::Sat => {
+                self.smt.pop();
+                false
+            }
+            Answer::Unknown => false,
+        }
+    }
+
+    /// The conjunction of the assumptions made since scope `depth`.
+    pub fn facts_since(&self, depth: usize) -> String {
+        let facts: Vec<&str> = self.scopes[depth.min(self.scopes.len())..]
+            .iter()
+            .filter_map(|s| match s {
+                Scope::Assume(a) => Some(a.as_str()),
+                Scope::Bind { .. } => None,
+            })
+            .collect();
+        match facts.as_slice() {
+            [] => "true".into(),
+            [f] => f.to_string(),
+            _ => format!("(and {})", facts.join(" ")),
+        }
+    }
+
+    /// Record a goal: `term` must hold whenever the program gets here.
+    /// Afterwards it is assumed: past this point the program would have
+    /// stopped with a trap if it did not hold.
+    pub fn goal(&mut self, term: &str, span: Span, message: String) {
+        self.goal_then(term, span, message, true);
+    }
+
+    /// A goal that is not assumed afterwards: one of several contract
+    /// clauses checked side by side, each reported on its own.
+    pub fn clause(&mut self, term: &str, span: Span, message: String) {
+        self.goal_then(term, span, message, false);
+    }
+
+    fn goal_then(&mut self, term: &str, span: Span, message: String, then_assume: bool) {
+        if !self.goals_on {
+            self.assume(term.to_string());
+            return;
+        }
+        let wrapped = self.wrap(term);
+        let status = match self.smt.check(&format!("(not {wrapped})")) {
+            Answer::Unsat => crate::Status::Proved,
+            Answer::Sat => {
+                let example = self.counterexample();
+                self.smt.pop();
+                crate::Status::Failed(example)
+            }
+            Answer::Unknown => crate::Status::Unknown(None),
+        };
+        self.goals.push(Goal {
+            function: self.top.name.clone(),
+            message,
+            span,
+            status,
+        });
+        if then_assume {
+            self.assume(term.to_string());
+        }
+    }
+
+    /// A goal that cannot be checked, because the prover does not model
+    /// what it is about.
+    pub fn unsupported(&mut self, span: Span, message: String, why: &str) {
+        if self.goals_on {
+            self.goals.push(Goal {
+                function: self.top.name.clone(),
+                message,
+                span,
+                status: crate::Status::Unknown(Some(why.to_string())),
+            });
+        }
+    }
+
+    /// The inputs and, inside a loop, the values at the start of the
+    /// iteration in the current model.
+    fn counterexample(&mut self) -> crate::Counterexample {
+        let inputs = self.inputs();
+        let pairs = self.iteration.clone();
+        let terms: Vec<String> = pairs.iter().map(|(_, t)| t.clone()).collect();
+        let values = if terms.is_empty() {
+            Vec::new()
+        } else {
+            self.smt.values(&terms)
+        };
+        // A local assigned by nested loops is shown once, innermost.
+        let mut iteration: Vec<(String, String)> = Vec::new();
+        for ((name, _), value) in pairs.into_iter().zip(values) {
+            iteration.retain(|(n, _)| *n != name);
+            iteration.push((name, value));
+        }
+        crate::Counterexample { inputs, iteration }
+    }
+
+    /// The parameters' values in the current model, as `name = value`.
+    fn inputs(&mut self) -> Vec<(String, String)> {
+        let params = self.params.clone();
+        params
+            .iter()
+            .map(|(name, term, ty)| (name.clone(), self.show_value(term, ty, 0)))
+            .collect()
+    }
+
+    /// Source text of a span, whitespace collapsed.
+    pub fn text(&self, span: Span) -> String {
+        let file = self.sources.file_of(span.start);
+        let (a, b) = (
+            file.local(span.start) as usize,
+            file.local(span.end) as usize,
+        );
+        let raw = file.text.get(a..b).unwrap_or("");
+        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+    }
+
+    pub fn ty(&self, id: TExprId) -> &'a Ty {
+        &self.prog.expr(id).ty
+    }
+
+    pub fn span(&self, id: TExprId) -> Span {
+        self.prog.expr(id).span
+    }
+
+    pub fn local(&self, id: LocalId) -> String {
+        self.state.locals[id.0 as usize]
+            .clone()
+            .unwrap_or_else(|| "0".into())
+    }
+
+    pub fn set_local(&mut self, id: LocalId, value: String) {
+        self.state.locals[id.0 as usize] = Some(value);
+    }
+}
+
+/// The state where `cond` picks `a` and otherwise `b`.
+pub fn merge(cond: &str, a: &State, b: &State) -> State {
+    let pick = |x: &String, y: &String| {
+        if x == y {
+            x.clone()
+        } else {
+            format!("(ite {cond} {x} {y})")
+        }
+    };
+    let locals = a
+        .locals
+        .iter()
+        .zip(&b.locals)
+        .map(|(x, y)| match (x, y) {
+            (Some(x), Some(y)) => Some(pick(x, y)),
+            (x, None) => x.clone(),
+            (None, y) => y.clone(),
+        })
+        .collect();
+    let heap = a
+        .heap
+        .iter()
+        .map(|(k, x)| (k.clone(), pick(x, &b.heap[k])))
+        .collect();
+    State {
+        locals,
+        heap,
+        lens: pick(&a.lens, &b.lens),
+        alloc: pick(&a.alloc, &b.alloc),
+    }
+}
+
+/// Merge the live paths `(condition, state)`; `None` if there is none.
+pub fn merge_all(paths: &[(String, State)]) -> Option<State> {
+    let (last, rest) = paths.split_last()?;
+    let mut state = last.1.clone();
+    for (cond, s) in rest.iter().rev() {
+        state = merge(cond, s, &state);
+    }
+    Some(state)
+}
+
+/// `(or c1 c2 ...)` of path conditions.
+pub fn any(conds: &[String]) -> String {
+    match conds {
+        [] => "false".into(),
+        [c] => c.clone(),
+        _ => format!("(or {})", conds.join(" ")),
+    }
+}

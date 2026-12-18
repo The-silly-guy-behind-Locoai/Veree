@@ -1,0 +1,18 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 162
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_ensures.vr
+---
+proved 1 of 2 checks
+--- stderr ---
+[V0300] Error: in `sign`, could not prove that `ensures` holds: result == 1 or result == -1
+   ╭─[ fail_ensures.vr:4:5 ]
+   │
+ 4 │     ensures result == 1 or result == -1
+   │     ─────────────────┬─────────────────  
+   │                      ╰─────────────────── not_proved
+   │ 
+   │ Help: it fails when x = 0
+───╯
+--- exit code 1 ---

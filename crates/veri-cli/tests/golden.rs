@@ -139,3 +139,68 @@ fn examples() {
         insta::assert_snapshot!(show(&veri_cli::run(&load(path))));
     });
 }
+
+/// Whether the Z3 solver can be run; the proof tests are skipped (with a
+/// message) when it cannot.
+fn have_z3() -> bool {
+    let z3 = std::env::var("VERI_Z3").unwrap_or_else(|_| "z3".into());
+    let ok = std::process::Command::new(z3)
+        .arg("-version")
+        .output()
+        .is_ok();
+    if !ok {
+        eprintln!("skipping proof tests: z3 is not installed (brew install z3)");
+    }
+    ok
+}
+
+/// Proof tests: what `veri prove` proves, and the counterexamples of what
+/// it cannot. Each failing program has exactly one counterexample.
+#[test]
+fn prove() {
+    if !have_z3() {
+        return;
+    }
+    insta::glob!("../../../tests/golden", "prove/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::prove(&load(path), false)));
+    });
+}
+
+/// The same report as JSON.
+#[test]
+fn prove_json() {
+    if !have_z3() {
+        return;
+    }
+    let path = repo_root().join("tests/golden/prove/fail_bounds.vr");
+    insta::assert_snapshot!(show(&veri_cli::prove(&load(&path), true)));
+}
+
+/// Soundness: a program whose every check is proved never traps, and every
+/// program that traps has a check that is not proved.
+#[test]
+fn proved_programs_do_not_trap() {
+    if !have_z3() {
+        return;
+    }
+    let root = repo_root();
+    // Programs only: the files in subfolders are modules they use.
+    let top = |dir: std::path::PathBuf| {
+        vr_files(&dir)
+            .into_iter()
+            .filter(move |p| p.parent() == Some(dir.as_path()))
+            .collect::<Vec<_>>()
+    };
+    let mut files = top(root.join("tests/golden/run"));
+    files.extend(top(root.join("examples")));
+    for path in files {
+        let file = load(&path);
+        let proved = veri_cli::prove(&file, false).code == 0;
+        let traps = veri_cli::run(&file).code != 0;
+        assert!(
+            !(proved && traps),
+            "{} is proved but traps at runtime",
+            path.display()
+        );
+    }
+}

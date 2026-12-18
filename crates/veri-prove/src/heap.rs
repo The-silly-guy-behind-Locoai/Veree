@@ -1,0 +1,266 @@
+//! Arrays. An array value is a reference into the heap: `lens` maps it
+//! to its length, and one heap per element type maps it to its contents.
+//! So every alias sees a `push`, as at runtime. A new array gets a
+//! reference that `alloc` does not yet mark as in use.
+
+use crate::exec::Exec;
+use crate::sorts;
+use veri_ast::tast::*;
+use veri_diagnostics::Span;
+
+impl Exec<'_> {
+    fn elem(ty: &Ty) -> &Ty {
+        match ty {
+            Ty::Array(e) => e,
+            _ => unreachable!("array type"),
+        }
+    }
+
+    fn heap_of(&self, elem: &Ty) -> String {
+        sorts::heap_name(self.prog, elem)
+    }
+
+    /// A new reference with length `len` and contents `contents`.
+    fn allocate(&mut self, elem: &Ty, len: &str, contents: &str) -> String {
+        let r = self.fresh("Int", "arr");
+        self.assume(format!("(not (select {} {r}))", self.state.alloc));
+        self.state.alloc = format!("(store {} {r} true)", self.state.alloc);
+        self.state.lens = format!("(store {} {r} {len})", self.state.lens);
+        let h = self.heap_of(elem);
+        let heap = self.state.heap[&h].clone();
+        self.state
+            .heap
+            .insert(h, format!("(store {heap} {r} {contents})"));
+        r
+    }
+
+    pub fn array_literal(&mut self, items: &[TExprId], ty: &Ty) -> Option<String> {
+        let elem = Self::elem(ty);
+        let mut values = Vec::new();
+        for i in items {
+            values.push(self.exec(*i)?);
+        }
+        let sort = sorts::sort(self.prog, elem);
+        let mut contents = self.fresh(&format!("(Array Int {sort})"), "items");
+        for (k, v) in values.iter().enumerate() {
+            contents = format!("(store {contents} {k} {v})");
+        }
+        Some(self.allocate(elem, &values.len().to_string(), &contents))
+    }
+
+    /// The contents and length of array `r` of element type `elem`.
+    fn contents(&self, elem: &Ty, r: &str) -> (String, String) {
+        let heap = &self.state.heap[&self.heap_of(elem)];
+        (
+            format!("(select {heap} {r})"),
+            format!("(select {} {r})", self.state.lens),
+        )
+    }
+
+    fn bounds_goal(&mut self, i: &str, len: &str, span: Span, index: TExprId, base: TExprId) {
+        let msg = format!(
+            "index `{}` is within the bounds of `{}`",
+            self.text(self.span(index)),
+            self.text(self.span(base))
+        );
+        self.goal(&format!("(and (<= 0 {i}) (< {i} {len}))"), span, msg);
+    }
+
+    pub fn index(&mut self, base: TExprId, index: TExprId, span: Span) -> Option<String> {
+        let r = self.exec(base)?;
+        let i = self.exec(index)?;
+        let elem = Self::elem(self.ty(base));
+        let (contents, len) = self.contents(elem, &r);
+        self.bounds_goal(&i, &len, span, index, base);
+        let v = format!("(select {contents} {i})");
+        self.typed(&v, elem);
+        Some(v)
+    }
+
+    /// Element `k` of array `r` read by a for-each loop: in bounds of the
+    /// array's current length (a `pop` in the loop can shrink it).
+    pub fn element(&mut self, r: &str, ty: &Ty, k: &str, span: Span) -> String {
+        let elem = Self::elem(ty);
+        let (contents, len) = self.contents(elem, r);
+        let msg = format!("each element `{}` reads is in bounds", self.text(span));
+        self.goal(&format!("(and (<= 0 {k}) (< {k} {len}))"), span, msg);
+        let v = format!("(select {contents} {k})");
+        self.typed(&v, elem);
+        v
+    }
+
+    pub fn array_len(&self, r: &str) -> String {
+        format!("(select {} {r})", self.state.lens)
+    }
+
+    /// `target[i] = v` (or `op=`): store into the heap.
+    pub fn store_index(&mut self, base_ty: &Ty, r: &str, i: &str, v: &str) {
+        let elem = Self::elem(base_ty);
+        let h = self.heap_of(elem);
+        let heap = self.state.heap[&h].clone();
+        let updated = format!("(store {heap} {r} (store (select {heap} {r}) {i} {v}))");
+        self.state.heap.insert(h, updated);
+    }
+
+    pub fn slice(
+        &mut self,
+        base: TExprId,
+        lo: Option<TExprId>,
+        hi: Option<TExprId>,
+        span: Span,
+    ) -> Option<String> {
+        let x = self.exec(base)?;
+        let lo_v = match lo {
+            Some(l) => self.exec(l)?,
+            None => "0".into(),
+        };
+        let is_str = *self.ty(base) == Ty::Str;
+        let len = if is_str {
+            format!("(str_len {x})")
+        } else {
+            self.array_len(&x)
+        };
+        let hi_v = match hi {
+            Some(h) => self.exec(h)?,
+            None => len.clone(),
+        };
+        let what = if is_str { "string" } else { "array" };
+        let msg = format!("`{}` is within the bounds of the {what}", self.text(span));
+        let goal = format!("(and (<= 0 {lo_v}) (<= {lo_v} {hi_v}) (<= {hi_v} {len}))");
+        self.goal(&goal, span, msg);
+        let n = format!("(- {hi_v} {lo_v})");
+        if is_str {
+            self.unsupported(
+                span,
+                format!("`{}` falls on character boundaries", self.text(span)),
+                "the prover does not model the characters of strings",
+            );
+            let s = self.fresh("Str", "str");
+            self.assume(format!("(= (str_len {s}) {n})"));
+            return Some(s);
+        }
+        let elem = Self::elem(self.ty(base)).clone();
+        let (contents, _) = self.contents(&elem, &x);
+        let shifted = format!("(lambda ((k Int)) (select {contents} (+ k {lo_v})))");
+        Some(self.allocate(&elem, &n, &shifted))
+    }
+
+    pub fn push(&mut self, arr: TExprId, v: TExprId) -> Option<String> {
+        let r = self.exec(arr)?;
+        let x = self.exec(v)?;
+        let elem = Self::elem(self.ty(arr)).clone();
+        let len = self.array_len(&r);
+        self.store_index(&Ty::Array(Box::new(elem)), &r, &len, &x);
+        self.state.lens = format!("(store {} {r} (+ {len} 1))", self.state.lens);
+        Some("0".into())
+    }
+
+    pub fn pop(&mut self, arr: TExprId, ty: &Ty) -> Option<String> {
+        let r = self.exec(arr)?;
+        let elem = Self::elem(self.ty(arr)).clone();
+        let (contents, len) = self.contents(&elem, &r);
+        let (some, _) = sorts::ctor(self.prog, ty, 1);
+        let (none, _) = sorts::ctor(self.prog, ty, 0);
+        let value = format!("(ite (> {len} 0) ({some} (select {contents} (- {len} 1))) {none})");
+        self.state.lens = format!(
+            "(ite (> {len} 0) (store {} {r} (- {len} 1)) {})",
+            self.state.lens, self.state.lens
+        );
+        Some(value)
+    }
+
+    /// Forget what can have changed in the arrays: those in `changed`
+    /// (`None`: any array). Every other array in use keeps its length and
+    /// contents; references in use stay in use; new ones hold anything.
+    pub fn havoc_arrays(&mut self, changed: Option<&[String]>) {
+        let old = self.state.clone();
+        let names: Vec<String> = self.state.heap.keys().cloned().collect();
+        for h in names {
+            let sort = self.heap_sort(&h);
+            let fresh = self.fresh(&sort, &h);
+            self.state.heap.insert(h, fresh);
+        }
+        self.state.lens = self.fresh("(Array Int Int)", "lens");
+        self.length_facts();
+        let alloc = self.fresh("(Array Int Bool)", "alloc");
+        self.assume(format!(
+            "(forall ((r Int)) (=> (select {} r) (select {alloc} r)))",
+            old.alloc
+        ));
+        self.state.alloc = alloc;
+        let Some(changed) = changed else { return };
+        let (l0, l1) = (&old.lens, &self.state.lens);
+        let mut same = vec![format!("(= (select {l0} r) (select {l1} r))")];
+        for (h, v) in &old.heap {
+            same.push(format!(
+                "(= (select {v} r) (select {} r))",
+                self.state.heap[h]
+            ));
+        }
+        let mut kept = vec![format!("(select {} r)", old.alloc)];
+        kept.extend(changed.iter().map(|c| format!("(not (= r {c}))")));
+        let fact = format!(
+            "(forall ((r Int)) (=> (and {}) (and {})))",
+            kept.join(" "),
+            same.join(" ")
+        );
+        self.assume(fact);
+    }
+
+    /// Every array length is between 0 and [`sorts::MAX_LEN`]: no machine
+    /// can hold a longer one.
+    pub fn length_facts(&mut self) {
+        let lens = &self.state.lens;
+        self.assume(format!(
+            "(forall ((r Int)) (and (<= 0 (select {lens} r)) (<= (select {lens} r) {})))",
+            sorts::MAX_LEN
+        ));
+    }
+
+    /// The arrays a value holds directly (not those inside arrays or sum
+    /// types).
+    pub fn direct_refs(&self, term: &str, ty: &Ty) -> Vec<String> {
+        let ty = sorts::resolve_distinct(self.prog, ty);
+        match &ty {
+            Ty::Array(_) => vec![term.to_string()],
+            Ty::Struct(_) if sorts::reaches_array(self.prog, &ty) => {
+                let (_, accessors) = sorts::ctor(self.prog, &ty, 0);
+                let types = sorts::field_types(self.prog, &ty, 0);
+                accessors
+                    .iter()
+                    .zip(types)
+                    .flat_map(|(acc, fty)| self.direct_refs(&format!("({acc} {term})"), &fty))
+                    .collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+
+    /// The arrays a value of type `ty` can reach, or `None` if they cannot
+    /// be listed (arrays of arrays, or arrays inside a sum type).
+    pub fn roots_of(&self, term: &str, ty: &Ty) -> Option<Vec<String>> {
+        let ty = sorts::resolve_distinct(self.prog, ty);
+        if !sorts::reaches_array(self.prog, &ty) {
+            return Some(Vec::new());
+        }
+        match &ty {
+            Ty::Array(elem) if !sorts::reaches_array(self.prog, elem) => {
+                Some(vec![term.to_string()])
+            }
+            Ty::Struct(_) => {
+                let (_, accessors) = sorts::ctor(self.prog, &ty, 0);
+                let mut out = Vec::new();
+                for (acc, fty) in accessors.iter().zip(sorts::field_types(self.prog, &ty, 0)) {
+                    out.extend(self.roots_of(&format!("({acc} {term})"), &fty)?);
+                }
+                Some(out)
+            }
+            _ => None,
+        }
+    }
+
+    /// The SMT sort of heap `h`.
+    pub fn heap_sort(&self, h: &str) -> String {
+        format!("(Array Int (Array Int {}))", self.heap_sorts[h])
+    }
+}
