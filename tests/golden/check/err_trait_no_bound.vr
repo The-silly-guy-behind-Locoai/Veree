@@ -1,0 +1,4 @@
+# Inside a generic function, `T` has only the functions of its bounds.
+fn describe[T](x: T) -> Str: x.show()
+
+fn main(): print(describe(1))

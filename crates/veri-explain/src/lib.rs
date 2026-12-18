@@ -30,8 +30,41 @@ pub fn explain(prog: &TProgram, sources: &Sources) -> String {
             ));
         }
     }
+    // Trait laws, once per trait (every `impl` has the same law).
+    let mut said: Vec<(String, String)> = Vec::new();
+    for law in &prog.laws {
+        let key = (law.trait_name.clone(), law.name.clone());
+        if said.contains(&key) {
+            continue;
+        }
+        said.push(key);
+        let f = prog.func(law.func);
+        let x = Explainer { prog, sources, f };
+        let params: Vec<&str> = f
+            .params
+            .iter()
+            .map(|p| f.locals[p.0 as usize].name.as_str())
+            .collect();
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&format!(
+            "law {} of {}\n  For every {}: {}.\n",
+            law.name,
+            law.trait_name,
+            join(
+                &params.iter().map(|p| p.to_string()).collect::<Vec<_>>(),
+                "and"
+            ),
+            x.sentence(f.body)
+        ));
+    }
+    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
     let mut seen: Vec<String> = Vec::new();
-    for f in &prog.fns {
+    for (i, f) in prog.fns.iter().enumerate() {
+        if laws.contains(&i) {
+            continue;
+        }
         // Copies of a generic function share its source: explain it once,
         // under the template's name.
         let name = template_name(&f.name);
@@ -127,6 +160,7 @@ impl Explainer<'_> {
     /// A condition as a clause of a sentence.
     fn sentence(&self, id: TExprId) -> String {
         match &self.prog.expr(id).kind {
+            TExprKind::Block(items) if items.len() == 1 => self.sentence(items[0]),
             TExprKind::Bool(b) => b.to_string(),
             TExprKind::Compare(op, a, b) => {
                 format!("{} {} {}", self.term(*a), verb(*op), self.term(*b))

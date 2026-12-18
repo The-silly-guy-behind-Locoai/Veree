@@ -1,0 +1,10 @@
+trait Monoid:
+    fn empty() -> Self
+    fn combine(a: Self, b: Self) -> Self
+    law left(a: Self): Self.combine(Self.empty(), a) == a
+type Total:
+    n: i64
+impl Monoid for Total:
+    fn empty() -> Total: Total(n: 0)
+    fn combine(a: Total, b: Total) -> Total: Total(n: a.n + b.n)
+fn fold[T: Monoid,U](xs: [T]) -> T: T.empty()

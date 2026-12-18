@@ -35,7 +35,7 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 
 - [x] **P3.1, effects:** `fn f() ! io:`; a function without `!` is pure. `print` is `io`. Effects are inferred inside a module and must be written on `pub fn`; calling an effectful function from a pure one, or from a contract, is an error.
 - [x] **P3.2, refinement types:** `type Percent = i64 where self <= 100`. The fact is checked wherever a value is made (a runtime check that `veri prove` proves and `--proved` erases) and known wherever one is used.
-- [ ] **P3.3, traits:** `trait Name:` with method signatures and `law`s, `impl Trait for Type:`, bounds on generics (`fn max[T: Ord]`), monomorphized like the rest; `veri prove` proves each law for each impl.
+- [x] **P3.3, traits:** `trait Name:` with method signatures and `law`s, `impl Trait for Type:`, bounds on generics (`fn max[T: Ord]`), monomorphized like the rest; `veri prove` proves each law for each impl.
 - [ ] **P3.4, ownership and borrows:** arrays and values holding them move on assignment and when passed; using a moved value is an error; `xs.clone()` copies; `&x` and `&mut x` borrows in calls (never stored), `&mut self` methods; only one `&mut` at a time.
 
 ## Long-term plan

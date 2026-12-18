@@ -166,6 +166,24 @@ impl Exec<'_> {
                 self.set_local(*local, v);
             }
         }
+        let fid = self.prog.fns.iter().position(|g| std::ptr::eq(g, f));
+        let law = self
+            .prog
+            .laws
+            .iter()
+            .find(|l| Some(l.func.0 as usize) == fid);
+        if let Some(law) = law {
+            // A law must hold whenever evaluating it does not trap: the
+            // checks inside it belong to the functions it calls.
+            self.goals_on = false;
+            let v = self.exec(f.body);
+            self.goals_on = true;
+            if let Some(v) = v {
+                let msg = format!("law `{}` holds: {}", law.name, law.text);
+                self.goal(Check::Contract(f.body), &v, f.span, msg);
+            }
+            return;
+        }
         if let Some(v) = self.exec(f.body) {
             let v = if f.ret == Ty::Unit {
                 "0".to_string()

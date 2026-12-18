@@ -92,6 +92,7 @@ impl Parser {
                 }
                 TokenKind::Keyword(Keyword::Fn) => ItemKind::Fn(self.fn_decl(false)?),
                 TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
+                TokenKind::Keyword(Keyword::Trait) => self.trait_decl()?,
                 TokenKind::Keyword(Keyword::Type) => self.type_decl()?,
                 TokenKind::Keyword(k) if k.is_reserved_only() => {
                     return Err(self
@@ -209,7 +210,39 @@ impl Parser {
         let public = in_impl && self.eat_kw(Keyword::Pub);
         self.bump();
         let name = self.value_name("a function name")?;
-        let type_params = self.type_param_list()?;
+        let (type_params, bounds) = self.bounded_type_params()?;
+        let params = self.params(in_impl)?;
+        let ret = if self.eat(&TokenKind::Arrow) {
+            Some(self.type_expr()?)
+        } else {
+            None
+        };
+        let mut effects = Vec::new();
+        if self.eat(&TokenKind::Bang) {
+            loop {
+                effects.push(self.ident("an effect name, like `io`")?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+        }
+        self.expect(&TokenKind::Colon)?;
+        let body = self.block(BlockCtx::Fn)?;
+        Ok(FnDecl {
+            public,
+            name,
+            type_params,
+            bounds,
+            params,
+            ret,
+            effects,
+            body,
+        })
+    }
+
+    /// `(a: T, b: U)`; inside an `impl` block or a trait the first
+    /// parameter may be `self`, written without a type.
+    pub(crate) fn params(&mut self, in_impl: bool) -> PResult<Vec<Param>> {
         self.expect(&TokenKind::LParen)?;
         let mut params = Vec::new();
         while !self.at(&TokenKind::RParen) {
@@ -243,37 +276,18 @@ impl Parser {
             }
         }
         self.expect(&TokenKind::RParen)?;
-        let ret = if self.eat(&TokenKind::Arrow) {
-            Some(self.type_expr()?)
-        } else {
-            None
-        };
-        let mut effects = Vec::new();
-        if self.eat(&TokenKind::Bang) {
-            loop {
-                effects.push(self.ident("an effect name, like `io`")?);
-                if !self.eat(&TokenKind::Comma) {
-                    break;
-                }
-            }
-        }
-        self.expect(&TokenKind::Colon)?;
-        let body = self.block(BlockCtx::Fn)?;
-        Ok(FnDecl {
-            public,
-            name,
-            type_params,
-            params,
-            ret,
-            effects,
-            body,
-        })
+        Ok(params)
     }
 
     /// `impl Type:` followed by indented methods and comments.
     fn impl_decl(&mut self) -> PResult<ItemKind> {
         self.bump();
-        let target = self.type_name("a type name")?;
+        let mut target = self.type_name("a type name")?;
+        let mut trait_name = None;
+        if self.eat_kw(Keyword::For) {
+            trait_name = Some(target);
+            target = self.type_name("a type name")?;
+        }
         let params = self.type_param_list()?;
         self.expect(&TokenKind::Colon)?;
         let comment = self.end_line()?;
@@ -330,6 +344,7 @@ impl Parser {
         Ok(ItemKind::Impl {
             target,
             params,
+            trait_name,
             comment,
             fns,
         })

@@ -13,12 +13,14 @@ mod effects;
 mod exprs;
 mod fns;
 mod generics;
+mod laws;
 mod matches;
 mod methods;
 mod modules;
 mod ops;
 mod refine;
 mod stmts;
+mod traits;
 mod types;
 
 use std::collections::HashMap;
@@ -46,9 +48,12 @@ pub fn check(ast: &Ast, src: &str) -> Result<TProgram, Vec<Diagnostic>> {
 pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     let mut c = Checker::new(modules);
     c.declare_types();
+    c.declare_traits();
     c.declare_fns();
+    c.check_impls();
     c.check_fns();
     c.check_refinements();
+    c.check_laws();
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();
@@ -144,6 +149,15 @@ pub(crate) struct Checker<'a> {
     pub pending: Vec<(FnId, usize, Vec<Ty>)>,
     /// Refinement types: module, base type, predicate and its function.
     pub refinements: Vec<(usize, Ty, veri_ast::ExprId, FnId)>,
+    /// Traits by qualified name.
+    pub traits: HashMap<String, traits::TraitInfo>,
+    /// `impl Trait for Type:` blocks still to check, and those checked:
+    /// (trait, type) by qualified names.
+    pub pending_impls: Vec<traits::ImplInfo>,
+    pub impls: std::collections::HashSet<(String, String)>,
+    /// The bounds of the open type parameters of the generic body being
+    /// checked: parameter name to trait names.
+    pub bounds: Vec<(String, Vec<String>)>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -164,6 +178,8 @@ pub(crate) struct FnSource<'a> {
     pub ret: Ty,
     /// The function itself, when it is not generic.
     pub fixed: Option<FnId>,
+    /// The traits each type parameter must implement.
+    pub bounds: Vec<(String, Vec<String>)>,
 }
 
 impl<'a> Checker<'a> {
@@ -195,6 +211,10 @@ impl<'a> Checker<'a> {
             fn_instances: HashMap::new(),
             pending: Vec::new(),
             refinements: Vec::new(),
+            traits: HashMap::new(),
+            pending_impls: Vec::new(),
+            impls: Default::default(),
+            bounds: Vec::new(),
         }
     }
 

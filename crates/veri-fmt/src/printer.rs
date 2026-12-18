@@ -1,6 +1,7 @@
 //! Items, blocks and statements.
 
 mod items;
+mod traits;
 
 use crate::MAX_WIDTH;
 use veri_ast::*;

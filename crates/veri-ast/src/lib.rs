@@ -6,10 +6,12 @@
 
 pub mod ast;
 mod dump;
+mod dump_traits;
 pub mod expr;
 pub mod tast;
 pub mod walk;
 
 pub use ast::*;
 pub use dump::{dump_ast, pattern_text, type_params};
+pub use dump_traits::bounded;
 pub use expr::*;

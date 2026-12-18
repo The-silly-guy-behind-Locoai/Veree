@@ -36,11 +36,28 @@ impl<'a> Checker<'a> {
                     target,
                     params,
                     fns,
+                    trait_name,
                     ..
                 } => {
                     let Some(owner) = self.impl_owner(target, params) else {
                         continue;
                     };
+                    if let Some(t) = trait_name {
+                        self.pending_impls.push(crate::traits::ImplInfo {
+                            module: self.module,
+                            trait_name: t.clone(),
+                            owner: owner.name.clone(),
+                            self_ty: owner.self_ty.clone(),
+                            fns: fns
+                                .iter()
+                                .filter_map(|m| match m {
+                                    Member::Item { item, .. } => Some(item.name.clone()),
+                                    Member::Comment { .. } => None,
+                                })
+                                .collect(),
+                            generic: !params.is_empty(),
+                        });
+                    }
                     for m in fns {
                         if let Member::Item { item, .. } = m {
                             self.declare_fn(item, Some(&owner), item.public, item.name.span);
@@ -133,6 +150,13 @@ impl<'a> Checker<'a> {
             .collect();
         let ret = decl.ret.map(|t| self.resolve(t)).unwrap_or(Ty::Unit);
         self.type_env = saved;
+        let mut bounds = Vec::new();
+        for (p, names) in decl.type_params.iter().zip(&decl.bounds) {
+            if !names.is_empty() {
+                let keys = self.bound_keys(names);
+                bounds.push((p.text.clone(), keys));
+            }
+        }
 
         let src = self.sources.len();
         let taken = match owner {
@@ -185,6 +209,7 @@ impl<'a> Checker<'a> {
             params,
             ret,
             fixed,
+            bounds,
         });
     }
 
@@ -200,6 +225,7 @@ impl<'a> Checker<'a> {
                 .iter()
                 .map(|g| (g.clone(), Ty::Param(g.clone())))
                 .collect();
+            self.bounds = s.bounds.clone();
             match s.fixed {
                 Some(id) => {
                     let tfn = self.prog.func(id).clone();
@@ -213,6 +239,7 @@ impl<'a> Checker<'a> {
             }
         }
         self.type_env.clear();
+        self.bounds.clear();
         self.enter(0);
     }
 

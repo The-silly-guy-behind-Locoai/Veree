@@ -75,6 +75,26 @@ impl Checker<'_> {
                 _ => None,
             })
             .collect();
+        let laws: Vec<(String, FnId)> = self
+            .prog
+            .laws
+            .iter()
+            .map(|l| {
+                (
+                    format!("the law `{}` of `{}`", l.name, l.trait_name),
+                    l.func,
+                )
+            })
+            .collect();
+        for (what, f) in laws {
+            let f = &self.prog.fns[f.0 as usize];
+            if let Some(e) = f.effects.first() {
+                let msg = format!("{what} must be pure, but it has the effect `{e}`");
+                let hint =
+                    "a law states a fact that is proved, never run; call only pure functions in it";
+                self.error_hint(codes::IMPURE_CONTRACT, f.span, msg, hint);
+            }
+        }
         for (name, pred) in preds {
             let f = &self.prog.fns[pred.0 as usize];
             if let Some(e) = f.effects.first() {

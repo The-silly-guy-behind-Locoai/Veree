@@ -61,6 +61,9 @@ impl Checker<'_> {
                 b = extra;
             }
         }
+        if !s.bounds.is_empty() && !self.check_bounds(src, &b, span) {
+            return self.error_expr(span);
+        }
         if let Some(open) = s.generics.iter().find(|g| !b.iter().any(|(n, _)| n == *g)) {
             let msg = format!("cannot tell what `{open}` is in this call to `{}`", s.name);
             self.error_hint(
@@ -99,7 +102,7 @@ impl Checker<'_> {
     }
 
     /// The type name methods of a value of type `ty` are found under.
-    fn owner_name(&self, ty: &Ty) -> Option<String> {
+    pub(crate) fn owner_name(&self, ty: &Ty) -> Option<String> {
         match ty {
             Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => Some(
                 self.instance_of
@@ -157,6 +160,23 @@ impl Checker<'_> {
             return None;
         }
         let tname = tname.clone();
+        // `T.f()` on a type parameter: through its traits while the body is
+        // generic, on the concrete type in a copy.
+        let param = self.type_env.iter().rev().find(|(n, _)| *n == tname);
+        if let Some((_, ty)) = param.cloned() {
+            if let Ty::Param(p) = &ty {
+                return Some(self.trait_call(p, name, None, args, span));
+            }
+            let src = self
+                .owner_name(&ty)
+                .and_then(|o| self.methods.get(&(o, name.text.clone())).copied());
+            let Some(src) = src else {
+                let msg = format!("`{}` has no function `{}`", self.name(&ty), name.text);
+                self.error(codes::BAD_CALL, name.span, msg);
+                return Some(self.error_expr(span));
+            };
+            return Some(self.call_source(src, vec![], args, hint, span));
+        }
         let Some(key) = self.resolve_key(&tname, recv_expr.span) else {
             for a in args {
                 self.expr(*a, None);
@@ -203,6 +223,9 @@ impl Checker<'_> {
         hint: Option<&Ty>,
         span: Span,
     ) -> Option<TExprId> {
+        if let Ty::Param(p) = self.ty_of(r).clone() {
+            return Some(self.trait_call(&p, name, Some(r), args, span));
+        }
         let owner = self.owner_name(self.ty_of(r))?;
         let &src = self.methods.get(&(owner.clone(), name.text.clone()))?;
         self.check_method_visible(src, name.span);

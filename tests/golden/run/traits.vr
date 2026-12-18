@@ -1,0 +1,52 @@
+# Traits: `trait` declares functions with `Self`, `impl Trait for Type`
+# provides them, and `[T: Trait]` lets a generic function call them.
+trait Show:
+    fn show(self) -> Str
+
+trait Monoid:
+    fn empty() -> Self
+    fn combine(a: Self, b: Self) -> Self
+
+type Point:
+    x: i64
+    y: i64
+
+type Total:
+    n: i64
+
+type Text:
+    s: Str
+
+impl Show for Point:
+    fn show(self) -> Str: "({self.x}, {self.y})"
+
+impl Show for Total:
+    fn show(self) -> Str: "total {self.n}"
+
+impl Monoid for Total:
+    fn empty() -> Total: Total(n: 0)
+
+    fn combine(a: Total, b: Total) -> Total: Total(n: a.n + b.n)
+
+impl Monoid for Text:
+    fn empty() -> Text: Text(s: "")
+
+    fn combine(a: Text, b: Text) -> Text: Text(s: "{a.s}{b.s}")
+
+fn fold[T: Monoid](xs: [T]) -> T:
+    var acc = T.empty()
+    for x in xs: acc = T.combine(acc, x)
+    acc
+
+fn describe[T: Show](x: T) -> Str: "<{x.show()}>"
+
+fn show_all[T: Show](xs: [T]):
+    for x in xs: print(describe(x))
+
+fn main():
+    show_all([Point(x: 1, y: 2), Point(x: 3, y: 4)])
+    let t = fold([Total(n: 1), Total(n: 2), Total(n: 3)])
+    print(describe(t))
+    print(fold([Text(s: "a"), Text(s: "b"), Text(s: "c")]).s)
+    let none: [Total] = []
+    print(fold(none).n)

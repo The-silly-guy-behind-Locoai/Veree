@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: examples/shapes_trait.vr
+---
+largest: square 5, area 25
+largest: rect 4x8, area 32
+no shapes

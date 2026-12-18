@@ -136,6 +136,20 @@ pub struct TProgram {
     /// Copies of generic types that still mention type parameters. They
     /// exist only for checking generic bodies; backends skip them.
     pub open_types: Vec<TypeId>,
+    /// One function per trait law and `impl`: it must return `true` for
+    /// all arguments. Laws are proved, never run.
+    pub laws: Vec<TLaw>,
+}
+
+/// Law `name` of trait `trait_name` for type `ty_name`.
+#[derive(Clone, Debug)]
+pub struct TLaw {
+    pub name: String,
+    pub trait_name: String,
+    pub ty_name: String,
+    pub func: FnId,
+    /// The law's source text.
+    pub text: String,
 }
 
 impl TProgram {

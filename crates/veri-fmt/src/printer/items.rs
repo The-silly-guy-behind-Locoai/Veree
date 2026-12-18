@@ -25,14 +25,23 @@ impl Printer<'_> {
                 self.out.push('\n');
             }
             ItemKind::Fn(f) => self.fn_decl(f),
+            ItemKind::Trait {
+                name,
+                comment,
+                members,
+            } => self.trait_decl(name, comment, members),
             ItemKind::Impl {
                 target,
                 params,
+                trait_name,
                 comment,
                 fns,
             } => {
+                let of = trait_name
+                    .as_ref()
+                    .map_or(String::new(), |t| format!("{} for ", t.text));
                 self.out
-                    .push_str(&format!("impl {}{}:", target.text, type_params(params)));
+                    .push_str(&format!("impl {of}{}{}:", target.text, type_params(params)));
                 self.trailing(comment);
                 self.out.push('\n');
                 self.indent += 1;
@@ -128,7 +137,11 @@ impl Printer<'_> {
             format!("{ret} ! {}", effects.join(", "))
         };
         let public = if f.public { "pub " } else { "" };
-        let head = format!("{public}fn {}{}", f.name.text, type_params(&f.type_params));
+        let head = format!(
+            "{public}fn {}{}",
+            f.name.text,
+            bounded(&f.type_params, &f.bounds)
+        );
         let flat = format!("{head}({}){ret}:", params.join(", "));
         if self.current_line_width() + flat.chars().count() <= MAX_WIDTH || params.is_empty() {
             self.out

@@ -57,13 +57,21 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
     out.push_str("/* ---- Equality ---- */\n\n");
     types::emit_equality(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
-    for (i, f) in prog.fns.iter().enumerate() {
+    // Trait laws are proved, never run.
+    let laws: Vec<usize> = prog.laws.iter().map(|l| l.func.0 as usize).collect();
+    let fns = || {
+        prog.fns
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| !laws.contains(i))
+    };
+    for (i, f) in fns() {
         let name = fn_c_name(prog, FnId(i as u32));
         let _ = writeln!(out, "{};", signature(prog, f, &name, false));
         let _ = writeln!(out, "{};", signature(prog, f, &name, true));
     }
     out.push('\n');
-    for (i, f) in prog.fns.iter().enumerate() {
+    for (i, f) in fns() {
         let name = fn_c_name(prog, FnId(i as u32));
         out.push_str(&body_fn(prog, file, f, &name, erased));
         out.push_str(&wrapper_fn(prog, file, f, &name, erased));

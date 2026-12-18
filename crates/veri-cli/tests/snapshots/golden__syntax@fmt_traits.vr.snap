@@ -1,0 +1,55 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_traits.vr
+---
+Trait Monoid
+  Sig empty() -> Self
+  Sig combine(a: Self, b: Self) -> Self
+  Law left(a: Self)
+    Block
+      Binary ==
+        MethodCall combine
+          Name Self
+          MethodCall empty
+            Name Self
+          Name a
+        Name a
+Struct Total
+  Field n: i64
+Impl Monoid for Total
+  Fn empty() -> Total
+    Block
+      Call Total
+        Arg n
+          Int 0
+  Fn combine(a: Total, b: Total) -> Total
+    Block
+      Call Total
+        Arg n
+          Binary +
+            Field n
+              Name a
+            Field n
+              Name b
+Fn fold[T: Monoid, U](xs: [T]) -> T
+  Block
+    MethodCall empty
+      Name T
+--- fmt ---
+trait Monoid:
+    fn empty() -> Self
+    fn combine(a: Self, b: Self) -> Self
+
+    law left(a: Self): Self.combine(Self.empty(), a) == a
+
+type Total:
+    n: i64
+
+impl Monoid for Total:
+    fn empty() -> Total: Total(n: 0)
+
+    fn combine(a: Total, b: Total) -> Total: Total(n: a.n + b.n)
+
+fn fold[T: Monoid, U](xs: [T]) -> T: T.empty()

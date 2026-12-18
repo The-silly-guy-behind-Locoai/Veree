@@ -106,10 +106,18 @@ pub enum ItemKind {
         base: TypeExprId,
         pred: Option<ExprId>,
     },
-    /// `impl Type:` (or `impl Type[A, B]:`) with indented methods.
+    /// `trait Name:` with indented function signatures and laws.
+    Trait {
+        name: Name,
+        comment: Option<Comment>,
+        members: Vec<Member<TraitItem>>,
+    },
+    /// `impl Type:` (or `impl Type[A, B]:`) with indented methods, or
+    /// `impl Trait for Type:` with the trait's functions.
     Impl {
         target: Name,
         params: Vec<Name>,
+        trait_name: Option<Name>,
         comment: Option<Comment>,
         fns: Vec<Member<FnDecl>>,
     },
@@ -124,11 +132,33 @@ pub struct FnDecl {
     pub name: Name,
     /// Type parameters: `fn first[T](xs: [T]) -> Option[T]:`.
     pub type_params: Vec<Name>,
+    /// The traits each type parameter must implement, in the same order:
+    /// `fn show_all[T: Show](xs: [T])`.
+    pub bounds: Vec<Vec<Name>>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExprId>,
     /// `! io, diverge`: the effects written in the signature.
     pub effects: Vec<Name>,
     pub body: BlockId,
+}
+
+/// A line of a trait: a function signature or a law.
+#[derive(Clone, Debug)]
+pub enum TraitItem {
+    /// `fn name(params) -> Ret`, without a body; `Self` is the type that
+    /// implements the trait.
+    Sig {
+        name: Name,
+        params: Vec<Param>,
+        ret: Option<TypeExprId>,
+    },
+    /// `law name(params): body`: a `bool` that must hold for all
+    /// arguments, in every `impl`.
+    Law {
+        name: Name,
+        params: Vec<Param>,
+        body: BlockId,
+    },
 }
 
 #[derive(Clone, Debug)]

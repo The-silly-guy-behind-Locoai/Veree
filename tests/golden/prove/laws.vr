@@ -1,0 +1,36 @@
+# Each law of a trait is proved for every `impl`: here both monoids are
+# associative and have an identity (whenever evaluation does not trap).
+trait Monoid:
+    fn empty() -> Self
+    fn combine(a: Self, b: Self) -> Self
+
+    law assoc(a: Self, b: Self, c: Self):
+        Self.combine(Self.combine(a, b), c) == Self.combine(a, Self.combine(b, c))
+
+    law identity(a: Self):
+        (
+            Self.combine(Self.empty(), a) == a
+            and Self.combine(a, Self.empty()) == a
+        )
+
+type Total:
+    n: i64
+
+type Biggest:
+    n: i64
+
+impl Monoid for Total:
+    fn empty() -> Total: Total(n: 0)
+
+    fn combine(a: Total, b: Total) -> Total:
+        requires -1000000 <= a.n <= 1000000 and -1000000 <= b.n <= 1000000
+        Total(n: a.n + b.n)
+
+impl Monoid for Biggest:
+    fn empty() -> Biggest: Biggest(n: -9223372036854775807 - 1)
+
+    fn combine(a: Biggest, b: Biggest) -> Biggest:
+        if a.n >= b.n: a
+        else: b
+
+fn main(): print(Biggest.combine(Biggest.empty(), Biggest(n: 3)).n)

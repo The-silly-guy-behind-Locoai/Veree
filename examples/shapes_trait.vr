@@ -1,0 +1,53 @@
+# Traits with laws: every shape has an area and a name, and `Scale`
+# promises that scaling by 1 changes nothing. `veri prove` proves the law
+# for each `impl`; `largest` works for any type with an `Area`.
+trait Area:
+    fn area(self) -> i64
+    fn name(self) -> Str
+
+trait Scale:
+    fn scaled(a: Self, k: i64) -> Self
+
+    law unit(a: Self): Self.scaled(a, 1) == a
+
+type Square:
+    side: i64
+
+type Rect:
+    w: i64
+    h: i64
+
+impl Area for Square:
+    fn area(self) -> i64: self.side * self.side
+
+    fn name(self) -> Str: "square {self.side}"
+
+impl Area for Rect:
+    fn area(self) -> i64: self.w * self.h
+
+    fn name(self) -> Str: "rect {self.w}x{self.h}"
+
+impl Scale for Square:
+    fn scaled(a: Square, k: i64) -> Square: Square(side: a.side * k)
+
+impl Scale for Rect:
+    fn scaled(a: Rect, k: i64) -> Rect: Rect(w: a.w * k, h: a.h * k)
+
+## The shape with the largest area; the first one on a tie.
+fn largest[T: Area](shapes: [T]) -> Option[T]:
+    if shapes.len == 0: return None
+    var best = shapes[0]
+    for s in shapes:
+        if s.area() > best.area(): best = s
+    Some(best)
+
+fn report[T: Area](shapes: [T]):
+    match largest(shapes):
+        Some(s): print("largest: {s.name()}, area {s.area()}")
+        None: print("no shapes")
+
+fn main():
+    report([Square(side: 2), Square(side: 5), Square(side: 3)])
+    report([Rect(w: 2, h: 9), Rect.scaled(Rect(w: 1, h: 2), 4)])
+    let none: [Rect] = []
+    report(none)

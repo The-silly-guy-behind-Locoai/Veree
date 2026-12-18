@@ -15,13 +15,13 @@ pub fn dump_ast(ast: &Ast) -> String {
     d.out
 }
 
-struct Dumper<'a> {
-    ast: &'a Ast,
-    out: String,
+pub(crate) struct Dumper<'a> {
+    pub ast: &'a Ast,
+    pub out: String,
 }
 
 impl Dumper<'_> {
-    fn line(&mut self, depth: usize, text: &str) {
+    pub(crate) fn line(&mut self, depth: usize, text: &str) {
         let _ = writeln!(self.out, "{}{}", "  ".repeat(depth), text);
     }
 
@@ -45,7 +45,7 @@ impl Dumper<'_> {
             "{}Fn {}{}({}) -> {}{effects}",
             if f.public { "Pub " } else { "" },
             f.name.text,
-            type_params(&f.type_params),
+            crate::dump_traits::bounded(&f.type_params, &f.bounds),
             params.join(", "),
             ret
         );
@@ -61,13 +61,21 @@ impl Dumper<'_> {
             ItemKind::Module { path, .. } => self.line(0, &format!("Module {}", path.text)),
             ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
             ItemKind::Fn(f) => self.fn_decl(0, f),
+            ItemKind::Trait { name, members, .. } => self.trait_decl(name, members),
             ItemKind::Impl {
                 target,
                 params,
+                trait_name,
                 fns,
                 ..
             } => {
-                self.line(0, &format!("Impl {}{}", target.text, type_params(params)));
+                let of = trait_name
+                    .as_ref()
+                    .map_or(String::new(), |t| format!("{} for ", t.text));
+                self.line(
+                    0,
+                    &format!("Impl {of}{}{}", target.text, type_params(params)),
+                );
                 for m in fns {
                     match m {
                         Member::Item { item, .. } => self.fn_decl(1, item),
@@ -129,12 +137,12 @@ impl Dumper<'_> {
         }
     }
 
-    fn comment(&mut self, depth: usize, c: &Comment) {
+    pub(crate) fn comment(&mut self, depth: usize, c: &Comment) {
         let kind = if c.doc { "DocComment" } else { "Comment" };
         self.line(depth, &format!("{kind} {:?}", c.text));
     }
 
-    fn ty(&self, id: TypeExprId) -> String {
+    pub(crate) fn ty(&self, id: TypeExprId) -> String {
         match &self.ast.ty(id).kind {
             TypeExprKind::Unit => "()".into(),
             TypeExprKind::Array(inner) => format!("[{}]", self.ty(*inner)),
@@ -146,7 +154,7 @@ impl Dumper<'_> {
         }
     }
 
-    fn block(&mut self, depth: usize, id: BlockId) {
+    pub(crate) fn block(&mut self, depth: usize, id: BlockId) {
         let block = self.ast.block(id);
         self.line(depth, "Block");
         for stmt in &block.stmts {

@@ -9,6 +9,7 @@ mod exprs;
 mod items;
 mod names;
 mod stmts;
+mod traits;
 mod types;
 
 use veri_ast::{Ast, Comment, Name};

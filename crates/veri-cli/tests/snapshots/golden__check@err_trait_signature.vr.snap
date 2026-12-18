@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_signature.vr
+---
+--- stderr ---
+[V0103] Error: `show` does not match its signature in `Show`
+    ╭─[ err_trait_signature.vr:10:8 ]
+    │
+ 10 │     fn show(self) -> i64: self.x
+    │        ──┬─  
+    │          ╰─── type_mismatch
+    │ 
+    │ Help: write `fn show(self) -> Str`
+────╯
+--- exit code 1 ---

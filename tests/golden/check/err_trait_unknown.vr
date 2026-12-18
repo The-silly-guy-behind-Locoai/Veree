@@ -1,0 +1,4 @@
+# A bound names a trait.
+fn describe[T: Printable](x: T) -> T: x
+
+fn main(): print(describe(1))
