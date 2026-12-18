@@ -158,9 +158,15 @@ pub fn frontend_with(file: &SourceFile, slop: bool) -> Result<Checked, (Sources,
     }
     let mut warnings = Vec::new();
     if slop && checked.is_ok() && diags.is_empty() {
+        // The theme is the main file's, and any module's styles use it.
+        let theme_used: Vec<String> = program
+            .asts
+            .iter()
+            .flat_map(veri_slop::theme_uses)
+            .collect();
         for (ast, file) in program.asts.iter().zip(&program.sources.files) {
             let sketch = ast.level().is_some_and(|l| l.text == "sketch");
-            let found = veri_slop::slop(ast, &file.text, file.base, sketch);
+            let found = veri_slop::slop(ast, &file.text, file.base, sketch, &theme_used);
             if sketch { &mut warnings } else { &mut diags }.extend(found);
         }
     }

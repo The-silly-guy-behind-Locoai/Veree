@@ -5,8 +5,8 @@ use crate::walk::{Kind, Walk};
 use veri_ast::{Ast, ExprKind, ItemKind, StyleLine, ViewDecl, ViewNode, ViewNodeKind};
 use veri_diagnostics::{Diagnostic, codes};
 
-/// `theme:` values that no style uses.
-pub fn unused_theme(ast: &Ast, out: &mut Vec<Diagnostic>) {
+/// The names of the theme that a file's styles use (`theme.name`).
+pub fn theme_uses(ast: &Ast) -> Vec<String> {
     let mut used = Vec::new();
     for item in &ast.items {
         if let ItemKind::Style { lines, .. } = &item.kind {
@@ -15,18 +15,26 @@ pub fn unused_theme(ast: &Ast, out: &mut Vec<Diagnostic>) {
                     && let ExprKind::Field(base, field) = &ast.expr(p.value).kind
                     && matches!(&ast.expr(*base).kind, ExprKind::Name(n) if n == "theme")
                 {
-                    used.push(field.text.as_str());
+                    used.push(field.text.clone());
                 }
             }
         }
     }
+    used
+}
+
+/// `theme:` values that no style uses, in this file or (`elsewhere`)
+/// in the program's modules.
+pub fn unused_theme(ast: &Ast, elsewhere: &[String], out: &mut Vec<Diagnostic>) {
+    let mut used = theme_uses(ast);
+    used.extend_from_slice(elsewhere);
     for item in &ast.items {
         let ItemKind::Theme { lines } = &item.kind else {
             continue;
         };
         for line in lines {
             if let StyleLine::Prop(p) = line
-                && !used.contains(&p.name.text.as_str())
+                && !used.contains(&p.name.text)
             {
                 out.push(
                     Diagnostic::new(

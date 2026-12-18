@@ -171,6 +171,8 @@ pub(crate) struct Checker<'a> {
     /// While a copy of a generic function is checked: `.clone()` of a
     /// type parameter that turned out to be copied is the value itself.
     pub in_instance: bool,
+    /// The qualified names of `pub` styles and views.
+    pub ui_public: std::collections::HashSet<String>,
     /// Generic types: name to (module, index of the item, type parameter
     /// names).
     pub generic_types: HashMap<String, (usize, usize, Vec<String>)>,
@@ -254,6 +256,7 @@ impl<'a> Checker<'a> {
             f: FnCtx::default(),
             type_env: Vec::new(),
             in_instance: false,
+            ui_public: Default::default(),
             generic_types: HashMap::new(),
             generic_variants: HashMap::new(),
             instances: HashMap::new(),

@@ -1,0 +1,20 @@
+# Views and styles shared by pages: a framed panel and a labelled
+# number. A page uses them as `panels.Stat(...)` and `style: panels.frame`.
+
+module ui.panels
+
+pub style frame:
+    padding: 12
+    radius: 8
+    border: 1
+    border_color: theme.line
+
+style figure:
+    font_size: 24
+    bold: true
+
+## A number with its label under it.
+pub view Stat(label: Str, value: i64):
+    column(gap: 2, style: frame):
+        text "{value}" style: figure
+        text label

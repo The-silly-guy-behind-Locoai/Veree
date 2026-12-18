@@ -31,20 +31,29 @@ enum Body {
 }
 
 impl Checker<'_> {
-    /// Check every `view` of the main file into `TProgram.views`.
+    /// Check every `view` of every file into `TProgram.views`, each by
+    /// its qualified name (`ui.parts.Counter`); `pub` ones are also in
+    /// `ui_public`.
     pub(crate) fn check_views(&mut self) {
-        let ast = self.ast;
-        let decls: Vec<&ViewDecl> = ast
-            .items
-            .iter()
-            .filter_map(|i| match &i.kind {
-                ItemKind::View(v) => Some(v),
-                _ => None,
-            })
-            .collect();
+        let prev = self.enter(0);
+        let mut decls: Vec<(usize, &ViewDecl)> = Vec::new();
+        for m in 0..self.modules.len() {
+            let ast = self.modules[m].ast;
+            for item in &ast.items {
+                if let ItemKind::View(v) = &item.kind {
+                    decls.push((m, v));
+                    if item.public {
+                        let key = self.key_in(m, &v.name.text);
+                        self.ui_public.insert(key);
+                    }
+                }
+            }
+        }
         let mut sigs: Vec<Sig> = Vec::new();
-        for v in &decls {
-            if sigs.iter().any(|(n, _)| *n == v.name.text) {
+        for (m, v) in &decls {
+            self.enter(*m);
+            let key = self.key(&v.name.text);
+            if sigs.iter().any(|(n, _)| *n == key) {
                 self.error(
                     codes::DUPLICATE,
                     v.name.span,
@@ -59,12 +68,44 @@ impl Checker<'_> {
                     (p.name.text.clone(), ty)
                 })
                 .collect();
-            sigs.push((v.name.text.clone(), params));
+            sigs.push((key, params));
         }
-        for (i, v) in decls.iter().enumerate() {
+        for (i, (m, v)) in decls.iter().enumerate() {
+            self.enter(*m);
             let view = self.view(v, &sigs[i].1, &sigs);
             self.prog.views.push(view);
         }
+        self.enter(prev);
+    }
+
+    /// The qualified name of a style or view written `name` or
+    /// `alias.name`, if it is one of `known`. One from another module
+    /// must be `pub`.
+    fn ui_key<'k>(
+        &mut self,
+        written: &Name,
+        mut known: impl Iterator<Item = &'k String>,
+    ) -> Option<String> {
+        let key = match written.text.split_once('.') {
+            None => self.key(&written.text),
+            Some((alias, rest)) => {
+                let Some(m) = self.module_alias(alias) else {
+                    self.error_hint(
+                        codes::UNKNOWN_NAME,
+                        written.span,
+                        format!("unknown module `{alias}`"),
+                        format!("add `use {alias}` at the top of the file"),
+                    );
+                    return Some(String::new());
+                };
+                let key = self.key_in(m, rest);
+                if !self.ui_public.contains(&key) && known.any(|k| *k == key) {
+                    self.private_error(rest, m, written.span);
+                }
+                key
+            }
+        };
+        Some(key)
     }
 
     /// After effects are known: a view's code has none.
@@ -98,7 +139,7 @@ impl Checker<'_> {
         let params_only = scope.clone();
         let mut states = Vec::new();
         for s in &v.states {
-            let label = format!("{} state {}", v.name.text, s.name.text);
+            let label = format!("{} state {}", self.key(&v.name.text), s.name.text);
             let (f, ty) = self.view_fn(&label, &params_only, Body::Expr(s.value, ""), None);
             self.add_name(
                 &mut scope,
@@ -111,9 +152,10 @@ impl Checker<'_> {
             );
             states.push((s.name.text.clone(), f));
         }
-        let body = self.nodes(&v.name.text, &v.body, &mut scope, sigs);
+        let key = self.key(&v.name.text);
+        let body = self.nodes(&key, &v.body, &mut scope, sigs);
         TView {
-            name: v.name.text.clone(),
+            name: key,
             params: params.iter().map(|(n, _)| n.clone()).collect(),
             states,
             body,
@@ -329,7 +371,11 @@ impl Checker<'_> {
         let ExprKind::Call { callee, args } = &self.ast.expr(e).kind else {
             return None;
         };
-        let Some(index) = sigs.iter().position(|(n, _)| *n == callee.text) else {
+        let key = self.ui_key(callee, sigs.iter().map(|(n, _)| n))?;
+        if key.is_empty() {
+            return None;
+        }
+        let Some(index) = sigs.iter().position(|(n, _)| *n == key) else {
             self.error_hint(
                 codes::BAD_VIEW,
                 callee.span,
@@ -415,7 +461,11 @@ impl Checker<'_> {
     }
 
     fn link_target(&mut self, to: &Name, sigs: &[Sig]) -> Option<usize> {
-        match sigs.iter().position(|(n, _)| *n == to.text) {
+        let key = self.ui_key(to, sigs.iter().map(|(n, _)| n))?;
+        if key.is_empty() {
+            return None;
+        }
+        match sigs.iter().position(|(n, _)| *n == key) {
             Some(i) if sigs[i].1.is_empty() => Some(i),
             Some(_) => {
                 self.error_hint(
@@ -439,7 +489,12 @@ impl Checker<'_> {
 
     fn style_ref(&mut self, style: &Option<Name>) -> Option<usize> {
         let s = style.as_ref()?;
-        let found = self.prog.styles.iter().position(|t| t.name == s.text);
+        let names: Vec<String> = self.prog.styles.iter().map(|t| t.name.clone()).collect();
+        let key = self.ui_key(s, names.iter())?;
+        if key.is_empty() {
+            return None;
+        }
+        let found = self.prog.styles.iter().position(|t| t.name == key);
         if found.is_none() {
             self.error(
                 codes::BAD_VIEW,

@@ -1,0 +1,45 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_module.vr
+---
+--- stderr ---
+[V0127] Error: `quiet` is private to module `mods.panels`
+   ╭─[ err_view_module.vr:7:27 ]
+   │
+ 7 │     column(gap: 4, style: panels.quiet):
+   │                           ──────┬─────  
+   │                                 ╰─────── private_item
+   │ 
+   │ Help: declare it with `pub` in `mods.panels`, or use it only there
+───╯
+[V0127] Error: `Inner` is private to module `mods.panels`
+   ╭─[ err_view_module.vr:8:9 ]
+   │
+ 8 │         panels.Inner()
+   │         ──────┬─────  
+   │               ╰─────── private_item
+   │ 
+   │ Help: declare it with `pub` in `mods.panels`, or use it only there
+───╯
+[V0100] Error: unknown module `other`
+    ╭─[ err_view_module.vr:10:31 ]
+    │
+ 10 │         text "nowhere" style: other.loud
+    │                               ─────┬────  
+    │                                    ╰────── unknown_name
+    │ 
+    │ Help: add `use other` at the top of the file
+────╯
+[V0151] Error: a module has no `theme:`
+   ╭─[ mods/panels.vr:6:1 ]
+   │
+ 6 │ ╭─▶ theme:
+ 7 │ ├─▶     accent: "#123456"
+   │ │                           
+   │ ╰─────────────────────────── bad_style
+   │     
+   │     Help: the theme belongs to the program: put it in the main file, and use `theme.name` in any module's styles
+───╯
+--- exit code 1 ---

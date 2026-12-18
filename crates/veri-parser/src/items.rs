@@ -127,12 +127,17 @@ impl Parser {
             if public
                 && !matches!(
                     self.peek(),
-                    TokenKind::Keyword(Keyword::Fn) | TokenKind::Keyword(Keyword::Type)
+                    TokenKind::Keyword(Keyword::Fn)
+                        | TokenKind::Keyword(Keyword::Type)
+                        | TokenKind::Keyword(Keyword::View)
                 )
+                && !self.at_style_decl()
             {
-                return Err(self.unexpected("`fn` or `type` after `pub`").with_hint(
-                    "`pub` marks a function or type; in an `impl` block, write it on each `fn`",
-                ));
+                return Err(self
+                    .unexpected("`fn`, `type`, `view` or `style` after `pub`")
+                    .with_hint(
+                        "`pub` marks a declaration other modules may use; in an `impl` block, write it on each `fn`",
+                    ));
             }
             let kind = match self.peek().clone() {
                 TokenKind::Eof => return Ok(false),

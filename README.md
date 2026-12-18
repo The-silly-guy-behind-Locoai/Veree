@@ -263,6 +263,8 @@ view App():
 
 Shared values go in one `theme:` block (`text: "#1a1a1a"`), which styles use as `theme.text`. The checker rejects text with too little contrast against its background (WCAG AA), images without `alt` text, text fields without a label (`input "Your name" bind: name`), links to views that do not exist, unknown style properties and handlers with effects. examples/todo.vr is a to-do list page whose functions also run with `veri run` and `veri test`.
 
+Views and styles can live in modules: `pub view Stat(...)` and `pub style frame` in `ui/panels.vr`, used after `use ui.panels` as `panels.Stat(label: "Home", value: home)` and `style: panels.frame`. The theme stays in the main file, and every module's styles may use it. examples/scoreboard.vr builds its page from examples/ui/panels.vr.
+
 ### Standard library
 
 The standard library is written in Veri and built into the compiler; `use std.text` loads it from there, in any folder. Every public function has `ensures` or `examples`, the library's own tests run its examples and property tests, and `std.math` is at `@level proved` and proves completely (a program that uses it does not need Z3 to build).

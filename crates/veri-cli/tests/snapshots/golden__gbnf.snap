@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 328
+assertion_line: 329
 expression: "veri_grammar::gbnf()"
 ---
 # The grammar of Veri source in canonical layout (`veri fmt`), as GBNF.
@@ -17,26 +17,27 @@ fn-0 ::= fn-head block-0
 fn-1 ::= fn-head block-1
 impl ::= "impl " ident (" for " ident)? type-params? ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "pub "? fn-1))+
 trait ::= "trait " ident ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "fn " ident params (" -> " type)? "\n" | "law " ident params block-1))+
-style-decl ::= ("style " ident | "theme") ":" "\n" ("\n"* "    " (comment | ident ": " expr) "\n")+
-view-decl ::= "view " ident params ":" "\n" ("    " "state " ident " = " expr "\n")* ("\n"* "    " vnode-1)+
-vleaf ::= "text " expr (" style: " ident)? | "image " expr " alt: " expr | "input " expr " bind: " ident | "link " expr " to: " ident (" style: " ident)? | expr
-stack-head ::= ("column" | "row") ("(" ("gap: " expr (", style: " ident)? | "style: " ident) ")")?
+style-decl ::= ("pub "? "style " ident | "theme") ":" "\n" ("\n"* "    " (comment | ident ": " expr) "\n")+
+view-decl ::= "pub "? "view " ident params ":" "\n" ("    " "state " ident " = " expr "\n")* ("\n"* "    " vnode-1)+
+ui-name ::= ident ("." ident)?
+vleaf ::= "text " expr (" style: " ui-name)? | "image " expr " alt: " expr | "input " expr " bind: " ident | "link " expr " to: " ui-name (" style: " ui-name)? | expr
+stack-head ::= ("column" | "row") ("(" ("gap: " expr (", style: " ui-name)? | "style: " ui-name) ")")?
 vblock-1 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "        " vnode-2)+)
-vnode-1 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-1 | stack-head vblock-1 | "if " expr vblock-1 ("    " "elif " expr vblock-1)* ("    " "else" vblock-1)? | "for " ident " in " expr (".." expr)? vblock-1
+vnode-1 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-1 | stack-head vblock-1 | "if " expr vblock-1 ("    " "elif " expr vblock-1)* ("    " "else" vblock-1)? | "for " ident " in " expr (".." expr)? vblock-1
 vblock-2 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "            " vnode-3)+)
-vnode-2 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-2 | stack-head vblock-2 | "if " expr vblock-2 ("        " "elif " expr vblock-2)* ("        " "else" vblock-2)? | "for " ident " in " expr (".." expr)? vblock-2
+vnode-2 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-2 | stack-head vblock-2 | "if " expr vblock-2 ("        " "elif " expr vblock-2)* ("        " "else" vblock-2)? | "for " ident " in " expr (".." expr)? vblock-2
 vblock-3 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "                " vnode-4)+)
-vnode-3 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-3 | stack-head vblock-3 | "if " expr vblock-3 ("            " "elif " expr vblock-3)* ("            " "else" vblock-3)? | "for " ident " in " expr (".." expr)? vblock-3
+vnode-3 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-3 | stack-head vblock-3 | "if " expr vblock-3 ("            " "elif " expr vblock-3)* ("            " "else" vblock-3)? | "for " ident " in " expr (".." expr)? vblock-3
 vblock-4 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "                    " vnode-5)+)
-vnode-4 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-4 | stack-head vblock-4 | "if " expr vblock-4 ("                " "elif " expr vblock-4)* ("                " "else" vblock-4)? | "for " ident " in " expr (".." expr)? vblock-4
+vnode-4 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-4 | stack-head vblock-4 | "if " expr vblock-4 ("                " "elif " expr vblock-4)* ("                " "else" vblock-4)? | "for " ident " in " expr (".." expr)? vblock-4
 vblock-5 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "                        " vnode-6)+)
-vnode-5 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-5 | stack-head vblock-5 | "if " expr vblock-5 ("                    " "elif " expr vblock-5)* ("                    " "else" vblock-5)? | "for " ident " in " expr (".." expr)? vblock-5
+vnode-5 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-5 | stack-head vblock-5 | "if " expr vblock-5 ("                    " "elif " expr vblock-5)* ("                    " "else" vblock-5)? | "for " ident " in " expr (".." expr)? vblock-5
 vblock-6 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "                            " vnode-7)+)
-vnode-6 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-6 | stack-head vblock-6 | "if " expr vblock-6 ("                        " "elif " expr vblock-6)* ("                        " "else" vblock-6)? | "for " ident " in " expr (".." expr)? vblock-6
+vnode-6 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-6 | stack-head vblock-6 | "if " expr vblock-6 ("                        " "elif " expr vblock-6)* ("                        " "else" vblock-6)? | "for " ident " in " expr (".." expr)? vblock-6
 vblock-7 ::= ":" (" " vleaf "\n" | "\n" ("\n"* "                                " vnode-8)+)
-vnode-7 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-7 | stack-head vblock-7 | "if " expr vblock-7 ("                            " "elif " expr vblock-7)* ("                            " "else" vblock-7)? | "for " ident " in " expr (".." expr)? vblock-7
+vnode-7 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-7 | stack-head vblock-7 | "if " expr vblock-7 ("                            " "elif " expr vblock-7)* ("                            " "else" vblock-7)? | "for " ident " in " expr (".." expr)? vblock-7
 vblock-8 ::= ":" (" " vleaf "\n")
-vnode-8 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ident)? " on click" block-8 | stack-head vblock-8 | "if " expr vblock-8 ("                                " "elif " expr vblock-8)* ("                                " "else" vblock-8)? | "for " ident " in " expr (".." expr)? vblock-8
+vnode-8 ::= comment "\n" | vleaf "\n" | "button " expr (" style: " ui-name)? " on click" block-8 | stack-head vblock-8 | "if " expr vblock-8 ("                                " "elif " expr vblock-8)* ("                                " "else" vblock-8)? | "for " ident " in " expr (".." expr)? vblock-8
 block-0 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "    " (comment "\n" | stmt-1))+)
 block-1 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "        " (comment "\n" | stmt-2))+)
 stmt-1 ::= simple ("  " comment)? "\n" | "examples" block-1 | "scope" block-1 | "spawn" block-1 | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-1 | for-1 | match-1)

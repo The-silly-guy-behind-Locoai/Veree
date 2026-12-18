@@ -15,8 +15,17 @@ use veri_ast::*;
 use veri_diagnostics::{Diagnostic, Span, codes};
 use walk::{Found, Kind, Walk};
 
-/// The findings for one file. `sketch` makes them warnings.
-pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
+pub use views::theme_uses;
+
+/// The findings for one file. `sketch` makes them warnings. `theme_used`
+/// holds the theme names other files' styles use (see [`theme_uses`]).
+pub fn slop(
+    ast: &Ast,
+    src: &str,
+    base: u32,
+    sketch: bool,
+    theme_used: &[String],
+) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let fns = functions(ast);
     for f in &fns {
@@ -48,7 +57,7 @@ pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
     shapes::wrappers(ast, &calls, &mut out);
     shapes::duplicates(ast, src, base, &mut out);
     unstated(ast, &mut out);
-    views::unused_theme(ast, &mut out);
+    views::unused_theme(ast, theme_used, &mut out);
     unused_imports(ast, src, base, &mut out);
     comments::filler(src, base, &mut out);
     out.sort_by_key(|d| d.span.start);

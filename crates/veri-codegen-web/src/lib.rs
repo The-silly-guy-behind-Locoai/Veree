@@ -68,7 +68,7 @@ pub fn generate(prog: &TProgram, file: &Sources) -> Result<String, Diagnostic> {
     let mut css = String::from(BASE_CSS);
     for s in &prog.styles {
         let props: Vec<String> = s.props.iter().map(|(k, v)| format!("{k}: {v};")).collect();
-        let _ = writeln!(css, ".s-{} {{ {} }}", s.name, props.join(" "));
+        let _ = writeln!(css, ".{} {{ {} }}", class_name(&s.name), props.join(" "));
     }
     let mut table = String::from("const VIEWS = {\n");
     for v in &prog.views {
@@ -135,7 +135,7 @@ fn nodes(prog: &TProgram, file: &Sources, list: &[TNode], id: &mut usize) -> Str
 
 fn style(prog: &TProgram, s: Option<usize>) -> String {
     s.map_or("null".into(), |i| {
-        js_string(&format!("s-{}", prog.styles[i].name))
+        js_string(&class_name(&prog.styles[i].name))
     })
 }
 
@@ -213,4 +213,10 @@ fn node(prog: &TProgram, file: &Sources, n: &TNode, id: &mut usize) -> String {
         }
     };
     format!("{{ id: {me}, {body} }}")
+}
+
+/// The CSS class of style `name`: `s-card`, or `s-ui-parts-card` for
+/// `card` in module `ui.parts` (names never hold `-`, so none collide).
+fn class_name(name: &str) -> String {
+    format!("s-{}", name.replace('.', "-"))
 }

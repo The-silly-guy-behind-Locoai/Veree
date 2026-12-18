@@ -38,23 +38,44 @@ enum Kind {
 }
 
 impl Checker<'_> {
-    /// Check every `style` of the main file into `TProgram.styles`.
+    /// Check every `style` of every file into `TProgram.styles`, each
+    /// by its qualified name (`ui.parts.card`); `pub` ones are also in
+    /// `ui_public`. The theme is the main file's.
     pub(crate) fn check_styles(&mut self) {
-        let ast = self.ast;
+        let prev = self.enter(0);
         let theme = self.theme();
-        for item in &ast.items {
-            if let ItemKind::Style { name, lines } = &item.kind {
-                if self.prog.styles.iter().any(|s| s.name == name.text) {
-                    self.error(
-                        codes::DUPLICATE,
-                        name.span,
-                        format!("style `{}` is defined twice", name.text),
-                    );
+        for m in 0..self.modules.len() {
+            self.enter(m);
+            let ast = self.ast;
+            for item in &ast.items {
+                match &item.kind {
+                    ItemKind::Style { name, lines } => {
+                        let key = self.key(&name.text);
+                        if self.prog.styles.iter().any(|s| s.name == key) {
+                            self.error(
+                                codes::DUPLICATE,
+                                name.span,
+                                format!("style `{}` is defined twice", name.text),
+                            );
+                        }
+                        let mut style = self.style(name, lines, item.span, &theme);
+                        style.name = key.clone();
+                        if item.public {
+                            self.ui_public.insert(key);
+                        }
+                        self.prog.styles.push(style);
+                    }
+                    ItemKind::Theme { .. } if m != 0 => self.error_hint(
+                        codes::BAD_STYLE,
+                        item.span,
+                        "a module has no `theme:`",
+                        "the theme belongs to the program: put it in the main file, and use `theme.name` in any module's styles",
+                    ),
+                    _ => {}
                 }
-                let style = self.style(name, lines, item.span, &theme);
-                self.prog.styles.push(style);
             }
         }
+        self.enter(prev);
     }
 
     /// The names of the file's `theme:` and their values.
@@ -198,6 +219,26 @@ impl Checker<'_> {
                 }
             }
         }
+        // A theme's values are in the main file.
+        let prev = if from_theme.is_some() {
+            self.enter(0)
+        } else {
+            self.module
+        };
+        let css = self.literal_value(prop, kind, value, from_theme, used_at);
+        self.enter(prev);
+        css
+    }
+
+    /// The CSS text of a value written out, maybe taken from the theme.
+    fn literal_value(
+        &mut self,
+        prop: &str,
+        kind: Kind,
+        value: ExprId,
+        from_theme: Option<String>,
+        used_at: Span,
+    ) -> Option<String> {
         let e = self.ast.expr(value);
         let text = match &e.kind {
             ExprKind::Str(pieces) => match pieces.as_slice() {

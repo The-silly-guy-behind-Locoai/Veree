@@ -162,9 +162,36 @@ impl Parser {
     /// `style: name` after a node, or nothing.
     fn style_ref(&mut self) -> PResult<Option<Name>> {
         if self.word_colon("style") {
-            return Ok(Some(self.value_name("a style name")?));
+            return Ok(Some(self.ui_name(false)?));
         }
         Ok(None)
+    }
+
+    /// A style name (`card`) or view name (`Help`), or one from a module
+    /// through its alias (`parts.card`, `parts.Help`), as one name.
+    fn ui_name(&mut self, view: bool) -> PResult<Name> {
+        let what = if view { "a view name" } else { "a style name" };
+        let module = matches!(self.peek(), TokenKind::Ident(w) if crate::is_snake_case(w))
+            && *self.peek_at(1) == TokenKind::Dot;
+        let alias = if module {
+            let a = self.ident("a module")?;
+            self.bump();
+            Some(a)
+        } else {
+            None
+        };
+        let name = if view {
+            self.type_name(what)?
+        } else {
+            self.value_name(what)?
+        };
+        Ok(match alias {
+            Some(a) => Name {
+                text: format!("{}.{}", a.text, name.text),
+                span: a.span.to(name.span),
+            },
+            None => name,
+        })
     }
 
     /// Eat `word:` if it comes next.
@@ -275,7 +302,7 @@ impl Parser {
                     "to",
                     "a link names the view it shows: `link \"Help\" to: Help`",
                 )?;
-                let to = self.type_name("a view name")?;
+                let to = self.ui_name(true)?;
                 let style = self.style_ref()?;
                 self.line_done()?;
                 ViewNodeKind::Link { label, to, style }
@@ -291,7 +318,7 @@ impl Parser {
                         }
                     }
                     if self.word_colon("style") {
-                        style = Some(self.value_name("a style name")?);
+                        style = Some(self.ui_name(false)?);
                     }
                     if gap.is_none() && style.is_none() {
                         return Err(self.unexpected("`gap:` or `style:`").with_hint(
@@ -309,7 +336,11 @@ impl Parser {
                     children,
                 }
             }
-            TokenKind::Ident(w) if w.starts_with(|c: char| c.is_ascii_uppercase()) => {
+            TokenKind::Ident(w)
+                if w.starts_with(|c: char| c.is_ascii_uppercase())
+                    || (*self.peek_at(1) == TokenKind::Dot
+                        && matches!(self.peek_at(2), TokenKind::Ident(v) if v.starts_with(|c: char| c.is_ascii_uppercase()))) =>
+            {
                 let e = self.expr()?;
                 if !matches!(self.ast.expr(e).kind, ExprKind::Call { .. }) {
                     let span = self.ast.expr(e).span;

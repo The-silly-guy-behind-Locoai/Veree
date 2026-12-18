@@ -25,7 +25,10 @@ pub fn views(g: &mut Grammar) {
     g.rule(
         "style-decl",
         seq(vec![
-            alt(vec![seq(vec![lit("style "), r("ident")]), lit("theme")]),
+            alt(vec![
+                seq(vec![opt(lit("pub ")), lit("style "), r("ident")]),
+                lit("theme"),
+            ]),
             lit(":"),
             nl(),
             plus(prop),
@@ -42,6 +45,7 @@ pub fn views(g: &mut Grammar) {
     g.rule(
         "view-decl",
         seq(vec![
+            opt(lit("pub ")),
             lit("view "),
             r("ident"),
             r("params"),
@@ -51,7 +55,12 @@ pub fn views(g: &mut Grammar) {
             plus(seq(vec![star(nl()), ind(1), r("vnode-1")])),
         ]),
     );
-    let style = opt(seq(vec![lit(" style: "), r("ident")]));
+    // A style or view, maybe from a module: `card`, `parts.card`.
+    g.rule(
+        "ui-name",
+        seq(vec![r("ident"), opt(seq(vec![lit("."), r("ident")]))]),
+    );
+    let style = opt(seq(vec![lit(" style: "), r("ui-name")]));
     g.rule(
         "vleaf",
         alt(vec![
@@ -62,7 +71,7 @@ pub fn views(g: &mut Grammar) {
                 lit("link "),
                 r("expr"),
                 lit(" to: "),
-                r("ident"),
+                r("ui-name"),
                 style.clone(),
             ]),
             r("expr"),
@@ -78,9 +87,9 @@ pub fn views(g: &mut Grammar) {
                     seq(vec![
                         lit("gap: "),
                         r("expr"),
-                        opt(seq(vec![lit(", style: "), r("ident")])),
+                        opt(seq(vec![lit(", style: "), r("ui-name")])),
                     ]),
-                    seq(vec![lit("style: "), r("ident")]),
+                    seq(vec![lit("style: "), r("ui-name")]),
                 ]),
                 lit(")"),
             ])),
