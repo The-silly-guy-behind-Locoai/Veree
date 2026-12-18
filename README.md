@@ -57,6 +57,8 @@ proved 15 of 15 checks
 
 Each counterexample is also run in the interpreter, so the hint says whether it is a real bug (`running next(2147483647) traps: integer overflow in + (i32)`) or only a contract too weak for the proof. `veri prove --save` keeps the real ones as tests in `tests/found/`, and `veri test` reruns them. `veri build --target c --proved` leaves the proved checks out of the C code.
 
+Proofs show that code meets its spec, so Veri also checks the spec. `veri explain` turns each contract into a sentence ("Promises: the result is between lo and hi, inclusive."). `veri check --strength` changes proved code in small ways and reports any change that every proof still accepts. In a function that sums an array but only promises `0 <= result`, deleting the addition still proves.
+
 Contracts are also checked at runtime. A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
 
 ```
@@ -84,6 +86,8 @@ Every command takes one `.vr` file.
 | `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
 | `veri run file.vr` | Check, then run with the interpreter |
 | `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors, `--save` to keep confirmed failing calls in `tests/found/`) |
+| `veri explain file.vr` | Say every contract in plain English, from fixed templates |
+| `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 
@@ -139,7 +143,7 @@ $ veri check --json err_null.vr
 ]
 ```
 
-Codes are stable: V00xx for lexing and parsing, V01xx for checking, V02xx for formatting, V03xx for proofs. The full list is in `crates/veri-diagnostics/src/codes.rs`.
+Codes are stable: V00xx for lexing and parsing, V01xx for checking, V02xx for formatting, V03xx for proofs and spec strength. The full list is in `crates/veri-diagnostics/src/codes.rs`.
 
 ## How it is built
 
@@ -149,7 +153,7 @@ source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─
                               └─▶ formatter                └─▶ prover ─▶ z3
 ```
 
-One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-prove`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
+One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-prove`, `veri-explain`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
 
 The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm.
 

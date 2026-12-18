@@ -1,0 +1,29 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/contracts.vr
+---
+clamp(x, lo, hi)
+  Needs: lo is at most hi.
+  Promises: the result is between lo and hi, inclusive.
+  Promises: either the result equals x on entry, the result equals lo, or the result equals hi.
+
+widen(r, amount)
+  Needs: amount is at least 0 and less than 1000 and -1000 is less than r.lo, which is at most r.hi, which is less than 1000.
+  Promises: the result's lo equals `r.lo - amount` and the result's hi equals `r.hi + amount`.
+
+find(xs, key)
+  Promises: if the result is None, then for every index i of xs, xs[i] does not equal key.
+  Promises: if the result is not None, then for some index i of xs, xs[i] equals key.
+  The loop at contracts.vr:26:5 keeps this true each time its body starts: for every j from 0 up to i (not included), xs[j] does not equal key.
+
+big(s)
+  Needs: s is a Circle.
+  Promises: either the result does not equal false or true.
+
+countdown(n)
+  Needs: n is at least 0.
+  The loop at contracts.vr:41:5 keeps this true each time its body starts: i is between 0 and n, inclusive.
+  The loop at contracts.vr:41:5 ends: i goes down each time and never below 0.
+  At contracts.vr:45:5, asserts that i equals 0.

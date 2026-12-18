@@ -27,13 +27,22 @@ The gaps listed in docs/REPORT.md, filled in before proving starts. Ownership, e
 
 - [x] **P2.1:** `veri prove`: verification conditions from the typed AST, sent to Z3 as SMT-LIB, for `requires`, `ensures`, loop invariants, `decreases`, `assert`, overflow, division and bounds. Unproved goals are diagnostics with counterexamples.
 - [x] **P2.2:** proved checks are dropped from the C output; failing inputs are saved as tests.
-- [ ] **P2.3:** `veri explain` and the spec strength check.
+- [x] **P2.3:** `veri explain` and the spec strength check.
+
+## Phase 3 milestones
+
+The safety features of docs/SPEC.md that the phase 1 language can carry, smallest first:
+
+- [ ] **P3.1, effects:** `fn f() ! io:`; a function without `!` is pure. `print` is `io`. Effects are inferred inside a module and must be written on `pub fn`; calling an effectful function from a pure one, or from a contract, is an error.
+- [ ] **P3.2, refinement types:** `type Percent = i64 where self <= 100`. The fact is checked wherever a value is made (a runtime check that `veri prove` proves and `--proved` erases) and known wherever one is used.
+- [ ] **P3.3, traits:** `trait Name:` with method signatures and `law`s, `impl Trait for Type:`, bounds on generics (`fn max[T: Ord]`), monomorphized like the rest; `veri prove` proves each law for each impl.
+- [ ] **P3.4, ownership and borrows:** arrays and values holding them move on assignment and when passed; using a moved value is an error; `xs.clone()` copies; `&x` and `&mut x` borrows in calls (never stored), `&mut self` methods; only one `&mut` at a time.
 
 ## Long-term plan
 
 docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:
 
-- [ ] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
+- [x] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
 - [ ] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
 - [ ] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
 - [ ] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.

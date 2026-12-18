@@ -243,3 +243,23 @@ fn found_tests_round_trip() {
         "next-1.found: `next(2147483647)` ok\n1 passed, 0 failed\n"
     );
 }
+
+/// `veri explain`: every contract in plain English.
+#[test]
+fn explain() {
+    insta::glob!("../../../tests/golden", "explain/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::explain(&load(path))));
+    });
+}
+
+/// `veri check --strength`: changes to proved code that every proof still
+/// accepts, minus those listed in the file's `.strength` review file.
+#[test]
+fn strength() {
+    if !have_z3() {
+        return;
+    }
+    insta::glob!("../../../tests/golden", "strength/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::strength(&load(path), false)));
+    });
+}

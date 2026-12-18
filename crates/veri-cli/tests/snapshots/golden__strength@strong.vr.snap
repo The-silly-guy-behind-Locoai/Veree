@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 263
+expression: "show(&veri_cli::strength(&load(path), false))"
+input_file: tests/golden/strength/strong.vr
+---
+tried 3 changes in 1 function; 0 survived (2 more reviewed as equivalent)

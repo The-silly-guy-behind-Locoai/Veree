@@ -1,0 +1,293 @@
+//! `veri explain`: every contract of a program as a plain English
+//! sentence. The sentences come from fixed templates over the typed AST,
+//! so they say exactly what the contract says; people spot a wrong
+//! sentence more easily than a wrong formula.
+
+use veri_ast::tast::*;
+use veri_ast::walk::children;
+use veri_diagnostics::Sources;
+
+/// The explanation of every function that has a contract.
+pub fn explain(prog: &TProgram, sources: &Sources) -> String {
+    let mut out = String::new();
+    let mut seen: Vec<String> = Vec::new();
+    for f in &prog.fns {
+        // Copies of a generic function share its source: explain it once,
+        // under the template's name.
+        let name = template_name(&f.name);
+        if seen.contains(&name) {
+            continue;
+        }
+        seen.push(name);
+        let x = Explainer { prog, sources, f };
+        let lines = x.lines();
+        if lines.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push('\n');
+        }
+        out.push_str(&x.header());
+        out.push('\n');
+        for line in lines {
+            out.push_str("  ");
+            out.push_str(&line);
+            out.push('\n');
+        }
+    }
+    if out.is_empty() {
+        out.push_str("no contracts to explain\n");
+    }
+    out
+}
+
+struct Explainer<'a> {
+    prog: &'a TProgram,
+    sources: &'a Sources,
+    f: &'a TFn,
+}
+
+impl Explainer<'_> {
+    fn header(&self) -> String {
+        let params: Vec<&str> = self
+            .f
+            .params
+            .iter()
+            .map(|p| self.f.locals[p.0 as usize].name.as_str())
+            .collect();
+        format!("{}({})", template_name(&self.f.name), params.join(", "))
+    }
+
+    fn lines(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for c in &self.f.requires {
+            out.push(format!("Needs: {}.", self.sentence(c.cond)));
+        }
+        for c in &self.f.ensures {
+            out.push(format!("Promises: {}.", self.sentence(c.cond)));
+        }
+        self.body_lines(self.f.body, &mut out);
+        out
+    }
+
+    /// Loop contracts and assertions, in source order.
+    fn body_lines(&self, id: TExprId, out: &mut Vec<String>) {
+        let e = self.prog.expr(id);
+        match &e.kind {
+            TExprKind::Loop {
+                invariants,
+                decreases,
+                ..
+            } => {
+                let at = self.sources.location(e.span.start);
+                for c in invariants {
+                    out.push(format!(
+                        "The loop at {at} keeps this true each time its body starts: {}.",
+                        self.sentence(c.cond)
+                    ));
+                }
+                if let Some(d) = decreases {
+                    out.push(format!(
+                        "The loop at {at} ends: {} goes down each time and never below 0.",
+                        self.term(d.cond)
+                    ));
+                }
+            }
+            TExprKind::Assert(c) => {
+                let at = self.sources.location(c.span.start);
+                out.push(format!("At {at}, asserts that {}.", self.sentence(c.cond)));
+            }
+            _ => {}
+        }
+        for c in children(self.prog, id) {
+            self.body_lines(c, out);
+        }
+    }
+
+    /// A condition as a clause of a sentence.
+    fn sentence(&self, id: TExprId) -> String {
+        match &self.prog.expr(id).kind {
+            TExprKind::Bool(b) => b.to_string(),
+            TExprKind::Compare(op, a, b) => {
+                format!("{} {} {}", self.term(*a), verb(*op), self.term(*b))
+            }
+            TExprKind::Chain(items, ops) => self.chain(items, ops),
+            TExprKind::And(..) => join(&self.flatten(id, true), "and"),
+            TExprKind::Or(..) => format!("either {}", join(&self.flatten(id, false), "or")),
+            TExprKind::Implies(a, b) => {
+                format!("if {}, then {}", self.sentence(*a), self.sentence(*b))
+            }
+            TExprKind::Not(a) => match &self.prog.expr(*a).kind {
+                TExprKind::Is(v, tag) => {
+                    format!("{} is not {}", self.term(*v), self.variant(*v, *tag))
+                }
+                _ => format!("it is not true that {}", self.sentence(*a)),
+            },
+            TExprKind::Is(v, tag) => format!("{} is {}", self.term(*v), self.variant(*v, *tag)),
+            TExprKind::Quantified {
+                forall,
+                var,
+                lo,
+                hi,
+                body,
+            } => {
+                let name = &self.f.locals[var.0 as usize].name;
+                let range = match (&self.prog.expr(*lo).kind, &self.prog.expr(*hi).kind) {
+                    (TExprKind::Int(0), TExprKind::Len(a)) => {
+                        format!("index {name} of {}", self.term(*a))
+                    }
+                    _ => format!(
+                        "{name} from {} up to {} (not included)",
+                        self.term(*lo),
+                        self.term(*hi)
+                    ),
+                };
+                let which = if *forall { "every" } else { "some" };
+                format!("for {which} {range}, {}", self.sentence(*body))
+            }
+            TExprKind::Local(_) | TExprKind::Field(..) => format!("{} is true", self.term(id)),
+            _ => format!("{} holds", self.code(id)),
+        }
+    }
+
+    /// `a <= b < c` and longer chains.
+    fn chain(&self, items: &[TExprId], ops: &[CmpOp]) -> String {
+        let t: Vec<String> = items.iter().map(|i| self.term(*i)).collect();
+        match ops {
+            [CmpOp::Le, CmpOp::Le] => {
+                format!("{} is between {} and {}, inclusive", t[1], t[0], t[2])
+            }
+            [CmpOp::Le, CmpOp::Lt] => {
+                format!("{} is at least {} and less than {}", t[1], t[0], t[2])
+            }
+            [CmpOp::Lt, CmpOp::Lt] => format!("{} is strictly between {} and {}", t[1], t[0], t[2]),
+            [CmpOp::Lt, CmpOp::Le] => {
+                format!("{} is greater than {} and at most {}", t[1], t[0], t[2])
+            }
+            _ => {
+                let mut out = format!("{} {} {}", t[0], verb(ops[0]), t[1]);
+                for (op, next) in ops[1..].iter().zip(&t[2..]) {
+                    out += &format!(", which {} {next}", verb(*op));
+                }
+                out
+            }
+        }
+    }
+
+    /// The operands of a run of `and` (or of `or`), as clauses.
+    fn flatten(&self, id: TExprId, and: bool) -> Vec<String> {
+        match &self.prog.expr(id).kind {
+            TExprKind::And(a, b) if and => {
+                let mut v = self.flatten(*a, and);
+                v.extend(self.flatten(*b, and));
+                v
+            }
+            TExprKind::Or(a, b) if !and => {
+                let mut v = self.flatten(*a, and);
+                v.extend(self.flatten(*b, and));
+                v
+            }
+            _ => vec![self.sentence(id)],
+        }
+    }
+
+    /// How to say that a value is variant `tag` of its type.
+    fn variant(&self, value: TExprId, tag: u32) -> String {
+        match &self.prog.expr(value).ty {
+            Ty::Option(_) if tag == 0 => "None".into(),
+            Ty::Option(_) => "Some value".into(),
+            Ty::Result(..) if tag == 0 => "Ok".into(),
+            Ty::Result(..) => "an error (Err)".into(),
+            Ty::Sum(id) => match self.prog.type_def(*id) {
+                TypeDef::Sum { variants, .. } => format!("a {}", variants[tag as usize].name),
+                _ => format!("variant {tag}"),
+            },
+            _ => format!("variant {tag}"),
+        }
+    }
+
+    /// A value as a noun phrase.
+    fn term(&self, id: TExprId) -> String {
+        match &self.prog.expr(id).kind {
+            TExprKind::Local(l) if *l == self.f.result => "the result".into(),
+            TExprKind::Local(l) => match self.f.olds.iter().find(|(o, _)| o == l) {
+                Some((_, e)) => format!("{} on entry", self.term(*e)),
+                None => self.f.locals[l.0 as usize].name.clone(),
+            },
+            TExprKind::Len(a) => format!("the length of {}", self.term(*a)),
+            TExprKind::Field(base, i) if self.is_result(*base) => {
+                format!("the result's {}", self.field(*base, *i))
+            }
+            _ => self.code(id),
+        }
+    }
+
+    fn is_result(&self, id: TExprId) -> bool {
+        matches!(self.prog.expr(id).kind, TExprKind::Local(l) if l == self.f.result)
+    }
+
+    fn field(&self, base: TExprId, i: u32) -> String {
+        match &self.prog.expr(base).ty {
+            Ty::Struct(id) => match self.prog.type_def(*id) {
+                TypeDef::Struct { fields, .. } => fields[i as usize].name.clone(),
+                _ => i.to_string(),
+            },
+            _ => i.to_string(),
+        }
+    }
+
+    /// The source text of an expression: plain if it is a simple name,
+    /// field or element (`xs[j]`), in backticks otherwise.
+    fn code(&self, id: TExprId) -> String {
+        let span = self.prog.expr(id).span;
+        let file = self.sources.file_of(span.start);
+        let (a, b) = (
+            file.local(span.start) as usize,
+            file.local(span.end) as usize,
+        );
+        let raw = file.text.get(a..b).unwrap_or("?");
+        let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        let simple = text
+            .chars()
+            .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | '-'));
+        if simple { text } else { format!("`{text}`") }
+    }
+}
+
+/// `Queue.put[Str]` → `Queue.put`; `first[i64]` → `first`.
+fn template_name(name: &str) -> String {
+    let mut out = String::new();
+    let mut depth = 0;
+    for c in name.chars() {
+        match c {
+            '[' => depth += 1,
+            ']' => depth -= 1,
+            _ if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    out
+}
+
+fn verb(op: CmpOp) -> &'static str {
+    match op {
+        CmpOp::Eq => "equals",
+        CmpOp::Ne => "does not equal",
+        CmpOp::Lt => "is less than",
+        CmpOp::Le => "is at most",
+        CmpOp::Gt => "is greater than",
+        CmpOp::Ge => "is at least",
+    }
+}
+
+/// `a`, `a and b`, `a, b and c`; `a, b, or c` (a comma before `or`
+/// keeps it apart from an `and` inside one of the clauses).
+fn join(parts: &[String], word: &str) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [a, b] => format!("{a} {word} {b}"),
+        [init @ .., last] if word == "or" => format!("{}, or {last}", init.join(", ")),
+        [init @ .., last] => format!("{} {word} {last}", init.join(", ")),
+    }
+}

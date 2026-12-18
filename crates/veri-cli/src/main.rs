@@ -9,10 +9,13 @@ commands:
   ast <file>                  print the parsed syntax tree
   fmt [--check] <file>        rewrite the file in canonical layout
   check [--json] <file>       check syntax, layout, names and types
+  check --strength <file>     change proved code in small ways; report changes
+                              that every proof still accepts (weak specs)
   prove [--json] [--save] <file>
                               check, then prove with Z3 that no runtime check
                               fails; --save keeps failing calls in tests/found/
   test <file>                 run the failing calls saved in tests/found/
+  explain <file>              say every contract in plain English
   run <file>                  check, then run with the interpreter
   build --target c [--proved] <file>
                               check, then compile to C and build with cc;
@@ -74,9 +77,9 @@ fn dispatch(args: &[String]) -> Outcome {
     let file = SourceFile::new(name, text).at(path);
     let has = |f: &str| flags.iter().any(|x| x == f);
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "ast" | "run" | "test" => &[],
+        "tokens" | "ast" | "run" | "test" | "explain" => &[],
         "fmt" => &["--check"],
-        "check" => &["--json"],
+        "check" => &["--json", "--strength"],
         "prove" => &["--json", "--save"],
         "build" => &["--target=c", "--proved"],
         other => return usage(&format!("unknown command `{other}`")),
@@ -88,9 +91,11 @@ fn dispatch(args: &[String]) -> Outcome {
         "tokens" => veri_cli::tokens(&file),
         "ast" => veri_cli::ast(&file),
         "fmt" => fmt(path, &file, has("--check")),
+        "check" if has("--strength") => veri_cli::strength(&file, has("--json")),
         "check" => veri_cli::check(&file, has("--json")),
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
+        "explain" => veri_cli::explain(&file),
         "run" => veri_cli::run_to(&file, &mut std::io::stdout()),
         "build" => {
             if !has("--target=c") {

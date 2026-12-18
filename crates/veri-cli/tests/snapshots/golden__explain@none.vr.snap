@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/none.vr
+---
+no contracts to explain

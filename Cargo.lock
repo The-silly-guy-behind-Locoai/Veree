@@ -323,6 +323,7 @@ dependencies = [
  "veri-check",
  "veri-codegen-c",
  "veri-diagnostics",
+ "veri-explain",
  "veri-fmt",
  "veri-interp",
  "veri-lexer",
@@ -345,6 +346,14 @@ dependencies = [
  "ariadne",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "veri-explain"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
+ "veri-diagnostics",
 ]
 
 [[package]]

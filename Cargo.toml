@@ -17,6 +17,7 @@ veri-check = { path = "crates/veri-check" }
 veri-interp = { path = "crates/veri-interp" }
 veri-codegen-c = { path = "crates/veri-codegen-c" }
 veri-prove = { path = "crates/veri-prove" }
+veri-explain = { path = "crates/veri-explain" }
 ariadne = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

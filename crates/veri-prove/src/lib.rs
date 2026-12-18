@@ -17,6 +17,7 @@ mod loops;
 pub mod model;
 mod smt;
 mod sorts;
+pub mod strength;
 mod values;
 mod walk;
 
@@ -64,6 +65,16 @@ pub struct Counterexample {
 /// Prove every function of `prog`. Goals come in source order, one per
 /// check (a check reached on several paths keeps its worst result).
 pub fn prove(prog: &TProgram, sources: &Sources) -> Result<Vec<Goal>, String> {
+    prove_only(prog, sources, |_| true)
+}
+
+/// Prove the functions `which` selects (each proof uses only the
+/// contracts of the functions it calls, so the others can be left out).
+pub fn prove_only(
+    prog: &TProgram,
+    sources: &Sources,
+    which: impl Fn(FnId) -> bool,
+) -> Result<Vec<Goal>, String> {
     let mut smt = smt::Session::start()?;
     let types = used_types(prog);
     for decl in sorts::declarations(prog, &types) {
@@ -84,7 +95,10 @@ pub fn prove(prog: &TProgram, sources: &Sources) -> Result<Vec<Goal>, String> {
     let mut strings = BTreeMap::new();
     let keeps_arrays = walk::keeps_arrays(prog);
     let inlinable = walk::inlinable(prog);
-    for f in &prog.fns {
+    for (i, f) in prog.fns.iter().enumerate() {
+        if !which(FnId(i as u32)) {
+            continue;
+        }
         let mut x = Exec {
             prog,
             sources,
@@ -198,7 +212,7 @@ fn used_types(prog: &TProgram) -> Vec<Ty> {
         stack.extend(f.olds.iter().map(|(_, e)| *e));
         while let Some(e) = stack.pop() {
             add(prog, &prog.expr(e).ty, &mut out);
-            stack.extend(walk::children(prog, e));
+            stack.extend(veri_ast::walk::children(prog, e));
         }
     }
     out

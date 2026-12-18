@@ -108,6 +108,92 @@ fn proof_diagnostic(g: &Goal, replayed: Option<(&str, &Replay)>) -> Option<Diagn
     }
 }
 
+/// `veri check --strength`: change the bodies of proved functions in small
+/// ways and prove them again; each change that still passes is an error.
+pub fn strength(file: &SourceFile, json: bool) -> Outcome {
+    let (prog, sources) = match frontend(file) {
+        Ok(p) => p,
+        Err((sources, diags)) => return Outcome::errors(&diags, &sources, json),
+    };
+    let report = match veri_prove::strength::strength(&prog, &sources) {
+        Ok(r) => r,
+        Err(message) => return failure(message),
+    };
+    // Changes reviewed once as not altering behavior are not reported.
+    let reviewed = reviewed_changes(file);
+    let (accepted, survivors): (Vec<_>, Vec<_>) = report
+        .survivors
+        .iter()
+        .partition(|s| reviewed.contains(&format!("{}: {}", s.function, s.change)));
+    let plural = |n: usize, word: &str| format!("{n} {word}{}", if n == 1 { "" } else { "s" });
+    let mut summary = format!(
+        "tried {} in {}; {} survived",
+        plural(report.tried, "change"),
+        plural(report.checked.len(), "function"),
+        survivors.len()
+    );
+    if !accepted.is_empty() {
+        summary += &format!(" ({} more reviewed as equivalent)", accepted.len());
+    }
+    summary.push('\n');
+    for f in &report.unproved {
+        summary += &format!("skipped `{f}`: not every check in it is proved (see `veri prove`)\n");
+    }
+    let diags: Vec<Diagnostic> = survivors
+        .iter()
+        .map(|s| {
+            let msg = format!("the contracts of `{}` still hold after this change: {}", s.function, s.change);
+            Diagnostic::new(codes::SPEC_TOO_WEAK, s.span, msg).with_hint(
+                format!(
+                    "every proof still passes, so no `ensures` says what this code is for; add one that the change breaks, or, if the change does not alter behavior, add the line \"{}: {}\" to {}",
+                    s.function,
+                    s.change,
+                    review_name(file)
+                ),
+            )
+        })
+        .collect();
+    if diags.is_empty() {
+        return Outcome::ok(if json { "[]\n".into() } else { summary });
+    }
+    let mut out = Outcome::errors(&diags, &sources, json);
+    if !json {
+        out.stdout = summary;
+    }
+    out
+}
+
+/// The review file of a source file: `NAME.strength` next to it.
+fn review_name(file: &SourceFile) -> String {
+    format!("{}.strength", file.name.trim_end_matches(".vr"))
+}
+
+/// The changes listed in the review file, one `function: change` a line
+/// (`#` starts a comment).
+fn reviewed_changes(file: &SourceFile) -> Vec<String> {
+    let Some(path) = &file.path else {
+        return Vec::new();
+    };
+    let review = path.with_file_name(review_name(file));
+    std::fs::read_to_string(review)
+        .map(|text| {
+            text.lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(String::from)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `veri explain`: every contract as a plain English sentence.
+pub fn explain(file: &SourceFile) -> Outcome {
+    match frontend(file) {
+        Ok((prog, sources)) => Outcome::ok(veri_explain::explain(&prog, &sources)),
+        Err((sources, diags)) => Outcome::errors(&diags, &sources, false),
+    }
+}
+
 /// `tests/found/<stem>/` next to the file.
 fn found_dir(file: &SourceFile) -> PathBuf {
     let dir = file

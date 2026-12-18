@@ -5,7 +5,7 @@ mod load;
 mod proving;
 mod replay;
 
-pub use proving::{prove, prove_saving, test_found};
+pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use replay::{Replay, replay};
 
 use veri_ast::tast::TProgram;

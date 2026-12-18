@@ -1,0 +1,13 @@
+# The `ensures` of `total` only bounds the result, so deleting the
+# addition, or returning 0, still passes every proof.
+fn total(xs: [i64]) -> i64:
+    requires xs.len <= 100
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 1000
+    ensures 0 <= result <= xs.len * 1000
+    var sum = 0
+    for i in 0..xs.len:
+        invariant 0 <= sum <= i * 1000
+        sum += xs[i]
+    sum
+
+fn main(): print(total([1, 2, 3]))

@@ -285,3 +285,14 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 86. **`veri prove --save` writes each confirmed failing call to `tests/found/<file>/<function>-<n>.found` next to the source (a comment saying what failed, then the call), unless the same call is saved already. `veri test file.vr` runs every saved call again and fails while any still traps, does not finish, or no longer type-checks.** Runtime traps from `veri run` are not saved: the program itself reproduces them.
     Reason: the spec's "failing inputs become tests", kept as plain one-line calls that a person or an AI can read and edit. Saving is a flag so that proving never writes files unless asked. `test` blocks and `examples:` are left for later.
+
+### Explaining specs and testing their strength (P2.3)
+
+87. **`veri explain file.vr` prints every contract of every function as an English sentence, from fixed templates over the typed AST (crate veri-explain).** Comparisons become verbs ("is at most"), `a <= x <= b` becomes "x is between a and b, inclusive", quantifiers over `0..xs.len` become "for every index i of xs", `old(x)` becomes "x on entry", and `result` becomes "the result". Anything else is quoted as source in backticks. Loop invariants, `decreases` and `assert` are explained with their location. Generic functions are explained once, under their template's name.
+    Reason: the spec asks for template text, so the sentence always says exactly what the formula says; a human reviewer then checks the meaning, not the syntax.
+
+88. **`veri check --strength file.vr` changes the body (never the contracts) of each fully proved function that has an `ensures`, one change at a time, and proves that function again (crates/veri-prove src/strength.rs).** The changes: flip a comparison (`<`↔`<=`, `>`↔`>=`, `==`↔`!=`), move an integer literal by one in either direction, swap the branches of an `if`/`else`, delete an assignment or `push`, and return `0` (or `false`) instead of the body's value. A change that still proves is error V0302 and the command exits with 1. Functions whose checks are not all proved are skipped and listed.
+    Reason: these are the spec's mutation operators. Re-proving only the changed function is enough, because every other proof uses only that function's contracts. Changes to contracts would test the proofs, not the specs.
+
+89. **Changes that do not alter behavior are recorded once in `NAME.strength` next to `NAME.vr`, one `function: change` per line, exactly as the error prints it; they are counted as "reviewed as equivalent" and not reported.**
+    Reason: some changes are equivalent (in clamp, `x < lo` and `x <= lo` both return `lo` when `x == lo`), and no prover can rule them out. The spec asks for a review file so each is judged once by a person; a plain text file next to the source keeps that decision in version control.

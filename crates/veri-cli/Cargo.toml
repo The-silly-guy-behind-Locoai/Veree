@@ -17,6 +17,7 @@ veri-check.workspace = true
 veri-interp.workspace = true
 veri-codegen-c.workspace = true
 veri-prove.workspace = true
+veri-explain.workspace = true
 serde_json.workspace = true
 
 [[bin]]
