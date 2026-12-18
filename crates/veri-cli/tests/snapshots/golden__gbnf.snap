@@ -1,0 +1,77 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 320
+expression: "veri_grammar::gbnf()"
+---
+# The grammar of Veri source in canonical layout (`veri fmt`), as GBNF.
+# Statements may be nested 8 deep.
+root ::= ("\n" | item)*
+item ::= comment "\n" | "@level " ident "\n" | "module " dotted ("  " comment)? "\n" | "use " dotted ("  " comment)? "\n" | ("@" ident "\n")* "pub "? type-decl | "pub "? fn-0 | impl | trait
+type-decl ::= "type " ident state-params? (":" ("  " comment)? "\n" ("\n"* "    " (comment | ident ": " type ("  " comment)?) "\n")+ | " = " type-rhs ("  " comment)? "\n")
+state-params ::= "[" (ident (": " ident (" or " ident)*)?) (", " (ident (": " ident (" or " ident)*)?))* "]"
+type-rhs ::= "unit" | "distinct " type | type " where " expr | (ident ("(" (ident ": " type) (", " (ident ": " type))* ")")?) (" or " (ident ("(" (ident ": " type) (", " (ident ": " type))* ")")?))*
+type-params ::= "[" (ident (": " ident (" + " ident)*)?) (", " (ident (": " ident (" + " ident)*)?))* "]"
+params ::= "(" (("\n" " "*)? ("&mut self" | "self" | ident ": " type) ((", " | "," "\n" " "*) ("&mut self" | "self" | ident ": " type))* (","? "\n" " "*)?)? ")"
+fn-head ::= "fn " ident type-params? params (" -> " type)? (" ! " ident (", " ident)*)?
+fn-0 ::= fn-head block-0
+fn-1 ::= fn-head block-1
+impl ::= "impl " ident (" for " ident)? type-params? ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "pub "? fn-1))+
+trait ::= "trait " ident ":" ("  " comment)? "\n" ("\n"* "    " (comment "\n" | "fn " ident params (" -> " type)? "\n" | "law " ident params block-1))+
+block-0 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "    " (comment "\n" | stmt-1))+)
+block-1 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "        " (comment "\n" | stmt-2))+)
+stmt-1 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-1 | for-1 | match-1)
+if-1 ::= "if " expr block-1 ("    " "elif " expr block-1)* ("    " "else" block-1)?
+match-1 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "        " (comment "\n" | pattern block-2))+
+for-1 ::= "for" (" " ident " in " expr | " " expr)? block-1
+simple ::= ("let " | "var ") ident (": " type)? " = " expr | "return" (" " expr)? | "break" | "continue" | "assert " expr | "ensures alloc " int | ("requires " | "ensures " | "invariant " | "decreases ") expr | expr (assign-op expr)?
+assign-op ::= " = " | " += " | " -= " | " *= "
+pattern ::= "_" | ident ("(" (ident (": " ident)?) (", " (ident (": " ident)?))* ")")?
+block-2 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "            " (comment "\n" | stmt-3))+)
+stmt-2 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-2 | for-2 | match-2)
+if-2 ::= "if " expr block-2 ("        " "elif " expr block-2)* ("        " "else" block-2)?
+match-2 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "            " (comment "\n" | pattern block-3))+
+for-2 ::= "for" (" " ident " in " expr | " " expr)? block-2
+block-3 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "                " (comment "\n" | stmt-4))+)
+stmt-3 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-3 | for-3 | match-3)
+if-3 ::= "if " expr block-3 ("            " "elif " expr block-3)* ("            " "else" block-3)?
+match-3 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "                " (comment "\n" | pattern block-4))+
+for-3 ::= "for" (" " ident " in " expr | " " expr)? block-3
+block-4 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "                    " (comment "\n" | stmt-5))+)
+stmt-4 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-4 | for-4 | match-4)
+if-4 ::= "if " expr block-4 ("                " "elif " expr block-4)* ("                " "else" block-4)?
+match-4 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "                    " (comment "\n" | pattern block-5))+
+for-4 ::= "for" (" " ident " in " expr | " " expr)? block-4
+block-5 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "                        " (comment "\n" | stmt-6))+)
+stmt-5 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-5 | for-5 | match-5)
+if-5 ::= "if " expr block-5 ("                    " "elif " expr block-5)* ("                    " "else" block-5)?
+match-5 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "                        " (comment "\n" | pattern block-6))+
+for-5 ::= "for" (" " ident " in " expr | " " expr)? block-5
+block-6 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "                            " (comment "\n" | stmt-7))+)
+stmt-6 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-6 | for-6 | match-6)
+if-6 ::= "if " expr block-6 ("                        " "elif " expr block-6)* ("                        " "else" block-6)?
+match-6 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "                            " (comment "\n" | pattern block-7))+
+for-6 ::= "for" (" " ident " in " expr | " " expr)? block-6
+block-7 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "                                " (comment "\n" | stmt-8))+)
+stmt-7 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-7 | for-7 | match-7)
+if-7 ::= "if " expr block-7 ("                            " "elif " expr block-7)* ("                            " "else" block-7)?
+match-7 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "                                " (comment "\n" | pattern block-8))+
+for-7 ::= "for" (" " ident " in " expr | " " expr)? block-7
+block-8 ::= ":" (" " simple ("  " comment)? "\n")
+stmt-8 ::= simple ("  " comment)? "\n" | (("let " | "var ") ident (": " type)? " = " | "return " | expr assign-op)? (if-8 | for-8)
+if-8 ::= "if " expr block-8 ("                                " "elif " expr block-8)* ("                                " "else" block-8)?
+for-8 ::= "for" (" " ident " in " expr | " " expr)? block-8
+expr ::= unary ((" " ("+" | "-" | "*" | "/" | "%" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "and" | "or" | "implies" | "is") " " | "..") unary)*
+unary ::= ("-" | "not " | "&mut " | "&")* primary suffix*
+primary ::= number | string | ("forall " | "exists ") ident " in " expr ": " expr | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]"
+suffix ::= "." ident | "[" (expr-n | ".." expr-n | expr-n ".." | "..") "]" | "(" (("\n" " "*)? ((ident ": ")? expr-n) ((", " | "," "\n" " "*) ((ident ": ")? expr-n))* (","? "\n" " "*)?)? ")"
+expr-n ::= unary-n (((" " | "\n" " "*) ("+" | "-" | "*" | "/" | "%" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "and" | "or" | "implies" | "is") (" " | "\n" " "*) | "..") unary-n)*
+unary-n ::= ("-" | "not " | "&mut " | "&")* primary-n suffix*
+primary-n ::= number | string | ("forall " | "exists ") ident " in " expr-n ": " expr-n | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]"
+type ::= "&" "mut "? type | "()" | "[" type "]" | ident ("." ident)? ("[" (type | unit) (", " (type | unit))* "]")?
+unit ::= (ident ("^" "-"? int)? | "(" unit ")" | "1") (("*" | "/") (ident ("^" "-"? int)? | "(" unit ")" | "1"))*
+ident ::= [a-zA-Z_] [a-zA-Z0-9_]*
+dotted ::= ident ("." ident)*
+int ::= [0-9]+
+number ::= [0-9]+ ("." [0-9]+)? ([eE] [+\-]? [0-9]+)?
+string ::= "\"" ([^"\\{}\n] | "\\" [ntr\\"{}] | "{" expr "}")* "\""
+comment ::= "#" [^\n]*

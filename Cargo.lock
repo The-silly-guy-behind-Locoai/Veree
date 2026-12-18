@@ -330,6 +330,7 @@ dependencies = [
  "veri-diff",
  "veri-explain",
  "veri-fmt",
+ "veri-grammar",
  "veri-interp",
  "veri-lexer",
  "veri-parser",
@@ -416,6 +417,13 @@ dependencies = [
  "veri-diagnostics",
  "veri-lexer",
  "veri-parser",
+]
+
+[[package]]
+name = "veri-grammar"
+version = "0.1.0"
+dependencies = [
+ "veri-fmt",
 ]
 
 [[package]]

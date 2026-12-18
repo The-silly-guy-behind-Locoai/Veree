@@ -19,6 +19,9 @@ commands:
   context <file> [symbol]     print the specs a task needs, without bodies:
                               the whole file, or a function, type or
                               Type.method with what it uses
+  grammar [--gbnf]            print the grammar of canonical Veri as GBNF,
+                              for constrained decoding
+  grammar --check <file>      say where a file leaves that grammar
   diff <old> <new>            spec changes apart from code changes; marks a
                               weaker ensures or stronger requires (decided by
                               Z3) and names the version bump they need
@@ -37,6 +40,27 @@ fn main() -> ExitCode {
     print!("{}", outcome.stdout);
     eprint!("{}", outcome.stderr);
     ExitCode::from(outcome.code.clamp(0, 255) as u8)
+}
+
+/// `veri grammar [--gbnf]` prints the grammar; `veri grammar --check
+/// <file>` says where a file leaves it.
+fn grammar(flags: &[String], paths: &[String]) -> Outcome {
+    if let Some(bad) = flags.iter().find(|f| *f != "--gbnf" && *f != "--check") {
+        return usage(&format!("unknown option `{bad}` for `grammar`"));
+    }
+    if !flags.iter().any(|f| f == "--check") {
+        return match paths {
+            [] => Outcome::ok(veri_grammar::gbnf()),
+            _ => usage("`grammar` takes no file, except with --check"),
+        };
+    }
+    let [path] = paths else {
+        return usage("`grammar --check` needs one .vr file");
+    };
+    match read(path) {
+        Ok(file) => veri_cli::grammar_check(&file),
+        Err(o) => o,
+    }
 }
 
 /// Read a source file named on the command line.
@@ -79,6 +103,9 @@ fn dispatch(args: &[String]) -> Outcome {
         } else {
             paths.push(a.clone());
         }
+    }
+    if command == "grammar" {
+        return grammar(&flags, &paths);
     }
     let (path, second) = match paths.as_slice() {
         [path] => (path, None),

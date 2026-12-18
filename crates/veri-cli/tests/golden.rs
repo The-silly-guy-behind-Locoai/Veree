@@ -313,6 +313,16 @@ fn diff() {
     });
 }
 
+/// `veri grammar`: the GBNF itself (so every change to it is reviewed),
+/// and `veri grammar --check` on each file in tests/golden/grammar.
+#[test]
+fn grammar() {
+    insta::assert_snapshot!("gbnf", veri_grammar::gbnf());
+    insta::glob!("../../../tests/golden", "grammar/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::grammar_check(&load(path))));
+    });
+}
+
 /// `veri check --strength`: changes to proved code that every proof still
 /// accepts, minus those listed in the file's `.strength` review file.
 #[test]

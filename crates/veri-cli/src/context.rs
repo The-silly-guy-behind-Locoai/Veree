@@ -1,5 +1,6 @@
-//! `veri context`: the specs a task needs (crates/veri-context). It needs
-//! only a parsed program, so it works on files that do not check yet.
+//! `veri context` (crates/veri-context), which needs only a parsed
+//! program, so it works on files that do not check yet; and `veri grammar
+//! --check` (crates/veri-grammar), which needs only the text.
 
 use crate::{Outcome, failure, load};
 use veri_diagnostics::SourceFile;
@@ -21,5 +22,17 @@ pub fn context(file: &SourceFile, symbol: Option<&str>) -> Outcome {
     match veri_context::context(&files, symbol) {
         Ok(text) => Outcome::ok(text),
         Err(message) => failure(message),
+    }
+}
+
+/// `veri grammar --check <file>`: whether the file matches the grammar
+/// `veri grammar` prints, or where it stops matching.
+pub fn grammar_check(file: &SourceFile) -> Outcome {
+    match veri_grammar::check(&file.text) {
+        Ok(()) => Outcome::ok(format!("{} matches the grammar\n", file.name)),
+        Err(at) => {
+            let loc = veri_diagnostics::Sources::one(file.clone()).location(at as u32);
+            failure(format!("{loc}: the text leaves the grammar here"))
+        }
     }
 }

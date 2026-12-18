@@ -1,0 +1,7 @@
+# `while` is not Veri: the grammar stops at the first character that
+# cannot continue a valid file.
+
+fn main():
+    var x = 3
+    while x > 0:
+        x -= 1

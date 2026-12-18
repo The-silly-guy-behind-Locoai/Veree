@@ -21,6 +21,7 @@ veri-codegen-native.workspace = true
 veri-codegen-wasm.workspace = true
 veri-context.workspace = true
 veri-diff.workspace = true
+veri-grammar.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true
 serde_json.workspace = true
