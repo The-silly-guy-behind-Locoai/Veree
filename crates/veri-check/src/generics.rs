@@ -255,6 +255,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: s.modes.clone(),
             no_alloc: None,
+            level: Level::Checked,
         });
         self.fn_instances.insert(key, id);
         self.pending.push((id, src, args));

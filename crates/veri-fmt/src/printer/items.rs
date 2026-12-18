@@ -16,6 +16,7 @@ impl Printer<'_> {
             self.out.push_str("pub ");
         }
         match &item.kind {
+            ItemKind::Level(level) => self.out.push_str(&format!("@level {}\n", level.text)),
             ItemKind::Module { path, comment } => {
                 self.out.push_str(&format!("module {}", path.text));
                 self.trailing(comment);

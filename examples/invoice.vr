@@ -1,0 +1,12 @@
+# An invoice. This file is at the default level, `checked`; the money
+# arithmetic it uses lives in a module at level `proved`. Code may only
+# call code at its own level or higher, so the proved module could not
+# call back into this one.
+
+use money.tax
+
+fn main():
+    let items = [1999, 4500, 250]
+    let sub = tax.subtotal(&items)
+    let vat = tax.tax(sub, 2000)
+    print("subtotal {sub}, tax {vat}, total {sub + vat}")

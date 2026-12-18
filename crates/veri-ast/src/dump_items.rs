@@ -42,6 +42,7 @@ impl Dumper<'_> {
         }
         match &item.kind {
             ItemKind::Module { path, .. } => self.line(0, &format!("Module {}", path.text)),
+            ItemKind::Level(level) => self.line(0, &format!("Level {}", level.text)),
             ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
             ItemKind::Fn(f) => self.fn_decl(0, f),
             ItemKind::Trait { name, members, .. } => self.trait_decl(name, members),

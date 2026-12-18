@@ -38,6 +38,14 @@ pub struct Ast {
 }
 
 impl Ast {
+    /// The word after `@level` on the file's first line, if there is one.
+    pub fn level(&self) -> Option<&Name> {
+        self.items.iter().find_map(|i| match &i.kind {
+            ItemKind::Level(name) => Some(name),
+            _ => None,
+        })
+    }
+
     pub fn expr(&self, id: ExprId) -> &Expr {
         &self.exprs[id.0 as usize]
     }
@@ -76,6 +84,8 @@ pub struct Item {
 
 #[derive(Clone, Debug)]
 pub enum ItemKind {
+    /// `@level proved`: the file's proof level, on its first line.
+    Level(Name),
     /// `module net.http`: the first line of a file that others `use`.
     Module {
         path: Name,

@@ -136,6 +136,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: vec![ParamMode::Owned; types.len()],
             no_alloc: None,
+            level: self.level(),
         });
         Some(id)
     }

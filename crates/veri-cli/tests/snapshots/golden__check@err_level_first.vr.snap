@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_level_first.vr
+---
+--- stderr ---
+[V0010] Error: `@level` must be the first line of the file
+   ╭─[ err_level_first.vr:2:1 ]
+   │
+ 2 │ @level proved
+   │ ┬  
+   │ ╰── unexpected_token
+   │ 
+   │ Help: move it above everything else, comments too
+───╯
+--- exit code 1 ---

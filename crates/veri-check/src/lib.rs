@@ -18,6 +18,7 @@ mod floats;
 mod fns;
 mod generics;
 mod laws;
+mod levels;
 mod linear;
 mod matches;
 mod methods;
@@ -59,6 +60,7 @@ pub fn check(ast: &Ast, src: &str) -> Result<TProgram, Vec<Diagnostic>> {
 /// the command line, the others the modules it uses (directly or not).
 pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     let mut c = Checker::new(modules);
+    c.read_levels();
     c.declare_units();
     c.declare_types();
     c.declare_traits();
@@ -74,6 +76,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     if c.diags.is_empty() {
         c.check_effects();
         c.check_allocs();
+        c.check_levels();
         c.check_ownership();
     }
     c.prog.open_types = c
@@ -130,6 +133,8 @@ pub(crate) struct Checker<'a> {
     /// syntax tree, text and offset.
     pub modules: &'a [Module<'a>],
     pub module: usize,
+    /// Each module's proof level, by index.
+    pub levels: Vec<Level>,
     pub ast: &'a Ast,
     pub src: &'a str,
     pub base: u32,
@@ -217,6 +222,7 @@ impl<'a> Checker<'a> {
         Checker {
             modules,
             module: 0,
+            levels: vec![Level::Checked; modules.len()],
             ast: modules[0].ast,
             src: modules[0].src,
             base: modules[0].base,

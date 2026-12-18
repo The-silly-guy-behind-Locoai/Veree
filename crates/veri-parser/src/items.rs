@@ -70,6 +70,20 @@ impl Parser {
             while self.eat(&TokenKind::Newline) {}
             let blank_before = self.blank_before();
             let start = self.span();
+            if matches!(self.peek(), TokenKind::At)
+                && matches!(self.peek_at(1), TokenKind::Ident(w) if w == "level")
+            {
+                let kind = self.level_line(start)?;
+                let span = start.to(self.prev_span());
+                self.ast.items.push(Item {
+                    kind,
+                    attrs: Vec::new(),
+                    public: false,
+                    span,
+                    blank_before,
+                });
+                return Ok(true);
+            }
             let attrs = self.attributes()?;
             let public = self.eat_kw(Keyword::Pub);
             if !attrs.is_empty() && !matches!(self.peek(), TokenKind::Keyword(Keyword::Type)) {

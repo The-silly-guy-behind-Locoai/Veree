@@ -84,6 +84,10 @@ pub fn frontend(file: &SourceFile) -> Result<(TProgram, Sources), (Sources, Vec<
         Err(d) => d.clone(),
     };
     for (ast, file) in program.asts.iter().zip(&program.sources.files) {
+        // A `sketch` file may be in any layout.
+        if ast.level().is_some_and(|l| l.text == "sketch") {
+            continue;
+        }
         let formatted = veri_fmt::format_ast(ast);
         if formatted != file.text {
             diags.push(not_formatted(file, &formatted));
@@ -215,9 +219,20 @@ pub fn compile_c(
 ) -> Result<Option<(usize, usize)>, Outcome> {
     let (prog, sources) = program(file)?;
     let mut counts = None;
-    let code = if proved {
+    let leveled = prog
+        .fns
+        .iter()
+        .any(|f| f.level == veri_ast::tast::Level::Proved);
+    let code = if proved || leveled {
         let goals = veri_prove::prove(&prog, &sources).map_err(failure)?;
-        let checks = veri_prove::proved_checks(&goals);
+        if leveled {
+            proving::require_proved(&prog, &sources, &goals)?;
+        }
+        let checks = if proved {
+            veri_prove::proved_checks(&goals)
+        } else {
+            proving::proved_at_level(&prog, &goals)
+        };
         let erased = veri_codegen_c::erasable(&prog, &checks);
         let total: std::collections::BTreeSet<_> = goals.iter().map(|g| g.check).collect();
         counts = Some((erased.len(), total.len()));

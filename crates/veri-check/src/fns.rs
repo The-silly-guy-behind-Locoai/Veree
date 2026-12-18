@@ -327,6 +327,7 @@ impl<'a> Checker<'a> {
         out.result = c.result;
         out.body = c.body;
         out.no_alloc = c.no_alloc;
+        out.level = self.levels[self.module];
     }
 }
 
@@ -379,5 +380,6 @@ fn new_fn(
         effects: vec![],
         modes: modes.to_vec(),
         no_alloc: None,
+        level: Level::Checked,
     }
 }

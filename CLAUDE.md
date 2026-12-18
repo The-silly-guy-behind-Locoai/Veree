@@ -112,4 +112,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P3.8 done: linear and must-use types (`Item.attrs`; veri-check src/linear.rs and ownership/linear.rs): `TProgram.linear`/`must_use`; live linear locals tracked in the ownership state; V0138.
 - P3.9 done: secret values (veri-check src/secrets.rs): `Ty::Secret` erased with units in `erase_units`; `TExprKind::CtEq` (C `veri_ct_eq`); written types of secret params/fields in `TProgram.written_params`/`written_fields` for counterexamples; V0139.
 - P3.10 done: resource contracts (veri-check src/resources.rs): `ContractKind::Alloc`/`TFn.no_alloc` checked over the call graph; `TExprKind::Steps` counted by interp (`done`, `starts`, `spec`) and C (`veri_steps`, `veri_spec`), prover `State.steps`/`steps_base`/`spec_exec`; V0140.
-- Next: the rest of phase 3 (proof levels); see docs/PLAN.md.
+- P3.11 done: proof levels (veri-check src/levels.rs; `ItemKind::Level`, `TFn.level`, `Level` in tast). The CLI skips the format check for `sketch` files; `compile_c` proves programs with `proved` code (`proving::require_proved`, `proved_at_level`). Golden build tests in tests/golden/build. V0141.
+- Next: the deferred phase 3 items (`Untrusted[T]` and the safe string types need input), then phase 4 (more targets); see docs/PLAN.md.

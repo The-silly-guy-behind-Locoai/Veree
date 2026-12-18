@@ -1,0 +1,19 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_level_diverge.vr
+---
+--- stderr ---
+[V0141] Error: `spin` is at level `proved`, so it must finish, but it may run forever
+   ╭─[ err_level_diverge.vr:3:1 ]
+   │
+ 3 │ ╭─▶ fn spin(n: i64) -> i64:
+   ┆ ┆   
+ 8 │ ├─▶     k
+   │ │           
+   │ ╰─────────── proof_level
+   │     
+   │     Help: give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`
+───╯
+--- exit code 1 ---

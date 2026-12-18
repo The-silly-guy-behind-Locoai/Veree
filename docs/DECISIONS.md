@@ -421,3 +421,14 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 124. **The prover counts one step per call (plus the callee's steps: the body's when it runs in place, else a fresh non-negative number bounded only by the callee's own `ensures steps ...`) and one per loop iteration. At a loop cut, `steps` is unknown except for user invariants, and except that it never decreases. For a range or for-each loop whose body has no loops or calls, it is exact: `steps` at the start equals the steps before the loop plus the iterations so far. That fact also holds after the loop.**
     Reason: the common case, a simple loop, then needs no annotation (`ensures steps == data.len`). Loops with calls or nested loops need an invariant, as for any other quantity the prover cannot infer.
+
+### Proof levels (P3.11)
+
+125. **`@level sketch|checked|proved` is the first line of a file, before `module`. `checked` is the default, so files without the line behave as before. `certified` is an error that says Veri has no independent proof checker yet. The level belongs to every function written in the file (`TFn.level`), including generic copies made elsewhere.**
+    Reason: this is the spec's syntax. Making the old behavior the default keeps every existing program valid.
+
+126. **`sketch` relaxes only what phase 3 has: the format rule (the CLI skips that file) and the ban on `_` for your own sum types. `checked` is the current behavior. At `proved`, functions must finish (no `diverge` effect, V0141, reported where the loop is), and `veri build` proves the program, fails with the usual proof errors if a check in a `proved` function is not proved, and leaves out the proved checks of `proved` code (with no flag).**
+    Reason: the spec says contracts become proofs at `proved` and checks are erased. `veri check` stays fast and needs no solver: the build is where a missing proof matters. A call from lower code into `proved` code keeps its `requires` check, because that goal belongs to the caller. So the boundary is checked at runtime, which is the spec's `assume_contract` behavior without a keyword.
+
+127. **Code calls only code at its own level or higher (V0141), in contracts too.**
+    Reason: otherwise proved code could rest on code whose contracts are only checked at runtime, and its proof would mean less than it says.

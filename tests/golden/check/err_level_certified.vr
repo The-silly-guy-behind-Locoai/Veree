@@ -1,0 +1,3 @@
+@level certified
+
+fn main(): print(1)

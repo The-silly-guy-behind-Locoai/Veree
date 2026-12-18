@@ -205,6 +205,30 @@ fn proved_programs_do_not_trap() {
     }
 }
 
+/// `veri build` on programs at `@level proved`: it proves them, fails if a
+/// check there is not proved, and says how many checks it left out.
+#[test]
+fn build() {
+    if !have_z3() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("build");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../tests/golden", "build/*.vr", |path| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
+        let c = work.join(format!("{stem}.c"));
+        let exe = work.join(stem);
+        let shown = match veri_cli::compile_c(&load(path), &c, &exe, false) {
+            Ok(Some((left_out, total))) => {
+                format!("built, left out {left_out} of {total} runtime checks\n")
+            }
+            Ok(None) => "built, nothing proved\n".to_string(),
+            Err(o) => show(&o),
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
 /// `veri prove --save` keeps a confirmed failing call in tests/found/, and
 /// `veri test` fails on it until the program is fixed.
 #[test]

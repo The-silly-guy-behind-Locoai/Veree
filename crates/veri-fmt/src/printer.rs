@@ -53,7 +53,9 @@ impl<'a> Printer<'a> {
                 // Between two declarations, or after a declaration: always one
                 // blank line, except between `use` lines. After a comment,
                 // keep the source's choice.
-                let blank = if is_use(p) && is_use(item) {
+                let level_then_module = matches!(p.kind, ItemKind::Level(_))
+                    && matches!(item.kind, ItemKind::Module { .. });
+                let blank = if (is_use(p) && is_use(item)) || level_then_module {
                     false
                 } else {
                     !is_comment(p) || item.blank_before

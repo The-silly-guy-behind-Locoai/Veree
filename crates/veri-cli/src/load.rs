@@ -146,14 +146,15 @@ impl Loader {
             }
         };
         let declared = ast.items.iter().find_map(|item| match &item.kind {
-            ItemKind::Comment(_) => None,
+            ItemKind::Comment(_) | ItemKind::Level(_) => None,
             ItemKind::Module { path, .. } => Some(Some(path.text.clone())),
             _ => Some(None),
         });
         self.program.asts.push(ast);
         if declared.flatten().as_deref() != Some(path) {
             let msg = format!("{rel} must start with `module {path}`");
-            let hint = format!("put `module {path}` on its first line");
+            let hint =
+                format!("put `module {path}` on its first line, after `@level` if it has one");
             self.error(
                 codes::BAD_MODULE,
                 Span::new(base as usize, base as usize),

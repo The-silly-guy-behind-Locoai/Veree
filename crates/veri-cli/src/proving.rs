@@ -57,6 +57,50 @@ pub fn prove_saving(file: &SourceFile, json: bool, save: bool) -> Outcome {
     out
 }
 
+/// For `veri build`: every goal in a function at level `proved` must be
+/// proved, or the build fails with the usual proof errors.
+pub fn require_proved(
+    prog: &veri_ast::tast::TProgram,
+    sources: &veri_diagnostics::Sources,
+    goals: &[Goal],
+) -> Result<(), Outcome> {
+    let diags: Vec<Diagnostic> = goals
+        .iter()
+        .filter(|g| at_level_proved(prog, &g.function))
+        .filter_map(|g| proof_diagnostic(g, None))
+        .map(|d| {
+            let note = "; this function is at `@level proved`, so the build needs every check in it proved";
+            let hint = format!("{}{note}", d.hint.clone().unwrap_or_default());
+            d.with_hint(hint)
+        })
+        .collect();
+    if diags.is_empty() {
+        Ok(())
+    } else {
+        Err(Outcome::errors(&diags, sources, false))
+    }
+}
+
+/// The checks to leave out of a build: those proved everywhere, that
+/// belong to code at level `proved`.
+pub fn proved_at_level(
+    prog: &veri_ast::tast::TProgram,
+    goals: &[Goal],
+) -> std::collections::BTreeSet<veri_ast::tast::Check> {
+    let proved = veri_prove::proved_checks(goals);
+    goals
+        .iter()
+        .filter(|g| at_level_proved(prog, &g.function) && proved.contains(&g.check))
+        .map(|g| g.check)
+        .collect()
+}
+
+fn at_level_proved(prog: &veri_ast::tast::TProgram, function: &str) -> bool {
+    prog.fns
+        .iter()
+        .any(|f| f.name == function && f.level == veri_ast::tast::Level::Proved)
+}
+
 /// The error for a goal that was not proved.
 fn proof_diagnostic(g: &Goal, replayed: Option<(String, &Replay)>) -> Option<Diagnostic> {
     match &g.status {

@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 228
+expression: shown
+input_file: tests/golden/build/levels.vr
+---
+built, left out 9 of 12 runtime checks

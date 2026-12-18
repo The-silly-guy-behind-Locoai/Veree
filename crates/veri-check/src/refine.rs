@@ -62,6 +62,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: vec![ParamMode::Owned],
             no_alloc: None,
+            level: self.level(),
         });
         let text = self.text(span);
         if let TypeDef::Distinct { refine, .. } = &mut self.prog.types[id.0 as usize] {

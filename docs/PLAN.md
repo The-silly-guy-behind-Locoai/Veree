@@ -43,7 +43,7 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P3.8, linear types:** `@linear type Tx:` values must be consumed exactly once (moved into a call or taken apart); dropping one is an error. `@must_use` types join `Option` and `Result`.
 - [x] **P3.9, secret values:** `Secret[T]` cannot reach a branch condition, an index, a loop bound or `print`; `a.ct_eq(b)` compares in constant time.
 - [x] **P3.10, resource contracts:** `ensures alloc 0` (checked: no allocation in the function or its callees) and `ensures steps <= e` (loop iterations and calls, proved by `veri prove`).
-- [ ] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
+- [x] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
 - Later, once programs can read input: `Untrusted[T]` and the safe string types (`Sql`, `Html`, `ShellArg`, `SafePath`).
 
 ## Long-term plan

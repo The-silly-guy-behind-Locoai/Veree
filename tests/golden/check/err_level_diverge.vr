@@ -1,0 +1,10 @@
+@level proved
+
+fn spin(n: i64) -> i64:
+    var k = n
+    for k > 1:
+        if k % 2 == 0: k = k / 2
+        else: k = 3 * k + 1
+    k
+
+fn main(): print(spin(6))

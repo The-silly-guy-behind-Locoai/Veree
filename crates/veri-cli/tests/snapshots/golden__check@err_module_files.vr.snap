@@ -21,7 +21,7 @@ input_file: tests/golden/check/err_module_files.vr
    │ │ 
    │ ╰─ bad_module
    │ 
-   │ Help: put `module mods.misnamed` on its first line
+   │ Help: put `module mods.misnamed` on its first line, after `@level` if it has one
 ───╯
 [V0128] Error: cannot find module `mods.nowhere`: there is no file mods/nowhere.vr
    ╭─[ err_module_files.vr:3:5 ]

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_level_call.vr
+---
+--- stderr ---
+[V0141] Error: `main` is at level `proved`, so it cannot call `mods.loose.double`, which is only `checked`
+   ╭─[ err_level_call.vr:5:18 ]
+   │
+ 5 │ fn main(): print(loose.double(4))
+   │                  ───────┬───────  
+   │                         ╰───────── proof_level
+   │ 
+   │ Help: code calls only code at its own level or higher; raise `mods.loose.double`'s module to `@level proved`
+───╯
+--- exit code 1 ---

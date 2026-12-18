@@ -34,13 +34,31 @@ impl Parser {
         Ok(attrs)
     }
 
-    /// `module a.b`, which must come first in the file.
+    /// `@level proved`, which must be the first line of the file.
+    pub(crate) fn level_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
+        if !self.ast.items.is_empty() {
+            return Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "`@level` must be the first line of the file",
+                )
+                .with_hint("move it above everything else, comments too"));
+        }
+        self.bump();
+        self.bump();
+        let level = self.ident("a proof level: `sketch`, `checked` or `proved`")?;
+        self.end_line()?;
+        Ok(ItemKind::Level(level))
+    }
+
+    /// `module a.b`, which must come first in the file (after `@level`).
     pub(crate) fn module_line(&mut self, start: veri_diagnostics::Span) -> PResult<ItemKind> {
         if self
             .ast
             .items
             .iter()
-            .any(|i| !matches!(i.kind, ItemKind::Comment(_)))
+            .any(|i| !matches!(i.kind, ItemKind::Comment(_) | ItemKind::Level(_)))
         {
             return Err(self
                 .error(
@@ -61,7 +79,10 @@ impl Parser {
         if self.ast.items.iter().any(|i| {
             !matches!(
                 i.kind,
-                ItemKind::Comment(_) | ItemKind::Module { .. } | ItemKind::Use { .. }
+                ItemKind::Comment(_)
+                    | ItemKind::Level(_)
+                    | ItemKind::Module { .. }
+                    | ItemKind::Use { .. }
             )
         }) {
             return Err(self

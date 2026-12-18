@@ -127,7 +127,7 @@ impl Checker<'_> {
             let Pattern::Wildcard(span) = p else {
                 unreachable!("two kinds of pattern")
             };
-            if own_sum {
+            if own_sum && self.levels[self.module] != Level::Sketch {
                 let names: Vec<&str> = cases.iter().map(|c| c.name.as_str()).collect();
                 self.error_hint(
                     codes::WILDCARD_OWN_SUM,

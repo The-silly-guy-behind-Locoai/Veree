@@ -4,7 +4,10 @@
 //! calls point at a [`FnId`], fields and variants are indices. Every
 //! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
 
+mod level;
 mod program;
+
+pub use level::Level;
 
 use veri_diagnostics::Span;
 
@@ -225,6 +228,8 @@ pub struct TFn {
     pub modes: Vec<ParamMode>,
     /// `ensures alloc 0`, where it is written.
     pub no_alloc: Option<Span>,
+    /// The proof level of the module the function is written in.
+    pub level: Level,
 }
 
 /// How a parameter is passed.

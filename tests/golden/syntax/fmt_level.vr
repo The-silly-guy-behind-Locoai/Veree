@@ -1,0 +1,8 @@
+@level proved
+module geo.area
+
+use geo.base
+
+pub fn square(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    n * n

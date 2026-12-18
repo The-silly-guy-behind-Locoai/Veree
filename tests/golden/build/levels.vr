@@ -1,0 +1,9 @@
+# This file is `checked`; the module it uses is `proved`, so the build
+# proves it and leaves its checks out. Calls from here into it keep their
+# `requires` checks.
+
+use money.cents
+
+fn main():
+    print(cents.total(&[250, 1999, 5]))
+    print(cents.add(2, 3))

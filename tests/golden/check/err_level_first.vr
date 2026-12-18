@@ -1,0 +1,4 @@
+# A comment first.
+@level proved
+
+fn main(): print(1)
