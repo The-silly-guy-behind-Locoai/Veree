@@ -43,7 +43,28 @@ pub struct Interp<'a> {
 /// One call's local slots.
 pub type Frame = Vec<Value>;
 
-impl Interp<'_> {
+impl<'a> Interp<'a> {
+    pub fn new(
+        prog: &'a TProgram,
+        file: &'a Sources,
+        input: &'a mut dyn std::io::BufRead,
+        out: &'a mut dyn Write,
+        steps: Option<u64>,
+    ) -> Interp<'a> {
+        Interp {
+            prog,
+            file,
+            input,
+            out,
+            depth: 0,
+            steps,
+            lent_back: Vec::new(),
+            done: 0,
+            starts: Vec::new(),
+            spec: 0,
+        }
+    }
+
     pub fn trap(&self, span: Span, msg: impl AsRef<str>) -> Flow {
         Flow::Trap(trap_message(self.file, span, msg.as_ref()))
     }

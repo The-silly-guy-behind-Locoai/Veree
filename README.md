@@ -151,7 +151,7 @@ The checker rejects the second way to write anything, and each rejection hints a
 
 ### Examples and tests
 
-`examples:` lines after a function's contracts are calls with their expected results, and `test` blocks are ordinary code with `assert`s. `veri test` runs both. An example that breaks the function's own `ensures` fails too, so a wrong spec shows up as soon as someone writes down what they expect:
+`examples:` lines after a function's contracts are calls with their expected results, and `test` blocks are ordinary code with `assert`s. `veri test` runs both, and then calls every function that has an `ensures` with a hundred generated arguments its `requires` accepts, reporting the first call that traps, such as `half(-3)` breaking `ensures 2 * result <= x`. An example that breaks the function's own `ensures` fails too, so a wrong spec shows up as soon as someone writes down what they expect:
 
 ```veri
 fn clamp(x: i64, lo: i64, hi: i64) -> i64:

@@ -11,11 +11,13 @@ mod control;
 mod eval;
 mod format;
 mod ops;
+mod props;
 mod text;
 mod value;
 
 pub use format::format_f64;
 
+pub use props::{Property, property};
 use std::io::{BufRead, Write};
 use veri_ast::tast::{FnId, TProgram};
 use veri_diagnostics::{Sources, Span};
@@ -95,18 +97,7 @@ fn run_fn(
     main: FnId,
     steps: Option<u64>,
 ) -> Result<value::Value, Stop> {
-    let mut interp = eval::Interp {
-        prog,
-        file,
-        input,
-        out,
-        depth: 0,
-        steps,
-        lent_back: Vec::new(),
-        done: 0,
-        starts: Vec::new(),
-        spec: 0,
-    };
+    let mut interp = eval::Interp::new(prog, file, input, out, steps);
     let span = prog.func(main).span;
     let result = interp.call(main, Vec::new(), span);
     let _ = interp.out.flush();

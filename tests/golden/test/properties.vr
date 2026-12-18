@@ -1,0 +1,51 @@
+# Property tests: each function with an `ensures` is called with generated
+# arguments, and the calls its `requires` turns away do not count. The
+# arguments come from a fixed seed, so every run tries the same calls.
+
+type Percent = i64 where 0 <= self <= 100
+
+type Shape = Circle(r: i64) or Rect(w: i64, h: i64)
+
+type Account:
+    owner: Str
+    cents: i64
+
+pub fn max(a: i64, b: i64) -> i64:
+    ensures result >= a and result >= b
+    if a > b: a
+    else: b
+
+pub fn scale(p: Percent, x: i64) -> i64:
+    requires 0 <= x <= 1000
+    ensures 0 <= result <= x
+    x * p / 100
+
+pub fn sides(s: Shape) -> i64:
+    ensures result == 0 or result == 4
+    match s:
+        Circle: 0
+        Rect: 4
+
+impl Account:
+    pub fn deposit(self, cents: i64) -> Account:
+        requires 0 <= cents <= 1000000 and 0 <= self.cents <= 1000000
+        ensures result.cents == self.cents + cents
+        Account(owner: self.owner, cents: self.cents + cents)
+
+pub fn total(xs: [i64]) -> i64:
+    requires xs.len <= 10
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 100
+    ensures result >= 0
+    var t = 0
+    for x in xs: t += x
+    t
+
+# The generator tries extreme values too, where this overflows.
+pub fn twice(x: i64) -> i64:
+    ensures result == x + x
+    x + x
+
+fn main():
+    let a = Account(owner: "ana", cents: 5).deposit(10)
+    print(max(1, 2) + scale(50, 10) + sides(Rect(w: 1, h: 2)) + total([1, 2]))
+    print(twice(a.cents))

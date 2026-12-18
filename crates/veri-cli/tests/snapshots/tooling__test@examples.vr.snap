@@ -11,5 +11,8 @@ example double: `double(2) == 4` FAILED: runtime error at examples.vr:19:5: ensu
 example half: `half(9) == 5` FAILED: it is false
 test "clamp keeps values in range" ok
 test "clamp of a value in range is the value" FAILED: runtime error at examples.vr:33:48: assert failed: clamp(1, 0, 3) == 2
-4 passed, 3 failed
+property clamp: ok (54 calls; `requires` turned away 46)
+property double: FAILED: `double(12)`: runtime error at examples.vr:19:5: ensures of `double` failed: result == 2 * x
+property half: FAILED: `half(-3)`: runtime error at examples.vr:24:5: ensures of `half` failed: 2 * result <= x
+5 passed, 5 failed
 --- exit code 1 ---

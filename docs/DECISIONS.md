@@ -574,3 +574,9 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 171. **The anti-slop rule "every `pub fn` has `ensures` or `examples:`" now applies, except to functions with effects (`! io`, `! diverge`), whose purpose is what they do rather than what they return. The 25 functions in the repository it found got an `ensures` or examples.**
     Reason: the spec asks for it, and examples make it cheap to meet. A function that prints has no result to give examples of.
+
+172. **Property tests: `veri test` calls each function with an `ensures`, in the file given, 100 times with generated arguments and reports the first call that traps (a broken `ensures`, an overflow, a bad index), as source text. Arguments its `requires` (or a refinement's predicate) turns away do not count; if all are turned away the function is reported as skipped. Integers are mostly small, sometimes up to a thousand, and one time in twenty an extreme of the type. The generator is seeded by the function's name, so runs repeat exactly.**
+    Reason: the spec's "property tests generated from contracts" give `checked` code a check of its `ensures` without Z3. Extremes are where overflows hide; they are found by `veri prove` as well, and a property test should not pass code the prover rejects. A fixed seed keeps `veri test` repeatable, as the spec asks of every test.
+
+173. **`veri test` tests only the file given: its examples, tests and properties, not those of the modules it uses.**
+    Reason: a module, or a dependency, is tested by running `veri test` on it; testing it again from every program that uses it repeats work and mixes reports.
