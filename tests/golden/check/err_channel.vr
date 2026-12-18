@@ -1,0 +1,8 @@
+# `Channel.new()` needs the type it carries, and a channel has only
+# `send` and `receive`.
+
+fn main():
+    let unknown = Channel.new()
+    let words: Channel[Str] = Channel.new()
+    words.push("hi")
+    words.send(5)

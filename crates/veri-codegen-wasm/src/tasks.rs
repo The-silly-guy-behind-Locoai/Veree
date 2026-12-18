@@ -26,6 +26,46 @@ impl FnGen<'_, '_> {
                 let v = self.slot(ty);
                 self.c().load(v, 0);
             }
+            TaskOp::Send => {
+                // The channel's cell holds the array of waiting values.
+                let sv = self.slot(&self.ty(args[1]));
+                self.expr(args[0]);
+                self.c().load(Val::I32, 0);
+                let a = self.stash(Val::I32);
+                self.expr(args[1]);
+                let x = self.stash(sv);
+                let push = self.cx.rt.push_slot;
+                self.c().local_get(a);
+                self.c().call(push);
+                self.c().local_get(x);
+                self.c().store(sv, 0);
+                self.c().i32_const(0);
+            }
+            TaskOp::Receive => {
+                let Ty::Option(elem) = ty else {
+                    unreachable!("receive gives an Option")
+                };
+                let sv = self.slot(elem);
+                self.expr(args[0]);
+                self.c().load(Val::I32, 0);
+                let shift = self.cx.rt.shift_slot;
+                self.c().call(shift);
+                let at = self.stash(Val::I32);
+                let p = self.alloc(16);
+                self.c().local_get(p);
+                self.c().local_get(at);
+                self.c().i32_const(0);
+                self.c().op(I32_NE);
+                self.c().store(Val::I32, 0);
+                self.c().local_get(at);
+                self.if_(None);
+                self.c().local_get(p);
+                self.c().local_get(at);
+                self.c().load(sv, 0);
+                self.c().store(sv, 8);
+                self.end();
+                self.c().local_get(p);
+            }
             TaskOp::Set => {
                 let v = self.slot(&self.ty(args[1]));
                 self.expr(args[0]);

@@ -1,5 +1,6 @@
-//! Tasks, shared cells and locks. Another task may change a cell at any
-//! time, so every read gives a value the prover knows nothing about.
+//! Tasks, shared cells, channels and locks. Another task may change a cell
+//! or a channel at any time, so every read or `receive` gives a value the
+//! prover knows nothing about.
 //! Whether a lock is held is not followed either: the lock checks are
 //! reported as not decided.
 
@@ -20,7 +21,9 @@ impl Exec<'_> {
                 match op {
                     TaskOp::New => Some(self.fresh_ty(&ty, "cell")),
                     TaskOp::Get => Some(self.fresh_ty(&ty, "shared")),
-                    TaskOp::Set => Some("0".into()),
+                    TaskOp::Set | TaskOp::Send => Some("0".into()),
+                    // Another task may have sent anything, or taken it.
+                    TaskOp::Receive => Some(self.fresh_ty(&ty, "received")),
                     TaskOp::Acquire | TaskOp::Release => {
                         let msg = format!("`{}()` finds the lock as it needs", op.as_str());
                         self.unsupported(Check::Op(id), span, msg, LOCKS);

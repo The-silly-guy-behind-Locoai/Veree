@@ -40,6 +40,9 @@ impl Interp<'_> {
         };
         match step {
             None => self.cell_op(op, values, span),
+            // A received value may hold arrays the task changes as it
+            // runs again: each replay gets its own copy.
+            Some(Step::Replay(v)) if op == TaskOp::Receive => Ok(v.deep_clone()),
             Some(Step::Replay(v)) => {
                 match op {
                     TaskOp::Acquire => self.held += 1,
@@ -59,7 +62,7 @@ impl Interp<'_> {
                         _ => {}
                     }
                 }
-                self.performed(&v);
+                self.performed(&v.deep_clone());
                 Ok(v)
             }
         }
@@ -95,6 +98,25 @@ impl Interp<'_> {
                 *cell.borrow_mut() = Value::Bool(false);
                 self.held -= 1;
                 Ok(Value::Unit)
+            }
+            TaskOp::Send => {
+                let v = values.pop().expect("send has a value");
+                let Value::Array(items) = &*cell.borrow() else {
+                    unreachable!("a channel holds an array")
+                };
+                items.borrow_mut().push(v);
+                Ok(Value::Unit)
+            }
+            TaskOp::Receive => {
+                let Value::Array(items) = &*cell.borrow() else {
+                    unreachable!("a channel holds an array")
+                };
+                let mut items = items.borrow_mut();
+                Ok(if items.is_empty() {
+                    Value::Variant(0, vec![])
+                } else {
+                    Value::Variant(1, vec![items.remove(0)])
+                })
             }
             TaskOp::New => unreachable!("handled above"),
         }

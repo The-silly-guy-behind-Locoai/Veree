@@ -84,7 +84,7 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 
 **P5.8 and P5.9, examples and property tests** (decisions 167 to 173): `examples:` lines and `test "name":` blocks run with `veri test`; every function with an `ensures` is also called 100 times with generated arguments.
 
-**P5.10 and P5.11, tasks and the explorer** (decisions 175 to 183): `scope:` and `spawn:`, `Shared[T]` cells and locks, with lock misuse trapping in every backend. `veri check --explore` runs the tasks in every order with up to two changes from the default and reports a lost update, a deadlock or an order-dependent result, with the order that causes it. Not done: channels, lock levels and real threads.
+**P5.10 and P5.11, tasks and the explorer** (decisions 175 to 183): `scope:` and `spawn:`, `Shared[T]` cells and locks, with lock misuse trapping in every backend. `veri check --explore` runs the tasks in every order with up to two changes from the default and reports a lost update, a deadlock or an order-dependent result, with the order that causes it. Later, `Channel[T]` (decision 196) carries values, arrays included, from tasks back to the code that ran them. Not done: lock levels and real threads.
 
 ## Phase 6
 

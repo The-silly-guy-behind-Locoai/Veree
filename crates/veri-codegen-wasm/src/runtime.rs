@@ -36,6 +36,7 @@ pub struct Rt {
     pub new_array: u32,
     pub push_slot: u32,
     pub pop_slot: u32,
+    pub shift_slot: u32,
     pub decreases: u32,
 }
 
@@ -130,6 +131,7 @@ pub fn build(cx: &mut Ctx) {
     rt.new_array = cx.reserve();
     rt.push_slot = cx.reserve();
     rt.pop_slot = cx.reserve();
+    rt.shift_slot = cx.reserve();
     rt.decreases = cx.reserve();
     let defs = vec![
         (rt.alloc, alloc()),
@@ -149,6 +151,7 @@ pub fn build(cx: &mut Ctx) {
         (rt.new_array, new_array(&rt)),
         (rt.push_slot, push_slot(&rt)),
         (rt.pop_slot, pop_slot()),
+        (rt.shift_slot, shift_slot(&rt)),
         (rt.decreases, decreases(cx, &rt)),
     ];
     for (i, f) in defs {

@@ -1,0 +1,29 @@
+# A channel carries values from one task to another, oldest first. Unlike
+# a cell, it can carry arrays: a value sent leaves the task that sent it.
+# `receive()` gives `None` when nothing is waiting.
+
+type Batch:
+    name: Str
+    items: [i64]
+
+pub fn fill(out: Channel[Batch], name: Str, n: i64) ! task:
+    var items: [i64] = []
+    for i in 0..n: items.push(i * i)
+    out.send(Batch(name: name, items: items))
+
+fn total(items: &[i64]) -> i64:
+    var sum = 0
+    for x in items: sum += x
+    sum
+
+fn main():
+    let batches: Channel[Batch] = Channel.new()
+    scope:
+        spawn: fill(batches, "small", 3)
+        spawn: fill(batches, "large", 5)
+    for:
+        let next = batches.receive()
+        match next:
+            Some(b):
+                print("{b.name}: {b.items.len} items, total {total(&b.items)}")
+            None: return

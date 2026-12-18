@@ -13,6 +13,15 @@ impl FnGen<'_, '_> {
         match op {
             TaskOp::New => self.bind(&format!("{{ v: {} }}", values[0])),
             TaskOp::Get => self.bind(&format!("{}.v", values[0])),
+            // A channel's cell holds the array of waiting values.
+            TaskOp::Send => {
+                self.line(&format!("{}.v.push({});", values[0], values[1]));
+                "0".into()
+            }
+            TaskOp::Receive => {
+                let c = &values[0];
+                self.bind(&format!("{c}.v.length > 0 ? [1, {c}.v.shift()] : [0]"))
+            }
             TaskOp::Set => {
                 self.line(&format!("{}.v = {};", values[0], values[1]));
                 "0".into()

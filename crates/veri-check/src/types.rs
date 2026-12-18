@@ -17,6 +17,7 @@ const BUILTIN_TYPE_NAMES: &[&str] = &[
     "ShellArg",
     "SafePath",
     "Shared",
+    "Channel",
     "Lock",
     "Some",
     "None",
@@ -318,6 +319,7 @@ impl Checker<'_> {
                         | "Secret"
                         | "Untrusted"
                         | "Shared"
+                        | "Channel"
                 );
                 let key = if builtin {
                     name.text.clone()
@@ -345,7 +347,7 @@ impl Checker<'_> {
                     return self.instance_ty(&key, args);
                 }
                 let want = match name.text.as_str() {
-                    "Option" | "Secret" | "Untrusted" | "Shared" => 1,
+                    "Option" | "Secret" | "Untrusted" | "Shared" | "Channel" => 1,
                     "Result" => 2,
                     _ => 0,
                 };
@@ -367,6 +369,10 @@ impl Checker<'_> {
                     "Str" => Ty::Str,
                     "Option" => Ty::Option(Box::new(args.next().unwrap_or(Ty::Error))),
                     "Shared" => self.shared_type(args.next().unwrap_or(Ty::Error), span),
+                    "Channel" => match args.next() {
+                        Some(t) if !t.is_bottom() => Ty::Shared(Box::new(Ty::Array(Box::new(t)))),
+                        _ => Ty::Error,
+                    },
                     "Secret" => self.secret_type(args.next().unwrap_or(Ty::Error), span),
                     "Untrusted" => self.untrusted_type(args.next().unwrap_or(Ty::Error), span),
                     "Result" => {

@@ -1,0 +1,45 @@
+# Split numbers into primes and the rest in parallel tasks. Each task
+# sends what it found on a channel, arrays and all, and `main` adds up
+# the reports as they arrive. They may arrive in any order, but only
+# their totals are printed: `veri check --explore` finds no order that
+# changes the result.
+
+type Report:
+    primes: [i64]
+    others: i64
+
+pub fn is_prime(n: i64) -> bool:
+    examples:
+        not is_prime(1)
+        is_prime(7)
+        not is_prime(9)
+    if n < 2: return false
+    for d in 2..n:
+        if n % d == 0: return false
+    true
+
+pub fn sort_out(out: Channel[Report], lo: i64, hi: i64) ! task:
+    var primes: [i64] = []
+    var others = 0
+    for n in lo..hi:
+        if is_prime(n): primes.push(n)
+        else: others += 1
+    out.send(Report(primes: primes, others: others))
+
+fn main():
+    let reports: Channel[Report] = Channel.new()
+    scope:
+        for start in [0, 25, 50, 75]:
+            spawn: sort_out(reports, start, start + 25)
+    var primes = 0
+    var largest = 0
+    var others = 0
+    for:
+        match reports.receive():
+            Some(r):
+                primes += r.primes.len
+                for p in r.primes:
+                    if p > largest: largest = p
+                others += r.others
+            None: break
+    print("{primes} primes below 100, the largest {largest}; {others} others")

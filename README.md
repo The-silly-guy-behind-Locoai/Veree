@@ -192,6 +192,27 @@ fn main():
 
 A task that ends holding a lock, takes a lock it holds or releases one it does not hold stops with a runtime error.
 
+A cell cannot hold an array, so tasks hand back results that do on a `Channel[T]`: `ch.send(v)` moves `v` into the channel, and `ch.receive()` takes the oldest value as `Some(v)`, or `None` when nothing is waiting. It never waits, so a program collects the results after the `scope:` that ran the tasks:
+
+```veri
+pub fn squares(out: Channel[[i64]], n: i64) ! task:
+    var xs: [i64] = []
+    for i in 0..n: xs.push(i * i)
+    out.send(xs)
+
+fn main():
+    let results: Channel[[i64]] = Channel.new()
+    scope:
+        spawn: squares(results, 3)
+        spawn: squares(results, 5)
+    for:
+        match results.receive():
+            Some(xs): print(xs.len)
+            None: break
+```
+
+examples/pipeline.vr sorts numbers into primes and the rest this way.
+
 Every backend runs a task to completion where it is spawned. `veri check --explore` runs the tasks in other orders and reports one whose result differs, with the order that causes it. Without the lock, `add` is `total.set(total.get() + n)` on one line, and the explorer finds the lost update:
 
 ```

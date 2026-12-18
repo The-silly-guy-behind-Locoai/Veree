@@ -212,3 +212,42 @@ pub(super) fn pop_slot() -> Func {
     slot_addr(c, data, len);
     f.done()
 }
+
+/// `shift_slot(a) -> addr`: take the first slot of `a` out, moving the
+/// rest down one; return the address of a copy of it, or 0 if `a` is
+/// empty. A channel's `receive`.
+pub(super) fn shift_slot(rt: &Rt) -> Func {
+    let mut f = Fb::new(&[I32], &[I32]);
+    let (len, data, first) = (f.local(I32), f.local(I32), f.local(I32));
+    let c = &mut f.c;
+    c.local_get(0);
+    c.load(I32, 0);
+    c.local_tee(len);
+    c.op(I32_EQZ);
+    c.if_(None);
+    c.i32_const(0);
+    c.op(RETURN);
+    c.end();
+    c.local_get(0);
+    c.load(I32, 8);
+    c.local_tee(data);
+    c.i32_const(8);
+    c.call(rt.copy);
+    c.local_set(first);
+    c.local_get(data);
+    c.local_get(data);
+    c.i32_const(8);
+    c.op(I32_ADD);
+    c.local_get(len);
+    c.i32_const(1);
+    c.op(I32_SUB);
+    c.local_tee(len);
+    c.i32_const(3);
+    c.op(I32_SHL);
+    c.memory_copy();
+    c.local_get(0);
+    c.local_get(len);
+    c.store(I32, 0);
+    c.local_get(first);
+    f.done()
+}

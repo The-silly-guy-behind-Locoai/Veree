@@ -19,6 +19,39 @@ impl FnGen<'_> {
                 cell
             }
             TaskOp::Get => format!("{}->value", values[0]),
+            TaskOp::Send => {
+                let a = format!("{}->value", values[0]);
+                let Ty::Shared(items) = &self.prog.expr(args[0]).ty else {
+                    unreachable!("a channel")
+                };
+                let Ty::Array(elem) = &**items else {
+                    unreachable!("a channel holds an array")
+                };
+                let ecty = self.cty(elem);
+                self.line(&format!("if ({a}->len == {a}->cap) {{"));
+                self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
+                self.line(&format!(
+                    "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({ecty}));"
+                ));
+                self.line("}");
+                self.line(&format!("{a}->ptr[{a}->len++] = {};", values[1]));
+                "0".into()
+            }
+            TaskOp::Receive => {
+                let a = format!("{}->value", values[0]);
+                let t = self.temp();
+                let oty = self.cty(ty);
+                self.line(&format!("{oty} {t} = {{0}};"));
+                self.line(&format!("if ({a}->len > 0) {{"));
+                self.line(&format!("    {t}.tag = 1;"));
+                self.line(&format!("    {t}.value = {a}->ptr[0];"));
+                self.line(&format!("    {a}->len--;"));
+                self.line(&format!(
+                    "    memmove({a}->ptr, {a}->ptr + 1, (size_t){a}->len * sizeof({a}->ptr[0]));"
+                ));
+                self.line("}");
+                t
+            }
             TaskOp::Set => {
                 self.line(&format!("{}->value = {};", values[0], values[1]));
                 "0".into()

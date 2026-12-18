@@ -203,6 +203,11 @@ impl Pass<'_> {
                 self.visit(*arr, false);
                 self.visit(*v, true);
             }
+            // A value sent on a channel leaves the sender.
+            TExprKind::Task(TaskOp::Send, args) => {
+                self.visit(args[0], false);
+                self.visit(args[1], true);
+            }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) | TExprKind::Refine(v) => {
                 self.visit(*v, moves)
             }

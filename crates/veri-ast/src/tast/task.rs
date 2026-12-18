@@ -2,7 +2,9 @@
 //!
 //! A `Shared[T]` is a handle to one cell: copies of the handle reach the
 //! same cell. A `Lock` is a distinct type over `Shared[bool]` (whether it
-//! is held). Every backend runs a task to completion when it is spawned,
+//! is held). A `Channel[T]` is a `Shared[[T]]`, a cell holding the values
+//! sent and not yet received, oldest first; no program can write that
+//! type itself, since a cell holds no array otherwise. Every backend runs a task to completion when it is spawned,
 //! so in a run a lock is either free or held by the running task.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -18,6 +20,11 @@ pub enum TaskOp {
     /// `lock.release()`: give the lock back; traps if this task does not
     /// hold it.
     Release,
+    /// `channel.send(v)`: add `v` after the values waiting.
+    Send,
+    /// `channel.receive()`: `Some` of the oldest value waiting, which
+    /// leaves the channel, or `None` when nothing waits.
+    Receive,
 }
 
 impl TaskOp {
@@ -29,6 +36,8 @@ impl TaskOp {
             TaskOp::Set => "set",
             TaskOp::Acquire => "acquire",
             TaskOp::Release => "release",
+            TaskOp::Send => "send",
+            TaskOp::Receive => "receive",
         }
     }
 }

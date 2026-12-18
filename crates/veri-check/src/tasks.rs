@@ -111,16 +111,16 @@ impl Checker<'_> {
         let ExprKind::Name(t) = &self.ast.expr(recv).kind else {
             return None;
         };
-        if !matches!(t.as_str(), "Shared" | "Lock") || self.lookup(t).is_some() {
+        if !matches!(t.as_str(), "Shared" | "Lock" | "Channel") || self.lookup(t).is_some() {
             return None;
         }
         let t = t.clone();
         if name.text != "new" {
             let msg = format!("`{t}` has no function `{}`", name.text);
-            let example = if t == "Lock" {
-                "Lock.new()"
-            } else {
-                "Shared.new(0)"
+            let example = match t.as_str() {
+                "Lock" => "Lock.new()",
+                "Channel" => "Channel.new()",
+                _ => "Shared.new(0)",
             };
             self.error_hint(
                 codes::BAD_CALL,
@@ -129,6 +129,9 @@ impl Checker<'_> {
                 format!("make one with `{example}`"),
             );
             return Some(self.error_expr(span));
+        }
+        if t == "Channel" {
+            return Some(self.channel_new(args, hint, span));
         }
         if t == "Lock" {
             if !args.is_empty() {
@@ -164,6 +167,65 @@ impl Checker<'_> {
         Some(self.add(TExprKind::Task(TaskOp::New, vec![v]), ty, span))
     }
 
+    /// `Channel.new()`: an empty channel, of the type the context expects.
+    fn channel_new(&mut self, args: &[ExprId], hint: Option<&Ty>, span: Span) -> TExprId {
+        if !args.is_empty() {
+            let msg = format!("`Channel.new()` takes no arguments, found {}", args.len());
+            self.error(codes::BAD_CALL, span, msg);
+        }
+        let Some(ty @ Ty::Shared(items)) = hint else {
+            let msg = "cannot tell what `Channel.new()` carries";
+            let hint = "say the type: `let results: Channel[i64] = Channel.new()`";
+            self.error_hint(codes::CANNOT_INFER, span, msg, hint);
+            return self.error_expr(span);
+        };
+        if !matches!(**items, Ty::Array(_)) {
+            let msg = format!("`Channel.new()` makes a channel, not {}", self.name(ty));
+            self.error(codes::TYPE_MISMATCH, span, msg);
+            return self.error_expr(span);
+        }
+        let (ty, items) = (ty.clone(), (**items).clone());
+        let empty = self.add(TExprKind::Array(vec![]), items, span);
+        self.add(TExprKind::Task(TaskOp::New, vec![empty]), ty, span)
+    }
+
+    /// `ch.send(v)` and `ch.receive()`.
+    fn channel_method(
+        &mut self,
+        r: TExprId,
+        elem: Ty,
+        name: &Name,
+        args: &[ExprId],
+        span: Span,
+    ) -> TExprId {
+        match name.text.as_str() {
+            "send" => {
+                let [a] = args else {
+                    let msg = format!(
+                        "`send` takes the value to send, found {} arguments",
+                        args.len()
+                    );
+                    self.error(codes::BAD_CALL, span, msg);
+                    return self.error_expr(span);
+                };
+                let v = self.expr(*a, Some(&elem));
+                let v = self.coerce(v, &elem, "the value sent");
+                self.add(TExprKind::Task(TaskOp::Send, vec![r, v]), Ty::Unit, span)
+            }
+            "receive" => {
+                self.no_args(TaskOp::Receive, args, span);
+                let ty = Ty::Option(Box::new(elem));
+                self.add(TExprKind::Task(TaskOp::Receive, vec![r]), ty, span)
+            }
+            _ => {
+                let msg = format!("a channel has no method `{}`", name.text);
+                let hint = "a channel has `send(v)` and `receive()`";
+                self.error_hint(codes::BAD_CALL, name.span, msg, hint);
+                self.error_expr(span)
+            }
+        }
+    }
+
     /// `c.get()`, `c.set(v)`, `l.acquire()` and `l.release()`; `None` if
     /// `r` is not a cell or lock.
     pub(crate) fn task_method(
@@ -193,6 +255,9 @@ impl Checker<'_> {
         let Ty::Shared(inner) = rty else {
             return None;
         };
+        if let Ty::Array(elem) = *inner {
+            return Some(self.channel_method(r, *elem, name, args, span));
+        }
         match name.text.as_str() {
             "get" => {
                 self.no_args(TaskOp::Get, args, span);
