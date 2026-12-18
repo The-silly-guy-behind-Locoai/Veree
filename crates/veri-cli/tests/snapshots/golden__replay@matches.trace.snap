@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::replay_trace(path))"
+input_file: tests/golden/replay/matches.trace
+---
+the replay of greet.vr matches the recording (3 input lines, 4 output lines)

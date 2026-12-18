@@ -6,6 +6,7 @@ mod context;
 mod diff;
 mod load;
 mod proving;
+mod record;
 mod replay;
 
 pub use build::{
@@ -15,6 +16,7 @@ pub use build::{
 pub use context::{context, grammar_check};
 pub use diff::diff;
 pub use proving::{explain, prove, prove_saving, strength, test_found};
+pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
 
 use veri_ast::tast::TProgram;
@@ -191,14 +193,24 @@ pub fn run_to(
     input: &mut (dyn std::io::BufRead + Send),
     out: &mut (dyn std::io::Write + Send),
 ) -> Outcome {
-    let (prog, sources) = match program(file) {
-        Ok(p) => p,
-        Err(outcome) => return outcome,
-    };
+    match program(file) {
+        Ok((prog, sources)) => interpret(&prog, &sources, input, out),
+        Err(outcome) => outcome,
+    }
+}
+
+/// Run a checked program in the interpreter, on a thread with a deep
+/// stack.
+pub(crate) fn interpret(
+    prog: &TProgram,
+    sources: &Sources,
+    input: &mut (dyn std::io::BufRead + Send),
+    out: &mut (dyn std::io::Write + Send),
+) -> Outcome {
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(INTERP_STACK)
-            .spawn_scoped(s, || veri_interp::run(&prog, &sources, input, out))
+            .spawn_scoped(s, || veri_interp::run(prog, sources, input, out))
             .expect("can start the interpreter thread")
             .join()
     });
@@ -218,7 +230,7 @@ pub fn run_to(
 }
 
 /// The checked program, which must have a `main` function.
-fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
+pub(crate) fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
     let (prog, sources) = frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
     if prog.main.is_none() {
         let d = Diagnostic::new(

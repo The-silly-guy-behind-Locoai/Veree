@@ -1,0 +1,9 @@
+{
+  "veri_trace": 1,
+  "program": "greet.vr",
+  "input": "Ana\n",
+  "input_ended": false,
+  "stdout": "line 1 has 3 characters\n1 lines\n",
+  "stderr": "",
+  "exit_code": 0
+}

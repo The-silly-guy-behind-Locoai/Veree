@@ -25,7 +25,11 @@ commands:
   diff <old> <new>            spec changes apart from code changes; marks a
                               weaker ensures or stronger requires (decided by
                               Z3) and names the version bump they need
-  run <file>                  check, then run with the interpreter
+  run [--record <trace>] <file>
+                              check, then run with the interpreter;
+                              --record saves the input and output to a trace
+  replay <trace>              rerun a recorded program on its recorded input
+                              and report the first difference
   build --target c|wasm|js|native [--proved] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to
@@ -93,10 +97,10 @@ fn dispatch(args: &[String]) -> Outcome {
     let mut paths = Vec::new();
     let mut rest = args[1..].iter();
     while let Some(a) = rest.next() {
-        if a == "--target" {
+        if a == "--target" || a == "--record" {
             match rest.next() {
-                Some(t) => flags.push(format!("--target={t}")),
-                None => return usage("--target needs a value"),
+                Some(t) => flags.push(format!("{a}={t}")),
+                None => return usage(&format!("{a} needs a value")),
             }
         } else if a.starts_with("--") {
             flags.push(a.clone());
@@ -106,6 +110,30 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     if command == "grammar" {
         return grammar(&flags, &paths);
+    }
+    if command == "replay" {
+        return match (flags.as_slice(), paths.as_slice()) {
+            ([], [trace]) => veri_cli::replay_trace(std::path::Path::new(trace)),
+            _ => usage("`replay` takes one trace file and no options"),
+        };
+    }
+    let record = flags.iter().find_map(|f| f.strip_prefix("--record="));
+    if let Some(trace) = record {
+        if command != "run" {
+            return usage("only `run` takes `--record`");
+        }
+        let [path] = paths.as_slice() else {
+            return usage("expected exactly one .vr file");
+        };
+        return match read(path) {
+            Ok(file) => veri_cli::run_recording(
+                &file,
+                std::path::Path::new(trace),
+                &mut std::io::BufReader::new(std::io::stdin()),
+                &mut std::io::stdout(),
+            ),
+            Err(o) => o,
+        };
     }
     let (path, second) = match paths.as_slice() {
         [path] => (path, None),

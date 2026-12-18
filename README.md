@@ -91,6 +91,8 @@ Every command takes one `.vr` file.
 | `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
 | `veri context file.vr [symbol]` | Print the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with what it uses |
 | `veri diff old.vr new.vr` | Report spec changes apart from code changes; mark a weaker `ensures` or a stronger `requires` (decided by Z3, with an example input) for review, and name the smallest allowed version bump |
+| `veri run --record trace file.vr` | Run, and save the input the run read and what it printed to a trace (JSON) |
+| `veri replay trace` | Rerun the recorded program, as it is now, on the recorded input; report the first difference in output, trap message, exit code or input read |
 | `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |

@@ -31,6 +31,8 @@ veri explain file.vr           every contract in plain English
 veri context file.vr [symbol]  the specs a task needs, without bodies
 veri diff old.vr new.vr        spec changes apart from code changes, and the version bump
 veri grammar [--gbnf]          the grammar as GBNF (--check file.vr: where a file leaves it)
+veri run --record t file.vr    run, saving input and output to the trace t
+veri replay t                  rerun the program of trace t on its input; report the first difference
 veri check --strength file.vr  mutate proved code; report changes the specs allow
 veri build --target c --proved file.vr  leave proved checks out of the C
 veri build --target wasm file.vr        write file.wasm and file.wasm.mjs; run with node file.wasm.mjs
@@ -134,4 +136,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P5.2 done: `veri diff old.vr new.vr` (crates/veri-diff): spec.rs reads each declaration's signature, contracts and body text from the AST; ask.rs turns each changed contract into implication questions, small functions `veri_diff_N` with `ensures result` (`self`/`result` renamed to `veri_self`/`veri_result`); lib.rs classifies the answers and picks the version bump. veri-cli src/diff.rs appends the questions to the new file, checks it and proves only them (one at a time if they do not check together). Golden tests in tests/golden/diff (NAME.old.vr, NAME.new.vr; need Z3).
 - P5.3 done: `veri grammar` (crates/veri-grammar): grammar.rs (expressions `E`, `Grammar`, GBNF printer; a round-trip test reads the GBNF back), veri.rs (the grammar: rules per indentation depth up to `MAX_DEPTH` = 8, expressions without precedence in a flat and a nested form), earley.rs (recognizer). tests/files.rs checks that every canonical .vr file in the repo matches. The GBNF is snapshotted (golden__gbnf.snap); tests/golden/grammar has `--check` cases.
 - P5.4 done: anti-slop rules (crates/veri-slop) on the syntax tree of each file, run by the CLI front end (`frontend_with(file, slop)`) only when everything else passed; walk.rs resolves names by scope (unused locals, parameters, bindings, quantifier variables; loop variables and `impl Trait` parameters exempt), lib.rs finds private functions and methods unreachable from roots (by name), unused `use` lines, empty bodies; comments.rs flags filler comments. Codes V0142–V0144. In `sketch` files they are warnings (`Severity::Warning`, shown only by `veri check`). `veri diff` and replay skip them (their programs are generated).
-- Next: P5.5 record and replay; see docs/PLAN.md.
+- P5.5 done: `veri run --record trace` and `veri replay trace` (veri-cli src/record.rs): a trace (JSON, `Trace`) holds the input the run read (`Taped` reader), its output (`Tee`), trap message and exit code, and the program path relative to the trace. Replay reports the first difference: output line, error output, exit code, input not read, input asked for past the recording. Golden tests in tests/golden/replay (*.trace); examples/guestbook.trace. Phase 5 milestones P5.1–P5.5 are done.
+- Next: see docs/PLAN.md.

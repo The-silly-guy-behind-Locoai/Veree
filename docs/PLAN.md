@@ -60,7 +60,7 @@ Package features (effect permissions, `veri publish`) wait for packages, and the
 - [x] **P5.2, `veri diff`:** `veri diff old.vr new.vr` reports spec changes apart from code changes, marks an `ensures` that got weaker or a `requires` that got stronger (decided by Z3), and names the smallest allowed version bump.
 - [x] **P5.3, `veri grammar`:** the grammar of canonical Veri as GBNF for constrained decoding (`veri grammar`), and `veri grammar --check file.vr`. Later: the AST as a JSON schema, with a way to read a program back from JSON.
 - [x] **P5.4, anti-slop rules:** unused variables, parameters, imports and private functions; stubs (empty bodies); filler comments. Errors at `checked` and `proved`, warnings at `sketch`. Later, with the features they need: `todo()`, `ensures` or `examples` on every `pub fn`, duplicate blocks, one-use wrappers.
-- [ ] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
+- [x] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
 
 ## Long-term plan
 

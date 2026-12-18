@@ -25,6 +25,7 @@ veri-grammar.workspace = true
 veri-slop.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [[bin]]

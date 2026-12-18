@@ -131,6 +131,36 @@ fn check_json_warning() {
     insta::assert_snapshot!(show(&veri_cli::check(&load(&path), true)));
 }
 
+/// `veri replay`: each trace in tests/golden/replay against the program
+/// as it is now.
+#[test]
+fn replay() {
+    insta::glob!("../../../tests/golden", "replay/*.trace", |path| {
+        insta::assert_snapshot!(show(&veri_cli::replay_trace(path)));
+    });
+}
+
+/// `veri run --record`: the trace a run writes, which then replays.
+#[test]
+fn record() {
+    let dir = repo_root().join("tests/golden/replay");
+    let trace = dir.join("greet.recorded");
+    let program = load(&dir.join("greet.vr"));
+    let run = veri_cli::run_recording(&program, &trace, &mut &b"Ana\nBob\n"[..], &mut Vec::new());
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    insta::assert_snapshot!(std::fs::read_to_string(&trace).expect("the trace is written"));
+    let replayed = veri_cli::replay_trace(&trace);
+    assert_eq!(replayed.code, 0, "{}", replayed.stderr);
+}
+
+/// The example trace replays: examples/guestbook.trace is a recording of
+/// examples/guestbook.vr on guestbook.in.
+#[test]
+fn example_trace_replays() {
+    let replayed = veri_cli::replay_trace(&repo_root().join("examples/guestbook.trace"));
+    assert_eq!(replayed.code, 0, "{}", replayed.stderr);
+}
+
 /// Run tests: the output and exit code of `veri run`, including runtime
 /// traps.
 #[test]

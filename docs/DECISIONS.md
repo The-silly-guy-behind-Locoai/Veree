@@ -532,3 +532,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 157. **`veri diff` and the replay of counterexamples check their generated programs without the anti-slop rules.**
     Reason: the questions `veri diff` writes are never called and may not use every parameter; generated code is not slop.
+
+158. **A trace is a JSON file with the input a run read, what it printed, its trap message and exit code, and the program's path relative to the trace. `veri replay` runs the program as it is now on that input and reports the first difference, in the order a reader meets them: an output line, the error output, the exit code, recorded input left unread, input asked for after the recording ended.**
+    Reason: reading lines and printing are the only effects Veri has, so they are the whole record; the spec's "result of every effect" reduces to them. Replaying the current program, not a saved copy, makes a trace a regression test for a run someone saw. The path is relative so a trace can live and move with its program. Replay uses the interpreter, which the differential tests tie to every compiled target.

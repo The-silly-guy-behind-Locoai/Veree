@@ -1,0 +1,9 @@
+{
+  "veri_trace": 1,
+  "program": "guestbook.vr",
+  "input": "Ana: Lovely place!\nBob: <script>alert('hi')</script>\njust text\nO'Brien: It's \"fine\" & cheap\n",
+  "input_ended": true,
+  "stdout": "<li><b>Ana</b>: Lovely place!</li>\nINSERT INTO book VALUES ('Ana', 'Lovely place!')\n<li><b>Bob</b>: &lt;script&gt;alert(&#39;hi&#39;)&lt;/script&gt;</li>\nINSERT INTO book VALUES ('Bob', '<script>alert(''hi'')</script>')\nskipped a line with no `:`\n<li><b>O&#39;Brien</b>: It&#39;s &quot;fine&quot; &amp; cheap</li>\nINSERT INTO book VALUES ('O''Brien', 'It''s \"fine\" & cheap')\n3 entries\n",
+  "stderr": "",
+  "exit_code": 0
+}
