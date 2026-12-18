@@ -7,6 +7,7 @@
 //! every name is known to be valid; names resolve by scope (see walk.rs).
 
 mod comments;
+mod views;
 mod walk;
 
 use veri_ast::*;
@@ -117,6 +118,18 @@ fn functions(ast: &Ast) -> Vec<Func> {
                     span: *name_span,
                 };
                 out.push(root(&name, w.found));
+            }
+            ItemKind::View(v) => {
+                let mut w = Walk::new(ast);
+                views::view(&mut w, v);
+                let found = w.found;
+                out.push(Func {
+                    name: v.name.text.clone(),
+                    role: Role::Root,
+                    span: v.name.span,
+                    found,
+                    stub: None,
+                });
             }
             ItemKind::Distinct {
                 name,

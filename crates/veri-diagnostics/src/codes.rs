@@ -88,6 +88,10 @@ pub const NO_SPEC: Code = code("V0147", "no_spec");
 pub const SPAWN_OUTSIDE_SCOPE: Code = code("V0148", "spawn_outside_scope");
 pub const TASK_ESCAPE: Code = code("V0149", "task_escape");
 pub const NOT_SHAREABLE: Code = code("V0150", "not_shareable");
+pub const BAD_STYLE: Code = code("V0151", "bad_style");
+pub const LOW_CONTRAST: Code = code("V0152", "low_contrast");
+pub const BAD_VIEW: Code = code("V0153", "bad_view");
+pub const NO_ALT: Code = code("V0154", "no_alt");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

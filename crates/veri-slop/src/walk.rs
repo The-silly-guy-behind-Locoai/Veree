@@ -78,7 +78,11 @@ impl<'a> Walk<'a> {
             .find(|&i| self.found.locals[i].name == name)
     }
 
-    fn scoped(&mut self, f: impl FnOnce(&mut Self)) {
+    pub fn ast(&self) -> &'a Ast {
+        self.ast
+    }
+
+    pub fn scoped(&mut self, f: impl FnOnce(&mut Self)) {
         self.scopes.push(Vec::new());
         f(self);
         self.scopes.pop();

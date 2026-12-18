@@ -1,0 +1,67 @@
+---
+source: crates/veri-cli/tests/targets.rs
+assertion_line: 157
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/list.vr
+---
+--- start
+div class="v-column" style="gap: 8px"
+  p "You have 1 item."
+  div class="v-row" style="gap: 8px"
+    p "1. milk"
+    button "Remove milk"
+  button "Add"
+  p "- milk"
+--- click Add
+div class="v-column" style="gap: 8px"
+  p "You have 2 items."
+  div class="v-row" style="gap: 8px"
+    p "1. milk"
+    button "Remove milk"
+  div class="v-row" style="gap: 8px"
+    p "2. thing 1"
+    button "Remove thing 1"
+  button "Add" (focused)
+  p "- milk"
+  p "- thing 1"
+--- click Add
+div class="v-column" style="gap: 8px"
+  p "You have 3 items."
+  div class="v-row" style="gap: 8px"
+    p "1. milk"
+    button "Remove milk"
+  div class="v-row" style="gap: 8px"
+    p "2. thing 1"
+    button "Remove thing 1"
+  div class="v-row" style="gap: 8px"
+    p "3. thing 2"
+    button "Remove thing 2"
+  button "Add" (focused)
+  p "- milk"
+  p "- thing 1"
+  p "- thing 2"
+--- click Remove milk
+div class="v-column" style="gap: 8px"
+  p "You have 2 items."
+  div class="v-row" style="gap: 8px"
+    p "1. thing 1"
+    button "Remove thing 1" (focused)
+  div class="v-row" style="gap: 8px"
+    p "2. thing 2"
+    button "Remove thing 2"
+  button "Add"
+  p "- thing 1"
+  p "- thing 2"
+--- click Remove thing 1
+div class="v-column" style="gap: 8px"
+  p "You have 1 item."
+  div class="v-row" style="gap: 8px"
+    p "1. thing 2"
+    button "Remove thing 2" (focused)
+  button "Add"
+  p "- thing 2"
+--- click Remove thing 2
+div class="v-column" style="gap: 8px"
+  p "You have 0 items."
+  button "Add"
+  p "Nothing left."

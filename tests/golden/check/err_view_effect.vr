@@ -1,0 +1,9 @@
+# A view only computes what it shows: no printing in a click.
+
+fn log(n: i64): print("clicked {n}")
+
+view App():
+    state clicks = 0
+    button "Click" on click:
+        clicks += 1
+        log(clicks)

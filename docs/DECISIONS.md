@@ -610,3 +610,24 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 183. **The default order runs the newest task that can go, which is the backends' order. The explorer tries every order with at most two changes from it (`CHANGES`), fewest changes first, switching only to the first `--tasks` tasks (default 3) within the first `--steps` steps (default 50), and stops after 10 000 orders. It reports the first order whose output, runtime error or deadlock differs from the default order's.**
     Reason: bounding changes from a deterministic schedule (delay bounding) finds most concurrency bugs with very few changes, and fewest first makes the reported order short. Comparing outcomes, not memory accesses, reports only differences a user can see, and data races on variables cannot happen (decision 176).
+
+184. **`view` is a keyword again (no longer reserved only); every other word of the view layer (`style`, `state`, `text`, `button`, `on click`, `image`, `alt`, `link`, `to`, `column`, `row`, `gap`) is a word only where it appears, as `examples` and `scope` are. A view's lines are nodes, not statements: a view holds no code except its expressions and its click handlers.**
+    Reason: no existing program loses a name, and keeping code out of the node list keeps a view a description of what it shows, which the grammar can state exactly.
+
+185. **Each expression of a view and each click handler becomes a function of the names in scope there: the view's parameters, its states, then the variables of the `for` nodes around it. They are borrowed (`&T`); a handler takes the states as `&mut` and may replace them whole. A value of a type that moves is copied out (`.clone()` is added). These functions are checked like any code, listed in `TProgram.view_fns`, skipped by every backend but the web one, and must have no effects (V0153).**
+    Reason: reusing functions reuses the checker, the ownership rules and the JavaScript backend unchanged; only handlers changing only states is the spec's rule that state changes only in event handlers; purity keeps a redraw free of side effects.
+
+186. **A style's values are written out, never computed: sizes are whole pixels (`padding: 16`), colors `"#rgb"` or `"#rrggbb"`, `bold`/`italic` are `bool`, `align` is `"left"`, `"center"` or `"right"`. An unknown property or a wrong value is V0151. The spec's `theme.text` waits for constants.**
+    Reason: CSS is static, so a style can be checked completely at compile time, contrast included; a fixed list of properties keeps misspellings from passing silently.
+
+187. **A style that sets `color` or `background` must give a WCAG AA contrast of at least 4.5 to 1 between them, the missing one taken from the page (black text on white), else V0152. Styles of nested elements are not combined.**
+    Reason: the check is exact for each style and covers the common mistake (pale grey text); combining styles would need layout knowledge the checker does not have.
+
+188. **An image's `alt` is required by the grammar and may not be a blank literal (V0154); a link goes only to a view without parameters, by name; a page starts at `view App():`, and `#/Name` in the address shows another parameterless view.**
+    Reason: alt text and working links are the spec's checks that plain HTML cannot make; hash routing needs no server.
+
+189. **The view runtime draws the whole page again after each click. States are kept by where a view is shown (its view's place, the node's number and the indices of the `for` nodes around it), set from the parameters the first time the view is shown and not reset when its arguments change. After a redraw, the focus returns to the element at the same place.**
+    Reason: redrawing everything is the simplest way to show exactly what the views say; keyed states survive it; returning the focus keeps keyboard use working, the main cost of redrawing.
+
+190. **The web target is tested with a Node.js driver and a small stand-in for the DOM (veri-codegen-web src/driver.mjs) that prints the page as a tree after each action in NAME.do; the interpreter does not run views, so views have no differential test yet. Examples with views also have a `main`, so the differential test still covers their functions. Only the main file's styles and views are read.**
+    Reason: no browser is needed to test pages; a second view runtime in the interpreter would test the runtime against itself rather than the functions, which the differential test already covers.

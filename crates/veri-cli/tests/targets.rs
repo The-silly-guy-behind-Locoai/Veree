@@ -110,3 +110,66 @@ fn node_target(target: &str) {
         insta::assert_snapshot!(target, shown);
     });
 }
+
+fn have_node() -> bool {
+    std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok()
+}
+
+/// Build `path` as a page and run it with the DOM driver, following the
+/// actions in NAME.do next to it.
+fn drive_page(path: &std::path::Path, work: &std::path::Path) -> String {
+    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("page");
+    let html = work.join(format!("{stem}.html"));
+    let driver = work.join("driver.mjs");
+    std::fs::write(&driver, veri_codegen_web::DRIVER).expect("write the driver");
+    match veri_cli::compile_web(&load(path), &html) {
+        Ok(()) => {
+            let mut cmd = std::process::Command::new("node");
+            cmd.arg(&driver).arg(&html);
+            let actions = path.with_extension("do");
+            if actions.exists() {
+                cmd.arg(actions);
+            }
+            let out = cmd.output().expect("node runs");
+            show(&veri_cli::Outcome {
+                stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                code: out.status.code().unwrap_or(-1),
+            })
+        }
+        Err(o) => show(&o),
+    }
+}
+
+/// Pages in tests/golden/web, built and clicked through (skipped without
+/// `node`).
+#[test]
+fn web() {
+    if !have_node() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("web");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../tests/golden", "web/*.vr", |path| {
+        insta::assert_snapshot!(drive_page(path, &work));
+    });
+}
+
+/// Every example with a `view App` also builds as a page that works.
+#[test]
+fn example_pages() {
+    if !have_node() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("example_pages");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../examples", "*.vr", |path| {
+        let text = std::fs::read_to_string(path).expect("example is readable");
+        if text.contains("\nview App():") {
+            insta::assert_snapshot!(drive_page(path, &work));
+        }
+    });
+}

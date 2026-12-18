@@ -21,6 +21,7 @@ pub const MAX_DEPTH: usize = 8;
 pub fn veri() -> Grammar {
     let mut g = Grammar::default();
     items(&mut g);
+    crate::views::views(&mut g);
     for d in 0..=MAX_DEPTH {
         statements(&mut g, d);
     }
@@ -77,6 +78,8 @@ fn items(g: &mut Grammar) {
             ]),
             seq(vec![opt(lit("pub ")), r("fn-0")]),
             seq(vec![lit("test "), r("string"), r("block-0")]),
+            r("style-decl"),
+            r("view-decl"),
             r("impl"),
             r("trait"),
         ]),

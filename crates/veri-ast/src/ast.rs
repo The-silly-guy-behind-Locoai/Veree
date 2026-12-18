@@ -140,6 +140,13 @@ pub enum ItemKind {
         comment: Option<Comment>,
         fns: Vec<Member<FnDecl>>,
     },
+    /// `style name:` with indented properties.
+    Style {
+        name: Name,
+        lines: Vec<crate::view::StyleLine>,
+    },
+    /// `view Name(params):`.
+    View(crate::view::ViewDecl),
     /// `test "name":` with a block of statements, run by `veri test`.
     Test {
         name: String,

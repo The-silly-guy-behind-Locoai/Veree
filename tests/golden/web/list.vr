@@ -1,0 +1,30 @@
+# A list that grows and shrinks: array states, `for` over an array and
+# over a range, and a view given an array.
+
+fn plural(n: i64, word: Str) -> Str:
+    if n == 1: "1 {word}"
+    else: "{n} {word}s"
+
+fn without(items: &[Str], at: i64) -> [Str]:
+    var kept: [Str] = []
+    for i in 0..items.len:
+        if i != at: kept.push(items[i])
+    kept
+
+view Summary(items: [Str]):
+    text "You have {plural(items.len, "item")}."
+
+view App():
+    state items = ["milk"]
+    state next = 1
+    column(gap: 8):
+        Summary(items: items)
+        for i in 0..items.len:
+            row(gap: 8):
+                text "{i + 1}. {items[i]}"
+                button "Remove {items[i]}" on click: items = without(&items, i)
+        button "Add" on click:
+            items.push("thing {next}")
+            next += 1
+        if items.len == 0: text "Nothing left."
+        for item in items: text "- {item}"

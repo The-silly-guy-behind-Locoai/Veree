@@ -45,6 +45,8 @@ impl Dumper<'_> {
             ItemKind::Level(level) => self.line(0, &format!("Level {}", level.text)),
             ItemKind::Use { path, .. } => self.line(0, &format!("Use {}", path.text)),
             ItemKind::Fn(f) => self.fn_decl(0, f),
+            ItemKind::Style { name, lines } => self.style_decl(name, lines),
+            ItemKind::View(v) => self.view_decl(v),
             ItemKind::Trait { name, members, .. } => self.trait_decl(name, members),
             ItemKind::Impl {
                 target,

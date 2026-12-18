@@ -41,6 +41,7 @@ veri check --explore file.vr   run tasks in many orders; report one that changes
 veri build --target c --proved file.vr  leave proved checks out of the C
 veri build --target wasm file.vr        write file.wasm and file.wasm.mjs; run with node file.wasm.mjs
 veri build --target js file.vr          write file.mjs; run with node file.mjs
+veri build --target web file.vr         write file.html from the views (view App first)
 veri build --target native file.vr      write file.s (AArch64) and link it into file
 ```
 
@@ -66,6 +67,7 @@ crates/veri-interp/        tree-walking interpreter with runtime checks
 crates/veri-codegen-c/     C11 code generation
 crates/veri-codegen-wasm/  WebAssembly code generation (own encoder) and the Node.js runner
 crates/veri-codegen-js/    JavaScript code generation, and the host (host.js) both node targets share
+crates/veri-codegen-web/   the web target: one HTML page from views and styles, the view runtime
 crates/veri-codegen-native/ AArch64 code from the WebAssembly module, and the C host (host.c)
 crates/veri-prove/         symbolic executor and Z3 (SMT-LIB) prover, spec strength check
 crates/veri-explain/       contracts as English sentences
@@ -147,4 +149,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P5.9 done: property tests (veri-interp src/props.rs: `property(prog, sources, f, tries)` generates arguments by type from a seeded xorshift, checks refinements and `requires` with `spec_eval`, calls through `Interp::call`; `Property::{Passed, Failed, Skipped}`), run by `veri test` for each function with an `ensures` in the file given (veri-cli src/testing.rs). Golden test tests/golden/test/properties.vr.
 - P5.10 done: tasks (veri-check src/tasks.rs): `StmtKind::Scope`/`Spawn` (contextual words, like `examples`), `TExprKind::{Scope, Spawn, Task(TaskOp, args)}` (tast/task.rs, with the trap messages), `Ty::Shared(T)` (`Lock` is a distinct type over `Shared[bool]`, `Checker::lock_type`), effect `task`, `FnCtx.conc`/`task_start` for the spawn rules. Every backend runs a task inline: interp src/tasks.rs (`held`), C and JS `veri_held`, wasm global `HELD`. Prover src/tasks.rs (cells opaque, lock checks V0301). Codes V0148–V0150.
 - P5.11 done: `veri check --explore [--tasks N] [--steps N]` (veri-interp src/explore.rs, src/sched.rs; veri-cli src/explore.rs). Stateless: every order is run from the start; a task is rerun from its start for each step, replaying its logged events (`Interp::event`, `Flow::Yield` at the next one). Events: cell and lock operations, spawn, the end of a non-empty scope, print, read_line; `Shared.new` is a local event (`local_event`). Orders with up to `CHANGES` = 2 changes from the default (newest enabled task), fewest first. Golden tests in tests/golden/explore. Phase 5 is complete.
-- Next: phase 6 (docs/PLAN.md).
+- P6.1 done: the view layer. AST `ItemKind::Style`/`ItemKind::View` (veri-ast src/view.rs; parser src/views.rs; words contextual, `view` a keyword). The checker (src/styles.rs: written-out values to CSS, contrast V0152; src/views.rs) makes each view expression and click handler a function of the names in scope (params, states, `for` variables; handlers take states `&mut`) into `TProgram.view_fns` (skipped by `not_compiled`, pure: V0153), and `TProgram.styles`/`views` (tast/view.rs `TNode`). `veri_codegen_js::library` emits functions with a browser host; crates/veri-codegen-web writes the page (src/view.js the runtime: full redraw, states keyed by place). Tests: tests/golden/web/NAME.vr with actions in NAME.do, run by src/driver.mjs with a stand-in DOM (targets.rs `web`, `example_pages`). Codes V0151–V0154.
+- Next: P6.2 proof export (docs/PLAN.md).

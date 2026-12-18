@@ -9,6 +9,7 @@ mod program;
 pub mod task;
 mod text;
 mod typedef;
+pub mod view;
 
 pub use level::Level;
 pub use task::TaskOp;
@@ -141,6 +142,13 @@ pub struct TProgram {
     /// One function per `test "name":` block. Run by `veri test`, never
     /// compiled.
     pub tests: Vec<TTest>,
+    /// `style` declarations, in source order.
+    pub styles: Vec<view::TStyle>,
+    /// `view` declarations, in source order. Their functions are compiled
+    /// only by the web target.
+    pub views: Vec<view::TView>,
+    /// The functions views use, in creation order.
+    pub view_fns: Vec<FnId>,
 }
 
 /// One line of the `examples:` of function `function`.

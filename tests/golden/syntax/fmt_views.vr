@@ -1,0 +1,21 @@
+style card:
+    padding: 8
+    # A comment in a style.
+    background:   "#fff"
+
+view App():
+    state n = 0
+    column( gap: 8 , style: card ):
+        text "n is {n}"
+        if n > 2:
+            text "big"
+        else:
+            text "small"
+
+        # Buttons.
+        row:
+            button "Up" style: card on click:
+                n += 1
+            button "Down" on click: n = n - 1
+        for i in 0..n:
+            text "{i}"

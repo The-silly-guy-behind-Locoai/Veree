@@ -15,8 +15,8 @@ mod replay;
 mod testing;
 
 pub use build::{
-    build_c, build_js, build_native, build_wasm, compile_c, compile_js, compile_native,
-    compile_wasm,
+    build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_js, compile_native,
+    compile_wasm, compile_web,
 };
 pub use context::{context, grammar_check};
 pub use diff::diff;

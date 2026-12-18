@@ -13,6 +13,7 @@ mod stmts;
 mod traits;
 mod types;
 mod units;
+mod views;
 
 use veri_ast::{Ast, Comment, Name};
 use veri_diagnostics::{Code, Diagnostic, SourceFile, Span, codes};

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_button_click.vr
+---
+--- stderr ---
+[V0010] Error: expected `on click:`, found end of line
+   ╭─[ err_button_click.vr:4:18 ]
+   │
+ 4 │     button "Save"
+   │                  ┬  
+   │                  ╰── unexpected_token
+   │ 
+   │ Help: a button says what a click does: `button "Add" on click: n += 1`
+───╯
+--- exit code 1 ---

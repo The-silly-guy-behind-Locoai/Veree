@@ -229,3 +229,18 @@ pub fn compile_native(
     }
     Ok(erase.map(|(_, counts)| counts))
 }
+
+/// `veri build --target web`: write the page `NAME.html` next to the
+/// source file, from the program's views (one of them `App`).
+pub fn build_web(path: &str, file: &SourceFile) -> Outcome {
+    let html_path = Path::new(path).with_extension("html");
+    built(&html_path, compile_web(file, &html_path).map(|()| None))
+}
+
+/// Check `file` and write its page to `html_path`.
+pub fn compile_web(file: &SourceFile, html_path: &Path) -> Result<(), Outcome> {
+    let (prog, sources) = crate::frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
+    let html = veri_codegen_web::generate(&prog, &sources)
+        .map_err(|d| Outcome::errors(&[d], &sources, false))?;
+    write(html_path, html.as_bytes())
+}

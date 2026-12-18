@@ -100,6 +100,7 @@ Every command takes one `.vr` file.
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
 | `veri build --target js file.vr` | Check, then write the JavaScript module `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |
+| `veri build --target web file.vr` | Check, then write the page `file.html` from the file's `style` and `view` declarations, starting at `view App():` |
 | `veri build --target native file.vr` | Check, then write AArch64 assembly `file.s` and link it into the executable `file` (arm64 macOS and Linux; `--proved` as for C) |
 
 Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
@@ -209,6 +210,33 @@ the order:
 ```
 
 It also finds deadlocks (two tasks taking two locks in opposite orders) and `assert`s that hold only in some orders.
+
+### Views
+
+A page is described with `style` and `view` declarations, and `veri build --target web app.vr` writes `app.html`: scoped CSS, the program's functions as JavaScript, and a small runtime. Each expression of a view is checked like any code and must be pure; only click handlers change the view's `state`. From tests/golden/web/counter.vr:
+
+```veri
+style panel:
+    padding: 16
+    radius: 8
+    background: "#f4f4f4"
+
+view Counter(start: i64, step: i64):
+    state count = start
+    column(gap: 8, style: panel):
+        text "Count: {count}"
+        row(gap: 4):
+            button "Add {step}" on click: count += step
+            button "Reset" on click: count = start
+        if count >= 10: text "That is a lot"
+
+view App():
+    column(gap: 16):
+        Counter(start: 0, step: 1)
+        link "About" to: About
+```
+
+The checker rejects text with too little contrast against its background (WCAG AA), images without `alt` text, links to views that do not exist, unknown style properties and handlers with effects. examples/todo.vr is a to-do list page whose functions also run with `veri run` and `veri test`.
 
 ### No slop
 

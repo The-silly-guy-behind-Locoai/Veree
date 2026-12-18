@@ -69,6 +69,11 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 - [x] **P5.10, tasks:** `scope:` and `spawn:` (only directly inside a `scope:`), `Shared[T]` cells and `Lock`s, the effect `task`. A task reads the variables around it and changes none; every backend runs a task to completion where it is spawned. Lock misuse traps; the prover reports lock checks as not decided. Later: channels, lock levels, real threads.
 - [x] **P5.11, concurrency explorer:** `veri check --explore [--tasks N] [--steps N]` runs the tasks in every order with up to two changes from the default order (among the first N tasks and steps) and reports a deadlock, a trap or an output that depends on the order, with the order that causes it.
 
+## Phase 6 milestones
+
+- [x] **P6.1, the view layer:** `style` declarations (typed properties, written-out values, WCAG AA contrast) and `view` declarations (`state`, `text`, `button ... on click:`, `image ... alt:`, `link ... to:`, `column`, `row`, `if`, `for`, other views), checked like any code and pure; `veri build --target web` writes one HTML page with scoped CSS, the program's functions as JavaScript and a small view runtime. Later: inputs with labels, themes (`theme.text`), views in modules, a differential test of views against the interpreter.
+- [ ] **P6.2, proof export:** export proved functions and their contracts to Lean, Rocq and Isabelle (none is installed here yet).
+
 ## Long-term plan
 
 docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down first step of its roadmap phase 1. After phase 1:

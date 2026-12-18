@@ -8,12 +8,15 @@ pub mod ast;
 mod dump;
 mod dump_items;
 mod dump_traits;
+mod dump_views;
 pub mod erase;
 pub mod expr;
 pub mod tast;
+pub mod view;
 pub mod walk;
 
 pub use ast::*;
 pub use dump::{dump_ast, pattern_text, state_params, type_params};
 pub use dump_traits::bounded;
 pub use expr::*;
+pub use view::*;

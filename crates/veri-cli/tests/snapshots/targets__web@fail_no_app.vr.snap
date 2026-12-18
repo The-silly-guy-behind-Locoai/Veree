@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/targets.rs
+assertion_line: 157
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/fail_no_app.vr
+---
+--- stderr ---
+[V0153] Error: the program has no view `App`
+   ╭─[ fail_no_app.vr:1:1 ]
+   │
+ 1 │ # A page starts at `view App():`.
+   │ │ 
+   │ ╰─ bad_view
+   │ 
+   │ Help: add `view App():`, the view a page shows first
+───╯
+--- exit code 1 ---

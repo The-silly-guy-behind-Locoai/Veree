@@ -145,6 +145,8 @@ impl Parser {
                 }
                 TokenKind::Keyword(Keyword::Fn) => ItemKind::Fn(self.fn_decl(false)?),
                 TokenKind::Keyword(Keyword::Test) => self.test_decl()?,
+                TokenKind::Keyword(Keyword::View) => self.view_decl()?,
+                TokenKind::Ident(_) if self.at_style_decl() => self.style_decl()?,
                 TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
                 TokenKind::Keyword(Keyword::Trait) => self.trait_decl()?,
                 TokenKind::Keyword(Keyword::Type) if self.at_unit_decl() => self.unit_decl()?,

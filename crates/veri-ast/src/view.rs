@@ -1,0 +1,92 @@
+//! `style` and `view` declarations: the UI layer, compiled to HTML, CSS
+//! and JavaScript by `veri build --target web`.
+
+use crate::ast::{BlockId, Comment, ExprId, Name, Param};
+use veri_diagnostics::Span;
+
+/// `padding: 16` in a `style` block.
+#[derive(Clone, Debug)]
+pub struct StyleProp {
+    pub name: Name,
+    pub value: ExprId,
+}
+
+/// A line of a `style` block.
+#[derive(Clone, Debug)]
+pub enum StyleLine {
+    Prop(StyleProp),
+    Comment(Comment),
+}
+
+/// `view Name(params):` with its `state` lines and the nodes it shows.
+#[derive(Clone, Debug)]
+pub struct ViewDecl {
+    pub name: Name,
+    pub params: Vec<Param>,
+    pub states: Vec<ViewState>,
+    pub body: Vec<ViewNode>,
+}
+
+/// `state count = start`: a value the view keeps and its event handlers
+/// change.
+#[derive(Clone, Debug)]
+pub struct ViewState {
+    pub name: Name,
+    pub value: ExprId,
+}
+
+#[derive(Clone, Debug)]
+pub struct ViewNode {
+    pub kind: ViewNodeKind,
+    pub span: Span,
+    pub blank_before: bool,
+}
+
+#[derive(Clone, Debug)]
+pub enum ViewNodeKind {
+    /// `text e`, optionally `style: s`.
+    Text {
+        value: ExprId,
+        style: Option<Name>,
+    },
+    /// `button e on click: handler`.
+    Button {
+        label: ExprId,
+        style: Option<Name>,
+        on_click: BlockId,
+    },
+    /// `image src alt: text`.
+    Image {
+        src: ExprId,
+        alt: ExprId,
+    },
+    /// `link e to: View`: shows the view named, which has no parameters.
+    Link {
+        label: ExprId,
+        to: Name,
+        style: Option<Name>,
+    },
+    /// `column(gap: 8, style: s):` or `row(...)` with its children.
+    Stack {
+        row: bool,
+        gap: Option<ExprId>,
+        style: Option<Name>,
+        children: Vec<ViewNode>,
+    },
+    /// `if` / `elif` / `else` with nodes in each branch.
+    If {
+        branches: Vec<(ExprId, Vec<ViewNode>)>,
+        otherwise: Option<Vec<ViewNode>>,
+    },
+    /// `for x in xs:` with nodes for each element, or `for i in lo..hi:`
+    /// (then `items` is `lo`).
+    For {
+        var: Name,
+        items: ExprId,
+        hi: Option<ExprId>,
+        body: Vec<ViewNode>,
+    },
+    /// Another view: `Counter(start: 5)`, a call with named arguments.
+    Use(ExprId),
+    Comment(Comment),
+}

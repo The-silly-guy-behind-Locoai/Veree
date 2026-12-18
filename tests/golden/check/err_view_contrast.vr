@@ -1,0 +1,11 @@
+# Text must stand out from its background (WCAG AA: 4.5 to 1).
+
+style faint:
+    color: "#999999"
+    background: "#ffffff"
+
+style dark_box:
+    background: "#444"
+
+view App():
+    column(style: dark_box): text "Hard to read" style: faint

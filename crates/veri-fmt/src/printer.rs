@@ -2,6 +2,7 @@
 
 mod items;
 mod traits;
+mod views;
 
 use crate::MAX_WIDTH;
 use veri_ast::*;

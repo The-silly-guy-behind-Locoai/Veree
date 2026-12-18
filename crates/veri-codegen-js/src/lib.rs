@@ -42,16 +42,7 @@ pub fn generate(prog: &TProgram, file: &Sources) -> String {
 pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> String {
     let erased = veri_ast::erase::erasable(prog, proved);
     let mut lits = Vec::new();
-    let laws: Vec<usize> = prog.not_compiled();
-    let mut fns = String::new();
-    for (i, f) in prog.fns.iter().enumerate() {
-        if laws.contains(&i) {
-            continue;
-        }
-        let name = fn_name(prog, FnId(i as u32));
-        fns.push_str(&body_fn(prog, file, f, &name, &erased, &mut lits));
-        fns.push_str(&wrapper_fn(prog, file, f, &name, &erased, &mut lits));
-    }
+    let fns = functions(prog, file, &erased, &prog.not_compiled(), &mut lits);
     let mut out = String::new();
     let _ = writeln!(
         out,
@@ -63,10 +54,7 @@ pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>
     out.push_str(HOST);
     out.push('\n');
     out.push_str(RUNTIME);
-    out.push_str("\n// ---- Constant strings\n\n");
-    for (i, s) in lits.iter().enumerate() {
-        let _ = writeln!(out, "const S{i} = enc.encode({});", js_string(s));
-    }
+    out.push_str(&constants(&lits));
     out.push_str("\n// ---- Functions\n\n");
     out.push_str(&fns);
     if let Some(main) = prog.main {
@@ -76,9 +64,81 @@ pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>
     out
 }
 
+/// The body and wrapper of every function not in `skip`.
+fn functions(
+    prog: &TProgram,
+    file: &Sources,
+    erased: &BTreeSet<Check>,
+    skip: &[usize],
+    lits: &mut Vec<String>,
+) -> String {
+    let mut fns = String::new();
+    for (i, f) in prog.fns.iter().enumerate() {
+        if skip.contains(&i) {
+            continue;
+        }
+        let name = fn_name(prog, FnId(i as u32));
+        fns.push_str(&body_fn(prog, file, f, &name, erased, lits));
+        fns.push_str(&wrapper_fn(prog, file, f, &name, erased, lits));
+    }
+    fns
+}
+
+fn constants(lits: &[String]) -> String {
+    let mut out = String::from("\n// ---- Constant strings\n\n");
+    for (i, s) in lits.iter().enumerate() {
+        let _ = writeln!(out, "const S{i} = enc.encode({});", js_string(s));
+    }
+    out
+}
+
+/// The program's functions for a web page, views' functions included,
+/// with a host for the browser in place of Node's: printing goes to the
+/// console, there is no input, and a trap throws a `VeriTrap`. A function
+/// is called as `v_<fn_name>(site, ...args)`.
+pub fn library(prog: &TProgram, file: &Sources) -> String {
+    let mut lits = Vec::new();
+    let skip: Vec<usize> = prog
+        .not_compiled()
+        .into_iter()
+        .filter(|i| !prog.view_fns.contains(&FnId(*i as u32)))
+        .collect();
+    let fns = functions(prog, file, &BTreeSet::new(), &skip, &mut lits);
+    let section = |from: &str, to: &str| {
+        let start = HOST.find(from).expect("host section");
+        let end = HOST.find(to).expect("host section");
+        &HOST[start..end]
+    };
+    let mut out = String::from(BROWSER_HOST);
+    out.push_str(section("// ---- Floats", "// ---- Input"));
+    out.push_str(section("// ---- Text from outside", "// ---- Start"));
+    out.push_str(RUNTIME);
+    out.push_str(&constants(&lits));
+    out.push_str("\n// ---- Functions\n\n");
+    out.push_str(&fns);
+    out
+}
+
+/// The parts of the host that differ in a browser.
+const BROWSER_HOST: &str = "\
+const enc = new TextEncoder();
+const dec = new TextDecoder();
+
+class VeriTrap extends Error {}
+
+function printBytes(b) { console.log(dec.decode(b)); }
+function readLineBytes() { return null; }
+const asText = (x) => (typeof x === 'string' ? x : dec.decode(x));
+function trap(loc, msg) {
+  throw new VeriTrap(`runtime error at ${asText(loc)}: ${asText(msg)}`);
+}
+function outOfMemory() { throw new VeriTrap('runtime error: out of memory'); }
+
+";
+
 /// The JavaScript name of a function: its Veri name, or for a method or a
 /// copy of a generic function its number and a cleaned name.
-fn fn_name(prog: &TProgram, id: FnId) -> String {
+pub fn fn_name(prog: &TProgram, id: FnId) -> String {
     let name = &prog.func(id).name;
     if name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         name.clone()
@@ -183,7 +243,7 @@ fn local_name(f: &TFn, id: LocalId) -> String {
 }
 
 /// A JavaScript string literal (JSON's syntax, which JavaScript accepts).
-pub(crate) fn js_string(s: &str) -> String {
+pub fn js_string(s: &str) -> String {
     serde_json::to_string(s).expect("a string serializes")
 }
 

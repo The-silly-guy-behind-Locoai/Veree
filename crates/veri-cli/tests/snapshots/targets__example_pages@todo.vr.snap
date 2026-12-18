@@ -1,0 +1,62 @@
+---
+source: crates/veri-cli/tests/targets.rs
+assertion_line: 172
+expression: "drive_page(path, &work)"
+input_file: examples/todo.vr
+---
+--- start
+div class="v-column s-card" style="gap: 12px"
+  p "2 of 3 left."
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p class="s-finished" "Done: Buy milk"
+    button "Toggle Buy milk"
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p "Write the report"
+    button "Toggle Write the report"
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p "Call Sam"
+    button "Toggle Call Sam"
+  button "Clear finished"
+  a href="#/About" "About this list"
+--- click Toggle Write the report
+div class="v-column s-card" style="gap: 12px"
+  p "1 of 3 left."
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p class="s-finished" "Done: Buy milk"
+    button "Toggle Buy milk"
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p class="s-finished" "Done: Write the report"
+    button "Toggle Write the report" (focused)
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p "Call Sam"
+    button "Toggle Call Sam"
+  button "Clear finished"
+  a href="#/About" "About this list"
+--- click Clear finished
+div class="v-column s-card" style="gap: 12px"
+  p "1 of 1 left."
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p "Call Sam"
+    button "Toggle Call Sam"
+  button "Clear finished" (focused)
+  a href="#/About" "About this list"
+--- click About this list
+div class="v-column" style="gap: 8px"
+  p "Toggle a task to mark it done; clear the finished ones."
+  a href="#/App" "Back to the list"
+--- click Back to the list
+div class="v-column s-card" style="gap: 12px"
+  p "1 of 1 left."
+  div class="v-row" style="gap: 8px"
+    div class="v-row" style="gap: 8px"
+      p "Call Sam"
+    button "Toggle Call Sam"
+  button "Clear finished"
+  a href="#/About" "About this list"

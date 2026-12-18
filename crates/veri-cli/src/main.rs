@@ -40,11 +40,12 @@ commands:
   publish <folder>            release the package in <folder>: compare its
                               specs with the last release (.veri/release)
                               and pick or check the version bump
-  build --target c|wasm|js|native [--proved] <file>
+  build --target c|wasm|js|native|web [--proved] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to
-                              JavaScript (`node NAME.mjs`), or to native
-                              arm64 code; --proved leaves out the checks Z3
+                              JavaScript (`node NAME.mjs`), to native
+                              arm64 code, or to a web page (NAME.html, from
+                              the views); --proved leaves out the checks Z3
                               proves
 ";
 
@@ -207,6 +208,7 @@ fn dispatch(args: &[String]) -> Outcome {
             "--target=wasm",
             "--target=js",
             "--target=native",
+            "--target=web",
             "--proved",
         ],
         other => return usage(&format!("unknown command `{other}`")),
@@ -248,9 +250,12 @@ fn dispatch(args: &[String]) -> Outcome {
             if has("--target=js") {
                 return veri_cli::build_js(path, &file, has("--proved"));
             }
+            if has("--target=web") {
+                return veri_cli::build_web(path, &file);
+            }
             if !has("--target=c") {
                 return usage(
-                    "build needs a target: `--target c`, `--target wasm`, `--target js` or `--target native`",
+                    "build needs a target: `--target c`, `--target wasm`, `--target js`, `--target native` or `--target web`",
                 );
             }
             veri_cli::build_c(path, &file, has("--proved"))

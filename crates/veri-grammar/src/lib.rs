@@ -5,6 +5,7 @@
 mod earley;
 mod grammar;
 mod veri;
+mod views;
 
 pub use veri::MAX_DEPTH;
 

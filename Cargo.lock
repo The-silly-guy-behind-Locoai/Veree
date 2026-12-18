@@ -326,6 +326,7 @@ dependencies = [
  "veri-codegen-js",
  "veri-codegen-native",
  "veri-codegen-wasm",
+ "veri-codegen-web",
  "veri-context",
  "veri-diagnostics",
  "veri-diff",
@@ -368,6 +369,15 @@ dependencies = [
 
 [[package]]
 name = "veri-codegen-wasm"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
+ "veri-codegen-js",
+ "veri-diagnostics",
+]
+
+[[package]]
+name = "veri-codegen-web"
 version = "0.1.0"
 dependencies = [
  "veri-ast",

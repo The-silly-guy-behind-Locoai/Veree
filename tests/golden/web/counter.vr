@@ -1,0 +1,32 @@
+# A counter with a reset, a message that changes with the count, and a
+# second page.
+
+style panel:
+    padding: 16
+    radius: 8
+    background: "#f4f4f4"
+
+style warning:
+    color: "#8a1c00"
+    bold: true
+
+view Counter(start: i64, step: i64):
+    state count = start
+    column(gap: 8, style: panel):
+        text "Count: {count}"
+        row(gap: 4):
+            button "Add {step}" on click: count += step
+            button "Reset" on click: count = start
+        if count >= 10: text "That is a lot" style: warning
+        elif count == start: text "Not changed yet"
+
+view App():
+    column(gap: 16):
+        text "Two counters"
+        Counter(start: 0, step: 1)
+        Counter(start: 5, step: 5)
+        link "About" to: About
+
+view About():
+    text "Each counter keeps its own count."
+    link "Back" to: App

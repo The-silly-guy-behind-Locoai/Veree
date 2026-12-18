@@ -32,12 +32,14 @@ mod resources;
 mod secrets;
 mod states;
 mod stmts;
+mod styles;
 mod tasks;
 mod testing;
 mod traits;
 mod types;
 mod units;
 mod untrusted;
+mod views;
 
 use std::collections::HashMap;
 use veri_ast::Ast;
@@ -73,12 +75,16 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_refinements();
     c.check_laws();
     c.check_tests();
+    c.enter(0);
+    c.check_styles();
+    c.check_views();
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();
     c.check_linear_holders();
     if c.diags.is_empty() {
         c.check_effects();
+        c.check_view_effects();
         c.check_allocs();
         c.check_levels();
         c.check_ownership();

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/targets.rs
+assertion_line: 157
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/trap_index.vr
+---
+--- start
+div class="v-column"
+  p "Shown: 0"
+  button "Next"
+--- click Next
+div class="v-column"
+  p "Shown: 2"
+  button "Next" (focused)
+--- click Next
+pre role="alert" "runtime error at trap_index.vr:8:41: index 3 is out of bounds for an array of length 2"

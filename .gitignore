@@ -5,6 +5,7 @@
 !/examples/*.vr
 !/examples/*.in
 !/examples/*.trace
+!/examples/*.do
 # Folders of examples (modules, packages) keep their sources only.
 !/examples/*/
 /examples/*/*
@@ -18,4 +19,6 @@
 /tests/golden/**/*.wasm
 /tests/golden/**/*.mjs
 /tests/golden/**/*.s
+/tests/golden/**/*.html
+/examples/**/*.html
 /tests/golden/replay/*.recorded

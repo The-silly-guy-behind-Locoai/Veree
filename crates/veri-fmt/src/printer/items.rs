@@ -32,6 +32,8 @@ impl Printer<'_> {
                 self.out.push('\n');
             }
             ItemKind::Fn(f) => self.fn_decl(f),
+            ItemKind::Style { name, lines } => self.style_decl(name, lines),
+            ItemKind::View(v) => self.view_decl(v),
             ItemKind::Test { name, body, .. } => {
                 self.out
                     .push_str(&format!("test \"{}\"", crate::expr::escape(name)));

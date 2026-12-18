@@ -1,0 +1,79 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_views.vr
+---
+Style card
+  Prop padding
+    Int 8
+  Comment "A comment in a style."
+  Prop background
+    Str
+      Text "#fff"
+View App()
+  State n
+    Int 0
+  Column style card
+    Gap
+      Int 8
+    Text
+      Str
+        Text "n is "
+        Name n
+    If
+      Binary >
+        Name n
+        Int 2
+      Text
+        Str
+          Text "big"
+    Else
+      Text
+        Str
+          Text "small"
+    Comment "Buttons."
+    Row
+      Button style card
+        Str
+          Text "Up"
+        OnClick
+          Block
+            Assign +=
+              Name n
+              Int 1
+      Button
+        Str
+          Text "Down"
+        OnClick
+          Block
+            Assign =
+              Name n
+              Binary -
+                Name n
+                Int 1
+    For i
+      Int 0
+      To
+        Name n
+      Text
+        Str
+          Name i
+--- fmt ---
+style card:
+    padding: 8
+    # A comment in a style.
+    background: "#fff"
+
+view App():
+    state n = 0
+    column(gap: 8, style: card):
+        text "n is {n}"
+        if n > 2: text "big"
+        else: text "small"
+
+        # Buttons.
+        row:
+            button "Up" style: card on click: n += 1
+            button "Down" on click: n -= 1
+        for i in 0..n: text "{i}"
