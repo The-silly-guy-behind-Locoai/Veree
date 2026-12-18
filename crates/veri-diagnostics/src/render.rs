@@ -1,4 +1,4 @@
-use crate::{Diagnostic, Sources};
+use crate::{Diagnostic, Severity, Sources};
 use ariadne::{Config, IndexType, Label, Report, ReportKind, Source};
 use serde::Serialize;
 
@@ -14,7 +14,11 @@ pub fn render_text(diags: &[Diagnostic], sources: &Sources) -> String {
             .with_index_type(IndexType::Byte);
         let local = file.local(d.span.start) as usize..file.local(d.span.end) as usize;
         let range = clamp(local, file.text.len());
-        let mut report = Report::build(ReportKind::Error, (name, range.clone()))
+        let kind = match d.severity {
+            Severity::Error => ReportKind::Error,
+            Severity::Warning => ReportKind::Warning,
+        };
+        let mut report = Report::build(kind, (name, range.clone()))
             .with_config(config)
             .with_code(d.code.id)
             .with_message(&d.message)
@@ -45,6 +49,9 @@ struct JsonDiagnostic<'a> {
     span: JsonSpan,
     #[serde(skip_serializing_if = "Option::is_none")]
     hint: Option<&'a str>,
+    /// Only for warnings: errors leave it out.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    severity: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -74,6 +81,7 @@ pub fn render_json(diags: &[Diagnostic], sources: &Sources) -> String {
                     column,
                 },
                 hint: d.hint.as_deref(),
+                severity: (d.severity == Severity::Warning).then_some("warning"),
             }
         })
         .collect();

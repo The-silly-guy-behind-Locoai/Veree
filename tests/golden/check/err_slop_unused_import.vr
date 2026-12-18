@@ -1,0 +1,4 @@
+# A `use` line for a module nothing refers to.
+use mods.tools
+
+fn main(): print("hello")

@@ -82,10 +82,22 @@ pub fn fmt(file: &SourceFile) -> Result<String, Outcome> {
 }
 
 /// The front end shared by `check`, `run` and `build`: load the file and
-/// the modules it uses, check names and types, and require canonical
-/// formatting. Returns the typed program and its files, or the files and
-/// every error found.
+/// the modules it uses, check names and types, require canonical
+/// formatting and apply the anti-slop rules. Returns the typed program and
+/// its files, or the files and every error found.
 pub fn frontend(file: &SourceFile) -> Result<(TProgram, Sources), (Sources, Vec<Diagnostic>)> {
+    frontend_with(file, true).map(|(prog, sources, _)| (prog, sources))
+}
+
+/// A program that passed the front end: the typed program, its files and
+/// its warnings.
+pub type Checked = (TProgram, Sources, Vec<Diagnostic>);
+
+/// The typed program, its files and its warnings, or every error. The
+/// anti-slop rules apply only with `slop`, and only to a program that has
+/// no other error: dead code next to a type error is noise. They warn in
+/// `sketch` files.
+pub fn frontend_with(file: &SourceFile, slop: bool) -> Result<Checked, (Sources, Vec<Diagnostic>)> {
     let program = load::load(file)?;
     let checked = veri_check::check_modules(&program.modules());
     let mut diags = match &checked {
@@ -102,8 +114,16 @@ pub fn frontend(file: &SourceFile) -> Result<(TProgram, Sources), (Sources, Vec<
             diags.push(not_formatted(file, &formatted));
         }
     }
+    let mut warnings = Vec::new();
+    if slop && checked.is_ok() && diags.is_empty() {
+        for (ast, file) in program.asts.iter().zip(&program.sources.files) {
+            let sketch = ast.level().is_some_and(|l| l.text == "sketch");
+            let found = veri_slop::slop(ast, &file.text, file.base, sketch);
+            if sketch { &mut warnings } else { &mut diags }.extend(found);
+        }
+    }
     match checked {
-        Ok(prog) if diags.is_empty() => Ok((prog, program.sources)),
+        Ok(prog) if diags.is_empty() => Ok((prog, program.sources, warnings)),
         _ => Err((program.sources, diags)),
     }
 }
@@ -137,9 +157,12 @@ fn not_formatted(file: &SourceFile, formatted: &str) -> Diagnostic {
 
 /// `veri check`
 pub fn check(file: &SourceFile, json: bool) -> Outcome {
-    match frontend(file) {
-        Ok(_) if json => Outcome::ok("[]\n".into()),
-        Ok(_) => Outcome::ok(String::new()),
+    match frontend_with(file, true) {
+        Ok((_, sources, warnings)) if json => Outcome::ok(render_json(&warnings, &sources) + "\n"),
+        Ok((_, sources, warnings)) => Outcome {
+            stderr: render_text(&warnings, &sources),
+            ..Outcome::default()
+        },
         Err((sources, diags)) => Outcome::errors(&diags, &sources, json),
     }
 }

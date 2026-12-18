@@ -66,6 +66,7 @@ crates/veri-explain/       contracts as English sentences
 crates/veri-context/       spec headers for `veri context`
 crates/veri-diff/          spec comparison for `veri diff`
 crates/veri-grammar/       the GBNF grammar and an Earley recognizer to test it
+crates/veri-slop/          anti-slop rules: unused names, stubs, filler comments
 crates/veri-cli/           the `veri` binary, plus golden and differential tests
 tests/golden/              name.vr with snapshots of output or errors
 examples/                  small .vr programs
@@ -132,4 +133,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P5.1 done: `veri context` (crates/veri-context): lib.rs picks declarations (`Pick::Whole`, `Pick::Method`) by the identifiers their source text uses (lexed, interpolations included): called functions as headers, types and traits transitively, a type's `impl`s; headers.rs clones the AST, keeps only the top contracts of each body and prints with veri-fmt. Works on parsed files (veri-cli src/context.rs). Golden tests in tests/golden/context (`# context: SYMBOL` lines name the symbols). Target golden tests moved to crates/veri-cli/tests/targets.rs.
 - P5.2 done: `veri diff old.vr new.vr` (crates/veri-diff): spec.rs reads each declaration's signature, contracts and body text from the AST; ask.rs turns each changed contract into implication questions, small functions `veri_diff_N` with `ensures result` (`self`/`result` renamed to `veri_self`/`veri_result`); lib.rs classifies the answers and picks the version bump. veri-cli src/diff.rs appends the questions to the new file, checks it and proves only them (one at a time if they do not check together). Golden tests in tests/golden/diff (NAME.old.vr, NAME.new.vr; need Z3).
 - P5.3 done: `veri grammar` (crates/veri-grammar): grammar.rs (expressions `E`, `Grammar`, GBNF printer; a round-trip test reads the GBNF back), veri.rs (the grammar: rules per indentation depth up to `MAX_DEPTH` = 8, expressions without precedence in a flat and a nested form), earley.rs (recognizer). tests/files.rs checks that every canonical .vr file in the repo matches. The GBNF is snapshotted (golden__gbnf.snap); tests/golden/grammar has `--check` cases.
-- Next: P5.4 anti-slop rules; see docs/PLAN.md.
+- P5.4 done: anti-slop rules (crates/veri-slop) on the syntax tree of each file, run by the CLI front end (`frontend_with(file, slop)`) only when everything else passed; walk.rs resolves names by scope (unused locals, parameters, bindings, quantifier variables; loop variables and `impl Trait` parameters exempt), lib.rs finds private functions and methods unreachable from roots (by name), unused `use` lines, empty bodies; comments.rs flags filler comments. Codes V0142–V0144. In `sketch` files they are warnings (`Severity::Warning`, shown only by `veri check`). `veri diff` and replay skip them (their programs are generated).
+- Next: P5.5 record and replay; see docs/PLAN.md.

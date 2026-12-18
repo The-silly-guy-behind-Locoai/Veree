@@ -2,7 +2,7 @@
 //! the questions about changed contracts are appended to the new file
 //! and proved there.
 
-use crate::{Outcome, frontend, load};
+use crate::{Outcome, frontend_with, load};
 use veri_ast::tast::Check;
 use veri_diagnostics::SourceFile;
 use veri_diff::{Answer, Question};
@@ -10,7 +10,7 @@ use veri_diff::{Answer, Question};
 /// `veri diff <old> <new>`.
 pub fn diff(old: &SourceFile, new: &SourceFile) -> Outcome {
     for file in [old, new] {
-        if let Err((sources, diags)) = frontend(file) {
+        if let Err((sources, diags)) = frontend_with(file, false) {
             return Outcome::errors(&diags, &sources, false);
         }
     }
@@ -53,7 +53,7 @@ fn ask_all(new: &SourceFile, questions: &[Question]) -> Option<Vec<Answer>> {
     let text = veri_fmt::format_source(&text).ok()?;
     let mut file = SourceFile::new(new.name.clone(), text);
     file.path = new.path.clone();
-    let (prog, sources) = frontend(&file).ok()?;
+    let (prog, sources, _) = frontend_with(&file, false).ok()?;
     let asked = |name: &str| name.starts_with("veri_diff_");
     let goals = match veri_prove::prove_only(&prog, &sources, |id| asked(&prog.func(id).name)) {
         Ok(goals) => goals,

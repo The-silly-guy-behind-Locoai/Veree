@@ -32,7 +32,7 @@ fn first[T](xs: [T]) -> Option[T]:
 fn count[T](t: &Tree[T]) -> i64:
     match t:
         Leaf: 0
-        Node(value, children):
+        Node(children):
             var n = 1
             for c in children: n += count(&c)
             n

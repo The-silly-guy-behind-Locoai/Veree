@@ -511,3 +511,24 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 150. **The JSON-schema half of `veri grammar` (the spec's `--json-schema`) waits until the compiler can read a program back from JSON.**
     Reason: a schema for output nothing consumes would be untested.
+
+151. **The anti-slop rules are a stage of their own (crates/veri-slop) that reads the syntax tree of each file, and they run only when the program has no other error.**
+    Reason: they need nothing the checker computes. Veri has no shadowing, so names resolve exactly by scope on the syntax tree. Dead code reported next to a type error is noise, and a half-written function is often unused until its error is fixed.
+
+152. **What counts as unused. A `let` or `var` that is never read (written-only counts as unused). A parameter that is neither read nor written (a `&mut` parameter that is only assigned is used). A pattern binding (the hint says to leave the field out, which patterns allow). A quantifier variable. A `use` line whose module name appears nowhere else. A private function or method that no root reaches: `main`, `pub` functions and methods, methods of `impl Trait`, laws and refinement predicates. Exempt: `self`, the parameters of `impl Trait` methods (the trait fixes them), and `for` variables (a loop may only count).**
+    Reason: each rule targets dead code a generator leaves behind, and each exemption is a place where the unused name is forced on the writer. Calls are matched by name, so a private method that shares a name with a called one is missed; a missed finding is better than a false one.
+
+153. **A stub is a function whose body has nothing but comments, contracts and `()`. `todo()` waits: Veri has no expression that can stand for a value of any type yet.**
+    Reason: an empty body is the only stub the language can express today.
+
+154. **A filler comment is a one-line comment whose words, apart from a short list of function words, all appear on the next line (identifiers split at `_` and capitals, plurals matched).**
+    Reason: such a comment says nothing the code does not. Comments of more than one line and comments with any word of their own pass, which keeps false findings rare.
+
+155. **At `sketch` the rules give warnings. `Diagnostic` has a `severity` (error by default); warnings render as `Warning`, and in JSON with `"severity": "warning"`. Only `veri check` shows them; `run` and `build` succeed silently.**
+    Reason: a draft should run before it is finished, but its gaps should still be visible on request. Printing warnings from `run` would mix compiler output with the program's output.
+
+156. **Not yet: "every `pub fn` needs `ensures` or `examples`" (29 of the 41 `pub fn`s in the repository have no `ensures`, and `examples` does not exist), duplicate blocks over 40 tokens, and one-use wrappers.**
+    Reason: the first needs `examples` blocks to be fair to functions whose purpose is easier to show than to state; the other two need a measure of similarity and a package boundary that phase 1 does not have.
+
+157. **`veri diff` and the replay of counterexamples check their generated programs without the anti-slop rules.**
+    Reason: the questions `veri diff` writes are never called and may not use every parameter; generated code is not slop.

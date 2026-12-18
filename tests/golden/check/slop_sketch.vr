@@ -1,0 +1,9 @@
+@level sketch
+
+# At `sketch`, the anti-slop rules warn instead of failing.
+
+fn draft(x: i64) -> i64: 0
+
+fn main():
+    let later = 5
+    print(draft(1))

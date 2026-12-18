@@ -123,6 +123,14 @@ fn check_json() {
     insta::assert_snapshot!(show(&veri_cli::check(&load(&path), true)));
 }
 
+/// Warnings as JSON: they carry `"severity": "warning"`, and the check
+/// succeeds.
+#[test]
+fn check_json_warning() {
+    let path = repo_root().join("tests/golden/check/slop_sketch.vr");
+    insta::assert_snapshot!(show(&veri_cli::check(&load(&path), true)));
+}
+
 /// Run tests: the output and exit code of `veri run`, including runtime
 /// traps.
 #[test]

@@ -3,7 +3,7 @@
 //! traps confirms the counterexample; `veri prove --save` keeps confirmed
 //! calls in `tests/found/`, and `veri test` runs them again.
 
-use crate::{INTERP_STACK, frontend};
+use crate::{INTERP_STACK, frontend_with};
 use veri_diagnostics::SourceFile;
 
 /// Calls and loop iterations a replay may take.
@@ -41,7 +41,7 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
     if let Some(path) = &file.path {
         replayed = replayed.at(path);
     }
-    let Ok((prog, sources)) = frontend(&replayed) else {
+    let Ok((prog, sources, _)) = frontend_with(&replayed, false) else {
         return Replay::Stale;
     };
     let mut sink = std::io::sink();

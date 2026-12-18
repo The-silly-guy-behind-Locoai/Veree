@@ -1,0 +1,9 @@
+@level sketch
+
+# A first draft. At `sketch`, `veri check` warns about what is not done
+# yet instead of failing: here `express` is never used. Raise the file to
+# `checked` and the warning becomes an error.
+
+fn shipping(weight: i64, express: bool) -> i64: weight * 2
+
+fn main(): print(shipping(3, true))

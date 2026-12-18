@@ -145,6 +145,18 @@ The checker rejects the second way to write anything, and each rejection hints a
 
 `while`, `x++`, `a ? b : c`, `+` on strings, a final `return`, `_` on a program's own sum types, and unformatted code are all errors. So are habits from other languages, such as `&&`, `;`, `f"..."`, `null`, `True` and `range(n)`, each with a hint at the Veri form.
 
+### No slop
+
+Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, and comments that only repeat the next line:
+
+```
+[V0144] Error: this comment only repeats the next line
+ 5 │     # the total of the items
+   │ Help: remove it, or say why the code does what it does
+```
+
+In a `@level sketch` file these are warnings, so a draft can be run before it is finished.
+
 ### Errors as data
 
 ```

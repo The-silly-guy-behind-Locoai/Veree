@@ -1,0 +1,35 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_slop_unused_function.vr
+---
+--- stderr ---
+[V0142] Error: private method `Counter.reset` is never called
+    ╭─[ err_slop_unused_function.vr:10:8 ]
+    │
+ 10 │     fn reset(self) -> Counter: Counter(n: 0)
+    │        ──┬──  
+    │          ╰──── unused
+    │ 
+    │ Help: remove it, or call it; a function other files use must be `pub`
+────╯
+[V0142] Error: private function `ping` is never called
+    ╭─[ err_slop_unused_function.vr:12:4 ]
+    │
+ 12 │ fn ping(n: i64) -> i64:
+    │    ──┬─  
+    │      ╰─── unused
+    │ 
+    │ Help: remove it, or call it; a function other files use must be `pub`
+────╯
+[V0142] Error: private function `pong` is never called
+    ╭─[ err_slop_unused_function.vr:16:4 ]
+    │
+ 16 │ fn pong(n: i64) -> i64:
+    │    ──┬─  
+    │      ╰─── unused
+    │ 
+    │ Help: remove it, or call it; a function other files use must be `pub`
+────╯
+--- exit code 1 ---

@@ -9,7 +9,7 @@ fn main():
     for s in shapes: print(s.describe())
     let q: geo.Point = geo.Point(x: 1, y: 1)
     match shapes[0]:
-        Circle(center, r): print(center == p)
-        Square(corner, side): print(corner == q)
+        Circle(center): print(center == p)
+        Square(corner): print(corner == q)
     let m = units.Meters(5)
     print(m.raw)

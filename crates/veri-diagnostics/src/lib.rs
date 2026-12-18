@@ -47,6 +47,15 @@ pub struct Diagnostic {
     pub message: String,
     pub span: Span,
     pub hint: Option<String>,
+    pub severity: Severity,
+}
+
+/// Whether a diagnostic stops the program. Warnings come only from rules
+/// that a `sketch` file relaxes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Severity {
+    Error,
+    Warning,
 }
 
 impl Diagnostic {
@@ -56,7 +65,13 @@ impl Diagnostic {
             message: message.into(),
             span,
             hint: None,
+            severity: Severity::Error,
         }
+    }
+
+    pub fn as_warning(mut self) -> Diagnostic {
+        self.severity = Severity::Warning;
+        self
     }
 
     pub fn with_hint(mut self, hint: impl Into<String>) -> Diagnostic {

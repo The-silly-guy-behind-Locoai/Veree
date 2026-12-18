@@ -79,6 +79,9 @@ pub const LINEAR: Code = code("V0138", "linear_value");
 pub const SECRET_LEAK: Code = code("V0139", "secret_leak");
 pub const RESOURCE: Code = code("V0140", "resource_contract");
 pub const PROOF_LEVEL: Code = code("V0141", "proof_level");
+pub const UNUSED: Code = code("V0142", "unused");
+pub const STUB: Code = code("V0143", "stub");
+pub const FILLER_COMMENT: Code = code("V0144", "filler_comment");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

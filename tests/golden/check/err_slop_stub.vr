@@ -1,0 +1,7 @@
+# An empty body is a stub presented as finished work.
+
+fn save(path: Str):
+    requires path.len > 0
+    ()
+
+fn main(): save("out.txt")
