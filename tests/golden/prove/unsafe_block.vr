@@ -1,0 +1,14 @@
+# The prover does not look into an `unsafe:` block: its runtime checks
+# are not goals, and its `trusted ensures` lines are assumed. Here the
+# product could overflow for all the prover knows, yet `scaled` proves,
+# since the block promises a small result.
+
+fn scaled(x: i64, factor: i64) -> i64:
+    requires 0 <= x <= 100
+    ensures 0 <= result <= 1000
+    let y = unsafe:
+        trusted ensures 0 <= result <= 900
+        x * factor % 901
+    y + 100
+
+fn main(): print(scaled(5, 7))

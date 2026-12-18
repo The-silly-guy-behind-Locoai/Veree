@@ -27,6 +27,7 @@ impl FnGen<'_> {
                 self.line("}");
             }
             TExprKind::If(branches, else_block) => self.if_chain(branches, *else_block, dest),
+            TExprKind::Unsafe { lowered, .. } => self.emit_into(*lowered, dest),
             TExprKind::Match(scrutinee, arms) => self.match_arms(*scrutinee, arms, dest),
             TExprKind::Loop {
                 kind,
@@ -66,7 +67,7 @@ impl FnGen<'_> {
             TExprKind::Assert(c) => {
                 self.spec_begin();
                 let cond = self.expr(c.cond);
-                let msg = c_string(&format!("assert failed: {}", c.text));
+                let msg = c_string(&c.failure());
                 let line = format!("veri_check({cond}, {}, {msg});", self.loc(span));
                 self.line(&line);
                 self.spec_end();

@@ -386,6 +386,9 @@ pub enum ContractKind {
     Alloc,
     Invariant,
     Decreases,
+    /// `trusted ensures`, at the start of an `unsafe:` block: assumed by
+    /// the prover, checked at runtime.
+    Trusted,
 }
 
 impl ContractKind {
@@ -396,6 +399,7 @@ impl ContractKind {
             ContractKind::Alloc => "ensures alloc",
             ContractKind::Invariant => "invariant",
             ContractKind::Decreases => "decreases",
+            ContractKind::Trusted => "trusted ensures",
         }
     }
 }

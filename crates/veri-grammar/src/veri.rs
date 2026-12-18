@@ -259,7 +259,11 @@ fn statements(g: &mut Grammar, d: usize) {
         return;
     }
     let block_d = r(&format!("block-{d}"));
-    let mut kinds = vec![r(&format!("if-{d}")), r(&format!("for-{d}"))];
+    let mut kinds = vec![
+        r(&format!("if-{d}")),
+        r(&format!("for-{d}")),
+        seq(vec![lit("unsafe"), block_d.clone()]),
+    ];
     if d < MAX_DEPTH {
         kinds.push(r(&format!("match-{d}")));
     }
@@ -354,6 +358,7 @@ fn shared_statements(g: &mut Grammar) {
                     lit("ensures "),
                     lit("invariant "),
                     lit("decreases "),
+                    lit("trusted ensures "),
                 ]),
                 r("expr"),
             ]),

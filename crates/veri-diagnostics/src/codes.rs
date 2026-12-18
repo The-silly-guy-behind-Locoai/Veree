@@ -95,6 +95,7 @@ pub const NO_ALT: Code = code("V0154", "no_text_alternative");
 pub const DUPLICATE_BODY: Code = code("V0155", "duplicate_body");
 pub const ONE_USE_WRAPPER: Code = code("V0156", "one_use_wrapper");
 pub const LOCK_ORDER: Code = code("V0157", "lock_order");
+pub const BAD_UNSAFE: Code = code("V0158", "bad_unsafe");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

@@ -177,7 +177,9 @@ impl Changer<'_> {
             _ => {}
         }
         match &e.kind {
-            TExprKind::Assert(_) | TExprKind::Quantified { .. } => {}
+            // The prover trusts an `unsafe:` block without reading it, so
+            // a change inside it says nothing about the specs.
+            TExprKind::Assert(_) | TExprKind::Quantified { .. } | TExprKind::Unsafe { .. } => {}
             TExprKind::Loop { kind, body, .. } => {
                 match kind {
                     TLoop::While(c) => self.walk(*c),

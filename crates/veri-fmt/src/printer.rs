@@ -146,7 +146,10 @@ impl<'a> Printer<'a> {
         let not_block = |e: &ExprId| {
             !matches!(
                 self.ast.expr(*e).kind,
-                ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::For { .. }
+                ExprKind::If { .. }
+                    | ExprKind::Match { .. }
+                    | ExprKind::For { .. }
+                    | ExprKind::Unsafe(_)
             )
         };
         match &s.kind {
@@ -318,6 +321,11 @@ impl<'a> Printer<'a> {
                 };
                 self.out.push_str(&header);
                 self.block(*body, false);
+                true
+            }
+            ExprKind::Unsafe(body) => {
+                self.out.push_str("unsafe");
+                self.block(*body, tail);
                 true
             }
             _ => false,

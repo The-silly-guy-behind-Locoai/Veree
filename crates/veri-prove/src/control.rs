@@ -105,6 +105,32 @@ impl Exec<'_> {
                 }
                 None
             }
+            // Trusted, not looked into: what the block may change is
+            // unknown afterwards, its value is fresh, and its `trusted
+            // ensures` lines are assumed. Its steps are some number more.
+            TExprKind::Unsafe {
+                body,
+                result,
+                trusted,
+                ..
+            } => {
+                self.havoc_loop(*body);
+                let more = self.fresh("Int", "unsafe_steps");
+                self.assume(format!("(>= {more} 0)"));
+                self.state.steps = format!("(+ {} {more})", self.state.steps);
+                let value = if matches!(ty, Ty::Unit | Ty::Never) {
+                    "0".to_string()
+                } else {
+                    let v = self.fresh_ty(&ty.clone(), "result");
+                    self.set_local(*result, v.clone());
+                    v
+                };
+                for c in trusted {
+                    let v = self.spec_exec(c.cond)?;
+                    self.assume(v);
+                }
+                Some(value)
+            }
             TExprKind::Assert(c) => {
                 let v = self.spec_exec(c.cond)?;
                 let msg = format!("`assert` holds: {}", c.text);

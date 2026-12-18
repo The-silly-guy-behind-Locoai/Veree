@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 330
+assertion_line: 338
 expression: "veri_grammar::json_schema()"
 ---
 {
@@ -778,6 +778,18 @@ expression: "veri_grammar::json_schema()"
           },
           "required": [
             "For"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Unsafe": {
+              "$ref": "#/$defs/Block"
+            }
+          },
+          "required": [
+            "Unsafe"
           ],
           "type": "object"
         },
@@ -1868,6 +1880,9 @@ expression: "veri_grammar::json_schema()"
                     },
                     {
                       "const": "Decreases"
+                    },
+                    {
+                      "const": "Trusted"
                     }
                   ]
                 },

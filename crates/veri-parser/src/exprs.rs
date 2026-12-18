@@ -19,7 +19,7 @@ impl Parser {
     pub(crate) fn rhs(&mut self, inline: bool) -> PResult<ExprId> {
         let is_block = matches!(
             self.peek(),
-            TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For)
+            TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For | Keyword::Unsafe)
         );
         if !is_block {
             return self.expr();
@@ -29,13 +29,14 @@ impl Parser {
                 .error(
                     codes::BLOCK_EXPR_POSITION,
                     self.span(),
-                    "a block written on its header line cannot contain `if`, `match` or `for`",
+                    "a block written on its header line cannot contain `if`, `match`, `for` or `unsafe`",
                 )
                 .with_hint("move the block to its own indented lines"));
         }
         match self.peek() {
             TokenKind::Keyword(Keyword::If) => self.if_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),
+            TokenKind::Keyword(Keyword::Unsafe) => self.unsafe_expr(),
             _ => self.for_expr(),
         }
     }
@@ -310,11 +311,11 @@ impl Parser {
                 self.expect(&TokenKind::RBracket)?;
                 Ok(self.add(ExprKind::Array(items), start))
             }
-            TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For) => Err(self
+            TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For | Keyword::Unsafe) => Err(self
                 .error(
                     codes::BLOCK_EXPR_POSITION,
                     start,
-                    "`if`, `match` and `for` must start a statement or follow `=` or `return`",
+                    "`if`, `match`, `for` and `unsafe` must start a statement or follow `=` or `return`",
                 )
                 .with_hint("bind the value with `let` first, then use the name")),
             TokenKind::Keyword(k) if k.is_reserved_only() => Err(self.error(

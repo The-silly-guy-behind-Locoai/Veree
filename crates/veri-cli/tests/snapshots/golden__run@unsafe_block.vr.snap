@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/unsafe_block.vr
+---
+144
+3 after 1 call
+2

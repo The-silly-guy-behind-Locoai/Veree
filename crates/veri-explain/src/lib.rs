@@ -169,6 +169,13 @@ impl Explainer<'_> {
                     ));
                 }
             }
+            TExprKind::Assert(c) if c.trusted => {
+                let at = self.sources.location(c.span.start);
+                out.push(format!(
+                    "At {at}, trusts without proof that {} (checked when it runs).",
+                    self.sentence(c.cond)
+                ));
+            }
             TExprKind::Assert(c) => {
                 let at = self.sources.location(c.span.start);
                 out.push(format!("At {at}, asserts that {}.", self.sentence(c.cond)));
@@ -298,6 +305,10 @@ impl Explainer<'_> {
     fn term(&self, id: TExprId) -> String {
         match &self.prog.expr(id).kind {
             TExprKind::Local(l) if *l == self.f.result => "the result".into(),
+            // Only the value of an `unsafe:` block has this name besides.
+            TExprKind::Local(l) if self.f.locals[l.0 as usize].name == "result" => {
+                "the `unsafe` block's value".into()
+            }
             TExprKind::Local(l) => match self.f.olds.iter().find(|(o, _)| o == l) {
                 Some((_, e)) => format!("{} on entry", self.term(*e)),
                 None => self.f.locals[l.0 as usize].name.clone(),

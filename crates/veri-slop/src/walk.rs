@@ -224,6 +224,7 @@ impl<'a> Walk<'a> {
                     }
                 }
             }
+            ExprKind::Unsafe(body) => self.block(*body),
             ExprKind::For { kind, body } => {
                 let var = match kind {
                     ForKind::Forever => None,

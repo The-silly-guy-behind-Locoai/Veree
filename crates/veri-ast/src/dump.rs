@@ -270,6 +270,10 @@ impl Dumper<'_> {
                 }
                 self.block(depth + 1, *body);
             }
+            ExprKind::Unsafe(body) => {
+                self.line(depth, "Unsafe");
+                self.block(depth + 1, *body);
+            }
             ExprKind::Quantified {
                 q,
                 var,

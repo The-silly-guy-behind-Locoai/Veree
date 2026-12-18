@@ -208,6 +208,9 @@ pub enum ExprKind {
         kind: ForKind,
         body: BlockId,
     },
+    /// `unsafe:` and a block that starts with `trusted ensures` lines:
+    /// code the prover does not look into, assuming those lines instead.
+    Unsafe(BlockId),
     Quantified {
         q: Quantifier,
         var: Name,

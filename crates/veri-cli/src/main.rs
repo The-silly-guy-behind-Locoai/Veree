@@ -21,6 +21,8 @@ commands:
   test <file>                 run examples, test blocks and property tests,
                               then the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
+  trust [--json] <file>       list what is trusted without proof: each
+                              `unsafe:` block and its trusted ensures
   context <file> [symbol]     print the specs a task needs, without bodies:
                               the whole file, or a function, type or
                               Type.method with what it uses
@@ -216,6 +218,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
+        "trust" => &["--json"],
         "build" => &[
             "--target=c",
             "--target=wasm",
@@ -244,6 +247,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
+        "trust" => veri_cli::trust(&file, has("--json")),
         "context" => veri_cli::context(&file, second),
         "diff" => match second.map(read) {
             Some(Ok(new)) => veri_cli::diff(&file, &new),

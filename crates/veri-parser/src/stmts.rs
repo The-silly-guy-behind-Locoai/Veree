@@ -171,6 +171,13 @@ impl Parser {
                 };
                 Ok(StmtKind::Contract(kind, self.rhs(inline)?))
             }
+            TokenKind::Ident(w)
+                if w == "trusted" && *self.peek_at(1) == TokenKind::Keyword(Keyword::Ensures) =>
+            {
+                self.bump();
+                self.bump();
+                Ok(StmtKind::Contract(ContractKind::Trusted, self.rhs(inline)?))
+            }
             TokenKind::Ident(w) if w == "examples" && *self.peek_at(1) == TokenKind::Colon => {
                 self.bump();
                 self.bump();
@@ -313,6 +320,7 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                         ctx == BlockCtx::Fn
                     }
                     ContractKind::Invariant | ContractKind::Decreases => ctx == BlockCtx::Loop,
+                    ContractKind::Trusted => ctx == BlockCtx::Unsafe,
                 };
                 let name = kind.as_str();
                 if !allowed {
@@ -320,6 +328,7 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                         ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
                             "a function body"
                         }
+                        ContractKind::Trusted => "an `unsafe:` block",
                         _ => "a `for` loop body",
                     };
                     return Err(misplaced(
@@ -372,6 +381,6 @@ fn check_examples(stmts: &[Stmt]) -> PResult<()> {
 
 fn misplaced(span: Span, msg: String) -> veri_diagnostics::Diagnostic {
     veri_diagnostics::Diagnostic::new(codes::MISPLACED_CONTRACT, span, msg).with_hint(
-        "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines",
+        "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
     )
 }

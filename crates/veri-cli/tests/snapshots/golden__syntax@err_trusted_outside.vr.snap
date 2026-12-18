@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_trusted_outside.vr
+---
+--- stderr ---
+[V0014] Error: `trusted ensures` is only allowed at the start of an `unsafe:` block
+   ╭─[ err_trusted_outside.vr:2:5 ]
+   │
+ 2 │     trusted ensures 1 == 1
+   │     ───────────┬──────────  
+   │                ╰──────────── misplaced_contract
+   │ 
+   │ Help: a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines
+───╯
+--- exit code 1 ---

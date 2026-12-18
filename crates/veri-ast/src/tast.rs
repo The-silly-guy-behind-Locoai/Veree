@@ -196,6 +196,19 @@ pub struct TContract {
     pub cond: TExprId,
     pub text: String,
     pub span: Span,
+    /// A `trusted ensures` line of an `unsafe:` block, run as an assertion.
+    pub trusted: bool,
+}
+
+impl TContract {
+    /// The trap message when this condition, run as an assertion, fails.
+    pub fn failure(&self) -> String {
+        if self.trusted {
+            format!("trusted ensures of an `unsafe` block failed: {}", self.text)
+        } else {
+            format!("assert failed: {}", self.text)
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -416,6 +429,15 @@ pub enum TExprKind {
         lo: TExprId,
         hi: TExprId,
         body: TExprId,
+    },
+    /// `unsafe:`. Backends run `lowered`: `{ let result = body; assert
+    /// each trusted line; result }`. The prover does not look into
+    /// `body`: it assumes the trusted lines about a fresh `result`.
+    Unsafe {
+        lowered: TExprId,
+        body: TExprId,
+        result: LocalId,
+        trusted: Vec<TContract>,
     },
     /// Placeholder after an error. Never reaches a backend.
     Error,

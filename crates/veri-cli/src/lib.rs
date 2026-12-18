@@ -13,6 +13,7 @@ mod publish;
 mod record;
 mod replay;
 mod testing;
+mod trust;
 
 pub use build::{
     build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_js, compile_native,
@@ -26,6 +27,7 @@ pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
+pub use trust::trust;
 
 use veri_ast::tast::TProgram;
 use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};

@@ -1,0 +1,22 @@
+# An `unsafe:` block runs like any block, then checks its `trusted
+# ensures` lines; its value is `result` there.
+
+fn square(x: i64) -> i64:
+    requires -1000 <= x <= 1000
+    ensures result >= 0
+    unsafe:
+        trusted ensures result >= 0
+        x * x
+
+fn main():
+    print(square(-12))
+    var calls = 0
+    let n = unsafe:
+        trusted ensures result == calls + 2
+        calls += 1
+        calls + 2
+    print("{n} after {calls} call")
+    unsafe:
+        trusted ensures calls == 2
+        calls += 1
+    print(calls)

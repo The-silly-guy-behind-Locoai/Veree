@@ -85,6 +85,7 @@ impl Checker<'_> {
             ExprKind::If { .. } => self.if_expr(id, mode, tail),
             ExprKind::Match { .. } => self.match_expr(id, mode, tail),
             ExprKind::For { .. } => self.for_expr(id),
+            ExprKind::Unsafe(body) => self.unsafe_expr(*body, mode, span),
             ExprKind::Quantified {
                 q,
                 var,

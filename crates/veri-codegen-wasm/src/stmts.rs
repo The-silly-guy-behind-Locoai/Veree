@@ -28,6 +28,7 @@ impl FnGen<'_, '_> {
                 }
                 self.expr_as(*last, &ty);
             }
+            TExprKind::Unsafe { lowered, .. } => self.expr(*lowered),
             TExprKind::If(branches, else_block) => {
                 self.if_chain(branches, *else_block, &ty);
                 if else_block.is_none() {
@@ -83,7 +84,7 @@ impl FnGen<'_, '_> {
                 if self.keeps(Check::Contract(c.cond)) {
                     self.spec_begin();
                     self.expr(c.cond);
-                    self.check(span, &format!("assert failed: {}", c.text));
+                    self.check(span, &c.failure());
                     self.spec_end();
                 }
                 self.c().i32_const(0);

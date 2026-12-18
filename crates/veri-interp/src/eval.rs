@@ -176,6 +176,7 @@ impl<'a> Interp<'a> {
         let e = self.prog.expr(id);
         let span = e.span;
         Ok(match &e.kind {
+            TExprKind::Unsafe { lowered, .. } => return self.eval(frame, *lowered),
             TExprKind::Int(i) => Value::Int(*i),
             TExprKind::Float(f) => Value::Float(*f),
             TExprKind::Bool(b) => Value::Bool(*b),
@@ -380,7 +381,7 @@ impl<'a> Interp<'a> {
             TExprKind::Continue => return Err(Flow::Continue),
             TExprKind::Assert(c) => {
                 if !self.spec_eval(frame, c.cond)?.bool() {
-                    return Err(self.trap(c.span, format!("assert failed: {}", c.text)));
+                    return Err(self.trap(c.span, c.failure()));
                 }
                 Value::Unit
             }

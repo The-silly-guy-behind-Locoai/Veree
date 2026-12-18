@@ -37,6 +37,7 @@ mod styles;
 mod tasks;
 mod testing;
 mod traits;
+mod trusted;
 mod types;
 mod units;
 mod untrusted;
@@ -141,6 +142,8 @@ pub(crate) struct FnCtx {
     pub lent: Vec<LocalId>,
     /// Enclosing `scope:` and `spawn:` blocks, innermost last.
     pub conc: Vec<tasks::Conc>,
+    /// How many `unsafe:` blocks enclose the code being checked.
+    pub unsafe_depth: u32,
 }
 
 pub(crate) struct Checker<'a> {

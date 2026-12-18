@@ -45,6 +45,35 @@ impl Parser {
         ))
     }
 
+    /// `unsafe:` and its block, which must start with `trusted ensures`.
+    pub(crate) fn unsafe_expr(&mut self) -> PResult<ExprId> {
+        let start = self.span();
+        self.bump();
+        self.expect(&TokenKind::Colon)?;
+        let body = self.block(BlockCtx::Unsafe)?;
+        let first = self
+            .ast
+            .block(body)
+            .stmts
+            .iter()
+            .find(|s| !matches!(s.kind, StmtKind::Comment(_)));
+        if !matches!(
+            first.map(|s| &s.kind),
+            Some(StmtKind::Contract(ContractKind::Trusted, _))
+        ) {
+            return Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "an `unsafe:` block starts with what it promises: `trusted ensures`",
+                )
+                .with_hint(
+                    "write `trusted ensures cond` as its first line; the prover assumes it, and `veri trust` lists it",
+                ));
+        }
+        Ok(self.add(ExprKind::Unsafe(body), start))
+    }
+
     pub(crate) fn match_expr(&mut self) -> PResult<ExprId> {
         let start = self.span();
         self.bump();

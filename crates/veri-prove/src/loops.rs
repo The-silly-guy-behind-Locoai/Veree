@@ -217,7 +217,7 @@ impl Exec<'_> {
     /// Forget what the loop body can change: the locals it assigns, and
     /// the heap if it can touch arrays. Returns the new values of the
     /// integer and boolean locals, for counterexamples.
-    fn havoc_loop(&mut self, body: TExprId) -> Vec<(String, String)> {
+    pub(crate) fn havoc_loop(&mut self, body: TExprId) -> Vec<(String, String)> {
         let mut fx = crate::walk::Effects::default();
         crate::walk::effects(self.prog, self.keeps_arrays, body, &mut fx);
         let roots = self.loop_roots(&fx);

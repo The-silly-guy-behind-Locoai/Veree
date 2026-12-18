@@ -93,6 +93,7 @@ impl Checker<'_> {
             cond,
             text: self.text(self.ast.expr(e).span),
             span,
+            trusted: false,
         }
     }
 }

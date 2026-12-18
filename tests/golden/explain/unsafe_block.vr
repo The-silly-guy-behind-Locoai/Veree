@@ -1,0 +1,11 @@
+# `veri explain` says what an `unsafe:` block is trusted to give.
+
+fn clamp_bits(x: i64) -> i64:
+    ensures 0 <= result <= 255
+    unsafe:
+        trusted ensures 0 <= result <= 255
+        let r = x % 256
+        if r < 0: r + 256
+        else: r
+
+fn main(): print(clamp_bits(-3))

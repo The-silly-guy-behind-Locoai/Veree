@@ -72,6 +72,7 @@ impl Checker<'_> {
             }
             StmtKind::Assign { target, op, value } => self.assign(*target, *op, *value, span),
             StmtKind::Return(value) => {
+                self.check_return_in_unsafe(span);
                 if self.task_start().is_some() {
                     self.error_hint(
                         codes::TASK_ESCAPE,
@@ -113,7 +114,11 @@ impl Checker<'_> {
                     Some(has_break) => *has_break |= is_break,
                     None => {
                         let word = if is_break { "break" } else { "continue" };
-                        if self.task_start().is_some() {
+                        if self.f.unsafe_depth > 0 {
+                            let msg = format!("`{word}` cannot leave an `unsafe:` block");
+                            let hint = "its `trusted ensures` lines are checked where it ends; put the loop inside the block, or leave the loop after it";
+                            self.error_hint(codes::BAD_UNSAFE, span, msg, hint);
+                        } else if self.task_start().is_some() {
                             let msg = format!("`{word}` cannot leave a task");
                             let hint =
                                 "a task ends at the end of its block; put the loop inside the task";

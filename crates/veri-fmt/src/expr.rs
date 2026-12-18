@@ -175,7 +175,10 @@ impl Printer<'_> {
                 )
             }
             // Block expressions only appear where statements print them.
-            ExprKind::If { .. } | ExprKind::Match { .. } | ExprKind::For { .. } => "<block>".into(),
+            ExprKind::If { .. }
+            | ExprKind::Match { .. }
+            | ExprKind::For { .. }
+            | ExprKind::Unsafe(_) => "<block>".into(),
         }
     }
 }

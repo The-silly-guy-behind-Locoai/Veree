@@ -11,7 +11,14 @@ pub(super) fn stmts(def: &mut impl FnMut(&str, Value)) {
             may("comment", opt(r("Comment"))),
         ]),
     );
-    let contract = names(&["Requires", "Ensures", "Alloc", "Invariant", "Decreases"]);
+    let contract = names(&[
+        "Requires",
+        "Ensures",
+        "Alloc",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+    ]);
     def(
         "StmtKind",
         one_of(vec![
@@ -125,6 +132,7 @@ pub(super) fn exprs(def: &mut impl FnMut(&str, Value)) {
                 "For",
                 obj(vec![req("kind", r("ForKind")), req("body", r("Block"))]),
             ),
+            variant("Unsafe", r("Block")),
             variant(
                 "Quantified",
                 obj(vec![

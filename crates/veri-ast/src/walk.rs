@@ -99,5 +99,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         TExprKind::Return(v) => v.iter().copied().collect(),
         TExprKind::Assert(c) => vec![c.cond],
         TExprKind::Quantified { lo, hi, body, .. } => vec![*lo, *hi, *body],
+        // The body is inside `lowered`.
+        TExprKind::Unsafe { lowered, .. } => vec![*lowered],
     }
 }

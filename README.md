@@ -59,6 +59,19 @@ Each counterexample is also run in the interpreter, so the hint says whether it 
 
 Proofs show that code meets its spec, so Veri also checks the spec. `veri explain` turns each contract into a sentence ("Promises: the result is between lo and hi, inclusive."). `veri check --strength` changes proved code in small ways and reports any change that every proof still accepts. In a function that sums an array but only promises `0 <= result`, deleting the addition still proves.
 
+Code the prover cannot follow goes in an `unsafe:` block that starts with what it promises. The prover assumes those `trusted ensures` lines instead of reading the block, every run still checks them (and the block's own runtime checks), and `veri trust` lists every such block, so what the program rests on without proof is never hidden. From examples/isqrt.vr:
+
+```veri
+    unsafe:
+        trusted ensures 0 <= result <= 1000
+        trusted ensures result * result <= n < (result + 1) * (result + 1)
+        var r = 0
+        for (r + 1) * (r + 1) <= n:
+            decreases n - r * r
+            r += 1
+        r
+```
+
 Contracts are also checked at runtime. A broken contract, an integer overflow, a division by zero or an out-of-bounds index stops the program with a precise message and exit code 101, in both backends:
 
 ```
@@ -88,6 +101,7 @@ Every command takes one `.vr` file.
 | `veri run file.vr` | Check, then run with the interpreter |
 | `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors, `--save` to keep confirmed failing calls in `tests/found/`) |
 | `veri explain file.vr` | Say every contract in plain English, from fixed templates |
+| `veri trust file.vr [--json]` | List what the program rests on without proof: each `unsafe:` block with its `trusted ensures` lines, and the tools every program trusts |
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run examples, `test` blocks and property tests, then the failing calls saved in `tests/found/` (they fail until the bug is fixed) |
 | `veri context file.vr [symbol]` | Print the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with what it uses |

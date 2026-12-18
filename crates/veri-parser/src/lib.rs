@@ -80,6 +80,8 @@ pub(crate) enum BlockCtx {
     Loop,
     /// The lines of `examples:`.
     Examples,
+    /// The block of `unsafe:`, which starts with `trusted ensures`.
+    Unsafe,
     Other,
 }
 

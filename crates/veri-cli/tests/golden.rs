@@ -291,6 +291,14 @@ fn explain() {
     });
 }
 
+/// `veri trust`: each `unsafe:` block and what it is trusted to give.
+#[test]
+fn trust() {
+    insta::glob!("../../../tests/golden", "trust/*.vr", |path| {
+        insta::assert_snapshot!(show(&veri_cli::trust(&load(path), false)));
+    });
+}
+
 /// `veri context`: the whole file, then each symbol named on a
 /// `# context: SYMBOL` line.
 #[test]
