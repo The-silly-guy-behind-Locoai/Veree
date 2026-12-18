@@ -67,3 +67,27 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 **P4.2, JavaScript** (decisions 139 to 141): `veri build --target js` writes one self-contained ES module for Node.js, with `i64` as `BigInt` and strings as UTF-8 bytes. Its Node.js host is shared with the WebAssembly runner (now `NAME.wasm.mjs`). All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Not done yet: browsers (the module uses `node:fs` for output and input), and `Number` for `i64` values proved small.
 
 **P4.3, native code** (decisions 142 to 144): `veri build --target native` compiles the program's WebAssembly module ahead of time to AArch64 assembly and links it with a small C host, on arm64 macOS and Linux. All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Phase 4 is complete. Not done yet: x86-64, register allocation, and Cranelift or LLVM.
+
+## Phase 5
+
+**P5.1, `veri context`** (decisions 145 and 146): prints the declarations a task needs, as the formatter prints them, with each function's body cut down to its contracts. Given a symbol, it follows the names that symbol uses: called functions as headers, types and traits with their `impl`s.
+
+**P5.2, `veri diff`** (decisions 147 and 148): compares two versions of a file declaration by declaration and separates spec changes from code changes. Whether an `ensures` got weaker or a `requires` stronger is decided by Z3, with an example input, and the smallest allowed version bump follows.
+
+**P5.3, `veri grammar`** (decision 149): the grammar of canonical Veri as GBNF over characters, indentation included, for inference engines that constrain decoding. A test checks every canonical file in the repository against it with an Earley recognizer. Later (decision 194), `veri ast --json` writes the syntax tree as nested JSON and `veri fmt --from-json` reads a program back from it; a round-trip test covers every program in the repository.
+
+**P5.4, anti-slop rules** (decisions 151 to 156): unused locals, parameters, bindings, imports and private functions, empty bodies and filler comments are errors, and warnings at `sketch`. Later additions: every `pub fn` without effects needs `ensures` or `examples:`; `todo()` (decision 192) traps when reached, is unproved for `veri prove` and is allowed only at `sketch`; copied function bodies and one-use wrappers (decision 193).
+
+**P5.5, record and replay** (decision 158): `veri run --record` saves the input a run read and what it printed; `veri replay` reruns the program as it is now and reports the first difference.
+
+**P5.6 and P5.7, packages** (decisions 159 to 166): `veri.toml` names a package and its dependencies, each dependency may use only the effects its user's manifest allows (`veri approve` adds one), and `veri publish` picks or checks the version bump from the public specs, as `veri diff` does. `veri new` starts a package that already passes its tests.
+
+**P5.8 and P5.9, examples and property tests** (decisions 167 to 173): `examples:` lines and `test "name":` blocks run with `veri test`; every function with an `ensures` is also called 100 times with generated arguments.
+
+**P5.10 and P5.11, tasks and the explorer** (decisions 175 to 183): `scope:` and `spawn:`, `Shared[T]` cells and locks, with lock misuse trapping in every backend. `veri check --explore` runs the tasks in every order with up to two changes from the default and reports a lost update, a deadlock or an order-dependent result, with the order that causes it. Not done: channels, lock levels and real threads.
+
+## Phase 6
+
+**P6.1, the view layer** (decisions 184 to 191, 195): `style`, `theme:` and `view` declarations, built by `veri build --target web` into one HTML page: scoped CSS, the program's functions from the JavaScript backend in a browser mode, and a small runtime that redraws after each event and keeps states by place. Each view expression and click handler is an ordinary checked function, pure, with only handlers changing states, so the checker and the JavaScript backend were reused unchanged. The checker enforces WCAG AA contrast, `alt` text on images, labels on inputs and links to views that exist. Pages are tested under Node.js with a stand-in DOM that clicks and types through them; examples/todo.vr is a to-do list. Not done: views in modules, a differential test of views against the interpreter, and a check in a real browser (headless browsers do not run in this environment).
+
+**P6.2, proof export** to Lean, Rocq and Isabelle is not started: none of them is installed here, so exported proofs could not be checked.
