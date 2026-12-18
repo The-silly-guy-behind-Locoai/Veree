@@ -1,0 +1,18 @@
+# A private function that only passes its arguments on, used once, adds a
+# name and nothing else. A wrapper used twice, or with a contract, stays.
+
+fn area(w: i64, h: i64) -> i64: w * h
+
+fn rect_area(w: i64, h: i64) -> i64: area(w, h)
+
+fn square(side: i64) -> i64: area(side, side)
+
+fn size(w: i64, h: i64) -> i64:
+    requires w >= 0 and h >= 0
+    area(w, h)
+
+fn main():
+    print(rect_area(2, 3))
+    print(square(4))
+    print(square(5))
+    print(size(1, 2))

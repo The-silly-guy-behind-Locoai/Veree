@@ -7,6 +7,7 @@
 //! every name is known to be valid; names resolve by scope (see walk.rs).
 
 mod comments;
+mod shapes;
 mod views;
 mod walk;
 
@@ -38,6 +39,14 @@ pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
         }
     }
     unused_functions(&fns, &mut out);
+    let mut calls = std::collections::BTreeMap::new();
+    for f in &fns {
+        for (name, n) in &f.found.call_count {
+            *calls.entry(name.clone()).or_insert(0) += n;
+        }
+    }
+    shapes::wrappers(ast, &calls, &mut out);
+    shapes::duplicates(ast, src, base, &mut out);
     unstated(ast, &mut out);
     unused_imports(ast, src, base, &mut out);
     comments::filler(src, base, &mut out);

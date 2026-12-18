@@ -240,7 +240,7 @@ The checker rejects text with too little contrast against its background (WCAG A
 
 ### No slop
 
-Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, comments that only repeat the next line, and a `pub fn` with neither `ensures` nor `examples:` (unless its purpose is an effect, such as printing):
+Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, function bodies copied from another function, private functions that only pass their arguments on and are called once, comments that only repeat the next line, and a `pub fn` with neither `ensures` nor `examples:` (unless its purpose is an effect, such as printing):
 
 ```
 [V0144] Error: this comment only repeats the next line

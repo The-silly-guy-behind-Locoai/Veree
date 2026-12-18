@@ -42,6 +42,8 @@ pub struct Found {
     pub methods: BTreeSet<String>,
     /// Where `todo()` is called.
     pub todos: Vec<Span>,
+    /// How many times each function is called: `f(x)`.
+    pub call_count: std::collections::BTreeMap<String, usize>,
 }
 
 pub struct Walk<'a> {
@@ -171,6 +173,11 @@ impl<'a> Walk<'a> {
                     self.found.todos.push(self.ast.expr(id).span);
                 }
                 self.found.calls.insert(callee.text.clone());
+                *self
+                    .found
+                    .call_count
+                    .entry(callee.text.clone())
+                    .or_default() += 1;
                 for a in args {
                     self.expr(a.value);
                 }

@@ -1,0 +1,18 @@
+# A body copied from another function: one of them should go.
+
+fn largest_i64(xs: [i64]) -> i64:
+    var best = xs[0]
+    for x in xs:
+        if x > best: best = x
+    best
+
+fn largest_score(xs: [i64]) -> i64:
+    var best = xs[0]
+    # The same loop, copied.
+    for x in xs:
+        if x > best: best = x
+    best
+
+fn main():
+    print(largest_i64([3, 9, 4]))
+    print(largest_score([1, 2]))

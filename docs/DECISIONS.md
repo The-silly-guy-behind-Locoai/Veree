@@ -637,3 +637,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 192. **`todo()` is a built-in of type `Never` that traps with "todo() reached: this code is not written yet". Every backend runs it; the prover reports it as a goal that never holds ("`todo()` is never reached"), with an input that reaches it; the anti-slop rules report each `todo()` as a stub (V0143), a warning only at `sketch`.**
     Reason: a draft can be run and tested before it is finished while the unfinished places stay visible; reusing the stub rule keeps one code for "not written yet", and a proof cannot count code that does not exist.
+
+193. **Two anti-slop rules on the shape of functions. A function or method whose body is the same text as an earlier one's (comments and indentation left out, at least three lines) is V0155. A private top-level function whose only statement calls another function with its own parameters in order (each plain or lent), and which is called from exactly one place, is V0156. A contract or an example in the wrapper exempts it.**
+    Reason: copied bodies and forwarding functions are the commonest filler in generated code. Comparing text finds copies exactly and never wrongly; a wrapper with a contract states something its target does not, and one used in several places gives a shared name.
