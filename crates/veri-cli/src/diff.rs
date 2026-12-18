@@ -28,7 +28,7 @@ pub fn diff(old: &SourceFile, new: &SourceFile) -> Outcome {
 
 /// Answer the questions together, or, if they do not check together (an
 /// old contract may name something the new file lacks), one at a time.
-fn ask(new: &SourceFile, questions: &[Question]) -> Vec<Answer> {
+pub(crate) fn ask(new: &SourceFile, questions: &[Question]) -> Vec<Answer> {
     if questions.is_empty() {
         return Vec::new();
     }

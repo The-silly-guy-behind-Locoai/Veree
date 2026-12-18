@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+assertion_line: 114
+expression: shown
+---
+cents.vr:
+  spec changes:
+    half: public function added
+  version bump: minor
+published money 1.5.0: the changes need a minor bump from 1.4.0
+--- veri.toml ---
+[package]
+name = "money"
+version = "1.5.0"

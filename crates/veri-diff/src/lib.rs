@@ -89,6 +89,16 @@ impl Report {
 /// The report for two files' specs, given each question's answer (in the
 /// order of [`questions`]).
 pub fn report(old: &Spec, new: &Spec, questions: &[Question], answers: &[Answer]) -> String {
+    compare(old, new, questions, answers).0
+}
+
+/// The report and the version bump it names.
+pub fn compare(
+    old: &Spec,
+    new: &Spec,
+    questions: &[Question],
+    answers: &[Answer],
+) -> (String, Bump) {
     let mut r = Report {
         spec: String::new(),
         code: String::new(),
@@ -250,7 +260,7 @@ pub fn report(old: &Spec, new: &Spec, questions: &[Question], answers: &[Answer]
         out.push_str(&r.code);
     }
     let _ = writeln!(out, "version bump: {}", r.bump.as_str());
-    out
+    (out, r.bump)
 }
 
 /// What became of a contract: the word for it, its bump, whether it needs

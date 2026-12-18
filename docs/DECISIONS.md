@@ -550,3 +550,12 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 163. **examples/ subfolders (modules and packages) are now tracked: .gitignore keeps their `.vr` and `.toml` files. examples/money and examples/stats, which invoice.vr and report.vr use, had never been committed.**
     Reason: a fresh clone failed the example tests.
+
+164. **`veri publish <folder>` keeps the last release as a copy of the package's .vr files and veri.toml in `.veri/release/`, meant to be committed. It checks every file, compares each with its released copy through veri-diff (asking Z3 about changed contracts in the new file), and takes the largest bump. A new file with public items is minor and a removed one major, as veri-diff rates added and removed functions. If veri.toml still has the released version, publish writes the smallest allowed version; a larger version is kept; a smaller one, or a version older than the release, is refused, and so is publishing with no change.**
+    Reason: without a registry the release has to live somewhere, and a copy in the package is what `veri diff` already compares. Picking the version automatically when the writer left it alone is the spec's "automatic version numbers"; refusing a version the writer set too small is its "refuses to publish with a smaller bump than the specs require".
+
+165. **A program reaches its own modules through its package name as well: in package `money`, `use money.cents` is `cents.vr` next to the main file.**
+    Reason: a library's files refer to each other as `money.x`, as its users do, so each file can be checked (and published) on its own.
+
+166. **Known limit: a module file in a subfolder of a package (`money/a/b.vr`) that uses other modules cannot be checked on its own, because the manifest is found only next to the main file, so `veri publish` stops with that error. Keep a library's modules at the top of its folder.**
+    Reason: rare in practice so far; looking for the manifest in parent folders would change where every program's modules are found.

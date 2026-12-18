@@ -1,5 +1,5 @@
 ---
-source: crates/veri-cli/tests/golden.rs
+source: crates/veri-cli/tests/tooling.rs
 assertion_line: 176
 expression: shown
 input_file: tests/golden/package/shop/main.vr

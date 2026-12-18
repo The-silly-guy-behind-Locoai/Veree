@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+assertion_line: 114
+expression: shown
+---
+cents.vr:
+  code changes:
+    larger: body changed
+  version bump: patch
+published money 1.4.1: the changes need a patch bump from 1.4.0
+--- veri.toml ---
+[package]
+name = "money"
+version = "1.4.1"

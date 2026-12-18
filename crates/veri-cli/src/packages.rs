@@ -112,6 +112,12 @@ impl Packages {
         i
     }
 
+    /// The name in the program's own manifest.
+    fn root_name(&self) -> Option<&str> {
+        let root = self.package(None)?;
+        root.manifest.as_ref().map(|m| m.name.as_str())
+    }
+
     fn package(&self, name: Option<&str>) -> Option<&Package> {
         self.list.iter().find(|p| p.name.as_deref() == name)
     }
@@ -130,7 +136,11 @@ impl Packages {
             .and_then(|p| p.manifest.as_ref())
             .map(|m| m.deps.iter().map(|d| d.name.as_str()).collect())
             .unwrap_or_default();
-        let target = if from == Some(first) || deps.contains(&first) {
+        // The program's own package is reachable by its name too.
+        let me = from.or_else(|| self.root_name());
+        let target = if me == Some(first) {
+            self.package(from)
+        } else if deps.contains(&first) {
             self.package(Some(first))
         } else {
             None

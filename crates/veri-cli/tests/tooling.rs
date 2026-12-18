@@ -1,0 +1,132 @@
+//! Golden tests for the tooling around programs: packages, `veri publish`,
+//! and record and replay.
+
+use veri_cli::Outcome;
+use veri_diagnostics::SourceFile;
+
+fn repo_root() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+fn load(path: &std::path::Path) -> SourceFile {
+    let text = std::fs::read_to_string(path).expect("golden file is readable");
+    let name = path.file_name().unwrap().to_string_lossy().into_owned();
+    SourceFile::new(name, text).at(path)
+}
+
+fn show(o: &Outcome) -> String {
+    let mut s = String::new();
+    if !o.stdout.is_empty() {
+        s.push_str(&o.stdout);
+    }
+    if !o.stderr.is_empty() {
+        s.push_str("--- stderr ---\n");
+        s.push_str(&o.stderr);
+    }
+    if o.code != 0 {
+        s.push_str(&format!("--- exit code {} ---\n", o.code));
+    }
+    s
+}
+
+/// `veri replay`: each trace in tests/golden/replay against the program
+/// as it is now.
+#[test]
+fn replay() {
+    insta::glob!("../../../tests/golden", "replay/*.trace", |path| {
+        insta::assert_snapshot!(show(&veri_cli::replay_trace(path)));
+    });
+}
+
+/// `veri run --record`: the trace a run writes, which then replays.
+#[test]
+fn record() {
+    let dir = repo_root().join("tests/golden/replay");
+    let trace = dir.join("greet.recorded");
+    let program = load(&dir.join("greet.vr"));
+    let run = veri_cli::run_recording(&program, &trace, &mut &b"Ana\nBob\n"[..], &mut Vec::new());
+    assert_eq!(run.code, 0, "{}", run.stderr);
+    insta::assert_snapshot!(std::fs::read_to_string(&trace).expect("the trace is written"));
+    let replayed = veri_cli::replay_trace(&trace);
+    assert_eq!(replayed.code, 0, "{}", replayed.stderr);
+}
+
+/// The example trace replays: examples/guestbook.trace is a recording of
+/// examples/guestbook.vr on guestbook.in.
+#[test]
+fn example_trace_replays() {
+    let replayed = veri_cli::replay_trace(&repo_root().join("examples/guestbook.trace"));
+    assert_eq!(replayed.code, 0, "{}", replayed.stderr);
+}
+
+/// Packages: each tests/golden/package/*/main.vr with its veri.toml,
+/// checked and then run.
+#[test]
+fn package() {
+    insta::glob!("../../../tests/golden", "package/*/main.vr", |path| {
+        let file = load(path);
+        let checked = veri_cli::check(&file, false);
+        let shown = if checked.code == 0 {
+            show(&veri_cli::run(&file))
+        } else {
+            show(&checked)
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
+/// The example package: examples/packages/receipt uses currency.
+#[test]
+fn package_example() {
+    let path = repo_root().join("examples/packages/receipt/main.vr");
+    insta::assert_snapshot!(show(&veri_cli::run(&load(&path))));
+}
+
+/// `veri publish`: each tests/golden/publish/NAME has the package as it
+/// is now (`now/`) and, unless it is a first release, as it was released
+/// (`release/`). The test publishes a copy and shows the output and the
+/// manifest afterwards.
+#[test]
+fn publish() {
+    let z3 = std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_ok();
+    if !z3 {
+        eprintln!("skipping publish tests: z3 is not installed");
+        return;
+    }
+    let cases = repo_root().join("tests/golden/publish");
+    let mut names: Vec<_> = std::fs::read_dir(&cases)
+        .expect("tests/golden/publish exists")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    for name in names {
+        let dir = std::env::temp_dir().join(format!("veri-publish-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        copy(&cases.join(&name).join("now"), &dir);
+        let release = cases.join(&name).join("release");
+        if release.exists() {
+            copy(&release, &dir.join(".veri/release"));
+        }
+        let outcome = veri_cli::publish(&dir);
+        let manifest = std::fs::read_to_string(dir.join("veri.toml")).expect("a manifest");
+        let shown = format!("{}--- veri.toml ---\n{manifest}", show(&outcome));
+        insta::assert_snapshot!(format!("publish_{name}"), shown);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+fn copy(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).expect("can make the folder");
+    for e in std::fs::read_dir(from).expect("readable").flatten() {
+        let target = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), target).expect("can copy");
+        }
+    }
+}

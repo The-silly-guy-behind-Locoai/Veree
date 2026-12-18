@@ -32,6 +32,9 @@ commands:
                               and report the first difference
   approve <dep> <effect>      allow dependency <dep> the effect <effect> in
                               ./veri.toml
+  publish <folder>            release the package in <folder>: compare its
+                              specs with the last release (.veri/release)
+                              and pick or check the version bump
   build --target c|wasm|js|native [--proved] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to
@@ -119,6 +122,12 @@ fn dispatch(args: &[String]) -> Outcome {
                 veri_cli::approve(std::path::Path::new("veri.toml"), dep, effect)
             }
             _ => usage("`approve` takes a dependency and an effect: `veri approve log io`"),
+        };
+    }
+    if command == "publish" {
+        return match (flags.as_slice(), paths.as_slice()) {
+            ([], [dir]) => veri_cli::publish(std::path::Path::new(dir)),
+            _ => usage("`publish` takes the package's folder: `veri publish .`"),
         };
     }
     if command == "replay" {

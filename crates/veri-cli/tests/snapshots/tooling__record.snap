@@ -1,5 +1,5 @@
 ---
-source: crates/veri-cli/tests/golden.rs
+source: crates/veri-cli/tests/tooling.rs
 assertion_line: 151
 expression: "std::fs::read_to_string(&trace).expect(\"the trace is written\")"
 ---

@@ -94,6 +94,7 @@ Every command takes one `.vr` file.
 | `veri run --record trace file.vr` | Run, and save the input the run read and what it printed to a trace (JSON) |
 | `veri replay trace` | Rerun the recorded program, as it is now, on the recorded input; report the first difference in output, trap message, exit code or input read |
 | `veri approve dep effect` | Allow dependency `dep` the effect `effect` in `./veri.toml` |
+| `veri publish folder` | Release a package: compare its specs with the last release in `.veri/release/` and pick the smallest allowed version bump, or refuse a version in `veri.toml` that is too small |
 | `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
@@ -173,6 +174,8 @@ version = "0.1.0"
 currency = { path = "../currency" }            # pure
 log = { path = "../log", effects = ["io"] }    # may print
 ```
+
+`veri publish` compares a package's specs with its last release, the way `veri diff` does, and picks the version: removing a public function, weakening an `ensures` or strengthening a `requires` (decided by Z3) needs a major bump, a new public function a minor one, and changed bodies a patch.
 
 `use currency.cents` reads `cents.vr` from the `currency` folder. If `currency` starts printing, `veri check` stops with "package `currency` 1.5.0 uses the effect `io`, which veri.toml does not allow", and `veri approve currency io` allows it.
 

@@ -1,5 +1,5 @@
 ---
-source: crates/veri-cli/tests/golden.rs
+source: crates/veri-cli/tests/tooling.rs
 assertion_line: 184
 expression: "show(&veri_cli::run(&load(&path)))"
 ---

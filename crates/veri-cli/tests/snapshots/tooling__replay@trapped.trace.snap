@@ -1,5 +1,5 @@
 ---
-source: crates/veri-cli/tests/golden.rs
+source: crates/veri-cli/tests/tooling.rs
 assertion_line: 139
 expression: "show(&veri_cli::replay_trace(path))"
 input_file: tests/golden/replay/trapped.trace

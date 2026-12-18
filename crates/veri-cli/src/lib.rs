@@ -8,6 +8,7 @@ mod load;
 mod manifest;
 mod packages;
 mod proving;
+mod publish;
 mod record;
 mod replay;
 
@@ -19,6 +20,7 @@ pub use context::{context, grammar_check};
 pub use diff::diff;
 pub use packages::approve;
 pub use proving::{explain, prove, prove_saving, strength, test_found};
+pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
 

@@ -62,7 +62,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 - [x] **P5.4, anti-slop rules:** unused variables, parameters, imports and private functions; stubs (empty bodies); filler comments. Errors at `checked` and `proved`, warnings at `sketch`. Later, with the features they need: `todo()`, `ensures` or `examples` on every `pub fn`, duplicate blocks, one-use wrappers.
 - [x] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
 - [x] **P5.6, packages and effect permissions:** `veri.toml` next to the main file names the package and its dependencies (folders with their own `veri.toml`); `use log.fmt` reads `fmt.vr` from dependency `log`; a package uses only its own modules and its dependencies; each dependency may use only the effects its user's manifest lists, and `veri approve log io` allows one more.
-- [ ] **P5.7, `veri publish`:** compare the package's public specs with its last release and refuse a version in `veri.toml` smaller than the specs require.
+- [x] **P5.7, `veri publish`:** compare the package's public specs with its last release (`.veri/release/`) as `veri diff` does; a `veri.toml` still at the released version gets the smallest allowed bump, and a version smaller than the specs require is refused.
 
 ## Long-term plan
 
