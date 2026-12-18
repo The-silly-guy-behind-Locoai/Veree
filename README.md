@@ -97,7 +97,7 @@ Every command takes one `.vr` file.
 | `veri approve dep effect` | Allow dependency `dep` the effect `effect` in `./veri.toml` |
 | `veri new folder` | Create a package: `veri.toml` and a `main.vr` that already checks and passes `veri test` |
 | `veri publish folder` | Release a package: compare its specs with the last release in `.veri/release/` and pick the smallest allowed version bump, or refuse a version in `veri.toml` that is too small |
-| `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it |
+| `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it; `--json-schema` prints the JSON Schema of the syntax tree that `veri ast --json` writes and `veri fmt --from-json` reads |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
 | `veri build --target js file.vr` | Check, then write the JavaScript module `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |

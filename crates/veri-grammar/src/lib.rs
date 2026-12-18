@@ -4,9 +4,11 @@
 
 mod earley;
 mod grammar;
+mod schema;
 mod veri;
 mod views;
 
+pub use schema::json_schema;
 pub use veri::MAX_DEPTH;
 
 /// The grammar of a canonical Veri file, as GBNF; its start rule is

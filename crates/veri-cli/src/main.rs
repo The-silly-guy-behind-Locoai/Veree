@@ -27,6 +27,8 @@ commands:
   grammar [--gbnf]            print the grammar of canonical Veri as GBNF,
                               for constrained decoding
   grammar --check <file>      say where a file leaves that grammar
+  grammar --json-schema       print the JSON Schema of syntax trees, as
+                              `ast --json` writes and `fmt --from-json` reads
   diff <old> <new>            spec changes apart from code changes; marks a
                               weaker ensures or stronger requires (decided by
                               Z3) and names the version bump they need
@@ -59,10 +61,18 @@ fn main() -> ExitCode {
 }
 
 /// `veri grammar [--gbnf]` prints the grammar; `veri grammar --check
-/// <file>` says where a file leaves it.
+/// <file>` says where a file leaves it; `--json-schema` prints the
+/// schema of syntax trees as JSON.
 fn grammar(flags: &[String], paths: &[String]) -> Outcome {
-    if let Some(bad) = flags.iter().find(|f| *f != "--gbnf" && *f != "--check") {
+    let known = ["--gbnf", "--check", "--json-schema"];
+    if let Some(bad) = flags.iter().find(|f| !known.contains(&f.as_str())) {
         return usage(&format!("unknown option `{bad}` for `grammar`"));
+    }
+    if flags.iter().any(|f| f == "--json-schema") {
+        return match (paths, flags.len()) {
+            ([], 1) => Outcome::ok(veri_grammar::json_schema()),
+            _ => usage("`grammar --json-schema` takes no file and no other option"),
+        };
     }
     if !flags.iter().any(|f| f == "--check") {
         return match paths {

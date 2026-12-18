@@ -1,0 +1,2602 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 330
+expression: "veri_grammar::json_schema()"
+---
+{
+  "$defs": {
+    "Arm": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Block"
+        },
+        "pattern": {
+          "$ref": "#/$defs/Pattern"
+        }
+      },
+      "required": [
+        "pattern",
+        "body"
+      ],
+      "type": "object"
+    },
+    "Block": {
+      "additionalProperties": false,
+      "properties": {
+        "block": {
+          "$ref": "#/$defs/BlockBody"
+        }
+      },
+      "required": [
+        "block"
+      ],
+      "type": "object"
+    },
+    "BlockBody": {
+      "additionalProperties": false,
+      "properties": {
+        "header_comment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Comment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stmts": {
+          "items": {
+            "$ref": "#/$defs/Stmt"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "Comment": {
+      "additionalProperties": false,
+      "properties": {
+        "doc": {
+          "type": "boolean"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "Expr": {
+      "additionalProperties": false,
+      "properties": {
+        "expr": {
+          "$ref": "#/$defs/ExprKind"
+        }
+      },
+      "required": [
+        "expr"
+      ],
+      "type": "object"
+    },
+    "ExprKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Int": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Int"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Float": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "string"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Float"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Bool": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "Bool"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Str": {
+              "items": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "Text": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "Text"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "Expr": {
+                        "$ref": "#/$defs/Expr"
+                      }
+                    },
+                    "required": [
+                      "Expr"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "Str"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Unit"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "Name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Unary": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "oneOf": [
+                    {
+                      "const": "Neg"
+                    },
+                    {
+                      "const": "Not"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Unary"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Borrow": {
+              "additionalProperties": false,
+              "properties": {
+                "inner": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "mutable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "inner"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Borrow"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Binary": {
+              "items": false,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "oneOf": [
+                    {
+                      "const": "Add"
+                    },
+                    {
+                      "const": "Sub"
+                    },
+                    {
+                      "const": "Mul"
+                    },
+                    {
+                      "const": "Div"
+                    },
+                    {
+                      "const": "Rem"
+                    },
+                    {
+                      "const": "Eq"
+                    },
+                    {
+                      "const": "Ne"
+                    },
+                    {
+                      "const": "Lt"
+                    },
+                    {
+                      "const": "Le"
+                    },
+                    {
+                      "const": "Gt"
+                    },
+                    {
+                      "const": "Ge"
+                    },
+                    {
+                      "const": "And"
+                    },
+                    {
+                      "const": "Or"
+                    },
+                    {
+                      "const": "Implies"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Binary"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Chain": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "items": {
+                    "items": false,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "oneOf": [
+                          {
+                            "const": "Add"
+                          },
+                          {
+                            "const": "Sub"
+                          },
+                          {
+                            "const": "Mul"
+                          },
+                          {
+                            "const": "Div"
+                          },
+                          {
+                            "const": "Rem"
+                          },
+                          {
+                            "const": "Eq"
+                          },
+                          {
+                            "const": "Ne"
+                          },
+                          {
+                            "const": "Lt"
+                          },
+                          {
+                            "const": "Le"
+                          },
+                          {
+                            "const": "Gt"
+                          },
+                          {
+                            "const": "Ge"
+                          },
+                          {
+                            "const": "And"
+                          },
+                          {
+                            "const": "Or"
+                          },
+                          {
+                            "const": "Implies"
+                          }
+                        ]
+                      },
+                      {
+                        "$ref": "#/$defs/Expr"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Chain"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Call": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "items": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "name": {
+                        "anyOf": [
+                          {
+                            "$ref": "#/$defs/Name"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "value": {
+                        "$ref": "#/$defs/Expr"
+                      }
+                    },
+                    "required": [
+                      "value"
+                    ],
+                    "type": "object"
+                  },
+                  "type": "array"
+                },
+                "callee": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "callee"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Call"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Measure": {
+              "additionalProperties": false,
+              "properties": {
+                "arg": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "base": {
+                  "$ref": "#/$defs/Name"
+                },
+                "unit": {
+                  "$ref": "#/$defs/UnitExpr"
+                }
+              },
+              "required": [
+                "base",
+                "unit",
+                "arg"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Measure"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "MethodCall": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "items": {
+                    "$ref": "#/$defs/Expr"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "recv": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "type_args": {
+                  "items": {
+                    "$ref": "#/$defs/Type"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "recv",
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "MethodCall"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Field": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "$ref": "#/$defs/Name"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Field"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Index": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Index"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Slice": {
+              "items": false,
+              "minItems": 3,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Expr"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Expr"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Slice"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Is": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "$ref": "#/$defs/Name"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Is"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Array": {
+              "items": {
+                "$ref": "#/$defs/Expr"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "Array"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "If": {
+              "additionalProperties": false,
+              "properties": {
+                "branches": {
+                  "items": {
+                    "items": false,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "#/$defs/Expr"
+                      },
+                      {
+                        "$ref": "#/$defs/Block"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "else_block": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Block"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [
+            "If"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Match": {
+              "additionalProperties": false,
+              "properties": {
+                "arms": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Item": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/Comment"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "$ref": "#/$defs/Arm"
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Item"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Comment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "$ref": "#/$defs/Comment"
+                              }
+                            },
+                            "required": [
+                              "comment"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Comment"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "scrutinee": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "scrutinee"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Match"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "For": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Block"
+                },
+                "kind": {
+                  "$ref": "#/$defs/ForKind"
+                }
+              },
+              "required": [
+                "kind",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "For"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Quantified": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "hi": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "lo": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "q": {
+                  "oneOf": [
+                    {
+                      "const": "Forall"
+                    },
+                    {
+                      "const": "Exists"
+                    }
+                  ]
+                },
+                "var": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "q",
+                "var",
+                "lo",
+                "hi",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Quantified"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Field": {
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/Name"
+        },
+        "ty": {
+          "$ref": "#/$defs/Type"
+        }
+      },
+      "required": [
+        "name",
+        "ty"
+      ],
+      "type": "object"
+    },
+    "FnDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "$ref": "#/$defs/Block"
+        },
+        "bounds": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/Name"
+            },
+            "type": "array"
+          },
+          "type": "array"
+        },
+        "effects": {
+          "items": {
+            "$ref": "#/$defs/Name"
+          },
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/Param"
+          },
+          "type": "array"
+        },
+        "public": {
+          "type": "boolean"
+        },
+        "ret": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Type"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type_params": {
+          "items": {
+            "$ref": "#/$defs/Name"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "body"
+      ],
+      "type": "object"
+    },
+    "ForKind": {
+      "oneOf": [
+        {
+          "const": "Forever"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "While": {
+              "$ref": "#/$defs/Expr"
+            }
+          },
+          "required": [
+            "While"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Each": {
+              "additionalProperties": false,
+              "properties": {
+                "iter": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "var": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "var",
+                "iter"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Each"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Range": {
+              "additionalProperties": false,
+              "properties": {
+                "hi": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "lo": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "var": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "var",
+                "lo",
+                "hi"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Range"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Item": {
+      "additionalProperties": false,
+      "properties": {
+        "attrs": {
+          "items": {
+            "$ref": "#/$defs/Name"
+          },
+          "type": "array"
+        },
+        "blank_before": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ItemKind"
+        },
+        "public": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ItemKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Level": {
+              "$ref": "#/$defs/Name"
+            }
+          },
+          "required": [
+            "Level"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Module": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "path": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Module"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Use": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "path": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "path"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Use"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Fn": {
+              "$ref": "#/$defs/FnDecl"
+            }
+          },
+          "required": [
+            "Fn"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Struct": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fields": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Item": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/Comment"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "$ref": "#/$defs/Field"
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Item"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Comment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "$ref": "#/$defs/Comment"
+                              }
+                            },
+                            "required": [
+                              "comment"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Comment"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Name"
+                  },
+                  "type": "array"
+                },
+                "states": {
+                  "items": {
+                    "items": {
+                      "$ref": "#/$defs/Name"
+                    },
+                    "type": "array"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Struct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Sum": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Name"
+                  },
+                  "type": "array"
+                },
+                "variants": {
+                  "items": {
+                    "$ref": "#/$defs/Variant"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Sum"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Distinct": {
+              "additionalProperties": false,
+              "properties": {
+                "base": {
+                  "$ref": "#/$defs/Type"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "pred": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Expr"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name",
+                "base"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Distinct"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Unit": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Unit"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Trait": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "members": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Item": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/Comment"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "$ref": "#/$defs/TraitItem"
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Item"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Comment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "$ref": "#/$defs/Comment"
+                              }
+                            },
+                            "required": [
+                              "comment"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Comment"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Trait"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Impl": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "fns": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Item": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/Comment"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "$ref": "#/$defs/FnDecl"
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Item"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Comment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "$ref": "#/$defs/Comment"
+                              }
+                            },
+                            "required": [
+                              "comment"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Comment"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Name"
+                  },
+                  "type": "array"
+                },
+                "target": {
+                  "$ref": "#/$defs/Name"
+                },
+                "trait_name": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "target"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Impl"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Style": {
+              "additionalProperties": false,
+              "properties": {
+                "lines": {
+                  "items": {
+                    "$ref": "#/$defs/StyleLine"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Style"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Theme": {
+              "additionalProperties": false,
+              "properties": {
+                "lines": {
+                  "items": {
+                    "$ref": "#/$defs/StyleLine"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Theme"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "View": {
+              "$ref": "#/$defs/ViewDecl"
+            }
+          },
+          "required": [
+            "View"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Test": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Block"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "name",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Test"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Comment": {
+              "$ref": "#/$defs/Comment"
+            }
+          },
+          "required": [
+            "Comment"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Name": {
+      "additionalProperties": false,
+      "properties": {
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "Param": {
+      "additionalProperties": false,
+      "properties": {
+        "mut_self": {
+          "type": "boolean"
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        },
+        "ty": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Type"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Pattern": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Variant": {
+              "additionalProperties": false,
+              "properties": {
+                "bindings": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "field": {
+                            "$ref": "#/$defs/Name"
+                          },
+                          "rename": {
+                            "anyOf": [
+                              {
+                                "$ref": "#/$defs/Name"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          }
+                        },
+                        "required": [
+                          "field"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Variant"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Wildcard"
+        }
+      ]
+    },
+    "Stmt": {
+      "additionalProperties": false,
+      "properties": {
+        "blank_before": {
+          "type": "boolean"
+        },
+        "comment": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Comment"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/StmtKind"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "StmtKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Let": {
+              "additionalProperties": false,
+              "properties": {
+                "mutable": {
+                  "type": "boolean"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "ty": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Type"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "value": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Let"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Assign": {
+              "additionalProperties": false,
+              "properties": {
+                "op": {
+                  "oneOf": [
+                    {
+                      "const": "Set"
+                    },
+                    {
+                      "const": "Add"
+                    },
+                    {
+                      "const": "Sub"
+                    },
+                    {
+                      "const": "Mul"
+                    }
+                  ]
+                },
+                "target": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "value": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "target",
+                "op",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Assign"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Expr": {
+              "$ref": "#/$defs/Expr"
+            }
+          },
+          "required": [
+            "Expr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Return": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Expr"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "Return"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Break"
+        },
+        {
+          "const": "Continue"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Assert": {
+              "$ref": "#/$defs/Expr"
+            }
+          },
+          "required": [
+            "Assert"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Contract": {
+              "items": false,
+              "minItems": 2,
+              "prefixItems": [
+                {
+                  "oneOf": [
+                    {
+                      "const": "Requires"
+                    },
+                    {
+                      "const": "Ensures"
+                    },
+                    {
+                      "const": "Alloc"
+                    },
+                    {
+                      "const": "Invariant"
+                    },
+                    {
+                      "const": "Decreases"
+                    }
+                  ]
+                },
+                {
+                  "$ref": "#/$defs/Expr"
+                }
+              ],
+              "type": "array"
+            }
+          },
+          "required": [
+            "Contract"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Examples": {
+              "$ref": "#/$defs/Block"
+            }
+          },
+          "required": [
+            "Examples"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Scope": {
+              "$ref": "#/$defs/Block"
+            }
+          },
+          "required": [
+            "Scope"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Spawn": {
+              "$ref": "#/$defs/Block"
+            }
+          },
+          "required": [
+            "Spawn"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Comment": {
+              "$ref": "#/$defs/Comment"
+            }
+          },
+          "required": [
+            "Comment"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "StyleLine": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Prop": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "value": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "name",
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Prop"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Comment": {
+              "$ref": "#/$defs/Comment"
+            }
+          },
+          "required": [
+            "Comment"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TraitItem": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Sig": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Param"
+                  },
+                  "type": "array"
+                },
+                "ret": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Type"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Sig"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Law": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Block"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Param"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Law"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Type": {
+      "additionalProperties": false,
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/TypeKind"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "TypeKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Named": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "items": {
+                    "$ref": "#/$defs/Type"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Named"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Array": {
+              "$ref": "#/$defs/Type"
+            }
+          },
+          "required": [
+            "Array"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Ref": {
+              "additionalProperties": false,
+              "properties": {
+                "inner": {
+                  "$ref": "#/$defs/Type"
+                },
+                "mutable": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "inner"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Ref"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Measure": {
+              "additionalProperties": false,
+              "properties": {
+                "base": {
+                  "$ref": "#/$defs/Name"
+                },
+                "unit": {
+                  "$ref": "#/$defs/UnitExpr"
+                }
+              },
+              "required": [
+                "base",
+                "unit"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Measure"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Number": {
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "Number"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "Unit"
+        }
+      ]
+    },
+    "UnitExpr": {
+      "additionalProperties": false,
+      "properties": {
+        "factors": {
+          "items": {
+            "items": false,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "$ref": "#/$defs/Name"
+              },
+              {
+                "type": "integer"
+              }
+            ],
+            "type": "array"
+          },
+          "type": "array"
+        }
+      },
+      "required": [],
+      "type": "object"
+    },
+    "Variant": {
+      "additionalProperties": false,
+      "properties": {
+        "fields": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/Field"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ViewDecl": {
+      "additionalProperties": false,
+      "properties": {
+        "body": {
+          "items": {
+            "$ref": "#/$defs/ViewNode"
+          },
+          "type": "array"
+        },
+        "name": {
+          "$ref": "#/$defs/Name"
+        },
+        "params": {
+          "items": {
+            "$ref": "#/$defs/Param"
+          },
+          "type": "array"
+        },
+        "states": {
+          "items": {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "$ref": "#/$defs/Name"
+              },
+              "value": {
+                "$ref": "#/$defs/Expr"
+              }
+            },
+            "required": [
+              "name",
+              "value"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ViewNode": {
+      "additionalProperties": false,
+      "properties": {
+        "blank_before": {
+          "type": "boolean"
+        },
+        "kind": {
+          "$ref": "#/$defs/ViewNodeKind"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
+    "ViewNodeKind": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Text": {
+              "additionalProperties": false,
+              "properties": {
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "value": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "value"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Text"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Button": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "on_click": {
+                  "$ref": "#/$defs/Block"
+                },
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "label",
+                "on_click"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Button"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Image": {
+              "additionalProperties": false,
+              "properties": {
+                "alt": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "src": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "src",
+                "alt"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Image"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Input": {
+              "additionalProperties": false,
+              "properties": {
+                "bind": {
+                  "$ref": "#/$defs/Name"
+                },
+                "label": {
+                  "$ref": "#/$defs/Expr"
+                }
+              },
+              "required": [
+                "label",
+                "bind"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Input"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Link": {
+              "additionalProperties": false,
+              "properties": {
+                "label": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "to": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "label",
+                "to"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Link"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Stack": {
+              "additionalProperties": false,
+              "properties": {
+                "children": {
+                  "items": {
+                    "$ref": "#/$defs/ViewNode"
+                  },
+                  "type": "array"
+                },
+                "gap": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Expr"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "row": {
+                  "type": "boolean"
+                },
+                "style": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Stack"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "If": {
+              "additionalProperties": false,
+              "properties": {
+                "branches": {
+                  "items": {
+                    "items": false,
+                    "minItems": 2,
+                    "prefixItems": [
+                      {
+                        "$ref": "#/$defs/Expr"
+                      },
+                      {
+                        "items": {
+                          "$ref": "#/$defs/ViewNode"
+                        },
+                        "type": "array"
+                      }
+                    ],
+                    "type": "array"
+                  },
+                  "type": "array"
+                },
+                "otherwise": {
+                  "anyOf": [
+                    {
+                      "items": {
+                        "$ref": "#/$defs/ViewNode"
+                      },
+                      "type": "array"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [],
+              "type": "object"
+            }
+          },
+          "required": [
+            "If"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "For": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "items": {
+                    "$ref": "#/$defs/ViewNode"
+                  },
+                  "type": "array"
+                },
+                "hi": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Expr"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "items": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "var": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "var",
+                "items"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "For"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Use": {
+              "$ref": "#/$defs/Expr"
+            }
+          },
+          "required": [
+            "Use"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Comment": {
+              "$ref": "#/$defs/Comment"
+            }
+          },
+          "required": [
+            "Comment"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "A Veri program as `veri ast --json` writes it and `veri fmt --from-json` reads it.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Item"
+      },
+      "type": "array"
+    }
+  },
+  "title": "Veri syntax tree",
+  "type": "object"
+}
