@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unit_unknown.vr
+---
+--- stderr ---
+[V0101] Error: unknown unit `usd`
+   ╭─[ err_unit_unknown.vr:2:16 ]
+   │
+ 2 │     let p: i64[usd] = 5
+   │                ─┬─  
+   │                 ╰─── unknown_type
+   │ 
+   │ Help: the built-in units are m, s, kg, A, K, mol, cd; declare others with `type usd = unit`
+───╯
+--- exit code 1 ---

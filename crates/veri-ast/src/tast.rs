@@ -36,6 +36,10 @@ pub enum Ty {
     Struct(TypeId),
     Sum(TypeId),
     Distinct(TypeId),
+    /// A number with a unit of measure: the base (i32, i64 or f64) and each
+    /// unit with its power, sorted by name, no power zero. Never reaches a
+    /// backend: the checker erases units when it is done.
+    Measure(Box<Ty>, Vec<(String, i32)>),
     /// A type parameter, inside a generic function or type while its body
     /// is checked. Never reaches a backend: generic code is copied with
     /// concrete types for each use.
@@ -49,8 +53,16 @@ impl Ty {
     pub fn is_int(&self) -> bool {
         matches!(self, Ty::I32 | Ty::I64)
     }
+    /// A number, with or without a unit.
     pub fn is_numeric(&self) -> bool {
-        matches!(self, Ty::I32 | Ty::I64 | Ty::F64)
+        matches!(self, Ty::I32 | Ty::I64 | Ty::F64 | Ty::Measure(..))
+    }
+    /// The number type without its unit.
+    pub fn plain(&self) -> &Ty {
+        match self {
+            Ty::Measure(base, _) => base,
+            other => other,
+        }
     }
     /// Never or Error: types that fit anywhere.
     pub fn is_bottom(&self) -> bool {

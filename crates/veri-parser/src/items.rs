@@ -93,6 +93,7 @@ impl Parser {
                 TokenKind::Keyword(Keyword::Fn) => ItemKind::Fn(self.fn_decl(false)?),
                 TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
                 TokenKind::Keyword(Keyword::Trait) => self.trait_decl()?,
+                TokenKind::Keyword(Keyword::Type) if self.at_unit_decl() => self.unit_decl()?,
                 TokenKind::Keyword(Keyword::Type) => self.type_decl()?,
                 TokenKind::Keyword(k) if k.is_reserved_only() => {
                     return Err(self

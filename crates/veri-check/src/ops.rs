@@ -45,13 +45,28 @@ impl Checker<'_> {
         r: ExprId,
         hint: Option<&Ty>,
     ) -> (TExprId, TExprId) {
+        self.operands_as(l, r, hint, false)
+    }
+
+    /// `operands`; with `plain`, a literal takes the other side's number
+    /// type without its unit, as in `d * 2.0`.
+    fn operands_as(
+        &mut self,
+        l: ExprId,
+        r: ExprId,
+        hint: Option<&Ty>,
+        plain: bool,
+    ) -> (TExprId, TExprId) {
+        let stripped = hint.map(|h| h.plain().clone());
+        let hint = if plain { stripped.as_ref() } else { hint };
+        let side = |t: Ty| if plain { t.plain().clone() } else { t };
         if self.is_untyped_literal(l) && !self.is_untyped_literal(r) {
             let rv = self.expr(r, hint);
             let rty = self.ty_of(rv).clone();
             let lhint = if rty.is_bottom() {
                 hint.cloned()
             } else {
-                Some(rty)
+                Some(side(rty))
             };
             let lv = self.expr(l, lhint.as_ref());
             (lv, rv)
@@ -61,7 +76,7 @@ impl Checker<'_> {
             let rhint = if lty.is_bottom() {
                 hint.cloned()
             } else {
-                Some(lty)
+                Some(side(lty))
             };
             let rv = self.expr(r, rhint.as_ref());
             (lv, rv)
@@ -105,14 +120,25 @@ impl Checker<'_> {
                 self.add(kind, Ty::Bool, span)
             }
             BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Rem => {
-                let (lv, rv) = self.operands(l, r, hint);
-                let ty = self.arith_type(op, lv, rv, span);
+                let scales = matches!(op, BinOp::Mul | BinOp::Div);
+                let (lv, rv) = self.operands_as(l, r, hint, scales);
                 let arith = match op {
                     BinOp::Add => ArithOp::Add,
                     BinOp::Sub => ArithOp::Sub,
                     BinOp::Mul => ArithOp::Mul,
                     BinOp::Div => ArithOp::Div,
                     _ => ArithOp::Rem,
+                };
+                let (lty, rty) = (self.ty_of(lv).clone(), self.ty_of(rv).clone());
+                let ty = if (matches!(lty, Ty::Measure(..)) || matches!(rty, Ty::Measure(..)))
+                    && !lty.is_bottom()
+                    && !rty.is_bottom()
+                    && lty.plain().is_numeric()
+                    && rty.plain().is_numeric()
+                {
+                    self.measure_arith(arith, &lty, &rty, span)
+                } else {
+                    self.arith_type(op, lv, rv, span)
                 };
                 self.add(TExprKind::Arith(arith, lv, rv), ty, span)
             }
@@ -174,7 +200,10 @@ impl Checker<'_> {
             self.name(rty)
         );
         let has = |t: Ty| *lty == t || *rty == t;
-        let hint = if has(Ty::I32) && has(Ty::I64) {
+        let measured = matches!(lty, Ty::Measure(..)) || matches!(rty, Ty::Measure(..));
+        let hint = if measured && lty.plain() == rty.plain() {
+            "both sides need the same unit"
+        } else if has(Ty::I32) && has(Ty::I64) {
             "widen the i32 side with `i64(x)`, or narrow the i64 side with `x.try_into[i32]()`"
         } else if has(Ty::I32) && has(Ty::F64) {
             "convert the i32 side with `f64(x)`"

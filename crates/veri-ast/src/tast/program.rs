@@ -79,6 +79,13 @@ impl TProgram {
             Ty::Never => "!".into(),
             Ty::Error => "{error}".into(),
             Ty::Param(name) => name.clone(),
+            Ty::Measure(base, units) => {
+                format!(
+                    "{}[{}]",
+                    self.ty_name(base),
+                    crate::ast::unit_text(units.clone())
+                )
+            }
             Ty::Array(t) => format!("[{}]", self.ty_name(t)),
             Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
             Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),

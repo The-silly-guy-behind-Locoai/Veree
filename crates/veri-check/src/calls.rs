@@ -19,8 +19,14 @@ impl Checker<'_> {
                 let Some([a]) = self.positional::<1>(args, name, span) else {
                     return self.error_expr(span);
                 };
-                let v = self.expr(a, None);
+                let mut v = self.expr(a, None);
                 self.require_printable(v, "print");
+                // A measure prints with its unit: `12.5 m/s`.
+                if let Ty::Measure(_, units) = self.ty_of(v) {
+                    let unit = format!(" {}", veri_ast::unit_text(units.clone()));
+                    let parts = vec![TInterp::Value(v), TInterp::Text(unit)];
+                    v = self.add(TExprKind::Interp(parts), Ty::Str, self.prog.expr(v).span);
+                }
                 self.add(TExprKind::Print(v), Ty::Unit, span)
             }
             "old" => self.old(args, span),
@@ -148,6 +154,7 @@ impl Checker<'_> {
                 "i64 to f64 can lose precision, so phase 1 has no such conversion"
             }
             (Ty::Distinct(_), _) => "unwrap a distinct value with `.raw` first",
+            (Ty::Measure(..), _) => "take the unit away with `.raw` first",
             _ => "bool and numbers never convert to each other",
         };
         let msg = format!(

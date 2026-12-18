@@ -19,6 +19,7 @@ pub fn sort(prog: &TProgram, ty: &Ty) -> String {
         Ty::Bool => "Bool".into(),
         Ty::F64 => "Float64".into(),
         Ty::Str => "Str".into(),
+        Ty::Measure(base, _) => sort(prog, base),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::Array(_) => "Int".into(),
         Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Distinct { base, .. } => sort(prog, base),

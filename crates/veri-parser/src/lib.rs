@@ -11,6 +11,7 @@ mod names;
 mod stmts;
 mod traits;
 mod types;
+mod units;
 
 use veri_ast::{Ast, Comment, Name};
 use veri_diagnostics::{Code, Diagnostic, SourceFile, Span, codes};

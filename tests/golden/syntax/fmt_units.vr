@@ -1,0 +1,5 @@
+type   usd = unit
+fn force(mass: f64[ kg ], a: f64[m/s/s]) -> f64[m*kg / s^2*s/s]:
+    mass*a
+fn rate(n:f64)->f64[ 1/s ]: f64[ 1 / s ](n)
+fn price(n:i64)->i64[usd]: i64[ usd ](n)

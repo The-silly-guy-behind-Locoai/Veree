@@ -206,19 +206,25 @@ impl Checker<'_> {
                 self.error(codes::BAD_OPERAND, tspan, msg);
             }
         }
-        let mut v = self.expr_mode(value, Mode::Value(Some(tty.clone())), false);
+        // `d *= 2.0` scales a measure by a plain number.
+        let want = if arith == Some(ArithOp::Mul) {
+            tty.plain().clone()
+        } else {
+            tty.clone()
+        };
+        let mut v = self.expr_mode(value, Mode::Value(Some(want.clone())), false);
         let vty = self.ty_of(v).clone();
         match self.literal_hint(t) {
-            Some(hint) if vty != tty && !vty.is_bottom() && !tty.is_bottom() => {
+            Some(hint) if vty != want && !vty.is_bottom() && !want.is_bottom() => {
                 let msg = format!(
                     "the assigned value: expected {}, found {}",
-                    self.name(&tty),
+                    self.name(&want),
                     self.name(&vty)
                 );
                 let vspan = self.prog.expr(v).span;
                 self.error_hint(codes::TYPE_MISMATCH, vspan, msg, hint);
             }
-            _ => v = self.coerce(v, &tty, "the assigned value"),
+            _ => v = self.coerce(v, &want, "the assigned value"),
         }
         self.add(TExprKind::Assign(t, arith, v), Ty::Unit, span)
     }

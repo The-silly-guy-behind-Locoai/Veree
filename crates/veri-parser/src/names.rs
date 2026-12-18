@@ -32,6 +32,9 @@ impl Parser {
                 span: ident.span.to(second.span),
             };
         }
+        if crate::units::is_number_type(&name) && self.at(&TokenKind::LBracket) {
+            return self.measure_expr(ident, start);
+        }
         if !self.eat(&TokenKind::LParen) {
             return Ok(self.add(ExprKind::Name(name), start));
         }

@@ -168,6 +168,12 @@ pub enum ExprKind {
         callee: Name,
         args: Vec<Arg>,
     },
+    /// `f64[m](x)`: a plain number given a unit.
+    Measure {
+        base: Name,
+        unit: crate::ast::UnitExpr,
+        arg: ExprId,
+    },
     /// `x.name[T](args)`
     MethodCall {
         recv: ExprId,

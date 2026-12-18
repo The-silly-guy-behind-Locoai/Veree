@@ -100,6 +100,7 @@ impl Dumper<'_> {
                     self.line(1, &format!("Variant {}{}", v.name.text, fields));
                 }
             }
+            ItemKind::Unit { name } => self.line(0, &format!("Unit {}", name.text)),
             ItemKind::Distinct { name, base, pred } => {
                 let kind = if pred.is_some() {
                     "Refined"

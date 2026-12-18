@@ -36,7 +36,14 @@ impl Checker<'_> {
         };
         match &e.kind {
             ExprKind::Int(v) => self.int_literal(*v, false, hint.as_ref(), span),
-            ExprKind::Float(v, _) => self.add(TExprKind::Float(*v), Ty::F64, span),
+            ExprKind::Float(v, _) => {
+                let ty = match &hint {
+                    Some(m @ Ty::Measure(base, _)) if **base == Ty::F64 => m.clone(),
+                    _ => Ty::F64,
+                };
+                self.add(TExprKind::Float(*v), ty, span)
+            }
+            ExprKind::Measure { base, unit, arg } => self.measure_expr(base, unit, *arg, span),
             ExprKind::Bool(b) => self.add(TExprKind::Bool(*b), Ty::Bool, span),
             ExprKind::Unit => self.add(TExprKind::Unit, Ty::Unit, span),
             ExprKind::Str(pieces) => self.string(pieces, span),
@@ -95,7 +102,7 @@ impl Checker<'_> {
         hint: Option<&Ty>,
         span: Span,
     ) -> TExprId {
-        if hint == Some(&Ty::F64) {
+        if hint.map(Ty::plain) == Some(&Ty::F64) {
             self.error_hint(
                 codes::TYPE_MISMATCH,
                 span,
@@ -106,10 +113,11 @@ impl Checker<'_> {
         }
         let ty = match hint {
             Some(Ty::I32) => Ty::I32,
+            Some(m @ Ty::Measure(base, _)) if base.is_int() => m.clone(),
             _ => Ty::I64,
         };
         let value = if negative { -(v as i128) } else { v as i128 };
-        let (min, max) = match ty {
+        let (min, max) = match ty.plain() {
             Ty::I32 => (i32::MIN as i128, i32::MAX as i128),
             _ => (i64::MIN as i128, i64::MAX as i128),
         };
@@ -133,6 +141,12 @@ impl Checker<'_> {
                     let v = self.expr(*e, None);
                     self.require_printable(v, "interpolation");
                     parts.push(TInterp::Value(v));
+                    if let Ty::Measure(_, units) = self.ty_of(v) {
+                        parts.push(TInterp::Text(format!(
+                            " {}",
+                            veri_ast::unit_text(units.clone())
+                        )));
+                    }
                 }
             }
         }
@@ -142,7 +156,11 @@ impl Checker<'_> {
     /// `print` and string interpolation accept numbers, bool and Str.
     pub(crate) fn require_printable(&mut self, v: TExprId, what: &str) {
         let ty = self.ty_of(v).clone();
-        if matches!(ty, Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str) || ty.is_bottom() {
+        if matches!(
+            ty,
+            Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str | Ty::Measure(..)
+        ) || ty.is_bottom()
+        {
             return;
         }
         let span = self.prog.expr(v).span;

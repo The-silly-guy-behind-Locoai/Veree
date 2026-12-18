@@ -201,6 +201,9 @@ impl Parser {
                 span: name.span.to(ty.span),
             };
         }
+        if crate::units::is_number_type(&name.text) && self.at(&TokenKind::LBracket) {
+            return self.measure_type(name, start);
+        }
         let mut args = Vec::new();
         if self.eat(&TokenKind::LBracket) {
             loop {

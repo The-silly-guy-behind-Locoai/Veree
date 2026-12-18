@@ -1,0 +1,4 @@
+fn main():
+    let d: f64[m] = 120.0
+    let e = f64[m](d)
+    print(e)

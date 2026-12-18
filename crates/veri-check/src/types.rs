@@ -258,6 +258,7 @@ impl Checker<'_> {
         let span = texpr.span;
         match &texpr.kind {
             TypeExprKind::Unit => Ty::Unit,
+            TypeExprKind::Measure { base, unit } => self.resolve_measure(base, unit),
             TypeExprKind::Array(inner) => Ty::Array(Box::new(self.resolve(*inner))),
             TypeExprKind::Ref { .. } => {
                 self.error_hint(

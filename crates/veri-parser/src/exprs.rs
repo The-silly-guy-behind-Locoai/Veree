@@ -151,6 +151,15 @@ impl Parser {
                 TokenKind::Star => BinOp::Mul,
                 TokenKind::Slash => BinOp::Div,
                 TokenKind::Percent => BinOp::Rem,
+                TokenKind::Caret => {
+                    return Err(self
+                        .error(
+                            codes::BAD_CHAR,
+                            self.span(),
+                            "bitwise operators are not part of Veri yet",
+                        )
+                        .with_hint("`^` only writes powers in units, like `f64[m/s^2]`"));
+                }
                 _ => return Ok(left),
             };
             self.bump();

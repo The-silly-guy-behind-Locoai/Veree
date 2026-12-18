@@ -258,7 +258,7 @@ impl<'a> Lexer<'a> {
         let (len, msg, hint) = match &two {
             b"&&" => (2, "Veri writes `&&` as `and`", "write `a and b`"),
             b"||" => (2, "Veri writes `||` as `or`", "write `a or b`"),
-            [b'|' | b'^' | b'~', _] => (
+            [b'|' | b'~', _] => (
                 1,
                 "bitwise operators are not part of Veri yet",
                 "use `and`, `or` and `not` for booleans",
@@ -319,6 +319,7 @@ impl<'a> Lexer<'a> {
                 b'*' => (Star, 1),
                 b'/' => (Slash, 1),
                 b'%' => (Percent, 1),
+                b'^' => (Caret, 1),
                 b'<' => (Lt, 1),
                 b'>' => (Gt, 1),
                 b'!' => (Bang, 1),

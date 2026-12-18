@@ -24,12 +24,19 @@ impl Checker<'_> {
     pub(crate) fn declare_refinement(&mut self, id: TypeId, base: &Ty, pred: ExprId) {
         let allowed = matches!(
             base,
-            Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str | Ty::Array(_) | Ty::Error
+            Ty::I32
+                | Ty::I64
+                | Ty::F64
+                | Ty::Measure(..)
+                | Ty::Bool
+                | Ty::Str
+                | Ty::Array(_)
+                | Ty::Error
         );
         if !allowed {
             let span = self.ast.expr(pred).span;
             let msg = format!(
-                "a refinement type must refine i32, i64, f64, bool, Str or an array, not {}",
+                "a refinement type must refine a number, bool, Str or an array, not {}",
                 self.name(base)
             );
             self.error(codes::UNKNOWN_TYPE, span, msg);

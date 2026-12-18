@@ -37,6 +37,14 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P3.2, refinement types:** `type Percent = i64 where self <= 100`. The fact is checked wherever a value is made (a runtime check that `veri prove` proves and `--proved` erases) and known wherever one is used.
 - [x] **P3.3, traits:** `trait Name:` with method signatures and `law`s, `impl Trait for Type:`, bounds on generics (`fn max[T: Ord]`), monomorphized like the rest; `veri prove` proves each law for each impl.
 - [x] **P3.4, ownership and borrows:** arrays and values holding them move on assignment and when passed; using a moved value is an error; `xs.clone()` copies; `&x` and `&mut x` borrows in calls (never stored), `&mut self` methods; only one `&mut` at a time.
+- [x] **P3.5, units of measure:** `f64[m]`, `i64[cents]`, `f64[m/s^2]`; SI base units built in, others declared with `type usd = unit`. `+`, `-` and comparisons need equal units, `*` and `/` combine them; a literal takes the unit it is expected to have. `f64[m](x)` attaches a unit, `d.raw` removes it. Units are erased after checking.
+- [ ] **P3.6, checked floats:** `==` and `!=` on floats are compile errors; `a.near(b, tolerance)` compares.
+- [ ] **P3.7, state types:** `type Conn[s: Closed or Open]:`; `Conn[Open]` and `Conn[Closed]` are different types with one layout, so with ownership an operation on a closed value does not compile.
+- [ ] **P3.8, linear types:** `@linear type Tx:` values must be consumed exactly once (moved into a call or taken apart); dropping one is an error. `@must_use` types join `Option` and `Result`.
+- [ ] **P3.9, secret values:** `Secret[T]` cannot reach a branch condition, an index, a loop bound or `print`; `a.ct_eq(b)` compares in constant time.
+- [ ] **P3.10, resource contracts:** `ensures alloc 0` (checked: no allocation in the function or its callees) and `ensures steps <= e` (loop iterations and calls, proved by `veri prove`).
+- [ ] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
+- Later, once programs can read input: `Untrusted[T]` and the safe string types (`Sql`, `Html`, `ShellArg`, `SafePath`).
 
 ## Long-term plan
 

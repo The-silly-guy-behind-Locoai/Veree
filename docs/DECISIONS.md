@@ -349,3 +349,14 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 104. **The prover uses ownership. Arrays reached through different parameters are distinct, except two read-only borrows of the same value. After a modular call, the arrays a `&mut` parameter holds are its old ones, ones moved into the call, or new ones. A counterexample for a function with borrowed parameters replays with setup lines, as in `var n = 5` followed by `bump(&mut n)`; a `.found` file holds those lines.**
     Reason: these facts follow from the checker's rules, and the prover needs them. Without them, `self.size()` after `self.back.push(x)` could not be proved, because `front` might be `back`. They also keep a `&mut self` call from seeming to change unrelated arrays.
+
+### Units of measure (P3.5)
+
+105. **A unit follows a number type in brackets: `f64[m]`, `i64[cents]`, `f64[kg*m/s^2]`, `f64[1/s]`. Powers run from 2 to 9, and units with negative powers go after `/`. `veri fmt` writes each unit in one form: names in alphabetical order with powers summed, numerator first (`m*kg/s/s` becomes `f64[kg*m/s^2]`). The seven SI base units (m, s, kg, A, K, mol, cd) are built in. Others are declared with `type usd = unit`, have lower-case names, and are visible in every module. A unit that cancels out (`m/m`) is an error.**
+    Reason: this is the spec's syntax, without the parts that need a numeric tower (Decimal, `to[ft]`). One written form per unit keeps one way to write each type. Units are global because they are a vocabulary, not behaviour, and a program with two meanings of `usd` would be a bug.
+
+106. **`+`, `-`, `%`, comparisons and assignment need the same unit on both sides. `*` and `/` combine units, and a result whose units cancel is a plain number. A literal takes the unit it is expected to have (`let d: f64[m] = 120.0`, `d + 5.0`, `d < 0.0`), except as an operand of `*` or `/`, where it stays plain (`d * 2.0` is still meters). `x *= k` scales by a plain number. `f64[m](x)` gives a plain number a unit, `d.raw` takes the unit away, and `f64(d)` is an error whose hint points to `.raw`.**
+    Reason: these are the rules of dimensional analysis. Letting literals take their unit only where the unit is certain avoids both noise (`f64[m](120.0)`) and the trap of `d * 2.0` becoming square meters. Conversions in and out are written, like distinct types (`UserId(n)`, `.raw`).
+
+107. **Units are erased when checking ends: every `Ty::Measure` becomes its number type, so the interpreter, the C backend and the prover never see a unit. Printing a measure, by `print` or by interpolation, writes its unit after the number (`12.5 m/s`). The checker builds that text before erasing.**
+    Reason: units cost nothing at runtime, as the spec says, and no backend needs a change. Printing the unit makes output self-describing, and it costs nothing at runtime because the text is fixed at compile time.

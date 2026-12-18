@@ -5,7 +5,7 @@ expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_refine_base.vr
 ---
 --- stderr ---
-[V0101] Error: a refinement type must refine i32, i64, f64, bool, Str or an array, not Point
+[V0101] Error: a refinement type must refine a number, bool, Str or an array, not Point
    ╭─[ err_refine_base.vr:6:26 ]
    │
  6 │ type Right = Point where self.x > 0

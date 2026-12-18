@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unit_convert.vr
+---
+--- stderr ---
+[V0111] Error: cannot convert f64[m] to f64 without losing values
+   ╭─[ err_unit_convert.vr:3:11 ]
+   │
+ 3 │     print(f64(d))
+   │           ───┬──  
+   │              ╰──── lossy_conversion
+   │ 
+   │ Help: take the unit away with `.raw` first
+───╯
+--- exit code 1 ---

@@ -21,6 +21,7 @@ pub fn c_type(prog: &TProgram, ty: &Ty) -> String {
         Ty::F64 => "double".into(),
         Ty::Bool => "bool".into(),
         Ty::Str => "veri_str".into(),
+        Ty::Measure(base, _) => c_type(prog, base),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "veri_unit".into(),
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => format!("V_{}", type_ident(prog, *id)),
         Ty::Array(_) | Ty::Option(_) | Ty::Result(..) => format!("vt_{}", mangle(prog, ty)),
@@ -35,6 +36,7 @@ pub fn mangle(prog: &TProgram, ty: &Ty) -> String {
         Ty::F64 => "f64".into(),
         Ty::Bool => "bool".into(),
         Ty::Str => "str".into(),
+        Ty::Measure(base, _) => mangle(prog, base),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "unit".into(),
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => type_ident(prog, *id),
         Ty::Array(t) => format!("arr_{}_", mangle(prog, t)),
@@ -265,7 +267,7 @@ pub fn emit_equality(prog: &TProgram, out: &mut String) {
 fn eq_body(prog: &TProgram, ty: &Ty) -> String {
     let eq = |t: &Ty, a: &str, b: &str| format!("{}({a}, {b})", eq_fn(prog, t));
     match ty {
-        Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool => "    return a == b;\n".into(),
+        Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Measure(..) => "    return a == b;\n".into(),
         Ty::Str => "    return veri_str_eq(a, b);\n".into(),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => {
             "    (void)a;\n    (void)b;\n    return true;\n".into()

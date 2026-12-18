@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unit_plain.vr
+---
+--- stderr ---
+[V0122] Error: cannot add f64[m] and f64
+   ╭─[ err_unit_plain.vr:4:11 ]
+   │
+ 4 │     print(d + x)
+   │           ──┬──  
+   │             ╰──── invalid_operand
+   │ 
+   │ Help: one side has no unit; give it one with `f64[m](x)`, or write a literal where the unit is known
+───╯
+--- exit code 1 ---

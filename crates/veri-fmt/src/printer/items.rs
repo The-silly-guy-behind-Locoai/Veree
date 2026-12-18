@@ -100,6 +100,7 @@ impl Printer<'_> {
                     vs.join(" or ")
                 ));
             }
+            ItemKind::Unit { name } => self.out.push_str(&format!("type {} = unit\n", name.text)),
             ItemKind::Distinct { name, base, pred } => {
                 let base = self.ty(*base);
                 let text = match pred {
@@ -217,6 +218,7 @@ impl Printer<'_> {
             TypeExprKind::Ref { mutable, inner } => {
                 format!("&{}{}", if *mutable { "mut " } else { "" }, self.ty(*inner))
             }
+            TypeExprKind::Measure { base, unit } => format!("{}[{}]", base.text, unit.canonical()),
             TypeExprKind::Named { name, args } if args.is_empty() => name.text.clone(),
             TypeExprKind::Named { name, args } => {
                 let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();

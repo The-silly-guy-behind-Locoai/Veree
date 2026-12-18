@@ -50,6 +50,8 @@ pub enum TokenKind {
     Minus,
     Star,
     Slash,
+    /// `^`, only for powers in units: `f64[m/s^2]`.
+    Caret,
     Percent,
     EqEq,
     NotEq,
@@ -151,6 +153,7 @@ impl TokenKind {
             Minus => "-",
             Star => "*",
             Slash => "/",
+            Caret => "^",
             Percent => "%",
             EqEq => "==",
             NotEq => "!=",

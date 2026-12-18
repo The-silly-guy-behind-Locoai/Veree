@@ -36,6 +36,7 @@ impl Dumper<'_> {
             TypeExprKind::Ref { mutable, inner } => {
                 format!("&{}{}", if *mutable { "mut " } else { "" }, self.ty(*inner))
             }
+            TypeExprKind::Measure { base, unit } => format!("{}[{}]", base.text, unit.canonical()),
             TypeExprKind::Named { name, args } if args.is_empty() => name.text.clone(),
             TypeExprKind::Named { name, args } => {
                 let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();
@@ -135,6 +136,13 @@ impl Dumper<'_> {
                 for (_, e) in rest {
                     self.expr(depth + 1, *e);
                 }
+            }
+            ExprKind::Measure { base, unit, arg } => {
+                self.line(
+                    depth,
+                    &format!("Measure {}[{}]", base.text, unit.canonical()),
+                );
+                self.expr(depth + 1, *arg);
             }
             ExprKind::Call { callee, args } => {
                 self.line(depth, &format!("Call {}", callee.text));

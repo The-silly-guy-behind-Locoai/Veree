@@ -12,6 +12,10 @@ impl Checker<'_> {
         match (&bty, name.text.as_str()) {
             (Ty::Error, _) => self.error_expr(span),
             (Ty::Array(_) | Ty::Str, "len") => self.add(TExprKind::Len(b), Ty::I64, span),
+            (Ty::Measure(base, _), "raw") => {
+                let base = (**base).clone();
+                self.add(TExprKind::Unwrap(b), base, span)
+            }
             (Ty::Distinct(id), "raw") => {
                 let TypeDef::Distinct { base, .. } = self.prog.type_def(*id) else {
                     unreachable!("distinct type id")

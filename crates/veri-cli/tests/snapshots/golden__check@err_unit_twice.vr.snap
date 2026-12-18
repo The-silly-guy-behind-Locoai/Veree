@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unit_twice.vr
+---
+--- stderr ---
+[V0103] Error: `f64[m]` needs a plain f64, found f64[m]
+   ╭─[ err_unit_twice.vr:3:13 ]
+   │
+ 3 │     let e = f64[m](d)
+   │             ────┬────  
+   │                 ╰────── type_mismatch
+   │ 
+   │ Help: it has a unit already; take it away with `.raw` first
+───╯
+--- exit code 1 ---

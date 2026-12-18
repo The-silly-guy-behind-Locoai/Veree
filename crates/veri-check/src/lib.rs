@@ -19,6 +19,7 @@ mod generics;
 mod laws;
 mod matches;
 mod methods;
+mod mismatch;
 mod modules;
 mod ops;
 mod ownership;
@@ -27,6 +28,7 @@ mod refine;
 mod stmts;
 mod traits;
 mod types;
+mod units;
 
 use std::collections::HashMap;
 use veri_ast::Ast;
@@ -52,6 +54,7 @@ pub fn check(ast: &Ast, src: &str) -> Result<TProgram, Vec<Diagnostic>> {
 /// the command line, the others the modules it uses (directly or not).
 pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     let mut c = Checker::new(modules);
+    c.declare_units();
     c.declare_types();
     c.declare_traits();
     c.declare_fns();
@@ -74,6 +77,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
         .collect();
     c.prog.open_types.sort_by_key(|id| id.0);
     if c.diags.is_empty() {
+        units::erase_units(&mut c.prog);
         Ok(c.prog)
     } else {
         c.diags.sort_by_key(|d| (d.span.start, d.span.end));
@@ -166,6 +170,8 @@ pub(crate) struct Checker<'a> {
     /// The bounds of the open type parameters of the generic body being
     /// checked: parameter name to trait names.
     pub bounds: Vec<(String, Vec<String>)>,
+    /// Units of measure: built-in ones (no span) and declared ones.
+    pub units: HashMap<String, Option<Span>>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -225,6 +231,7 @@ impl<'a> Checker<'a> {
             pending_impls: Vec::new(),
             impls: Default::default(),
             bounds: Vec::new(),
+            units: HashMap::new(),
         }
     }
 
@@ -330,67 +337,5 @@ impl<'a> Checker<'a> {
 
     pub fn pop_scope(&mut self) {
         self.f.scopes.pop();
-    }
-
-    /// Check that `id` has type `want`, reporting a mismatch at its span.
-    /// Bottom types (`!` and errors) fit anywhere.
-    pub fn require(&mut self, id: TExprId, want: &Ty, context: &str) {
-        let got = self.ty_of(id).clone();
-        if got == *want || got.is_bottom() || want.is_bottom() {
-            return;
-        }
-        let span = self.value_span(id);
-        let msg = format!(
-            "{context}: expected {}, found {}",
-            self.name(want),
-            self.name(&got)
-        );
-        let hint = self.literal_hint(id).or_else(|| {
-            if self.prog.refinement(want).is_some() {
-                // A refinement type takes a value of its base type.
-                conversion_hint(&got, &self.prog.base(want))
-            } else {
-                conversion_hint(&got, want)
-            }
-        });
-        match hint {
-            Some(h) => self.error_hint(veri_diagnostics::codes::TYPE_MISMATCH, span, msg, h),
-            None => self.error(veri_diagnostics::codes::TYPE_MISMATCH, span, msg),
-        }
-    }
-}
-
-impl Checker<'_> {
-    /// If `id` reads a local that got type i64 only because it was
-    /// initialized from a literal, suggest annotating it.
-    pub fn literal_hint(&self, id: TExprId) -> Option<String> {
-        let local = match &self.prog.expr(id).kind {
-            TExprKind::Local(local) => *local,
-            TExprKind::Block(items) => {
-                return items.last().and_then(|last| self.literal_hint(*last));
-            }
-            _ => return None,
-        };
-        let (_, init) = self.f.literal_locals.iter().find(|(l, _)| *l == local)?;
-        let name = &self.f.locals[local.0 as usize].name;
-        Some(format!(
-            "`{name}` is i64 because integer literals default to i64; give it a type, like `var {name}: i32 = {init}`"
-        ))
-    }
-}
-
-/// A hint for a mismatch between two types that have an explicit conversion.
-fn conversion_hint(got: &Ty, want: &Ty) -> Option<String> {
-    match (got, want) {
-        (Ty::I32, Ty::I64) => Some("convert explicitly with `i64(x)`".into()),
-        (Ty::I32, Ty::F64) => Some("convert explicitly with `f64(x)`".into()),
-        (Ty::I64, Ty::I32) => {
-            Some("narrow with `x.try_into[i32]()`, which returns an Option".into())
-        }
-        (Ty::Distinct(_), _) => Some("unwrap a distinct value with `.raw`".into()),
-        (_, Ty::Distinct(_)) => {
-            Some("wrap the value with the distinct type's name, like `UserId(n)`".into())
-        }
-        _ => None,
     }
 }
