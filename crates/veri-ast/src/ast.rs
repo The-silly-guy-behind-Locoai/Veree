@@ -14,26 +14,33 @@ pub struct BlockId(pub u32);
 pub struct TypeExprId(pub u32);
 
 /// A name as written in source, with its span.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Name {
     pub text: String,
+    #[serde(skip)]
     pub span: Span,
 }
 
 /// A comment line. `doc` is true for `##`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Comment {
     pub text: String,
+    #[serde(default)]
     pub doc: bool,
+    #[serde(skip)]
     pub span: Span,
 }
 
 /// A whole source file.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Ast {
+    #[serde(default)]
     pub items: Vec<Item>,
+    #[serde(default)]
     pub exprs: Vec<Expr>,
+    #[serde(default)]
     pub blocks: Vec<Block>,
+    #[serde(default)]
     pub types: Vec<TypeExpr>,
 }
 
@@ -70,19 +77,23 @@ impl Ast {
 }
 
 /// A top-level declaration.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Item {
     pub kind: ItemKind,
     /// `@linear` and `@must_use` on the lines before a type.
+    #[serde(default)]
     pub attrs: Vec<Name>,
     /// `pub`: visible to the files that `use` this one.
+    #[serde(default)]
     pub public: bool,
+    #[serde(skip)]
     pub span: Span,
     /// True when a blank line precedes this item in the source.
+    #[serde(default)]
     pub blank_before: bool,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ItemKind {
     /// `@level proved`: the file's proof level, on its first line.
     Level(Name),
@@ -101,17 +112,22 @@ pub enum ItemKind {
     Struct {
         name: Name,
         /// Type parameters: `type Pair[A, B]:`.
+        #[serde(default)]
         params: Vec<Name>,
         /// For each parameter, the states it ranges over, if it is a state
         /// parameter: `type Conn[S: Closed or Open]:`. Empty otherwise.
+        #[serde(default)]
         states: Vec<Vec<Name>>,
         comment: Option<Comment>,
+        #[serde(default)]
         fields: Vec<Member<Field>>,
     },
     /// `type Name = A(x: i32) or B`.
     Sum {
         name: Name,
+        #[serde(default)]
         params: Vec<Name>,
+        #[serde(default)]
         variants: Vec<Variant>,
     },
     /// `type Name = distinct base`, or, with `pred`, the refinement type
@@ -129,20 +145,24 @@ pub enum ItemKind {
     Trait {
         name: Name,
         comment: Option<Comment>,
+        #[serde(default)]
         members: Vec<Member<TraitItem>>,
     },
     /// `impl Type:` (or `impl Type[A, B]:`) with indented methods, or
     /// `impl Trait for Type:` with the trait's functions.
     Impl {
         target: Name,
+        #[serde(default)]
         params: Vec<Name>,
         trait_name: Option<Name>,
         comment: Option<Comment>,
+        #[serde(default)]
         fns: Vec<Member<FnDecl>>,
     },
     /// `style name:` with indented properties.
     Style {
         name: Name,
+        #[serde(default)]
         lines: Vec<crate::view::StyleLine>,
     },
     /// `view Name(params):`.
@@ -150,37 +170,44 @@ pub enum ItemKind {
     /// `test "name":` with a block of statements, run by `veri test`.
     Test {
         name: String,
+        #[serde(skip)]
         name_span: Span,
         body: BlockId,
     },
     Comment(Comment),
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct FnDecl {
     /// `pub fn` inside an `impl` block. (A top-level function's `pub` is
     /// on its [`Item`].)
+    #[serde(default)]
     pub public: bool,
     pub name: Name,
     /// Type parameters: `fn first[T](xs: [T]) -> Option[T]:`.
+    #[serde(default)]
     pub type_params: Vec<Name>,
     /// The traits each type parameter must implement, in the same order:
     /// `fn show_all[T: Show](xs: [T])`.
+    #[serde(default)]
     pub bounds: Vec<Vec<Name>>,
+    #[serde(default)]
     pub params: Vec<Param>,
     pub ret: Option<TypeExprId>,
     /// `! io, diverge`: the effects written in the signature.
+    #[serde(default)]
     pub effects: Vec<Name>,
     pub body: BlockId,
 }
 
 /// A line of a trait: a function signature or a law.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum TraitItem {
     /// `fn name(params) -> Ret`, without a body; `Self` is the type that
     /// implements the trait.
     Sig {
         name: Name,
+        #[serde(default)]
         params: Vec<Param>,
         ret: Option<TypeExprId>,
     },
@@ -188,22 +215,24 @@ pub enum TraitItem {
     /// arguments, in every `impl`.
     Law {
         name: Name,
+        #[serde(default)]
         params: Vec<Param>,
         body: BlockId,
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Param {
     pub name: Name,
     /// `&mut self`: a method that changes its receiver.
+    #[serde(default)]
     pub mut_self: bool,
     /// `None` for `self`, whose type is the `impl` block's type.
     pub ty: Option<TypeExprId>,
 }
 
 /// `name: Type`, used for struct fields and variant fields.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Field {
     pub name: Name,
     pub ty: TypeExprId,
@@ -211,40 +240,51 @@ pub struct Field {
 
 /// A line inside an indented list (struct fields, match arms) that may also
 /// hold comment lines.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Member<T> {
     Item {
         item: T,
+        #[serde(default)]
         blank_before: bool,
         comment: Option<Comment>,
     },
     Comment {
         comment: Comment,
+        #[serde(default)]
         blank_before: bool,
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Variant {
     pub name: Name,
     /// `None` for a variant written without parentheses.
     pub fields: Option<Vec<Field>>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct TypeExpr {
     pub kind: TypeExprKind,
+    #[serde(skip)]
     pub span: Span,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum TypeExprKind {
     /// `i32`, `Str`, `Point`, `Option[i32]`, `Result[i32, Str]`.
-    Named { name: Name, args: Vec<TypeExprId> },
+    Named {
+        name: Name,
+        #[serde(default)]
+        args: Vec<TypeExprId>,
+    },
     /// `[T]`
     Array(TypeExprId),
     /// `&T` or `&mut T`: a borrowed parameter.
-    Ref { mutable: bool, inner: TypeExprId },
+    Ref {
+        #[serde(default)]
+        mutable: bool,
+        inner: TypeExprId,
+    },
     /// `f64[m/s]`: a number with a unit of measure.
     Measure { base: Name, unit: UnitExpr },
     /// `()`
@@ -254,9 +294,11 @@ pub enum TypeExprKind {
 /// A unit of measure as written: each name with its power, negative
 /// after `/`. `kg*m/s^2` is `[(kg, 1), (m, 1), (s, -2)]`; `1/s` is
 /// `[(s, -1)]`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct UnitExpr {
+    #[serde(default)]
     pub factors: Vec<(Name, i32)>,
+    #[serde(skip)]
     pub span: Span,
 }
 
@@ -306,24 +348,28 @@ pub fn unit_text(powers: impl IntoIterator<Item = (String, i32)>) -> String {
 }
 
 /// An indented block, or a one-statement block on its header line.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Block {
+    #[serde(default)]
     pub stmts: Vec<Stmt>,
+    #[serde(skip)]
     pub span: Span,
     /// Trailing comment on the header line that opens this block.
     pub header_comment: Option<Comment>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Stmt {
     pub kind: StmtKind,
+    #[serde(skip)]
     pub span: Span,
+    #[serde(default)]
     pub blank_before: bool,
     /// Trailing `# comment` on the statement's last line.
     pub comment: Option<Comment>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum ContractKind {
     Requires,
     Ensures,
@@ -346,7 +392,7 @@ impl ContractKind {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum AssignOp {
     Set,
     Add,
@@ -365,10 +411,11 @@ impl AssignOp {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum StmtKind {
     /// `let x = e` or `var x: T = e`.
     Let {
+        #[serde(default)]
         mutable: bool,
         name: Name,
         ty: Option<TypeExprId>,

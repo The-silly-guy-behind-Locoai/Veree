@@ -81,7 +81,8 @@ Every command takes one `.vr` file.
 | Command | What it does |
 | --- | --- |
 | `veri tokens file.vr` | Print the token stream, including INDENT and DEDENT |
-| `veri ast file.vr` | Print the parsed syntax tree |
+| `veri ast file.vr` | Print the parsed syntax tree (`--json` as nested JSON) |
+| `veri fmt --from-json tree.json` | Read a program written as a JSON syntax tree and write it as canonical source, `tree.vr` |
 | `veri fmt file.vr` | Rewrite the file into its canonical layout (`--check` only reports) |
 | `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
 | `veri run file.vr` | Check, then run with the interpreter |

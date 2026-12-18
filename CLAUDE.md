@@ -20,8 +20,9 @@ Each takes one `.vr` file.
 
 ```
 veri tokens file.vr            token stream with INDENT/DEDENT
-veri ast file.vr               parsed AST
+veri ast file.vr [--json]      parsed AST (--json: nested JSON, read back by fmt --from-json)
 veri fmt file.vr               rewrite into canonical layout (--check: only report)
+veri fmt --from-json tree.json write tree.vr from a JSON syntax tree
 veri check file.vr [--json]    syntax, format, names, types, one-way rules
 veri run file.vr               check, then interpret
 veri build --target c file.vr  check, then emit file.c and compile it with cc
@@ -151,4 +152,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P5.11 done: `veri check --explore [--tasks N] [--steps N]` (veri-interp src/explore.rs, src/sched.rs; veri-cli src/explore.rs). Stateless: every order is run from the start; a task is rerun from its start for each step, replaying its logged events (`Interp::event`, `Flow::Yield` at the next one). Events: cell and lock operations, spawn, the end of a non-empty scope, print, read_line; `Shared.new` is a local event (`local_event`). Orders with up to `CHANGES` = 2 changes from the default (newest enabled task), fewest first. Golden tests in tests/golden/explore. Phase 5 is complete.
 - P6.1 done: the view layer. AST `ItemKind::Style`/`ItemKind::View` (veri-ast src/view.rs; parser src/views.rs; words contextual, `view` a keyword). The checker (src/styles.rs: written-out values to CSS, contrast V0152; src/views.rs) makes each view expression and click handler a function of the names in scope (params, states, `for` variables; handlers take states `&mut`) into `TProgram.view_fns` (skipped by `not_compiled`, pure: V0153), and `TProgram.styles`/`views` (tast/view.rs `TNode`). `veri_codegen_js::library` emits functions with a browser host; crates/veri-codegen-web writes the page (src/view.js the runtime: full redraw, states keyed by place; `input ... bind:` fields keep focus and caret). Tests: tests/golden/web/NAME.vr with actions in NAME.do, run by src/driver.mjs with a stand-in DOM (targets.rs `web`, `example_pages`). Codes V0151–V0154.
 - `todo()` (`TExprKind::Todo`, `TODO_REACHED` in tast.rs, type `Never`): traps in every backend, a never-holding goal in the prover, a V0143 stub in veri-slop (`Found.todos`).
+- JSON trees: serde derives on the AST (spans skipped, lists and flags default), veri-ast src/json.rs nests and flattens the arenas; `veri ast --json`, `veri fmt --from-json`. Tests: tests/golden/json, `json_round_trip` in tooling.rs.
 - Next: P6.2 proof export (docs/PLAN.md).

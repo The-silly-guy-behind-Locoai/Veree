@@ -11,6 +11,7 @@ mod dump_traits;
 mod dump_views;
 pub mod erase;
 pub mod expr;
+pub mod json;
 pub mod tast;
 pub mod view;
 pub mod walk;

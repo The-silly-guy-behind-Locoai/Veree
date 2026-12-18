@@ -6,7 +6,8 @@ const USAGE: &str = "usage: veri <command> <file.vr>
 
 commands:
   tokens <file>               print the token stream
-  ast <file>                  print the parsed syntax tree
+  ast [--json] <file>         print the parsed syntax tree (--json: as JSON
+                              that `fmt --from-json` reads back)
   fmt [--check] <file>        rewrite the file in canonical layout
   check [--json] <file>       check syntax, layout, names and types
   check --strength <file>     change proved code in small ways; report changes
@@ -199,8 +200,9 @@ fn dispatch(args: &[String]) -> Outcome {
         }
     }
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "ast" | "run" | "test" | "explain" | "context" | "diff" => &[],
-        "fmt" => &["--check"],
+        "tokens" | "run" | "test" | "explain" | "context" | "diff" => &[],
+        "ast" => &["--json"],
+        "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
         "build" => &[
@@ -221,7 +223,9 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     match command.as_str() {
         "tokens" => veri_cli::tokens(&file),
+        "ast" if has("--json") => veri_cli::ast_json(&file),
         "ast" => veri_cli::ast(&file),
+        "fmt" if has("--from-json") => from_json(path, &file),
         "fmt" => fmt(path, &file, has("--check")),
         "check" if has("--strength") => veri_cli::strength(&file, has("--json")),
         "check" if has("--explore") => veri_cli::explore(&file, limits),
@@ -261,6 +265,23 @@ fn dispatch(args: &[String]) -> Outcome {
             veri_cli::build_c(path, &file, has("--proved"))
         }
         _ => unreachable!("commands are validated above"),
+    }
+}
+
+/// `veri fmt --from-json tree.json`: write the program to `tree.vr`.
+fn from_json(path: &str, file: &SourceFile) -> Outcome {
+    let text = match veri_cli::from_json(file) {
+        Ok(t) => t,
+        Err(o) => return o,
+    };
+    let out = std::path::Path::new(path).with_extension("vr");
+    match std::fs::write(&out, text) {
+        Ok(()) => Outcome::ok(format!("wrote {}\n", out.display())),
+        Err(e) => Outcome {
+            stderr: format!("error: cannot write {}: {e}\n", out.display()),
+            code: EXIT_ERRORS,
+            ..Outcome::default()
+        },
     }
 }
 

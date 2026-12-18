@@ -3,19 +3,20 @@
 use crate::ast::{BlockId, Comment, ExprId, Member, Name, TypeExprId};
 use veri_diagnostics::Span;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Expr {
     pub kind: ExprKind,
+    #[serde(skip)]
     pub span: Span,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum UnaryOp {
     Neg,
     Not,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BinOp {
     Add,
     Sub,
@@ -90,26 +91,26 @@ impl BinOp {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Quantifier {
     Forall,
     Exists,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum StrPiece {
     Text(String),
     Expr(ExprId),
 }
 
 /// A call argument: `e` or `name: e`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Arg {
     pub name: Option<Name>,
     pub value: ExprId,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ForKind {
     /// `for:`
     Forever,
@@ -121,7 +122,7 @@ pub enum ForKind {
     Range { var: Name, lo: ExprId, hi: ExprId },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum Pattern {
     /// `Name`, `Name(a, b)` or `Name(field: binding)`; also `Some(x)`.
     Variant {
@@ -129,23 +130,23 @@ pub enum Pattern {
         bindings: Option<Vec<Binding>>,
     },
     /// `_`
-    Wildcard(Span),
+    Wildcard(#[serde(skip)] Span),
 }
 
 /// One name inside a pattern: `field` or `field: binding`.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Binding {
     pub field: Name,
     pub rename: Option<Name>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Arm {
     pub pattern: Pattern,
     pub body: BlockId,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum ExprKind {
     Int(u64),
     Float(f64, String),
@@ -157,6 +158,7 @@ pub enum ExprKind {
     Unary(UnaryOp, ExprId),
     /// `&x` or `&mut x`: an argument lent to a call.
     Borrow {
+        #[serde(default)]
         mutable: bool,
         inner: ExprId,
     },
@@ -166,6 +168,7 @@ pub enum ExprKind {
     /// `f(a, b)`, `Point(x: 1)`, `Some(x)`, `i64(x)`.
     Call {
         callee: Name,
+        #[serde(default)]
         args: Vec<Arg>,
     },
     /// `f64[m](x)`: a plain number given a unit.
@@ -178,7 +181,9 @@ pub enum ExprKind {
     MethodCall {
         recv: ExprId,
         name: Name,
+        #[serde(default)]
         type_args: Vec<TypeExprId>,
+        #[serde(default)]
         args: Vec<ExprId>,
     },
     Field(ExprId, Name),
@@ -189,12 +194,14 @@ pub enum ExprKind {
     Is(ExprId, Name),
     Array(Vec<ExprId>),
     If {
+        #[serde(default)]
         branches: Vec<(ExprId, BlockId)>,
         else_block: Option<BlockId>,
     },
     Match {
         scrutinee: ExprId,
         comment: Option<Comment>,
+        #[serde(default)]
         arms: Vec<Member<Arm>>,
     },
     For {

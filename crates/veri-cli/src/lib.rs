@@ -85,6 +85,35 @@ pub fn ast(file: &SourceFile) -> Outcome {
     }
 }
 
+/// `veri ast --json`: the tree as nested JSON (veri-ast src/json.rs).
+pub fn ast_json(file: &SourceFile) -> Outcome {
+    match veri_parser::parse(&file.text) {
+        Ok(ast) => {
+            let json = veri_ast::json::to_json(&ast);
+            Outcome::ok(serde_json::to_string_pretty(&json).expect("JSON prints") + "\n")
+        }
+        Err(diags) => Outcome::errors(&diags, &Sources::one(file.clone()), false),
+    }
+}
+
+/// `veri fmt --from-json`: the program a JSON tree describes, in the
+/// canonical layout. The text is parsed again, so a tree that prints as
+/// something else (a name that is not a name, say) is reported.
+pub fn from_json(file: &SourceFile) -> Result<String, Outcome> {
+    let bad = |msg: String| failure(format!("{}: {msg}", file.name));
+    let value: serde_json::Value =
+        serde_json::from_str(&file.text).map_err(|e| bad(format!("not JSON: {e}")))?;
+    let ast =
+        veri_ast::json::from_json(&value).map_err(|e| bad(format!("not a Veri tree: {e}")))?;
+    let text = veri_fmt::format_ast(&ast);
+    let printed = SourceFile::new(file.name.replace(".json", ".vr"), text.clone());
+    match veri_fmt::format_source(&text) {
+        Ok(again) if again == text => Ok(text),
+        Ok(_) => Err(bad("the tree does not print as canonical Veri".into())),
+        Err(d) => Err(Outcome::errors(&d, &Sources::one(printed), false)),
+    }
+}
+
 /// `veri fmt`: the formatted text, or the syntax errors.
 pub fn fmt(file: &SourceFile) -> Result<String, Outcome> {
     veri_fmt::format_source(&file.text)

@@ -178,3 +178,55 @@ fn explore() {
         insta::assert_snapshot!(show(&outcome));
     });
 }
+
+/// Programs written as JSON trees, read back by `veri fmt --from-json`.
+#[test]
+fn json() {
+    insta::glob!("../../../tests/golden", "json/*.json", |path| {
+        let shown = match veri_cli::from_json(&load(path)) {
+            Ok(text) => text,
+            Err(o) => show(&o),
+        };
+        insta::assert_snapshot!(shown);
+    });
+}
+
+/// Every program in the repository that parses survives the trip to JSON
+/// and back unchanged.
+#[test]
+fn json_round_trip() {
+    let mut files = Vec::new();
+    for dir in ["tests/golden", "examples"] {
+        collect_vr(&repo_root().join(dir), &mut files);
+    }
+    assert!(files.len() > 100, "found the programs");
+    for path in files {
+        let text = std::fs::read_to_string(&path).expect("program is readable");
+        let Ok(ast) = veri_parser::parse(&text) else {
+            continue;
+        };
+        let json = veri_ast::json::to_json(&ast);
+        let back = veri_ast::json::from_json(&json)
+            .unwrap_or_else(|e| panic!("{} reads back: {e}", path.display()));
+        assert_eq!(
+            veri_fmt::format_ast(&back),
+            veri_fmt::format_ast(&ast),
+            "{} changed on the way through JSON",
+            path.display()
+        );
+    }
+}
+
+fn collect_vr(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
+    for entry in std::fs::read_dir(dir)
+        .expect("folder is readable")
+        .flatten()
+    {
+        let path = entry.path();
+        if path.is_dir() {
+            collect_vr(&path, out);
+        } else if path.extension().is_some_and(|e| e == "vr") {
+            out.push(path);
+        }
+    }
+}

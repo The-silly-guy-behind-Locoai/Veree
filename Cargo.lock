@@ -302,6 +302,8 @@ checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 name = "veri-ast"
 version = "0.1.0"
 dependencies = [
+ "serde",
+ "serde_json",
  "veri-diagnostics",
 ]
 

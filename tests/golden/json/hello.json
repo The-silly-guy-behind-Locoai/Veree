@@ -1,0 +1,52 @@
+{
+  "items": [
+    {
+      "kind": {
+        "Comment": { "text": "Written as JSON: lists and flags left out are empty and false." }
+      }
+    },
+    {
+      "kind": {
+        "Fn": {
+          "name": { "text": "twice" },
+          "params": [{ "name": { "text": "n" }, "ty": { "type": { "Named": { "name": { "text": "i64" } } } } }],
+          "ret": { "type": { "Named": { "name": { "text": "i64" } } } },
+          "body": {
+            "block": {
+              "stmts": [
+                { "kind": { "Expr": { "expr": { "Binary": ["Mul", { "expr": { "Name": "n" } }, { "expr": { "Int": 2 } }] } } } }
+              ]
+            }
+          }
+        }
+      },
+      "blank_before": true
+    },
+    {
+      "kind": {
+        "Fn": {
+          "name": { "text": "main" },
+          "body": {
+            "block": {
+              "stmts": [
+                {
+                  "kind": {
+                    "Expr": {
+                      "expr": {
+                        "Call": {
+                          "callee": { "text": "print" },
+                          "args": [{ "value": { "expr": { "Call": { "callee": { "text": "twice" }, "args": [{ "value": { "expr": { "Int": 21 } } }] } } } }]
+                        }
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        }
+      },
+      "blank_before": true
+    }
+  ]
+}
