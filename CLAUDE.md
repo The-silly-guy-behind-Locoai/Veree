@@ -30,7 +30,8 @@ veri test file.vr              rerun the failing calls saved in tests/found/
 veri explain file.vr           every contract in plain English
 veri check --strength file.vr  mutate proved code; report changes the specs allow
 veri build --target c --proved file.vr  leave proved checks out of the C
-veri build --target wasm file.vr        write file.wasm and file.mjs; run with node file.mjs
+veri build --target wasm file.vr        write file.wasm and file.wasm.mjs; run with node file.wasm.mjs
+veri build --target js file.vr          write file.mjs; run with node file.mjs
 ```
 
 Development:
@@ -54,6 +55,7 @@ crates/veri-check/         names, types, mutability, match coverage, one-way rul
 crates/veri-interp/        tree-walking interpreter with runtime checks
 crates/veri-codegen-c/     C11 code generation
 crates/veri-codegen-wasm/  WebAssembly code generation (own encoder) and the Node.js runner
+crates/veri-codegen-js/    JavaScript code generation, and the host (host.js) both node targets share
 crates/veri-prove/         symbolic executor and Z3 (SMT-LIB) prover, spec strength check
 crates/veri-explain/       contracts as English sentences
 crates/veri-cli/           the `veri` binary, plus golden and differential tests
@@ -117,4 +119,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - P3.11 done: proof levels (veri-check src/levels.rs; `ItemKind::Level`, `TFn.level`, `Level` in tast). The CLI skips the format check for `sketch` files; `compile_c` proves programs with `proved` code (`proving::require_proved`, `proved_at_level`). Golden build tests in tests/golden/build. V0141.
 - P3.12 done: untrusted input (veri-check src/untrusted.rs): `TExprKind::ReadLine`, `TExprKind::Text(TextOp, _)` (tast/text.rs; interp src/text.rs; C runtime src/runtime_text.c); `Ty::Untrusted` erased like `Secret`; safe types are distinct types made by `safe_type`. Tests feed `NAME.in` as input (`veri_cli::run_input`). Phase 3 is complete.
 - P4.1 done: WebAssembly (crates/veri-codegen-wasm): encode.rs (binary format), layout.rs (values in linear memory: boxes with 8-byte slots, copy on write in places.rs), runtime/ (helpers in WebAssembly), func.rs (per-function state, labels), runner.mjs (Node.js host: output, input, traps, float formatting; runs the module in a worker thread for stack depth). `veri_cli::compile_wasm`; the differential test also compares wasm (skipped without `node`); golden tests in tests/golden/wasm. `erasable` now lives in veri-ast src/erase.rs.
-- Next: P4.2 JavaScript, then P4.3 native; see docs/PLAN.md.
+- P4.2 done: JavaScript (crates/veri-codegen-js), one ES module per program, structured like the C backend (wrapper and body per function, a temporary per trapping step): exprs.rs, stmts.rs, values.rs, places.rs (copy on write of struct arrays, `&mut` as `[container, key]` references). src/host.js (output, input, traps, float formatting, text from outside, worker start) is shared with the wasm runner (`veri_codegen_js::HOST`); src/runtime.js mirrors runtime.c. i64 is BigInt. The wasm runner is now NAME.wasm.mjs; the differential and golden tests (tests/golden/js) cover both node targets.
+- Next: P4.3 native; see docs/PLAN.md.

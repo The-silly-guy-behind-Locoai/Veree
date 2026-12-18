@@ -1,8 +1,9 @@
 //! Differential test: every program in tests/golden/run and examples/ runs
-//! under the interpreter, as compiled C, and as WebAssembly under Node.js.
-//! Standard output, standard error and the exit code must match exactly,
-//! also when the checks that `veri prove` proves are left out (if Z3 is
-//! installed). The WebAssembly comparison is skipped without `node`.
+//! under the interpreter, as compiled C, as WebAssembly and as JavaScript
+//! (both under Node.js). Standard output, standard error and the exit code
+//! must match exactly, also when the checks that `veri prove` proves are
+//! left out (if Z3 is installed). The Node.js comparisons are skipped
+//! without `node`.
 
 use std::path::{Path, PathBuf};
 use veri_cli::Outcome;
@@ -111,39 +112,54 @@ fn interpreter_and_c_agree() {
     );
 }
 
-/// Compile `file` to WebAssembly, run it with Node.js, and collect what it
-/// printed.
-fn run_wasm(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> Outcome {
+/// The node targets: WebAssembly with its runner, and JavaScript.
+#[derive(Clone, Copy, Debug)]
+enum Node {
+    Wasm,
+    Js,
+}
+
+/// Build `file` for a node target, run it with `input`, and collect what
+/// it printed.
+fn run_node(target: Node, file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> Outcome {
     let stem = file.name.trim_end_matches(".vr");
     let stem = if proved {
         format!("{stem}_proved")
     } else {
         stem.to_string()
     };
-    let wasm = work.join(format!("{stem}.wasm"));
-    let runner = work.join(format!("{stem}.mjs"));
-    if let Err(o) = veri_cli::compile_wasm(file, &wasm, &runner, proved) {
-        panic!("{}: WebAssembly build failed:\n{}", file.name, o.stderr);
+    let (built, script) = match target {
+        Node::Wasm => {
+            let wasm = work.join(format!("{stem}.wasm"));
+            let runner = work.join(format!("{stem}.wasm.mjs"));
+            (veri_cli::compile_wasm(file, &wasm, &runner, proved), runner)
+        }
+        Node::Js => {
+            let js = work.join(format!("{stem}.mjs"));
+            (veri_cli::compile_js(file, &js, proved), js)
+        }
+    };
+    if let Err(o) = built {
+        panic!("{}: {target:?} build failed:\n{}", file.name, o.stderr);
     }
     let mut cmd = std::process::Command::new("node");
-    cmd.arg(&runner);
+    cmd.arg(&script);
     run_with_input(cmd, input)
 }
 
-/// The same comparison for the WebAssembly backend, run with Node.js
-/// (skipped when `node` is not installed).
-#[test]
-fn interpreter_and_wasm_agree() {
+/// The comparison for a backend run with Node.js (skipped when `node` is
+/// not installed).
+fn interpreter_and_node_agree(target: Node) {
     if std::process::Command::new("node")
         .arg("--version")
         .output()
         .is_err()
     {
-        eprintln!("node is not installed: skipping the WebAssembly comparison");
+        eprintln!("node is not installed: skipping the {target:?} comparison");
         return;
     }
     let root = repo_root();
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("differential-wasm");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("differential-{target:?}"));
     std::fs::create_dir_all(&work).expect("can create the work directory");
     let mut files = vr_files(&root.join("tests/golden/run"));
     files.extend(vr_files(&root.join("examples")));
@@ -156,11 +172,11 @@ fn interpreter_and_wasm_agree() {
         let interpreted = veri_cli::run_input(&file, &input);
         let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
         for &proved in modes {
-            let wasm = run_wasm(&file, &input, &work, proved);
-            if interpreted != wasm {
+            let built = run_node(target, &file, &input, &work, proved);
+            if interpreted != built {
                 let flag = if proved { " (--proved)" } else { "" };
                 failures.push(format!(
-                    "{}{flag}\n--- interpreter ---\n{interpreted:#?}\n--- wasm ---\n{wasm:#?}",
+                    "{}{flag}\n--- interpreter ---\n{interpreted:#?}\n--- {target:?} ---\n{built:#?}",
                     path.display()
                 ));
             }
@@ -168,9 +184,19 @@ fn interpreter_and_wasm_agree() {
     }
     assert!(
         failures.is_empty(),
-        "the interpreter and WebAssembly disagree:\n{}",
+        "the interpreter and {target:?} disagree:\n{}",
         failures.join("\n\n")
     );
+}
+
+#[test]
+fn interpreter_and_wasm_agree() {
+    interpreter_and_node_agree(Node::Wasm);
+}
+
+#[test]
+fn interpreter_and_js_agree() {
+    interpreter_and_node_agree(Node::Js);
 }
 
 fn have_z3() -> bool {

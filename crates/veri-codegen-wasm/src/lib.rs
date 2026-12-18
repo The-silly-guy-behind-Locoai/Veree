@@ -135,6 +135,7 @@ pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>
 /// `runner_name` in the same folder.
 pub fn runner(wasm_name: &str, runner_name: &str) -> String {
     RUNNER
+        .replace("__HOST__", veri_codegen_js::HOST)
         .replace("__WASM__", wasm_name)
         .replace("__RUNNER__", runner_name)
 }

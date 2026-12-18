@@ -10,3 +10,4 @@ workspace = true
 [dependencies]
 veri-diagnostics.workspace = true
 veri-ast.workspace = true
+veri-codegen-js.workspace = true

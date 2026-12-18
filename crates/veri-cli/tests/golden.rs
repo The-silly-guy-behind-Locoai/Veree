@@ -238,6 +238,17 @@ fn build() {
 /// when `node` is not installed).
 #[test]
 fn wasm() {
+    node_target("wasm");
+}
+
+#[test]
+fn js() {
+    node_target("js");
+}
+
+/// Programs in tests/golden/TARGET built for a node target (`wasm` or
+/// `js`) and run with Node.js (skipped without `node`).
+fn node_target(target: &str) {
     if std::process::Command::new("node")
         .arg("--version")
         .output()
@@ -245,16 +256,25 @@ fn wasm() {
     {
         return;
     }
-    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wasm");
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join(target);
     std::fs::create_dir_all(&work).expect("make a work directory");
-    insta::glob!("../../../tests/golden", "wasm/*.vr", |path| {
+    insta::glob!("../../../tests/golden", &format!("{target}/*.vr"), |path| {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
-        let wasm = work.join(format!("{stem}.wasm"));
-        let runner = work.join(format!("{stem}.mjs"));
-        let shown = match veri_cli::compile_wasm(&load(path), &wasm, &runner, false) {
+        let (built, script) = if target == "wasm" {
+            let wasm = work.join(format!("{stem}.wasm"));
+            let runner = work.join(format!("{stem}.wasm.mjs"));
+            (
+                veri_cli::compile_wasm(&load(path), &wasm, &runner, false),
+                runner,
+            )
+        } else {
+            let js = work.join(format!("{stem}.mjs"));
+            (veri_cli::compile_js(&load(path), &js, false), js)
+        };
+        let shown = match built {
             Ok(_) => {
                 let out = std::process::Command::new("node")
-                    .arg(&runner)
+                    .arg(&script)
                     .output()
                     .expect("node runs");
                 let outcome = veri_cli::Outcome {
@@ -266,7 +286,8 @@ fn wasm() {
             }
             Err(o) => show(&o),
         };
-        insta::assert_snapshot!(shown);
+        // Named for the target: golden__wasm@NAME.vr, golden__js@NAME.vr.
+        insta::assert_snapshot!(target, shown);
     });
 }
 

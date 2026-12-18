@@ -16,6 +16,7 @@ veri-fmt.workspace = true
 veri-check.workspace = true
 veri-interp.workspace = true
 veri-codegen-c.workspace = true
+veri-codegen-js.workspace = true
 veri-codegen-wasm.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true

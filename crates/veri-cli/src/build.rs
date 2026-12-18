@@ -1,5 +1,5 @@
-//! `veri build`: compile to C (and build it with the system C compiler) or
-//! to WebAssembly (with a Node.js runner).
+//! `veri build`: compile to C (and build it with the system C compiler),
+//! to WebAssembly (with a Node.js runner) or to JavaScript.
 
 use crate::{Outcome, failure, program, proving};
 use std::collections::BTreeSet;
@@ -18,12 +18,20 @@ pub fn build_c(path: &str, file: &SourceFile, proved: bool) -> Outcome {
 }
 
 /// `veri build --target wasm [--proved]`: write `NAME.wasm` and its runner
-/// `NAME.mjs` next to the source file; run it with `node NAME.mjs`.
+/// `NAME.wasm.mjs` next to the source file; run it with
+/// `node NAME.wasm.mjs`.
 pub fn build_wasm(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     let source = Path::new(path);
     let wasm_path = source.with_extension("wasm");
-    let runner = source.with_extension("mjs");
+    let runner = source.with_extension("wasm.mjs");
     built(&runner, compile_wasm(file, &wasm_path, &runner, proved))
+}
+
+/// `veri build --target js [--proved]`: write the JavaScript module
+/// `NAME.mjs` next to the source file; run it with `node NAME.mjs`.
+pub fn build_js(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+    let js_path = Path::new(path).with_extension("mjs");
+    built(&js_path, compile_js(file, &js_path, proved))
 }
 
 fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcome {
@@ -114,11 +122,7 @@ pub fn compile_wasm(
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
     let (prog, sources) = program(file)?;
-    if prog.main.is_none() {
-        return Err(failure(
-            "a program built for WebAssembly needs a `main`".into(),
-        ));
-    }
+    needs_main(&prog, "WebAssembly")?;
     let erase = erasure(&prog, &sources, proved)?;
     let wasm = match &erase {
         Some((checks, _)) => veri_codegen_wasm::generate_proved(&prog, &sources, checks),
@@ -133,4 +137,31 @@ pub fn compile_wasm(
     let runner = veri_codegen_wasm::runner(&name(wasm_path), &name(runner_path));
     write(runner_path, runner.as_bytes())?;
     Ok(erase.map(|(_, counts)| counts))
+}
+
+/// Check `file` and write a JavaScript module (ES2022, for Node.js) to
+/// `js_path`. `proved` works as for [`compile_c`].
+pub fn compile_js(
+    file: &SourceFile,
+    js_path: &Path,
+    proved: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
+    let (prog, sources) = program(file)?;
+    needs_main(&prog, "JavaScript")?;
+    let erase = erasure(&prog, &sources, proved)?;
+    let js = match &erase {
+        Some((checks, _)) => veri_codegen_js::generate_proved(&prog, &sources, checks),
+        None => veri_codegen_js::generate(&prog, &sources),
+    };
+    write(js_path, js.as_bytes())?;
+    Ok(erase.map(|(_, counts)| counts))
+}
+
+fn needs_main(prog: &TProgram, target: &str) -> Result<(), Outcome> {
+    match prog.main {
+        Some(_) => Ok(()),
+        None => Err(failure(format!(
+            "a program built for {target} needs a `main`"
+        ))),
+    }
 }

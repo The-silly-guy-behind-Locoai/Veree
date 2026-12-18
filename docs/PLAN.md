@@ -45,7 +45,7 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 - [x] **P3.10, resource contracts:** `ensures alloc 0` (checked: no allocation in the function or its callees) and `ensures steps <= e` (loop iterations and calls, proved by `veri prove`).
 - [x] **P3.11, proof levels:** `@level sketch|checked|proved` on a module's first line; `proved` modules must prove completely, and calls go only to the same level or higher.
 - [x] **P4.1, WebAssembly:** `veri build --target wasm file.vr` writes `file.wasm` and a Node.js runner `file.mjs`; every golden program and example prints the same as in the interpreter, with and without `--proved`.
-- [ ] **P4.2, JavaScript:** ES2022 modules, `i64` as `BigInt` (as `Number` where proved to fit in 53 bits).
+- [x] **P4.2, JavaScript:** `veri build --target js file.vr` writes one ES2022 module `file.mjs`; `i64` is `BigInt`. Every golden program and example prints the same as in the interpreter, with and without `--proved`. Later: `i64` as `Number` where proved to fit in 53 bits.
 - [ ] **P4.3, native code:** Cranelift for debug builds and LLVM for release, or the C backend as the native path until those are allowed.
 - [x] **P3.12, untrusted input:** `read_line()` gives `Option[Untrusted[Str]]`; untrusted text reaches the safe string types (`Html`, `Sql`, `ShellArg`, `SafePath`) only through `Html.escape`, `Sql.quote`, `ShellArg.quote` and `SafePath.check`, and numbers through `.to_i64()`.
 

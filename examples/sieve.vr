@@ -3,7 +3,8 @@
 #
 #     veri run sieve.vr
 #     veri build --target c sieve.vr && ./sieve
-#     veri build --target wasm sieve.vr && node sieve.mjs
+#     veri build --target wasm sieve.vr && node sieve.wasm.mjs
+#     veri build --target js sieve.vr && node sieve.mjs
 
 fn sieve(n: i64) -> [bool]:
     requires 2 <= n <= 100000

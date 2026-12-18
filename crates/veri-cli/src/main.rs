@@ -17,7 +17,7 @@ commands:
   test <file>                 run the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
   run <file>                  check, then run with the interpreter
-  build --target c|wasm [--proved] <file>
+  build --target c|wasm|js [--proved] <file>
                               check, then compile to C and build with cc, or
                               to WebAssembly (run it with `node NAME.mjs`);
                               --proved leaves out the checks Z3 proves
@@ -82,7 +82,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "fmt" => &["--check"],
         "check" => &["--json", "--strength"],
         "prove" => &["--json", "--save"],
-        "build" => &["--target=c", "--target=wasm", "--proved"],
+        "build" => &["--target=c", "--target=wasm", "--target=js", "--proved"],
         other => return usage(&format!("unknown command `{other}`")),
     };
     if let Some(bad) = flags.iter().find(|f| !allowed.contains(&f.as_str())) {
@@ -106,8 +106,13 @@ fn dispatch(args: &[String]) -> Outcome {
             if has("--target=wasm") {
                 return veri_cli::build_wasm(path, &file, has("--proved"));
             }
+            if has("--target=js") {
+                return veri_cli::build_js(path, &file, has("--proved"));
+            }
             if !has("--target=c") {
-                return usage("build needs a target: `--target c` or `--target wasm`");
+                return usage(
+                    "build needs a target: `--target c`, `--target wasm` or `--target js`",
+                );
             }
             veri_cli::build_c(path, &file, has("--proved"))
         }

@@ -90,7 +90,8 @@ Every command takes one `.vr` file.
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
-| `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |
+| `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
+| `veri build --target js file.vr` | Check, then write the JavaScript module `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |
 
 Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 
@@ -166,7 +167,7 @@ source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─
                               └─▶ formatter                └─▶ prover ─▶ z3
 ```
 
-One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-prove`, `veri-explain`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
+One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-codegen-wasm`, `veri-codegen-js`, `veri-prove`, `veri-explain`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
 
 The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm.
 
@@ -179,7 +180,7 @@ cargo insta review                          # accept intended golden changes
 ```
 
 - **Golden tests** (`tests/golden/`): token dumps, ASTs and formatter output, checker errors (one file per rule), and program output, including one file per runtime trap.
-- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter, as compiled C and as WebAssembly (under Node.js), with and without `--proved`. Stdout, stderr and the exit code must be identical. The WebAssembly comparison is skipped if `node` is not installed.
+- **Differential test** (`crates/veri-cli/tests/differential.rs`): every program in `tests/golden/run/` and `examples/` runs under the interpreter, as compiled C, as WebAssembly and as JavaScript (both under Node.js), with and without `--proved`. Stdout, stderr and the exit code must be identical. The Node.js comparisons are skipped if `node` is not installed.
 - **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
 - **Proof tests** (`tests/golden/prove/`): one program whose every check is proved, and one per kind of goal that fails, each with a single possible counterexample. A soundness test requires that no fully proved program in `tests/golden/run/` or `examples/` traps at runtime. They skip if Z3 is not installed.
 
