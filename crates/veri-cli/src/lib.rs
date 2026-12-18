@@ -3,6 +3,7 @@
 
 mod build;
 mod context;
+mod diff;
 mod load;
 mod proving;
 mod replay;
@@ -12,6 +13,7 @@ pub use build::{
     compile_wasm,
 };
 pub use context::context;
+pub use diff::diff;
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use replay::{Replay, replay};
 

@@ -1,0 +1,28 @@
+# A new version of clamp.old.vr: a stronger requires and a weaker
+# ensures (both marked for review), a weaker requires, a reworded
+# ensures, changed bodies, and a public function removed and one added.
+
+pub fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo < hi
+    ensures result <= hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+pub fn half(x: i64) -> i64:
+    requires x >= -1
+    ensures result >= 0
+    x / 2
+
+pub fn double(x: i64) -> i64:
+    requires 0 <= x <= 1000
+    ensures result == x + x
+    x + x
+
+fn helper(x: i64) -> i64: x + 2
+
+pub fn triple(x: i64) -> i64:
+    requires 0 <= x <= 1000
+    x * 3
+
+fn main(): print(clamp(5, 0, 3) + half(4) + double(helper(triple(1))))

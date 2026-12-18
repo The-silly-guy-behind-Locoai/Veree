@@ -300,6 +300,19 @@ fn context() {
     });
 }
 
+/// `veri diff`: each `NAME.new.vr` against its `NAME.old.vr` (needs Z3).
+#[test]
+fn diff() {
+    if !have_z3() {
+        return;
+    }
+    insta::glob!("../../../tests/golden", "diff/*.new.vr", |path| {
+        let old = path.to_string_lossy().replace(".new.vr", ".old.vr");
+        let out = veri_cli::diff(&load(std::path::Path::new(&old)), &load(path));
+        insta::assert_snapshot!(show(&out));
+    });
+}
+
 /// `veri check --strength`: changes to proved code that every proof still
 /// accepts, minus those listed in the file's `.strength` review file.
 #[test]

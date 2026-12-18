@@ -1,0 +1,29 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 312
+expression: show(&out)
+input_file: tests/golden/diff/clamp.new.vr
+---
+spec changes:
+  gone: public function removed
+  clamp: requires stronger [review]
+      before: lo <= hi
+      after:  lo < hi
+      for example: x = 0, lo = 0, hi = 0
+  clamp: ensures weaker [review]
+      before: lo <= result <= hi
+      after:  result <= hi
+      for example: x = 0, lo = 0, hi = 1, result = -1
+  half: requires weaker
+      before: x >= 0
+      after:  x >= -1
+      for example: x = -1
+  double: ensures reworded, same meaning
+      before: result == 2 * x
+      after:  result == x + x
+  triple: public function added
+code changes:
+  double: body changed
+  helper: body changed
+  main: body changed
+version bump: major

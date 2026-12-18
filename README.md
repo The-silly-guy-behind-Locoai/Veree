@@ -90,6 +90,7 @@ Every command takes one `.vr` file.
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
 | `veri context file.vr [symbol]` | Print the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with what it uses |
+| `veri diff old.vr new.vr` | Report spec changes apart from code changes; mark a weaker `ensures` or a stronger `requires` (decided by Z3, with an example input) for review, and name the smallest allowed version bump |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
 | `veri build --target js file.vr` | Check, then write the JavaScript module `file.mjs`; run it with `node file.mjs` (`--proved` as for C) |

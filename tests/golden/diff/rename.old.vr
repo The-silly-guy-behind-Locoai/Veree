@@ -1,0 +1,8 @@
+# Only bodies change between rename.old.vr and rename.new.vr: a patch.
+
+pub fn area(w: i64, h: i64) -> i64:
+    requires 0 <= w <= 1000 and 0 <= h <= 1000
+    ensures result >= 0
+    w * h
+
+fn main(): print(area(2, 3))

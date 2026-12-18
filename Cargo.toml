@@ -20,6 +20,7 @@ veri-codegen-js = { path = "crates/veri-codegen-js" }
 veri-codegen-native = { path = "crates/veri-codegen-native" }
 veri-codegen-wasm = { path = "crates/veri-codegen-wasm" }
 veri-context = { path = "crates/veri-context" }
+veri-diff = { path = "crates/veri-diff" }
 veri-prove = { path = "crates/veri-prove" }
 veri-explain = { path = "crates/veri-explain" }
 ariadne = "0.6"

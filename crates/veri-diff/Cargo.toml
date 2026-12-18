@@ -1,0 +1,13 @@
+[package]
+name = "veri-diff"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+veri-ast.workspace = true
+veri-lexer.workspace = true
+veri-diagnostics.workspace = true

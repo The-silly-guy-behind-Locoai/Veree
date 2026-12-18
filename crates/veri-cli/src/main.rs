@@ -19,6 +19,9 @@ commands:
   context <file> [symbol]     print the specs a task needs, without bodies:
                               the whole file, or a function, type or
                               Type.method with what it uses
+  diff <old> <new>            spec changes apart from code changes; marks a
+                              weaker ensures or stronger requires (decided by
+                              Z3) and names the version bump they need
   run <file>                  check, then run with the interpreter
   build --target c|wasm|js|native [--proved] <file>
                               check, then compile: to C and build it with cc,
@@ -34,6 +37,20 @@ fn main() -> ExitCode {
     print!("{}", outcome.stdout);
     eprint!("{}", outcome.stderr);
     ExitCode::from(outcome.code.clamp(0, 255) as u8)
+}
+
+/// Read a source file named on the command line.
+fn read(path: &str) -> Result<SourceFile, Outcome> {
+    let text = std::fs::read_to_string(path).map_err(|e| Outcome {
+        stderr: format!("error: cannot read {path}: {e}\n"),
+        code: EXIT_ERRORS,
+        ..Outcome::default()
+    })?;
+    let name = std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| path.to_string());
+    Ok(SourceFile::new(name, text).at(path))
 }
 
 fn usage(msg: &str) -> Outcome {
@@ -63,29 +80,21 @@ fn dispatch(args: &[String]) -> Outcome {
             paths.push(a.clone());
         }
     }
-    let (path, symbol) = match paths.as_slice() {
+    let (path, second) = match paths.as_slice() {
         [path] => (path, None),
-        [path, symbol] if command == "context" => (path, Some(symbol.as_str())),
+        [path, second] if command == "context" || command == "diff" => {
+            (path, Some(second.as_str()))
+        }
+        _ if command == "diff" => return usage("diff needs two .vr files: the old, then the new"),
         _ => return usage("expected exactly one .vr file"),
     };
-    let text = match std::fs::read_to_string(path) {
-        Ok(t) => t,
-        Err(e) => {
-            return Outcome {
-                stderr: format!("error: cannot read {path}: {e}\n"),
-                code: EXIT_ERRORS,
-                ..Outcome::default()
-            };
-        }
+    let file = match read(path) {
+        Ok(f) => f,
+        Err(o) => return o,
     };
-    let name = std::path::Path::new(path)
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.clone());
-    let file = SourceFile::new(name, text).at(path);
     let has = |f: &str| flags.iter().any(|x| x == f);
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "ast" | "run" | "test" | "explain" | "context" => &[],
+        "tokens" | "ast" | "run" | "test" | "explain" | "context" | "diff" => &[],
         "fmt" => &["--check"],
         "check" => &["--json", "--strength"],
         "prove" => &["--json", "--save"],
@@ -110,7 +119,12 @@ fn dispatch(args: &[String]) -> Outcome {
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
-        "context" => veri_cli::context(&file, symbol),
+        "context" => veri_cli::context(&file, second),
+        "diff" => match second.map(read) {
+            Some(Ok(new)) => veri_cli::diff(&file, &new),
+            Some(Err(o)) => o,
+            None => usage("diff needs two .vr files: the old, then the new"),
+        },
         "run" => veri_cli::run_to(
             &file,
             &mut std::io::BufReader::new(std::io::stdin()),

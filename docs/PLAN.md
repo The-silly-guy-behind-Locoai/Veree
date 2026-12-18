@@ -57,7 +57,7 @@ The safety features of docs/SPEC.md that the phase 1 language can carry, smalles
 Package features (effect permissions, `veri publish`) wait for packages, and the concurrency explorer waits for tasks; the rest of the AI tooling comes first.
 
 - [x] **P5.1, `veri context`:** `veri context file.vr [symbol]` prints the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with the functions it calls and the types and traits they mention.
-- [ ] **P5.2, `veri diff`:** `veri diff old.vr new.vr` reports spec changes apart from code changes, marks an `ensures` that got weaker or a `requires` that got stronger (decided by Z3), and names the smallest allowed version bump.
+- [x] **P5.2, `veri diff`:** `veri diff old.vr new.vr` reports spec changes apart from code changes, marks an `ensures` that got weaker or a `requires` that got stronger (decided by Z3), and names the smallest allowed version bump.
 - [ ] **P5.3, `veri grammar`:** the grammar as GBNF for constrained decoding, and the AST as a JSON schema.
 - [ ] **P5.4, anti-slop rules:** unused variables, parameters, imports and private functions; stubs; filler comments. Errors at `checked` and `proved`, warnings at `sketch`.
 - [ ] **P5.5, record and replay:** `veri run --record trace` saves the input a run read and what it printed; `veri replay trace` reruns it and reports the first difference.
