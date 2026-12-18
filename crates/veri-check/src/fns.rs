@@ -359,5 +359,6 @@ fn new_fn(name: &str, decl: &FnDecl, params: &[Ty], ret: &Ty, span: Span) -> TFn
         result: LocalId(0),
         body: TExprId(0),
         span,
+        effects: vec![],
     }
 }

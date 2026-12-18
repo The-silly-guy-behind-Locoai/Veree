@@ -250,6 +250,7 @@ impl Checker<'_> {
             result: LocalId(0),
             body: TExprId(0),
             span: s.decl.name.span,
+            effects: vec![],
         });
         self.fn_instances.insert(key, id);
         self.pending.push((id, src, args));

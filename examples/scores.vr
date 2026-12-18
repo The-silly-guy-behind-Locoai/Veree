@@ -1,0 +1,35 @@
+# Effects: `pub fn` signatures say what each function does besides
+# computing its result. `average` is pure, `report` prints (`io`), and
+# `wait_for` may loop forever (`diverge`). Private helpers are inferred.
+pub fn average(xs: [i64]) -> i64:
+    requires xs.len > 0 and xs.len <= 1000
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 1000
+    var sum = 0
+    for i in 0..xs.len:
+        invariant 0 <= sum <= i * 1000
+        sum += xs[i]
+    sum / xs.len
+
+fn row(name: Str, value: i64): print("{name}: {value}")
+
+pub fn report(scores: [i64]) ! io:
+    requires scores.len > 0 and scores.len <= 1000
+    requires forall i in 0..scores.len: 0 <= scores[i] <= 1000
+    row("count", scores.len)
+    row("average", average(scores))
+
+## The first step at which `seed` reaches 1 in the 3n + 1 sequence. Nobody
+## knows whether it always does, so this function says `diverge`.
+pub fn wait_for(seed: i64) -> i64 ! diverge:
+    requires 0 < seed < 1000
+    var n = seed
+    var steps = 0
+    for n != 1:
+        if n % 2 == 0: n = n / 2
+        else: n = 3 * n + 1
+        steps += 1
+    steps
+
+fn main():
+    report([70, 85, 90])
+    print(wait_for(27))

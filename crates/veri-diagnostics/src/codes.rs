@@ -66,6 +66,11 @@ pub const BAD_PATTERN: Code = code("V0125", "invalid_pattern");
 pub const BAD_MATCH: Code = code("V0126", "invalid_match");
 pub const PRIVATE: Code = code("V0127", "private_item");
 pub const BAD_MODULE: Code = code("V0128", "bad_module");
+pub const UNKNOWN_EFFECT: Code = code("V0129", "unknown_effect");
+pub const UNDECLARED_EFFECT: Code = code("V0130", "undeclared_effect");
+pub const UNUSED_EFFECT: Code = code("V0131", "unused_effect");
+pub const INFERRED_EFFECT: Code = code("V0132", "effect_on_private_fn");
+pub const IMPURE_CONTRACT: Code = code("V0133", "impure_contract");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

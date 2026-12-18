@@ -35,8 +35,14 @@ impl Dumper<'_> {
             })
             .collect();
         let ret = f.ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
+        let effects: Vec<&str> = f.effects.iter().map(|e| e.text.as_str()).collect();
+        let effects = if effects.is_empty() {
+            String::new()
+        } else {
+            format!(" ! {}", effects.join(", "))
+        };
         let text = format!(
-            "{}Fn {}{}({}) -> {}",
+            "{}Fn {}{}({}) -> {}{effects}",
             if f.public { "Pub " } else { "" },
             f.name.text,
             type_params(&f.type_params),

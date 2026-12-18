@@ -1,0 +1,232 @@
+//! Effects: what a function does besides computing its result.
+//!
+//! - `io`: it prints (directly or through a call);
+//! - `diverge`: it may run forever, through a `for:` or `for cond:` loop
+//!   without `decreases` (directly or through a call).
+//!
+//! A `pub fn` writes exactly the effects it has after `!`, and one without
+//! `!` is pure. A private function's effects are inferred, so it writes
+//! none. Contracts may only call pure functions.
+
+use crate::Checker;
+use veri_ast::tast::*;
+use veri_ast::walk::children;
+use veri_diagnostics::codes;
+
+/// The effects there are, in the order they are listed.
+pub const EFFECTS: [&str; 2] = ["diverge", "io"];
+
+impl Checker<'_> {
+    pub(crate) fn check_effects(&mut self) {
+        let n = self.prog.fns.len();
+        let mut own = vec![Vec::new(); n];
+        let mut calls = vec![Vec::new(); n];
+        let mut contract_calls = vec![Vec::new(); n];
+        for (i, f) in self.prog.fns.iter().enumerate() {
+            let mut w = Walk {
+                prog: &self.prog,
+                own: &mut own[i],
+                calls: &mut calls[i],
+                contract_calls: &mut contract_calls[i],
+            };
+            w.code(f.body);
+            for c in f.requires.iter().chain(&f.ensures) {
+                w.contract(c.cond);
+            }
+            for (_, e) in &f.olds {
+                w.contract(*e);
+            }
+        }
+        // Each function has the effects of the functions it calls.
+        let mut effects = own;
+        loop {
+            let mut changed = false;
+            for i in 0..n {
+                for callee in calls[i].clone() {
+                    for e in effects[callee.0 as usize].clone() {
+                        if !effects[i].contains(&e) {
+                            effects[i].push(e);
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        for e in &mut effects {
+            e.sort();
+        }
+        for (i, f) in self.prog.fns.iter_mut().enumerate() {
+            f.effects = effects[i].iter().map(|e| e.to_string()).collect();
+        }
+        self.check_signatures(&effects);
+        for list in &contract_calls {
+            for (callee, span) in list {
+                let f = &self.prog.fns[callee.0 as usize];
+                if let Some(e) = f.effects.first() {
+                    let msg = format!(
+                        "a contract can only call pure functions, but `{}` has the effect `{e}`",
+                        f.name
+                    );
+                    let hint = "a contract states a fact and must not change what the program does, and `--proved` builds leave it out; call the function from the body instead";
+                    self.error_hint(codes::IMPURE_CONTRACT, *span, msg, hint);
+                }
+            }
+        }
+    }
+
+    /// Each function's `!` clause against the effects it has.
+    fn check_signatures(&mut self, effects: &[Vec<&'static str>]) {
+        let mut done: Vec<veri_diagnostics::Span> = Vec::new();
+        for s in self.sources.clone() {
+            // A generic function is checked through one of its copies:
+            // they all have the same body.
+            let fid = s.fixed.or_else(|| {
+                let idx = self
+                    .sources
+                    .iter()
+                    .position(|o| o.decl.name.span == s.decl.name.span)?;
+                self.fn_instances
+                    .iter()
+                    .filter(|((src, _), _)| *src == idx)
+                    .map(|(_, id)| *id)
+                    .min_by_key(|id| id.0)
+            });
+            if done.contains(&s.decl.name.span) {
+                continue;
+            }
+            done.push(s.decl.name.span);
+            let mut declared: Vec<&str> = Vec::new();
+            for e in &s.decl.effects {
+                if !EFFECTS.contains(&e.text.as_str()) {
+                    let msg = format!("`{}` is not an effect", e.text);
+                    self.error_hint(
+                        codes::UNKNOWN_EFFECT,
+                        e.span,
+                        msg,
+                        "the effects are `diverge` and `io`",
+                    );
+                } else if declared.contains(&e.text.as_str()) {
+                    self.duplicate(&e.text, e.span);
+                } else {
+                    declared.push(e.text.as_str());
+                }
+            }
+            if !s.public {
+                if let Some(first) = s.decl.effects.first() {
+                    let msg = format!(
+                        "the effects of the private function `{}` are inferred, so they are not written",
+                        s.decl.name.text
+                    );
+                    let hint = "remove the `!` clause; only a `pub fn` lists its effects";
+                    self.error_hint(codes::INFERRED_EFFECT, first.span, msg, hint);
+                }
+                continue;
+            }
+            let Some(fid) = fid else { continue };
+            let has = &effects[fid.0 as usize];
+            let missing: Vec<&str> = has
+                .iter()
+                .copied()
+                .filter(|e| !declared.contains(e))
+                .collect();
+            if !missing.is_empty() {
+                let all = has.join(", ");
+                let msg = format!(
+                    "`{}` has the effect{} `{}`, but its signature does not say so",
+                    s.decl.name.text,
+                    if missing.len() == 1 { "" } else { "s" },
+                    missing.join("`, `")
+                );
+                let hint = format!("a `pub fn` lists its effects: add `! {all}` before the `:`");
+                self.error_hint(codes::UNDECLARED_EFFECT, s.decl.name.span, msg, hint);
+            }
+            for e in &s.decl.effects {
+                if EFFECTS.contains(&e.text.as_str()) && !has.contains(&e.text.as_str()) {
+                    let msg = format!(
+                        "`{}` declares the effect `{}` but does not have it",
+                        s.decl.name.text, e.text
+                    );
+                    let hint = match e.text.as_str() {
+                        "io" => "nothing in it or in what it calls prints; remove `io`",
+                        _ => {
+                            "every loop in it (and in what it calls) has a `decreases` or a fixed range; remove `diverge`"
+                        }
+                    };
+                    self.error_hint(codes::UNUSED_EFFECT, e.span, msg, hint);
+                }
+            }
+        }
+    }
+}
+
+/// Collects a body's own effects and the calls it makes.
+struct Walk<'a> {
+    prog: &'a TProgram,
+    own: &'a mut Vec<&'static str>,
+    calls: &'a mut Vec<FnId>,
+    /// Calls inside contracts, with their spans.
+    contract_calls: &'a mut Vec<(FnId, veri_diagnostics::Span)>,
+}
+
+impl Walk<'_> {
+    fn add(&mut self, e: &'static str) {
+        if !self.own.contains(&e) {
+            self.own.push(e);
+        }
+    }
+
+    /// Code that runs for what it does.
+    fn code(&mut self, id: TExprId) {
+        let e = self.prog.expr(id);
+        match &e.kind {
+            TExprKind::Print(_) => self.add("io"),
+            TExprKind::Call(f, _) => self.calls.push(*f),
+            TExprKind::Assert(c) => {
+                self.contract(c.cond);
+                return;
+            }
+            TExprKind::Loop {
+                kind,
+                invariants,
+                decreases,
+                body,
+            } => {
+                if matches!(kind, TLoop::Forever | TLoop::While(_)) && decreases.is_none() {
+                    self.add("diverge");
+                }
+                for c in invariants.iter().chain(decreases.iter()) {
+                    self.contract(c.cond);
+                }
+                match kind {
+                    TLoop::While(c) => self.code(*c),
+                    TLoop::Range { lo, hi, .. } => {
+                        self.code(*lo);
+                        self.code(*hi);
+                    }
+                    TLoop::Each { array, .. } => self.code(*array),
+                    TLoop::Forever => {}
+                }
+                self.code(*body);
+                return;
+            }
+            _ => {}
+        }
+        for c in children(self.prog, id) {
+            self.code(c);
+        }
+    }
+
+    /// A contract: only its calls matter, and they must be pure.
+    fn contract(&mut self, id: TExprId) {
+        let e = self.prog.expr(id);
+        if let TExprKind::Call(f, _) = &e.kind {
+            self.contract_calls.push((*f, e.span));
+        }
+        for c in children(self.prog, id) {
+            self.contract(c);
+        }
+    }
+}

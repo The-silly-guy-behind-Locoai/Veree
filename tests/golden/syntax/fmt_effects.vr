@@ -1,0 +1,3 @@
+pub fn run(n: i64) -> i64 ! io,diverge:
+    print(n)
+    for: return n

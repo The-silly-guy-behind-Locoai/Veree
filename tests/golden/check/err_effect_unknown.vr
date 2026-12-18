@@ -1,0 +1,6 @@
+# Only `diverge` and `io` are effects.
+pub fn fetch() -> i64 ! io, net:
+    print("fetching")
+    1
+
+fn main(): print(fetch())

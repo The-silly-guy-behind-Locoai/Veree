@@ -116,6 +116,14 @@ impl Printer<'_> {
             }
             _ => String::new(),
         };
+        // Effects are listed in alphabetical order.
+        let mut effects: Vec<&str> = f.effects.iter().map(|e| e.text.as_str()).collect();
+        effects.sort();
+        let ret = if effects.is_empty() {
+            ret
+        } else {
+            format!("{ret} ! {}", effects.join(", "))
+        };
         let public = if f.public { "pub " } else { "" };
         let head = format!("{public}fn {}{}", f.name.text, type_params(&f.type_params));
         let flat = format!("{head}({}){ret}:", params.join(", "));

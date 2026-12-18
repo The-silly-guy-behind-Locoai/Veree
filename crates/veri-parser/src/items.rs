@@ -248,14 +248,14 @@ impl Parser {
         } else {
             None
         };
-        if self.at(&TokenKind::Bang) {
-            return Err(self
-                .error(
-                    codes::RESERVED,
-                    self.span(),
-                    "effects (`!`) are not supported in phase 1",
-                )
-                .with_hint("remove the `!` clause"));
+        let mut effects = Vec::new();
+        if self.eat(&TokenKind::Bang) {
+            loop {
+                effects.push(self.ident("an effect name, like `io`")?);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
         }
         self.expect(&TokenKind::Colon)?;
         let body = self.block(BlockCtx::Fn)?;
@@ -265,6 +265,7 @@ impl Parser {
             type_params,
             params,
             ret,
+            effects,
             body,
         })
     }

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_effect_private.vr
+---
+--- stderr ---
+[V0132] Error: the effects of the private function `log` are inferred, so they are not written
+   ╭─[ err_effect_private.vr:2:18 ]
+   │
+ 2 │ fn log(s: Str) ! io: print(s)
+   │                  ─┬  
+   │                   ╰── effect_on_private_fn
+   │ 
+   │ Help: remove the `!` clause; only a `pub fn` lists its effects
+───╯
+--- exit code 1 ---

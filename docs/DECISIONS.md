@@ -296,3 +296,14 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 89. **Changes that do not alter behavior are recorded once in `NAME.strength` next to `NAME.vr`, one `function: change` per line, exactly as the error prints it; they are counted as "reviewed as equivalent" and not reported.**
     Reason: some changes are equivalent (in clamp, `x < lo` and `x <= lo` both return `lo` when `x == lo`), and no prover can rule them out. The spec asks for a review file so each is judged once by a person; a plain text file next to the source keeps that decision in version control.
+
+### Effects (P3.1)
+
+90. **Two effects for now: `io` (prints, directly or through a call) and `diverge` (a `for:` or `for cond:` loop without `decreases`, directly or through a call).** A signature lists them after the return type: `pub fn f(x: i64) -> i64 ! diverge, io:`. The formatter sorts them alphabetically. Any other name is error V0129.
+    Reason: these are the only effects phase 1 programs can have. `alloc`, `fail[E]`, `panic` and the platform effects need features that do not exist yet (allocation is invisible, there is no `?`, and every arithmetic operation can trap). Recursion does not count as `diverge`, because the call-depth limit always ends it with a trap.
+
+91. **A `pub fn` lists exactly the effects it has: a missing one is V0130 (the hint gives the full clause), an extra one V0131. A private function's effects are inferred, and writing them is V0132.**
+    Reason: the spec says effects are inferred inside a module and written on `pub` functions. Requiring the exact list keeps one way to write each signature, so the signature says precisely what the function does. Rejecting the clause on private functions keeps that one way: there is nothing to choose.
+
+92. **Contracts (`requires`, `ensures`, `invariant`, `decreases`, `assert`, `old`) may only call pure functions (V0133). Effects are computed after type checking, on the typed AST, with calls followed to a fixed point; generic functions use their first copy.**
+    Reason: a contract states a fact. If one printed, a `--proved` build (which leaves proved contracts out) would print less than the interpreter, and the differential test would fail. Computing on the typed AST makes method calls and generic calls plain calls, so one walk handles them all.

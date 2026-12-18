@@ -192,6 +192,9 @@ pub struct TFn {
     pub result: LocalId,
     pub body: TExprId,
     pub span: Span,
+    /// What the function does besides computing its result, sorted:
+    /// `diverge` (may run forever) and `io` (prints). Empty when pure.
+    pub effects: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

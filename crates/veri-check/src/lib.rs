@@ -9,6 +9,7 @@ mod calls;
 mod collections;
 mod construct;
 mod control;
+mod effects;
 mod exprs;
 mod fns;
 mod generics;
@@ -49,6 +50,9 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.report_type_depth();
     c.check_instances();
     c.report_type_depth();
+    if c.diags.is_empty() {
+        c.check_effects();
+    }
     c.prog.open_types = c
         .instance_of
         .iter()

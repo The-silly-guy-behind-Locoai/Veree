@@ -1,0 +1,29 @@
+# Effects: a `pub fn` lists what it does besides computing its result.
+# `io` comes from printing, `diverge` from a loop without `decreases`, and
+# both reach callers through calls. Private functions are inferred.
+fn line(s: Str): print("| {s}")
+
+pub fn banner(title: Str) ! io:
+    line(title)
+    line("-----")
+
+pub fn square(x: i64) -> i64: x * x
+
+pub fn first_square_over(limit: i64) -> i64 ! diverge:
+    var n = 0
+    for square(n) <= limit: n += 1
+    n
+
+pub fn countdown(n: i64) ! io:
+    requires n >= 0
+    var i = n
+    for i > 0:
+        decreases i
+        print(i)
+        i -= 1
+
+fn main():
+    banner("effects")
+    print(square(7))
+    print(first_square_over(50))
+    countdown(3)

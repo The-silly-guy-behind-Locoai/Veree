@@ -124,6 +124,8 @@ pub struct FnDecl {
     pub type_params: Vec<Name>,
     pub params: Vec<Param>,
     pub ret: Option<TypeExprId>,
+    /// `! io, diverge`: the effects written in the signature.
+    pub effects: Vec<Name>,
     pub body: BlockId,
 }
 
