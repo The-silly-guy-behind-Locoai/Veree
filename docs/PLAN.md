@@ -65,6 +65,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 - [x] **P5.7, `veri publish`:** compare the package's public specs with its last release (`.veri/release/`) as `veri diff` does; a `veri.toml` still at the released version gets the smallest allowed bump, and a version smaller than the specs require is refused.
 - [x] **P5.8, examples and tests:** `examples:` after a function's contracts (one `bool` expression per line) and top-level `test "name":` blocks, run by `veri test` in the interpreter, never compiled or proved; `veri explain` and `veri context` show examples. With them, the anti-slop rule that every `pub fn` without effects has `ensures` or `examples:`.
 - [x] **P5.9, property tests:** `veri test` calls each function with an `ensures` 100 times with generated arguments (from a fixed seed, extremes included), skips those its `requires` turns away, and reports the first call that traps.
+- [x] **`veri new`:** a package folder with a manifest and a `main.vr` that checks, runs, passes `veri test` and publishes.
 
 ## Long-term plan
 

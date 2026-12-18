@@ -88,12 +88,13 @@ Every command takes one `.vr` file.
 | `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors, `--save` to keep confirmed failing calls in `tests/found/`) |
 | `veri explain file.vr` | Say every contract in plain English, from fixed templates |
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
-| `veri test file.vr` | Run the failing calls saved in `tests/found/` again; they fail until the bug is fixed |
+| `veri test file.vr` | Run examples, `test` blocks and property tests, then the failing calls saved in `tests/found/` (they fail until the bug is fixed) |
 | `veri context file.vr [symbol]` | Print the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with what it uses |
 | `veri diff old.vr new.vr` | Report spec changes apart from code changes; mark a weaker `ensures` or a stronger `requires` (decided by Z3, with an example input) for review, and name the smallest allowed version bump |
 | `veri run --record trace file.vr` | Run, and save the input the run read and what it printed to a trace (JSON) |
 | `veri replay trace` | Rerun the recorded program, as it is now, on the recorded input; report the first difference in output, trap message, exit code or input read |
 | `veri approve dep effect` | Allow dependency `dep` the effect `effect` in `./veri.toml` |
+| `veri new folder` | Create a package: `veri.toml` and a `main.vr` that already checks and passes `veri test` |
 | `veri publish folder` | Release a package: compare its specs with the last release in `.veri/release/` and pick the smallest allowed version bump, or refuse a version in `veri.toml` that is too small |
 | `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |

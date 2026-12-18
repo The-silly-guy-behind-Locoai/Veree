@@ -580,3 +580,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 173. **`veri test` tests only the file given: its examples, tests and properties, not those of the modules it uses.**
     Reason: a module, or a dependency, is tested by running `veri test` on it; testing it again from every program that uses it repeats work and mixes reports.
+
+174. **`veri new folder` writes `veri.toml` (version 0.1.0, no dependencies) and a `main.vr` with one function that has an example. It refuses a folder that exists and a name that is not snake case (the name becomes the package's module prefix).**
+    Reason: the first file a person or model sees should already follow every rule, slop rules included, so the template is tested to check, pass `veri test` and publish.

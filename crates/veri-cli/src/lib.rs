@@ -19,7 +19,7 @@ pub use build::{
 };
 pub use context::{context, grammar_check};
 pub use diff::diff;
-pub use packages::approve;
+pub use packages::{approve, new_package};
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use publish::publish;
 pub use record::{replay_trace, run_recording};

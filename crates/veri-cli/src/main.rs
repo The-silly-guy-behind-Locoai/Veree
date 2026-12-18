@@ -30,6 +30,7 @@ commands:
                               --record saves the input and output to a trace
   replay <trace>              rerun a recorded program on its recorded input
                               and report the first difference
+  new <folder>                create a package: veri.toml and main.vr
   approve <dep> <effect>      allow dependency <dep> the effect <effect> in
                               ./veri.toml
   publish <folder>            release the package in <folder>: compare its
@@ -122,6 +123,12 @@ fn dispatch(args: &[String]) -> Outcome {
                 veri_cli::approve(std::path::Path::new("veri.toml"), dep, effect)
             }
             _ => usage("`approve` takes a dependency and an effect: `veri approve log io`"),
+        };
+    }
+    if command == "new" {
+        return match (flags.as_slice(), paths.as_slice()) {
+            ([], [dir]) => veri_cli::new_package(std::path::Path::new(dir)),
+            _ => usage("`new` takes the new package's folder: `veri new my_tool`"),
         };
     }
     if command == "publish" {

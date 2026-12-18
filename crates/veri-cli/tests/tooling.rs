@@ -139,3 +139,32 @@ fn test() {
         insta::assert_snapshot!(show(&veri_cli::test_found(&load(path))));
     });
 }
+
+/// `veri new`: the files it writes, and that the new package checks,
+/// passes its tests and publishes; a name that is not snake case and a
+/// folder that exists are refused.
+#[test]
+fn new() {
+    let parent = std::env::temp_dir().join(format!("veri-new-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(&parent).expect("a temporary folder");
+    let dir = parent.join("my_tool");
+    let created = veri_cli::new_package(&dir);
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).expect("a written file");
+    let main = SourceFile::new(dir.join("main.vr").display().to_string(), read("main.vr"));
+    assert_eq!(veri_cli::check(&main, false).code, 0);
+    assert_eq!(veri_cli::test_found(&main).code, 0);
+    assert_eq!(veri_cli::publish(&dir).code, 0);
+    let again = veri_cli::new_package(&dir);
+    let bad = veri_cli::new_package(&parent.join("My-Tool"));
+    let shown = format!(
+        "--- veri.toml ---\n{}--- main.vr ---\n{}--- again ---\n{}--- bad name ---\n{}",
+        read("veri.toml"),
+        read("main.vr"),
+        again.stderr.replace(&parent.display().to_string(), "<dir>"),
+        bad.stderr,
+    );
+    insta::assert_snapshot!(shown);
+    let _ = std::fs::remove_dir_all(&parent);
+}

@@ -306,3 +306,43 @@ pub fn approve(path: &Path, dep: &str, effect: &str) -> crate::Outcome {
         Err(e) => fail(format!("cannot write {}: {e}", path.display())),
     }
 }
+
+/// `veri new name`: a folder `name` with a manifest and a main file that
+/// checks, runs and passes `veri test`.
+pub fn new_package(dir: &Path) -> crate::Outcome {
+    let fail = |msg: String| crate::Outcome {
+        stderr: format!("error: {msg}\n"),
+        code: crate::EXIT_ERRORS,
+        ..crate::Outcome::default()
+    };
+    let name = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    if !veri_parser::is_snake_case(&name) {
+        return fail(format!(
+            "`{name}` is not a package name: use lower case and `_`, like `my_tool`"
+        ));
+    }
+    if dir.exists() {
+        return fail(format!("{} already exists", dir.display()));
+    }
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n");
+    let main = "\
+# Run with `veri run main.vr`, test with `veri test main.vr`.
+
+## The line the program prints; keep the example in step with it.
+fn greeting(who: Str) -> Str:
+    examples: greeting(\"Veri\") == \"Hello, Veri!\"
+    \"Hello, {who}!\"
+
+fn main(): print(greeting(\"world\"))
+";
+    let written = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::write(dir.join("veri.toml"), manifest))
+        .and_then(|()| std::fs::write(dir.join("main.vr"), main));
+    match written {
+        Ok(()) => crate::Outcome::ok(format!("created package `{name}` in {}\n", dir.display())),
+        Err(e) => fail(format!("cannot create {}: {e}", dir.display())),
+    }
+}

@@ -1,0 +1,22 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+assertion_line: 168
+expression: shown
+---
+--- veri.toml ---
+[package]
+name = "my_tool"
+version = "0.1.0"
+--- main.vr ---
+# Run with `veri run main.vr`, test with `veri test main.vr`.
+
+## The line the program prints; keep the example in step with it.
+fn greeting(who: Str) -> Str:
+    examples: greeting("Veri") == "Hello, Veri!"
+    "Hello, {who}!"
+
+fn main(): print(greeting("world"))
+--- again ---
+error: <dir>/my_tool already exists
+--- bad name ---
+error: `My-Tool` is not a package name: use lower case and `_`, like `my_tool`

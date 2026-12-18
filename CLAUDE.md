@@ -34,6 +34,7 @@ veri grammar [--gbnf]          the grammar as GBNF (--check file.vr: where a fil
 veri run --record t file.vr    run, saving input and output to the trace t
 veri replay t                  rerun the program of trace t on its input; report the first difference
 veri approve dep effect        allow dependency dep the effect in ./veri.toml
+veri new folder                create a package: veri.toml and a main.vr that passes its tests
 veri publish folder            release a package: pick or check the version bump from its specs
 veri check --strength file.vr  mutate proved code; report changes the specs allow
 veri build --target c --proved file.vr  leave proved checks out of the C
