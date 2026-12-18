@@ -96,6 +96,15 @@ impl FnGen<'_, '_> {
                 self.bind(&format!("veriDraw({lo}, {hi})"))
             }
             TExprKind::Now => self.bind("veriNow()"),
+            TExprKind::Byte(s, i) => {
+                let (s, i) = (self.expr(*s), self.expr(*i));
+                let value = if self.keeps(Check::Op(id)) {
+                    format!("veri_byte({s}, {i}, {})", self.loc(span))
+                } else {
+                    format!("BigInt({s}[Number({i})])")
+                };
+                self.bind(&value)
+            }
             TExprKind::Text(op, v) => {
                 let s = self.expr(*v);
                 let value = match op {

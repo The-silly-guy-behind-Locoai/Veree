@@ -340,6 +340,16 @@ impl Checker<'_> {
         if name.text == "clone" && args.is_empty() {
             return self.clone_call(r, span);
         }
+        if name.text == "byte" && *self.ty_of(r) == Ty::Str {
+            let [i] = args else {
+                let msg = format!("`byte` takes the index, found {} arguments", args.len());
+                self.error(codes::BAD_CALL, span, msg);
+                return self.error_expr(span);
+            };
+            let i = self.expr(*i, Some(&Ty::I64));
+            let i = self.coerce(i, &Ty::I64, "the index of `byte`");
+            return self.add(TExprKind::Byte(r, i), Ty::I64, span);
+        }
         if let Ty::Array(elem) = self.ty_of(r).clone()
             && name.text != "try_into"
         {

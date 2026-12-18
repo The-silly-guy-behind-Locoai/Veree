@@ -27,6 +27,11 @@ pub const TEST_SEED: u64 = 1;
 /// 2026-01-01 00:00 UTC, in milliseconds.
 pub const TEST_CLOCK: i64 = 1_767_225_600_000;
 
+/// The trap of `s.byte(i)` out of bounds, with the index and the length.
+pub fn byte_out_of_bounds(i: i64, len: i64) -> String {
+    format!("byte {i} is out of bounds for a string of length {len}")
+}
+
 /// The trap of `random(lo, hi)` with `lo >= hi`.
 pub const RANDOM_EMPTY: &str = "`random(lo, hi)` needs lo < hi";
 

@@ -143,6 +143,15 @@ VERI_RT int64_t veri_neg_i64(int64_t a, const char *loc) {
 }
 
 /* Check an array index; returns it for use. */
+VERI_RT int64_t veri_byte(veri_str s, int64_t i, const char *loc) {
+    if (i < 0 || i >= s.len) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "byte %" PRId64 " is out of bounds for a string of length %" PRId64, i, s.len);
+        veri_trap(loc, msg);
+    }
+    return (int64_t)(unsigned char)s.ptr[i];
+}
+
 VERI_RT int64_t veri_index(int64_t i, int64_t len, const char *loc) {
     if (i < 0 || i >= len) {
         char msg[128];

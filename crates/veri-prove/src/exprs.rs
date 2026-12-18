@@ -153,6 +153,17 @@ impl Exec<'_> {
                 Some(r)
             }
             TExprKind::Now => Some(self.fresh_ty(ty, "now")),
+            TExprKind::Byte(s, i) => {
+                let (sv, iv) = (self.exec(*s)?, self.exec(*i)?);
+                let msg = format!(
+                    "byte `{}` is within the bounds of `{}`",
+                    self.text(self.span(*i)),
+                    self.text(self.span(*s))
+                );
+                let goal = format!("(and (<= 0 {iv}) (< {iv} (str_len {sv})))");
+                self.goal(Check::Op(id), &goal, span, msg);
+                Some(format!("(str_byte {sv} {iv})"))
+            }
             TExprKind::Text(_, v) => {
                 self.exec(*v)?;
                 Some(self.fresh_ty(ty, "text"))
@@ -214,6 +225,10 @@ impl Exec<'_> {
         self.smt.send(&format!("(declare-const {name} Str)"));
         self.smt
             .send(&format!("(assert (= (str_len {name}) {}))", s.len()));
+        for (k, b) in s.bytes().enumerate().take(64) {
+            self.smt
+                .send(&format!("(assert (= (str_byte {name} {k}) {b}))"));
+        }
         for other in self.strings.values() {
             self.smt.send(&format!("(assert (not (= {name} {other})))"));
         }

@@ -82,6 +82,13 @@ function veri_neg_i32(a, loc) {
 
 // ---- Bounds.
 // Check an array index (a BigInt or a Number); returns it as a Number.
+function veri_byte(s, i, loc) {
+  if (i < 0 || i >= s.length) {
+    trap(loc, `byte ${i} is out of bounds for a string of length ${s.length}`);
+  }
+  return BigInt(s[Number(i)]);
+}
+
 function veri_index(i, len, loc) {
   if (i < 0 || i >= len) trap(loc, `index ${i} is out of bounds for an array of length ${len}`);
   return Number(i);

@@ -186,6 +186,15 @@ impl FnGen<'_> {
                 self.bind(&Ty::I64, &call)
             }
             TExprKind::Now => self.bind(&Ty::I64, "veri_now()"),
+            TExprKind::Byte(s, i) => {
+                let (s, i) = (self.expr(*s), self.expr(*i));
+                let value = if self.keeps(Check::Op(id)) {
+                    format!("veri_byte({s}, {i}, {})", self.loc(span))
+                } else {
+                    format!("((int64_t)(unsigned char){s}.ptr[{i}])")
+                };
+                self.bind(&Ty::I64, &value)
+            }
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),

@@ -1,0 +1,5 @@
+# Reading a byte past the end of a string traps.
+
+fn main():
+    let s = "abc"
+    print(s.byte(s.len))

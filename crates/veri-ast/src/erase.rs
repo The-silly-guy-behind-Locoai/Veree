@@ -42,7 +42,7 @@ fn quiet(prog: &TProgram, id: TExprId, erased: &BTreeSet<Check>) -> bool {
     let e = prog.expr(id);
     let own = match &e.kind {
         TExprKind::Call(..) | TExprKind::Print(_) => false,
-        TExprKind::Neg(_) | TExprKind::Index(..) | TExprKind::Slice(..) => {
+        TExprKind::Neg(_) | TExprKind::Index(..) | TExprKind::Slice(..) | TExprKind::Byte(..) => {
             erased.contains(&Check::Op(id))
         }
         TExprKind::Arith(..) if !matches!(e.ty, Ty::F64) => erased.contains(&Check::Op(id)),

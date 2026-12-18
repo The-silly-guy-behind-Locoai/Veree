@@ -226,6 +226,17 @@ impl<'a> Interp<'a> {
                 self.random(lo, hi, span)?
             }
             TExprKind::Now => self.now()?,
+            TExprKind::Byte(s, i) => {
+                let s = self.eval(frame, *s)?;
+                let i = self.eval(frame, *i)?.int();
+                let bytes = s.text();
+                let bytes = bytes.as_bytes();
+                if i < 0 || i as u64 >= bytes.len() as u64 {
+                    let msg = veri_ast::tast::outside::byte_out_of_bounds(i, bytes.len() as i64);
+                    return Err(self.trap(span, msg));
+                }
+                Value::Int(i64::from(bytes[i as usize]))
+            }
             TExprKind::Text(op, v) => {
                 let s = self.eval(frame, *v)?;
                 crate::text::apply(*op, &s.text())

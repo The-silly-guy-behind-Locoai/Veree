@@ -133,6 +133,29 @@ impl FnGen<'_, '_> {
                 self.c().call(host::RANDOM);
             }
             TExprKind::Now => self.c().call(host::NOW),
+            TExprKind::Byte(s, i) => {
+                // A string is a 4-byte length, then its bytes.
+                self.expr(*s);
+                let s = self.stash(PTR);
+                self.expr(*i);
+                let i = self.stash(Val::I64);
+                if self.keeps(Check::Op(id)) {
+                    let (loc, check) = (self.cx.loc(span), self.cx.rt.byte_index);
+                    self.c().local_get(i);
+                    self.c().local_get(s);
+                    self.c().load(PTR, 0);
+                    self.c().op(I64_EXTEND_I32_U);
+                    self.c().i32_const(loc);
+                    self.c().call(check);
+                    self.c().op(DROP);
+                }
+                self.c().local_get(s);
+                self.c().local_get(i);
+                self.c().op(I32_WRAP_I64);
+                self.c().op(I32_ADD);
+                self.c().load8_u(4);
+                self.c().op(I64_EXTEND_I32_U);
+            }
             _ => unreachable!("a value expression"),
         }
     }

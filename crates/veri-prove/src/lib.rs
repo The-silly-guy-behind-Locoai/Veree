@@ -85,6 +85,9 @@ pub fn prove_only(
         "(assert (forall ((s Str)) (and (>= (str_len s) 0) (<= (str_len s) {}))))",
         sorts::MAX_LEN
     ));
+    smt.send(
+        "(assert (forall ((s Str) (i Int)) (and (<= 0 (str_byte s i)) (<= (str_byte s i) 255))))",
+    );
     let mut heap_sorts = BTreeMap::new();
     for ty in &types {
         if let Ty::Array(elem) = ty {

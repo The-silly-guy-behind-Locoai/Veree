@@ -103,7 +103,7 @@ impl Ty {
 pub enum Check {
     /// The trap of an operation: integer overflow and division by zero
     /// (`Arith`, `Neg`, an op-assignment's `Assign`), bounds (`Index`,
-    /// `Slice`), or an empty range (`Random`).
+    /// `Slice`, `Byte`), or an empty range (`Random`).
     Op(TExprId),
     /// The bounds of the element a for-each loop reads, by its array
     /// expression.
@@ -361,6 +361,9 @@ pub enum TExprKind {
     Random(TExprId, TExprId),
     /// `now()`: the time in milliseconds since 1970 (effect `clock`).
     Now,
+    /// `s.byte(i)`: the byte of string `s` at `i`, from 0 to 255; traps
+    /// unless `0 <= i < s.len`.
+    Byte(TExprId, TExprId),
     /// A function on text: escaping, validating or parsing.
     Text(TextOp, TExprId),
     /// An operation on a shared cell or lock, with its operands (the cell

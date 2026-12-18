@@ -163,6 +163,7 @@ pub fn declarations(prog: &TProgram, types: &[Ty]) -> Vec<String> {
     let mut out = vec![
         "(declare-sort Str 0)".to_string(),
         "(declare-fun str_len (Str) Int)".to_string(),
+        "(declare-fun str_byte (Str Int) Int)".to_string(),
     ];
     let mut done: Vec<String> = Vec::new();
     for ty in types {

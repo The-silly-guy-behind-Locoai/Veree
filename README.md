@@ -121,7 +121,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Modules | `use stats.summary` loads `stats/summary.vr` (which starts with `module stats.summary`); its `pub` items are `summary.Summary`, `summary.f(x)` |
 | Conditionals | `if` / `elif` / `else`, an expression |
 | Loops | `for:`, `for cond:`, `for x in xs:`, `for i in 0..n:` with `break`, `continue` |
-| Strings | `"Hello, {name}!"`; interpolation is the only way to build strings |
+| Strings | `"Hello, {name}!"`; interpolation is the only way to build strings. `s.len` is in bytes (UTF-8), `s[i..j]` slices at character boundaries, `s.byte(i)` reads one byte (0 to 255), `Str.join(parts, sep)` joins |
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
 | Refinement types | `type Percent = i64 where 0 <= self <= 100`; `let p: Percent = 50` checks the value, `p + 1` reads it as an i64, and `veri prove` uses the fact |

@@ -55,6 +55,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Index(a, b)
         | TExprKind::Push(a, b)
         | TExprKind::Random(a, b)
+        | TExprKind::Byte(a, b)
         | TExprKind::Join(a, b)
         | TExprKind::Implies(a, b)
         | TExprKind::Assign(a, _, b) => vec![*a, *b],
