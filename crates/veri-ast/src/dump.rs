@@ -298,6 +298,26 @@ pub fn pattern_text(p: &Pattern) -> String {
 }
 
 /// `[A, B]`, or nothing when there are no type parameters.
+/// `[A, S: Closed or Open]`: type parameters with their states.
+pub fn state_params(params: &[Name], states: &[Vec<Name>]) -> String {
+    if params.is_empty() {
+        return String::new();
+    }
+    let parts: Vec<String> = params
+        .iter()
+        .zip(states)
+        .map(|(p, s)| {
+            if s.is_empty() {
+                p.text.clone()
+            } else {
+                let names: Vec<&str> = s.iter().map(|n| n.text.as_str()).collect();
+                format!("{}: {}", p.text, names.join(" or "))
+            }
+        })
+        .collect();
+    format!("[{}]", parts.join(", "))
+}
+
 pub fn type_params(params: &[Name]) -> String {
     if params.is_empty() {
         return String::new();

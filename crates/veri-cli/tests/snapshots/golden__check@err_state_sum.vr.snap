@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_state_sum.vr
+---
+--- stderr ---
+[V0010] Error: only struct types have states
+   ╭─[ err_state_sum.vr:1:15 ]
+   │
+ 1 │ type Light[S: On or Off] = Bulb(watts: i64)
+   │               ─┬  
+   │                ╰── unexpected_token
+   │ 
+   │ Help: declare the fields after `:`, like `type Conn[S: Closed or Open]:`
+───╯
+--- exit code 1 ---

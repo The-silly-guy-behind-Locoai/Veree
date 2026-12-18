@@ -12,6 +12,6 @@ input_file: tests/golden/check/err_move_field.vr
    │                 ───┬───  
    │                    ╰───── use_of_moved_value
    │ 
-   │ Help: it holds an array, which has one owner; take a copy with `.clone()`
+   │ Help: its value moves, so it has one owner; take a copy with `.clone()`
 ───╯
 --- exit code 1 ---

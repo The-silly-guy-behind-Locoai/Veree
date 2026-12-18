@@ -1,7 +1,9 @@
-//! Deep copies: `vclone_T(a)` for every type the program uses, behind
+//! Deep copies, `vclone_T(a)` for every type the program uses, behind
 //! `x.clone()` and slices of arrays that hold arrays. A copy gets new
 //! arrays all the way down, so it shares nothing with the original.
+//! The float comparison `a.near(b, tol)` is here too, to keep exprs.rs small.
 
+use crate::FnGen;
 use crate::types::{c_type, mangle, struct_name, used_types};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -79,4 +81,22 @@ fn clone_body(prog: &TProgram, ty: &Ty) -> String {
     }
     s.push_str("    return a;\n");
     s
+}
+
+impl FnGen<'_> {
+    /// `x.clone()`.
+    pub fn clone_value(&mut self, v: TExprId, ty: &Ty) -> String {
+        let s = self.expr(v);
+        self.bind(ty, &format!("{}({s})", clone_fn(self.prog, ty)))
+    }
+
+    /// `a.near(b, tol)`: `|a - b| <= tol`, false for NaN.
+    pub fn near(&mut self, a: TExprId, b: TExprId, tol: TExprId) -> String {
+        let a = self.expr(a);
+        let a = self.bind(&Ty::F64, &a);
+        let b = self.expr(b);
+        let b = self.bind(&Ty::F64, &b);
+        let tol = self.expr(tol);
+        format!("(fabs({a} - {b}) <= {tol})")
+    }
 }

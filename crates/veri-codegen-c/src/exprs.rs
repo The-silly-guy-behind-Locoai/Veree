@@ -177,21 +177,8 @@ impl FnGen<'_> {
                 self.bind(&ty, &value)
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
-            TExprKind::Near(a, b, tol) => {
-                let a = self.expr(*a);
-                let a = self.bind(&Ty::F64, &a);
-                let b = self.expr(*b);
-                let b = self.bind(&Ty::F64, &b);
-                let tol = self.expr(*tol);
-                format!("(fabs({a} - {b}) <= {tol})")
-            }
-            TExprKind::Clone(v) => {
-                let s = self.expr(*v);
-                self.bind(
-                    &ty,
-                    &format!("{}({s})", crate::clone::clone_fn(self.prog, &ty)),
-                )
-            }
+            TExprKind::Near(a, b, tol) => self.near(*a, *b, *tol),
+            TExprKind::Clone(v) => self.clone_value(*v, &ty),
             TExprKind::Refine(v) => {
                 let s = self.expr(*v);
                 if self.keeps(Check::Refine(id)) {

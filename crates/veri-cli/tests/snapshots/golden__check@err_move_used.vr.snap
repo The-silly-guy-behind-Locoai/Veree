@@ -12,6 +12,6 @@ input_file: tests/golden/check/err_move_used.vr
    │                 ─┬  
    │                  ╰── use_of_moved_value
    │ 
-   │ Help: `xs` was moved earlier: its array has one owner; take a copy with `xs.clone()` where it was moved, or pass it borrowed with `&xs`
+   │ Help: `xs` was moved earlier: a value that moves has one owner; take a copy with `xs.clone()` where it was moved, or pass it borrowed with `&xs`
 ───╯
 --- exit code 1 ---

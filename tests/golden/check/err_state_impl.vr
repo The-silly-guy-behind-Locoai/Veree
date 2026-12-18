@@ -1,0 +1,5 @@
+type Door[S: Closed or Open]:
+    name: Str
+
+impl Door[Open]:
+    fn shut(self) -> Door[Closed]: Door(name: self.name)

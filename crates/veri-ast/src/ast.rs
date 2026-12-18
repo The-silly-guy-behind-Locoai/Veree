@@ -90,6 +90,9 @@ pub enum ItemKind {
         name: Name,
         /// Type parameters: `type Pair[A, B]:`.
         params: Vec<Name>,
+        /// For each parameter, the states it ranges over, if it is a state
+        /// parameter: `type Conn[S: Closed or Open]:`. Empty otherwise.
+        states: Vec<Vec<Name>>,
         comment: Option<Comment>,
         fields: Vec<Member<Field>>,
     },

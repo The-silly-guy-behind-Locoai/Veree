@@ -1,7 +1,8 @@
 //! Ownership: every array has one owner.
 //!
 //! A value is *copied* when its type holds no array (numbers, bool, Str,
-//! and structs, sum types, Option and Result of those). Any other value
+//! and structs, sum types, Option and Result of those) and is not a state
+//! type (`TProgram.moves`). Any other value
 //! is *moved* when it is bound, assigned, passed to a parameter that owns
 //! it, returned or stored: the local it came from cannot be used again
 //! until it is assigned a new value. Only locals move. A field, an
@@ -151,8 +152,7 @@ impl Pass<'_> {
                         codes::USE_OF_MOVED,
                         e.span,
                         format!("cannot move {what} out of its owner"),
-                        "it holds an array, which has one owner; take a copy with `.clone()`"
-                            .into(),
+                        "its value moves, so it has one owner; take a copy with `.clone()`".into(),
                     );
                 }
             }
@@ -251,7 +251,7 @@ impl Pass<'_> {
                 codes::USE_OF_MOVED,
                 span,
                 format!("`{name}` is used after it was moved"),
-                format!("{line}: its array has one owner; take a copy with `{name}.clone()` where it was moved, or pass it borrowed with `&{name}`"),
+                format!("{line}: a value that moves has one owner; take a copy with `{name}.clone()` where it was moved, or pass it borrowed with `&{name}`"),
             );
             return;
         }

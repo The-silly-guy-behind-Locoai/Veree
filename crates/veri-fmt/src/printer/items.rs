@@ -73,11 +73,12 @@ impl Printer<'_> {
             ItemKind::Struct {
                 name,
                 params,
+                states,
                 comment,
                 fields,
             } => {
-                self.out
-                    .push_str(&format!("type {}{}:", name.text, type_params(params)));
+                let params = veri_ast::state_params(params, states);
+                self.out.push_str(&format!("type {}{params}:", name.text));
                 self.trailing(comment);
                 self.out.push('\n');
                 self.indent += 1;

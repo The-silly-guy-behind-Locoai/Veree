@@ -89,6 +89,9 @@ impl Checker<'_> {
             if free {
                 let names = self.type_param_names(params);
                 self.generic_types.insert(key.clone(), (m, index, names));
+                if let ItemKind::Struct { states, .. } = &item.kind {
+                    self.declare_states(&key, states);
+                }
             }
             for (vkey, tag) in tags {
                 self.generic_variants.insert(vkey, (key.clone(), tag));
@@ -270,6 +273,9 @@ impl Checker<'_> {
                 Ty::Error
             }
             TypeExprKind::Named { name, args } => {
+                if let Some(ty) = self.resolve_stateful(name, args, span) {
+                    return ty;
+                }
                 let args: Vec<Ty> = args.iter().map(|a| self.resolve(*a)).collect();
                 if args.is_empty()
                     && let Some((_, t)) = self.type_env.iter().rev().find(|(n, _)| *n == name.text)

@@ -66,10 +66,12 @@ impl Dumper<'_> {
             ItemKind::Struct {
                 name,
                 params,
+                states,
                 fields,
                 ..
             } => {
-                self.line(0, &format!("Struct {}{}", name.text, type_params(params)));
+                let params = crate::dump::state_params(params, states);
+                self.line(0, &format!("Struct {}{params}", name.text));
                 for m in fields {
                     match m {
                         Member::Item { item, .. } => {

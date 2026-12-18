@@ -1,0 +1,4 @@
+type Door[S: Closed or Open]:
+    name: Str
+
+fn ajar(d: Door[Ajar]) -> Str: d.name

@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_state_infer.vr
+---
+--- stderr ---
+[V0116] Error: cannot tell what `S` is in this `Door`
+   ╭─[ err_state_infer.vr:5:13 ]
+   │
+ 5 │     let d = Door(name: "front")
+   │             ─────────┬─────────  
+   │                      ╰─────────── cannot_infer_type
+   │ 
+   │ Help: add a type annotation, like `let x: Door[S] = ...`
+───╯
+--- exit code 1 ---

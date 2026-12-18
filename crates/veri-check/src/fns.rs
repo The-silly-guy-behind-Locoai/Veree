@@ -95,6 +95,20 @@ impl<'a> Checker<'a> {
             return None;
         };
         let generics = self.type_param_names(params);
+        let states = self.state_params.get(&name).cloned().unwrap_or_default();
+        if let Some(p) = params
+            .iter()
+            .find(|p| states.iter().flatten().any(|s| *s == p.text))
+        {
+            let msg = format!("`impl` cannot add methods for the one state `{}`", p.text);
+            let hint = format!(
+                "write `impl {name}{}:` for every state, and a function like `fn f(x: {name}[{}])` for one",
+                type_params_text(&want),
+                p.text
+            );
+            self.error_hint(codes::UNKNOWN_TYPE, p.span, msg, hint);
+            return None;
+        }
         if generics != want {
             let msg = if want.is_empty() {
                 format!("`{name}` has no type parameters")

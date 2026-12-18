@@ -9,9 +9,14 @@ impl Parser {
     pub(crate) fn type_decl(&mut self) -> PResult<ItemKind> {
         self.bump();
         let name = self.type_name("a type name")?;
-        let params = self.type_param_list()?;
+        let (params, states) = self.state_param_list()?;
         if self.eat(&TokenKind::Colon) {
-            return self.struct_body(name, params);
+            return self.struct_body(name, params, states);
+        }
+        if let Some(s) = states.iter().flatten().next() {
+            return Err(self
+                .error(codes::EXPECTED, s.span, "only struct types have states")
+                .with_hint("declare the fields after `:`, like `type Conn[S: Closed or Open]:`"));
         }
         self.expect(&TokenKind::Eq)?;
         if matches!(self.peek(), TokenKind::Ident(s) if s == "distinct") {
@@ -117,7 +122,38 @@ impl Parser {
         Ok(Field { name, ty })
     }
 
-    pub(crate) fn struct_body(&mut self, name: Name, params: Vec<Name>) -> PResult<ItemKind> {
+    /// `[A, S: Closed or Open]`: type parameters, each with the states it
+    /// ranges over if it is a state parameter.
+    fn state_param_list(&mut self) -> PResult<(Vec<Name>, Vec<Vec<Name>>)> {
+        let (mut params, mut states) = (Vec::new(), Vec::new());
+        if self.eat(&TokenKind::LBracket) {
+            loop {
+                params.push(self.type_name("a type parameter")?);
+                let mut these = Vec::new();
+                if self.eat(&TokenKind::Colon) {
+                    loop {
+                        these.push(self.type_name("a state name")?);
+                        if !self.eat_kw(Keyword::Or) {
+                            break;
+                        }
+                    }
+                }
+                states.push(these);
+                if !self.eat(&TokenKind::Comma) {
+                    break;
+                }
+            }
+            self.expect(&TokenKind::RBracket)?;
+        }
+        Ok((params, states))
+    }
+
+    pub(crate) fn struct_body(
+        &mut self,
+        name: Name,
+        params: Vec<Name>,
+        states: Vec<Vec<Name>>,
+    ) -> PResult<ItemKind> {
         let comment = self.end_line()?;
         let mut fields: Vec<Member<Field>> = self
             .leading_comments()?
@@ -161,6 +197,7 @@ impl Parser {
         Ok(ItemKind::Struct {
             name,
             params,
+            states,
             comment,
             fields,
         })

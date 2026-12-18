@@ -27,6 +27,7 @@ impl TProgram {
                 Ty::Array(_) => false,
                 Ty::Option(t) => go(prog, t, depth + 1),
                 Ty::Result(t, e) => go(prog, t, depth + 1) && go(prog, e, depth + 1),
+                Ty::Struct(id) if prog.moves.contains(id) => false,
                 Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
                     TypeDef::Struct { fields, .. } => {
                         fields.iter().all(|f| go(prog, &f.ty, depth + 1))
@@ -78,7 +79,7 @@ impl TProgram {
             Ty::Unit => "()".into(),
             Ty::Never => "!".into(),
             Ty::Error => "{error}".into(),
-            Ty::Param(name) => name.clone(),
+            Ty::Param(name) | Ty::State(name) => name.clone(),
             Ty::Measure(base, units) => {
                 format!(
                     "{}[{}]",

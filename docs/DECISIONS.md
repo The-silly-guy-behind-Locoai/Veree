@@ -368,3 +368,14 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 109. **Float contracts are proved over IEEE-754 doubles (Z3's floating-point theory), so a proof means exactly what the program computes. That theory is slow. Comparisons and `near` usually decide within the 5-second limit, but many float arithmetic goals come back undecided (V0301).**
     Reason: proving float code over the real numbers would be unsound for rounding, and the runtime checks remain wherever a goal is undecided.
+
+### State types (P3.7)
+
+110. **A struct's type parameter may range over states: `type Conn[S: Closed or Open]:`. A state is written only as a type argument (`Conn[Open]`). It is checked against the list (`Conn[Ajar]` is an error naming the states), and no field may have a state as its type. Only structs have states. Type parameters are PascalCase here too, so it is `S`, not the spec's `s`.**
+    Reason: this is the spec's form, kept to one rule for parameter names. A state is a fact about what a value can do, not data, so it never appears in a field.
+
+111. **States are type arguments (`Ty::State`), so each state gets its own copy of the struct through the generic machinery. A value is built with ordinary struct syntax, and its state comes from the expected type (`fn open(d: Door[Closed]) -> Door[Open]: Door(name: d.name)`). A function generic over `S`, or `impl Door[S]:`, works in every state. `impl Door[Open]:` is an error whose hint is to write a function that takes `Door[Open]`.**
+    Reason: reusing monomorphization means no new backend work, and a state change is just a function from one type to another. Methods for one state would need methods keyed by type arguments, which nothing else needs yet.
+
+112. **Values of a state type move even though they hold no array (`TProgram.moves`), so after `close(c)` the old `c` cannot be used (V0135). A function that only looks at a value, or changes it within one state, borrows it (`&Door[Open]`, `&mut Door[Open]`).**
+    Reason: the spec's guarantee ("`send` after `close` does not compile") needs ownership: if state values were copied, the old copy would stay usable after the transition.

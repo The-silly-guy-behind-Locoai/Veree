@@ -72,6 +72,7 @@ impl Checker<'_> {
         self.type_depth += 1;
         self.fill_type(kind, id);
         self.type_depth -= 1;
+        self.finish_state_copy(name, id, report);
         if !report {
             self.diags.truncate(errors);
         }
@@ -95,7 +96,7 @@ impl Checker<'_> {
         }
     }
 
-    fn generic_type_span(&self, name: &str) -> Span {
+    pub(crate) fn generic_type_span(&self, name: &str) -> Span {
         self.type_span(name)
     }
 

@@ -1,0 +1,6 @@
+type Door[S: Closed or Open]:
+    name: Str
+
+fn main():
+    let d = Door(name: "front")
+    print(d.name)

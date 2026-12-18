@@ -14,7 +14,7 @@ pub struct TExprId(pub u32);
 pub struct FnId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalId(pub u32);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TypeId(pub u32);
 
 /// A type. Option and Result are built in: `None`/`Ok` are tag 0 and
@@ -40,6 +40,9 @@ pub enum Ty {
     /// unit with its power, sorted by name, no power zero. Never reaches a
     /// backend: the checker erases units when it is done.
     Measure(Box<Ty>, Vec<(String, i32)>),
+    /// A state of a state type, as its type argument: `Open` in
+    /// `Conn[Open]`. Never the type of a value.
+    State(String),
     /// A type parameter, inside a generic function or type while its body
     /// is checked. Never reaches a backend: generic code is copied with
     /// concrete types for each use.
@@ -144,6 +147,9 @@ pub enum Check {
 #[derive(Clone, Debug, Default)]
 pub struct TProgram {
     pub types: Vec<TypeDef>,
+    /// Struct types whose values move although they hold no array:
+    /// copies of state types.
+    pub moves: std::collections::BTreeSet<TypeId>,
     pub fns: Vec<TFn>,
     pub exprs: Vec<TExpr>,
     pub main: Option<FnId>,

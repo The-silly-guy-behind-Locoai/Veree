@@ -22,7 +22,7 @@ pub fn c_type(prog: &TProgram, ty: &Ty) -> String {
         Ty::Bool => "bool".into(),
         Ty::Str => "veri_str".into(),
         Ty::Measure(base, _) => c_type(prog, base),
-        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "veri_unit".into(),
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) => "veri_unit".into(),
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => format!("V_{}", type_ident(prog, *id)),
         Ty::Array(_) | Ty::Option(_) | Ty::Result(..) => format!("vt_{}", mangle(prog, ty)),
     }
@@ -37,7 +37,7 @@ pub fn mangle(prog: &TProgram, ty: &Ty) -> String {
         Ty::Bool => "bool".into(),
         Ty::Str => "str".into(),
         Ty::Measure(base, _) => mangle(prog, base),
-        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => "unit".into(),
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) => "unit".into(),
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => type_ident(prog, *id),
         Ty::Array(t) => format!("arr_{}_", mangle(prog, t)),
         Ty::Option(t) => format!("opt_{}_", mangle(prog, t)),
@@ -269,7 +269,7 @@ fn eq_body(prog: &TProgram, ty: &Ty) -> String {
     match ty {
         Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Measure(..) => "    return a == b;\n".into(),
         Ty::Str => "    return veri_str_eq(a, b);\n".into(),
-        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) => {
+        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) => {
             "    (void)a;\n    (void)b;\n    return true;\n".into()
         }
         Ty::Distinct(id) => match prog.type_def(*id) {

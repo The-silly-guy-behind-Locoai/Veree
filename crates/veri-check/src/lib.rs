@@ -26,6 +26,7 @@ mod ops;
 mod ownership;
 mod recursion;
 mod refine;
+mod states;
 mod stmts;
 mod traits;
 mod types;
@@ -173,6 +174,9 @@ pub(crate) struct Checker<'a> {
     pub bounds: Vec<(String, Vec<String>)>,
     /// Units of measure: built-in ones (no span) and declared ones.
     pub units: HashMap<String, Option<Span>>,
+    /// State types: name to the states of each type parameter (empty for
+    /// an ordinary parameter).
+    pub state_params: HashMap<String, Vec<Vec<String>>>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -233,6 +237,7 @@ impl<'a> Checker<'a> {
             impls: Default::default(),
             bounds: Vec::new(),
             units: HashMap::new(),
+            state_params: HashMap::new(),
         }
     }
 
