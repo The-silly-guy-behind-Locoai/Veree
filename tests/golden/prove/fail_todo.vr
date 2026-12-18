@@ -1,0 +1,11 @@
+@level sketch
+
+# The prover reports a `todo()` it cannot show is unreachable, with an
+# input that reaches it.
+
+fn half(n: i64) -> i64:
+    requires 0 <= n <= 2
+    if n % 2 == 1: todo()
+    n / 2
+
+fn main(): print(half(2))

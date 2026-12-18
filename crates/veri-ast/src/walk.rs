@@ -13,6 +13,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Unit
         | TExprKind::ReadLine
         | TExprKind::Steps
+        | TExprKind::Todo
         | TExprKind::Local(_)
         | TExprKind::Break
         | TExprKind::Continue

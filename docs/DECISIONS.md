@@ -634,3 +634,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 191. **`input "Label" bind: name` is a text field inside its `<label>`, changing the `Str` state `name` of its own view on every key typed; the label may not be a blank literal (V0154, now `no_text_alternative`), and the state must exist and be a `Str` (V0153). After the redraw the field gets the focus and its caret back.**
     Reason: a field without a label is the most common accessibility error, so the grammar requires one; binding only to a `Str` state keeps parsing in ordinary code, where its failure is a `Result` the program handles.
+
+192. **`todo()` is a built-in of type `Never` that traps with "todo() reached: this code is not written yet". Every backend runs it; the prover reports it as a goal that never holds ("`todo()` is never reached"), with an input that reaches it; the anti-slop rules report each `todo()` as a stub (V0143), a warning only at `sketch`.**
+    Reason: a draft can be run and tested before it is finished while the unfinished places stay visible; reusing the stub rule keeps one code for "not written yet", and a proof cannot count code that does not exist.

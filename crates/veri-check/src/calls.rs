@@ -35,6 +35,15 @@ impl Checker<'_> {
             "Secret" => self.secret_new(args, hint, span),
             "Untrusted" => self.untrusted_new(args, span),
             "read_line" => self.read_line(args, span),
+            "todo" => {
+                if !args.is_empty() {
+                    let msg = format!("`todo` takes no arguments, found {}", args.len());
+                    let hint = "say what is missing in a comment above the line";
+                    self.error_hint(codes::BAD_CALL, span, msg, hint);
+                    return self.error_expr(span);
+                }
+                self.add(TExprKind::Todo, Ty::Never, span)
+            }
             "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
                 self.safe_new(name, args, span)
             }

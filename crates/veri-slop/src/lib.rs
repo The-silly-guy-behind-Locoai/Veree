@@ -20,6 +20,12 @@ pub fn slop(ast: &Ast, src: &str, base: u32, sketch: bool) -> Vec<Diagnostic> {
     let fns = functions(ast);
     for f in &fns {
         unused_locals(&f.found, &mut out);
+        for span in &f.found.todos {
+            out.push(
+                Diagnostic::new(codes::STUB, *span, "`todo()` marks code not written yet")
+                    .with_hint("write the code; `todo()` is allowed only at `@level sketch`"),
+            );
+        }
         if let Some(name) = &f.stub {
             out.push(
                 Diagnostic::new(

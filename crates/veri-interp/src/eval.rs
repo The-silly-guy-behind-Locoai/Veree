@@ -355,6 +355,7 @@ impl<'a> Interp<'a> {
                 return Err(Flow::Return(v));
             }
             TExprKind::Break => return Err(Flow::Break),
+            TExprKind::Todo => return Err(self.trap(span, TODO_REACHED)),
             TExprKind::Continue => return Err(Flow::Continue),
             TExprKind::Assert(c) => {
                 if !self.spec_eval(frame, c.cond)?.bool() {

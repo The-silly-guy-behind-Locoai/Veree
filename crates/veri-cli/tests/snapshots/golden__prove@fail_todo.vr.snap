@@ -1,0 +1,18 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 178
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_todo.vr
+---
+proved 5 of 6 checks
+--- stderr ---
+[V0300] Error: in `half`, could not prove that `todo()` is never reached
+   ╭─[ fail_todo.vr:8:20 ]
+   │
+ 8 │     if n % 2 == 1: todo()
+   │                    ───┬──  
+   │                       ╰──── not_proved
+   │ 
+   │ Help: it fails when n = 1; running `half(1)` traps: todo() reached: this code is not written yet
+───╯
+--- exit code 1 ---

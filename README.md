@@ -248,7 +248,7 @@ Code that checks can still be code nobody should ship. `veri check` also rejects
    │ Help: remove it, or say why the code does what it does
 ```
 
-In a `@level sketch` file these are warnings, so a draft can be run before it is finished.
+In a `@level sketch` file these are warnings, so a draft can be run before it is finished. There, `todo()` stands for code not written yet: it has any type, stops the program with a clear message if it is reached, and `veri prove` reports it with an input that reaches it.
 
 ### Packages
 

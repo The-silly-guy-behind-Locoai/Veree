@@ -49,6 +49,10 @@ impl FnGen<'_, '_> {
             TExprKind::Scope(body) => self.emit_into(*body, None),
             TExprKind::Spawn(body) => self.spawn(*body, span),
             TExprKind::Break => self.line("break;"),
+            TExprKind::Todo => {
+                let line = format!("trap({}, {});", self.loc(span), js_string(TODO_REACHED));
+                self.line(&line);
+            }
             TExprKind::Continue => self.line("continue;"),
             TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
             TExprKind::Assert(c) => {

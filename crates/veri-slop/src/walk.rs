@@ -40,6 +40,8 @@ pub struct Found {
     pub calls: BTreeSet<String>,
     /// Names of methods and associated functions called: `x.f()`, `T.f()`.
     pub methods: BTreeSet<String>,
+    /// Where `todo()` is called.
+    pub todos: Vec<Span>,
 }
 
 pub struct Walk<'a> {
@@ -165,6 +167,9 @@ impl<'a> Walk<'a> {
                 }
             }
             ExprKind::Call { callee, args } => {
+                if callee.text == "todo" && args.is_empty() {
+                    self.found.todos.push(self.ast.expr(id).span);
+                }
                 self.found.calls.insert(callee.text.clone());
                 for a in args {
                     self.expr(a.value);

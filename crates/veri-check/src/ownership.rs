@@ -248,6 +248,7 @@ impl Pass<'_> {
                 self.end_of_iteration();
                 self.state.dead = true;
             }
+            TExprKind::Todo => self.state.dead = true,
             // Contracts and quantifiers only read.
             TExprKind::Assert(_) | TExprKind::Quantified { .. } => {}
             _ => {

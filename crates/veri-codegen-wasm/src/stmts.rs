@@ -67,6 +67,10 @@ impl FnGen<'_, '_> {
                 }
                 self.c().op(RETURN);
             }
+            TExprKind::Todo => {
+                self.trap(span, TODO_REACHED);
+                self.c().op(UNREACHABLE);
+            }
             TExprKind::Break => {
                 let n = *self.loops.last().expect("break inside a loop");
                 self.br(Label::Break(n));

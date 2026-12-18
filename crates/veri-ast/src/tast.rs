@@ -11,6 +11,9 @@ mod text;
 mod typedef;
 pub mod view;
 
+/// The trap message of `todo()`.
+pub const TODO_REACHED: &str = "todo() reached: this code is not written yet";
+
 pub use level::Level;
 pub use task::TaskOp;
 pub use text::TextOp;
@@ -364,6 +367,9 @@ pub enum TExprKind {
     Spawn(TExprId),
     /// `steps` in a contract: the loop iterations started and calls made
     /// since the function was entered, callees' steps included.
+    /// `todo()`: code not written yet. Traps with [`TODO_REACHED`] when
+    /// run; its type is `Never`.
+    Todo,
     Steps,
     /// `a.ct_eq(b)`: equality of two secrets (or a secret and a plain
     /// value) that takes the same time whatever the contents.

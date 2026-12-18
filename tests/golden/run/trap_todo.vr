@@ -1,0 +1,11 @@
+@level sketch
+
+# `todo()` stands for code not written yet: reaching it stops the program.
+
+fn discount(total: i64) -> i64:
+    if total < 100: 0
+    else: todo()
+
+fn main():
+    print(discount(50))
+    print(discount(150))

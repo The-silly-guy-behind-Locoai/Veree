@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_todo.vr
+---
+--- stderr ---
+[V0143] Error: `todo()` marks code not written yet
+   ╭─[ err_todo.vr:5:11 ]
+   │
+ 5 │     else: todo()
+   │           ───┬──  
+   │              ╰──── stub
+   │ 
+   │ Help: write the code; `todo()` is allowed only at `@level sketch`
+───╯
+--- exit code 1 ---

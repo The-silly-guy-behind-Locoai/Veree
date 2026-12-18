@@ -84,6 +84,16 @@ impl Exec<'_> {
                 self.check_ensures(&value);
                 None
             }
+            // Code not written yet: proved only where it cannot be reached.
+            TExprKind::Todo => {
+                self.goal(
+                    Check::Op(id),
+                    "false",
+                    span,
+                    "`todo()` is never reached".into(),
+                );
+                None
+            }
             TExprKind::Break | TExprKind::Continue => {
                 let cond = self.path_since_loop();
                 let state = self.state.clone();
