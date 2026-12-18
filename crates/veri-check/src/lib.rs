@@ -20,6 +20,7 @@ mod generics;
 mod laws;
 mod levels;
 mod linear;
+mod lock_order;
 mod matches;
 mod methods;
 mod mismatch;
@@ -84,6 +85,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_linear_holders();
     if c.diags.is_empty() {
         c.check_effects();
+        c.check_lock_order();
         c.check_view_effects();
         c.check_allocs();
         c.check_levels();

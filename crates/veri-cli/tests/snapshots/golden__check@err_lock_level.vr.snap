@@ -1,0 +1,44 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_lock_level.vr
+---
+--- stderr ---
+[V0101] Error: a number is not a type
+    ╭─[ err_lock_level.vr:14:19 ]
+    │
+ 14 │     let n: Option[3] = None
+    │                   ┬  
+    │                   ╰── unknown_type
+    │ 
+    │ Help: a number is a type argument only as a lock's level: `Lock[2]`
+────╯
+[V0103] Error: an argument of `take`: expected Lock[1], found Lock[2]
+    ╭─[ err_lock_level.vr:16:21 ]
+    │
+ 16 │         spawn: take(b, a)
+    │                     ┬  
+    │                     ╰── type_mismatch
+    │ 
+    │ Help: a lock's level is part of its type, and each lock has one: make the lock with the level written here, like `let guard: Lock[1] = Lock.new()`
+────╯
+[V0103] Error: an argument of `take`: expected Lock[2], found Lock[1]
+    ╭─[ err_lock_level.vr:16:24 ]
+    │
+ 16 │         spawn: take(b, a)
+    │                        ┬  
+    │                        ╰── type_mismatch
+    │ 
+    │ Help: a lock's level is part of its type, and each lock has one: make the lock with the level written here, like `let guard: Lock[1] = Lock.new()`
+────╯
+[V0103] Error: an argument of `take`: expected Lock[1], found Lock
+    ╭─[ err_lock_level.vr:17:21 ]
+    │
+ 17 │         spawn: take(plain, b)
+    │                     ──┬──  
+    │                       ╰──── type_mismatch
+    │ 
+    │ Help: a lock's level is part of its type, and each lock has one: make the lock with the level written here, like `let guard: Lock[1] = Lock.new()`
+────╯
+--- exit code 1 ---

@@ -230,6 +230,7 @@ impl Printer<'_> {
     pub(crate) fn ty(&self, id: TypeExprId) -> String {
         match &self.ast.ty(id).kind {
             TypeExprKind::Unit => "()".into(),
+            TypeExprKind::Number(n) => n.to_string(),
             TypeExprKind::Array(inner) => format!("[{}]", self.ty(*inner)),
             TypeExprKind::Ref { mutable, inner } => {
                 format!("&{}{}", if *mutable { "mut " } else { "" }, self.ty(*inner))

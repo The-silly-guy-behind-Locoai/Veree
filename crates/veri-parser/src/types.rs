@@ -244,7 +244,14 @@ impl Parser {
         let mut args = Vec::new();
         if self.eat(&TokenKind::LBracket) {
             loop {
-                args.push(self.type_expr()?);
+                // A lock's level: `Lock[2]`.
+                if let TokenKind::Int(n) = *self.peek() {
+                    let at = self.span();
+                    self.bump();
+                    args.push(self.ast.add_type(TypeExprKind::Number(n), at));
+                } else {
+                    args.push(self.type_expr()?);
+                }
                 if !self.eat(&TokenKind::Comma) {
                     break;
                 }

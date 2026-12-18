@@ -19,7 +19,9 @@ impl Checker<'_> {
             self.name(&got)
         );
         let hint = self.literal_hint(id).or_else(|| {
-            if self.prog.refinement(want).is_some() {
+            if self.is_lock(&got) && self.is_lock(want) {
+                Some(LOCK_HINT.into())
+            } else if self.prog.refinement(want).is_some() {
                 // A refinement type takes a value of its base type.
                 conversion_hint(&got, &self.prog.base(want))
             } else {
@@ -49,6 +51,8 @@ impl Checker<'_> {
         ))
     }
 }
+
+const LOCK_HINT: &str = "a lock's level is part of its type, and each lock has one: make the lock with the level written here, like `let guard: Lock[1] = Lock.new()`";
 
 /// A hint for a mismatch between two types that have an explicit conversion.
 fn conversion_hint(got: &Ty, want: &Ty) -> Option<String> {

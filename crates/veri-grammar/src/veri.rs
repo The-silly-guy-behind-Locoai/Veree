@@ -450,7 +450,7 @@ fn expressions(g: &mut Grammar, f: &str) {
 }
 
 fn types(g: &mut Grammar) {
-    let targ = alt(vec![r("type"), r("unit")]);
+    let targ = alt(vec![r("type"), r("unit"), r("int")]);
     g.rule(
         "type",
         alt(vec![

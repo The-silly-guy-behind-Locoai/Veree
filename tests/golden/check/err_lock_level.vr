@@ -1,0 +1,17 @@
+# A lock's level is part of its type, and a number is a type argument
+# only as a lock's level.
+
+pub fn take(first: Lock[1], second: Lock[2]) ! task:
+    first.acquire()
+    second.acquire()
+    second.release()
+    first.release()
+
+fn main():
+    let a: Lock[1] = Lock.new()
+    let b: Lock[2] = Lock.new()
+    let plain = Lock.new()
+    let n: Option[3] = None
+    scope:
+        spawn: take(b, a)
+        spawn: take(plain, b)

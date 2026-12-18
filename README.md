@@ -192,6 +192,8 @@ fn main():
 
 A task that ends holding a lock, takes a lock it holds or releases one it does not hold stops with a runtime error.
 
+A lock can carry a level in its type, `Lock[1]`, `Lock[2]`, and locks with levels are taken in increasing order of level. The checker follows the levels held through each function and the functions it calls, and taking a lock while one of the same or a higher level may be held is an error, so two tasks can never each wait for a lock the other holds. examples/accounts.vr guards balances with a `Lock[1]` and a log with a `Lock[2]`.
+
 A cell cannot hold an array, so tasks hand back results that do on a `Channel[T]`: `ch.send(v)` moves `v` into the channel, and `ch.receive()` takes the oldest value as `Some(v)`, or `None` when nothing is waiting. It never waits, so a program collects the results after the `scope:` that ran the tasks:
 
 ```veri

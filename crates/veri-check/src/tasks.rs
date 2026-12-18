@@ -56,20 +56,29 @@ impl Checker<'_> {
         })
     }
 
-    /// The built-in `Lock` type: a distinct type over the `Shared[bool]`
-    /// that says whether it is held.
-    pub(crate) fn lock_type(&mut self) -> TypeId {
-        if let Some(&id) = self.type_names.get("Lock") {
+    /// The built-in `Lock` type, or `Lock[level]`: a distinct type over
+    /// the `Shared[bool]` that says whether it is held.
+    pub(crate) fn lock_type(&mut self, level: Option<u64>) -> TypeId {
+        let name = match level {
+            Some(n) => format!("Lock[{n}]"),
+            None => "Lock".to_string(),
+        };
+        if let Some(&id) = self.type_names.get(&name) {
             return id;
         }
         let id = TypeId(self.prog.types.len() as u32);
         self.prog.types.push(TypeDef::Distinct {
-            name: "Lock".into(),
+            name: name.clone(),
             base: Ty::Shared(Box::new(Ty::Bool)),
             refine: None,
         });
-        self.type_names.insert("Lock".into(), id);
+        self.type_names.insert(name, id);
         id
+    }
+
+    /// Whether `ty` is a lock type, `Lock` or `Lock[n]`.
+    pub(crate) fn is_lock(&self, ty: &Ty) -> bool {
+        lock_level(&self.prog, ty).is_some()
     }
 
     /// `Shared[T]` in a type: `T` holds no array.
@@ -141,7 +150,11 @@ impl Checker<'_> {
             let free = self.add(TExprKind::Bool(false), Ty::Bool, span);
             let cell_ty = Ty::Shared(Box::new(Ty::Bool));
             let cell = self.add(TExprKind::Task(TaskOp::New, vec![free]), cell_ty, span);
-            let lock = Ty::Distinct(self.lock_type());
+            // `Lock.new()` makes a lock of the level the context expects.
+            let lock = match hint {
+                Some(t) if self.is_lock(t) => t.clone(),
+                _ => Ty::Distinct(self.lock_type(None)),
+            };
             return Some(self.add(TExprKind::Wrap(cell), lock, span));
         }
         let [a] = args else {
@@ -236,7 +249,7 @@ impl Checker<'_> {
         span: Span,
     ) -> Option<TExprId> {
         let rty = self.ty_of(r).clone();
-        let is_lock = matches!(rty, Ty::Distinct(id) if self.type_names.get("Lock") == Some(&id));
+        let is_lock = self.is_lock(&rty);
         if is_lock {
             let op = match name.text.as_str() {
                 "acquire" => TaskOp::Acquire,
@@ -296,4 +309,20 @@ impl Checker<'_> {
             self.error(codes::BAD_CALL, span, msg);
         }
     }
+}
+
+/// The level of a lock type: `Some(None)` for `Lock`, `Some(Some(n))` for
+/// `Lock[n]`, and `None` if `ty` is not a lock.
+pub(crate) fn lock_level(prog: &TProgram, ty: &Ty) -> Option<Option<u64>> {
+    let Ty::Distinct(id) = ty else {
+        return None;
+    };
+    let TypeDef::Distinct { name, .. } = prog.type_def(*id) else {
+        return None;
+    };
+    if name == "Lock" {
+        return Some(None);
+    }
+    let n = name.strip_prefix("Lock[")?.strip_suffix(']')?;
+    n.parse().ok().map(Some)
 }

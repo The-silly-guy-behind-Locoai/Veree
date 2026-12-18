@@ -280,6 +280,12 @@ impl Checker<'_> {
         let span = texpr.span;
         match &texpr.kind {
             TypeExprKind::Unit => Ty::Unit,
+            TypeExprKind::Number(_) => {
+                let msg = "a number is not a type";
+                let hint = "a number is a type argument only as a lock's level: `Lock[2]`";
+                self.error_hint(codes::UNKNOWN_TYPE, span, msg, hint);
+                Ty::Error
+            }
             TypeExprKind::Measure { base, unit } => self.resolve_measure(base, unit),
             TypeExprKind::Array(inner) => Ty::Array(Box::new(self.resolve(*inner))),
             TypeExprKind::Ref { .. } => {
@@ -295,12 +301,18 @@ impl Checker<'_> {
                 if let Some(ty) = self.resolve_stateful(name, args, span) {
                     return ty;
                 }
+                if name.text == "Lock"
+                    && let [arg] = args[..]
+                    && let TypeExprKind::Number(n) = self.ast.ty(arg).kind
+                {
+                    return Ty::Distinct(self.lock_type(Some(n)));
+                }
                 let args: Vec<Ty> = args.iter().map(|a| self.resolve(*a)).collect();
                 if args.is_empty() && crate::untrusted::SAFE_TYPES.contains(&name.text.as_str()) {
                     return Ty::Distinct(self.safe_type(&name.text));
                 }
                 if args.is_empty() && name.text == "Lock" {
-                    return Ty::Distinct(self.lock_type());
+                    return Ty::Distinct(self.lock_type(None));
                 }
                 if args.is_empty()
                     && let Some((_, t)) = self.type_env.iter().rev().find(|(n, _)| *n == name.text)

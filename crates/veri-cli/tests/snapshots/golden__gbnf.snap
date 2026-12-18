@@ -87,7 +87,7 @@ suffix ::= "." ident | "[" (expr-n | ".." expr-n | expr-n ".." | "..") "]" | "("
 expr-n ::= unary-n (((" " | "\n" " "*) ("+" | "-" | "*" | "/" | "%" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "and" | "or" | "implies" | "is") (" " | "\n" " "*) | "..") unary-n)*
 unary-n ::= ("-" | "not " | "&mut " | "&")* primary-n suffix*
 primary-n ::= number | string | ("forall " | "exists ") ident " in " expr-n ": " expr-n | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]"
-type ::= "&" "mut "? type | "()" | "[" type "]" | ident ("." ident)? ("[" (type | unit) (", " (type | unit))* "]")?
+type ::= "&" "mut "? type | "()" | "[" type "]" | ident ("." ident)? ("[" (type | unit | int) (", " (type | unit | int))* "]")?
 unit ::= (ident ("^" "-"? int)? | "(" unit ")" | "1") (("*" | "/") (ident ("^" "-"? int)? | "(" unit ")" | "1"))*
 ident ::= [a-zA-Z_] [a-zA-Z0-9_]*
 dotted ::= ident ("." ident)*

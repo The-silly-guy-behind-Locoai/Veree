@@ -293,6 +293,8 @@ pub enum TypeExprKind {
     },
     /// `f64[m/s]`: a number with a unit of measure.
     Measure { base: Name, unit: UnitExpr },
+    /// `2` in `Lock[2]`: a number as a type argument, a lock's level.
+    Number(u64),
     /// `()`
     Unit,
 }

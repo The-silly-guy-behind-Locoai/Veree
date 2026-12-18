@@ -1,0 +1,28 @@
+# Locks with levels are taken in increasing order of level, directly or
+# through calls, so no two tasks can each wait for the other's lock.
+
+fn lock_accounts(accounts: Lock[1]): accounts.acquire()
+
+pub fn transfer(accounts: Lock[1], log: Lock[2]) ! task:
+    log.acquire()
+    accounts.acquire()
+    accounts.release()
+    log.release()
+
+pub fn report(accounts: Lock[1], log: Lock[2]) ! task:
+    log.acquire()
+    lock_accounts(accounts)
+    accounts.release()
+    log.release()
+
+pub fn again(log: Lock[2]) ! task:
+    for i in 0..2: log.acquire()
+    log.release()
+
+fn main():
+    let accounts: Lock[1] = Lock.new()
+    let log: Lock[2] = Lock.new()
+    scope:
+        spawn: transfer(accounts, log)
+        spawn: report(accounts, log)
+        spawn: again(log)
