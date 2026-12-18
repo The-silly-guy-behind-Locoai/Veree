@@ -1,0 +1,12 @@
+# The standard library's math module, proved by the compiler's own tests:
+# `use std.math`.
+
+use std.math
+
+fn main():
+    print(math.abs(-42))
+    print(math.min(3, -7))
+    print(math.max(3, -7))
+    print(math.clamp(120, 0, 100))
+    print(math.sign(-5))
+    print(math.gcd(1071, 462))

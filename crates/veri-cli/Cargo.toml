@@ -24,6 +24,7 @@ veri-context.workspace = true
 veri-diff.workspace = true
 veri-grammar.workspace = true
 veri-slop.workspace = true
+veri-std.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true
 serde.workspace = true

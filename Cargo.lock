@@ -340,6 +340,7 @@ dependencies = [
  "veri-parser",
  "veri-prove",
  "veri-slop",
+ "veri-std",
 ]
 
 [[package]]
@@ -484,6 +485,10 @@ dependencies = [
  "veri-diagnostics",
  "veri-lexer",
 ]
+
+[[package]]
+name = "veri-std"
+version = "0.1.0"
 
 [[package]]
 name = "walkdir"

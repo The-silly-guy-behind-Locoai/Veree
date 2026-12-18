@@ -64,10 +64,18 @@ fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcom
 type Erasure = Option<(BTreeSet<Check>, (usize, usize))>;
 
 fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, Outcome> {
+    // The standard library is proved by the compiler's own tests, so a
+    // program that only uses it builds without proving it again.
+    let in_std = |at: u32| {
+        sources
+            .files
+            .iter()
+            .any(|f| f.name.starts_with("std/") && f.base <= at && at < f.end())
+    };
     let leveled = prog
         .fns
         .iter()
-        .any(|f| f.level == veri_ast::tast::Level::Proved);
+        .any(|f| f.level == veri_ast::tast::Level::Proved && !in_std(f.span.start));
     if !proved && !leveled {
         return Ok(None);
     }

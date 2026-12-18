@@ -1,0 +1,101 @@
+module std.text
+
+## Whether `s` starts with `prefix`.
+pub fn starts_with(s: Str, prefix: Str) -> bool:
+    examples:
+        starts_with("veri", "ve")
+        not starts_with("ve", "veri")
+        starts_with("veri", "")
+    prefix.len <= s.len and matches_at(s, prefix, 0)
+
+## Whether `s` ends with `suffix`.
+pub fn ends_with(s: Str, suffix: Str) -> bool:
+    examples:
+        ends_with("main.vr", ".vr")
+        not ends_with("vr", "main.vr")
+    suffix.len <= s.len and matches_at(s, suffix, s.len - suffix.len)
+
+## Where `needle` first occurs in `s`, in bytes.
+pub fn find(s: Str, needle: Str) -> Option[i64]:
+    examples:
+        find("banana", "an") == Some(1)
+        find("banana", "x") == None
+        find("abc", "") == Some(0)
+    if needle.len > s.len: return None
+    for start in 0..s.len - needle.len + 1:
+        if matches_at(s, needle, start): return Some(start)
+    None
+
+## Whether `needle` occurs in `s`.
+pub fn contains(s: Str, needle: Str) -> bool:
+    examples:
+        contains("verify", "if")
+        not contains("veri", "x")
+    find(s, needle) is Some
+
+## The parts of `s` between the places `sep` occurs.
+pub fn split(s: Str, sep: Str) -> [Str]:
+    requires sep.len > 0
+    examples:
+        split("a,b,,c", ",") == ["a", "b", "", "c"]
+        split("", ",") == [""]
+        split("one -- two", " -- ") == ["one", "two"]
+    var parts: [Str] = []
+    var start = 0
+    var i = 0
+    for i <= s.len - sep.len:
+        invariant 0 <= start <= i <= s.len
+        decreases s.len - i
+        if matches_at(s, sep, i):
+            parts.push(s[start..i])
+            i += sep.len
+            start = i
+        else: i += 1
+    parts.push(s[start..])
+    parts
+
+## `s` with every `from` replaced by `to`.
+pub fn replace(s: Str, from: Str, to: Str) -> Str:
+    requires from.len > 0
+    examples:
+        replace("a-b-c", "-", "+") == "a+b+c"
+        replace("aaa", "aa", "b") == "ba"
+    Str.join(split(s, from), to)
+
+## `s` without spaces, tabs and line breaks at either end.
+pub fn trim(s: Str) -> Str:
+    examples:
+        trim("  hi there \n") == "hi there"
+        trim("   ") == ""
+    var lo = 0
+    var hi = s.len
+    for lo < hi:
+        invariant 0 <= lo <= hi and hi == s.len
+        decreases hi - lo
+        if not is_space(s.byte(lo)): break
+        lo += 1
+    for hi > lo:
+        invariant 0 <= lo <= hi <= s.len
+        decreases hi - lo
+        if not is_space(s.byte(hi - 1)): break
+        hi -= 1
+    s[lo..hi]
+
+## `s` written `n` times.
+pub fn repeat(s: Str, n: i64) -> Str:
+    requires n >= 0
+    examples:
+        repeat("ab", 3) == "ababab"
+        repeat("x", 0) == ""
+    var parts: [Str] = []
+    for i in 0..n: parts.push(s)
+    Str.join(parts, "")
+
+## Whether `needle` occurs in `s` at byte `start`.
+fn matches_at(s: Str, needle: Str, start: i64) -> bool:
+    requires 0 <= start and start + needle.len <= s.len
+    for i in 0..needle.len:
+        if s.byte(start + i) != needle.byte(i): return false
+    true
+
+fn is_space(b: i64) -> bool: b == 32 or b == 9 or b == 10 or b == 13

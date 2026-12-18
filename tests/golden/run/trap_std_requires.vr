@@ -1,0 +1,8 @@
+# A call into the standard library must meet its `requires`, like any
+# other call.
+
+use std.text
+
+fn main():
+    let parts = text.split("a,b", "")
+    print(parts.len)

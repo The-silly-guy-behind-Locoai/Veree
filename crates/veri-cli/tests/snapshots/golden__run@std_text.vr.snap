@@ -1,0 +1,15 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_text.vr
+---
+true
+false
+the folder ends at byte 5
+true
+[a] [ b] [] [c]
+[padded]
+2026/12/18
+=-=-=-=-=-
+[café] [crème] [brûlée]

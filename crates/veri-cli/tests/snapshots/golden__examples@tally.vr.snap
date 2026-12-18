@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 152
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/tally.vr
+---
+skipped: not a number in: dee, twelve
+total 28, best 12

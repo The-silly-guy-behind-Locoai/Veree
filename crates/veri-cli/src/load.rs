@@ -6,6 +6,8 @@
 //! dependency in `veri.toml` (see packages.rs), the file is `b.vr` in that
 //! dependency's folder instead. Each file gets its own range of offsets
 //! (see [`Sources`]), so a span names its file; manifests come last.
+//! Modules under `std` come from the standard library built into the
+//! compiler (crates/veri-std), as files named `std/NAME.vr`.
 
 use crate::packages::{Packages, read_packages};
 use veri_ast::{Ast, ItemKind};
@@ -142,6 +144,26 @@ impl Loader {
             );
             return None;
         }
+        if let Some(m) = self.program.names.iter().position(|n| n == path) {
+            return Some(m);
+        }
+        let (package, rel, text) = if path == "std" || path.starts_with("std.") {
+            let Some(text) = veri_std::source(path) else {
+                let msg = format!("the standard library has no module `{path}`");
+                let hint = format!("its modules are {}", veri_std::paths().join(", "));
+                self.error(codes::BAD_MODULE, span, msg, &hint);
+                return None;
+            };
+            (None, veri_std::file_name(path), text.to_string())
+        } else {
+            self.read_module(path, span)?
+        };
+        self.add_module(path, package, rel, text)
+    }
+
+    /// Find module `path` in the program's folder or a dependency's, and
+    /// read it: its package, file name and text.
+    fn read_module(&mut self, path: &str, span: Span) -> Option<(Option<String>, String, String)> {
         let from = self.program.packages[self.current()].clone();
         let (package, rel) = match self.program.manifests.locate(from.as_deref(), path) {
             Ok(found) => found,
@@ -150,9 +172,6 @@ impl Loader {
                 return None;
             }
         };
-        if let Some(m) = self.program.names.iter().position(|n| n == path) {
-            return Some(m);
-        }
         let text = match std::fs::read_to_string(self.dir.join(&rel)) {
             Ok(text) => text,
             Err(_) => {
@@ -169,6 +188,17 @@ impl Loader {
                 return None;
             }
         };
+        Some((package, rel, text))
+    }
+
+    /// Add module `path`, read from file `rel`, and load what it uses.
+    fn add_module(
+        &mut self,
+        path: &str,
+        package: Option<String>,
+        rel: String,
+        text: String,
+    ) -> Option<usize> {
         let base = self.program.sources.next_base();
         let file = SourceFile::new(rel.clone(), text).with_base(base);
         self.program.sources.files.push(file);

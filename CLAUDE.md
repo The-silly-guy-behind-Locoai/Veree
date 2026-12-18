@@ -77,6 +77,7 @@ crates/veri-context/       spec headers for `veri context`
 crates/veri-diff/          spec comparison for `veri diff`
 crates/veri-grammar/       the GBNF grammar and an Earley recognizer to test it
 crates/veri-slop/          anti-slop rules: unused names, stubs, filler comments
+crates/veri-std/           the standard library, in Veri (std/*.vr), embedded in the compiler
 crates/veri-cli/           the `veri` binary, plus golden and differential tests
 tests/golden/              name.vr with snapshots of output or errors
 examples/                  small .vr programs
@@ -158,4 +159,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - Lock levels: `Lock[n]` (AST `TypeExprKind::Number`, only as a lock's level) is the distinct type named `Lock[n]` (`lock_type(Some(n))`, `tasks::lock_level`); veri-check src/lock_order.rs walks bodies following held levels with per-function summaries; V0157. Tests: check/err_lock_order.vr, err_lock_level.vr; examples/accounts.vr.
 - `rand`/`clock`: `random(lo, hi)`, `now()` (`TExprKind::Random`/`Now`); the generator, constants and env names in veri-ast tast/outside.rs; `veri_interp::Outside` (seed, state, fake clock, taped and read readings) passed to `run`; CLI `outside_from_env`; C runtime_outside.c, JS host.js `veriDraw`/`veriNow`, wasm imports `random`/`now` (host.c `veri_host_random`). Tests set `VERI_SEED`/`VERI_CLOCK` to `TEST_SEED`/`TEST_CLOCK` for compiled programs. Traces keep `seed` and `clock`.
 - `s.byte(i)`: `TExprKind::Byte` (Check::Op), trap text `outside::byte_out_of_bounds`; C `veri_byte`, JS `veri_byte`, wasm runtime `byte_index`; prover `str_byte`.
+- Standard library: crates/veri-std (`MODULES`, `source`, `file_name`) holds std/math.vr (`@level proved`) and std/text.vr; the loader (veri-cli src/load.rs `module`) serves `use std.x` from it as file `std/x.vr`; builds do not re-prove std (`erasure` in build.rs skips functions in `std/` files). crates/veri-cli/tests/std.rs: formatted, grammar, check without warnings, `veri test`, prove (math completely, text with no V0300). Golden: run/std_text.vr, std_math.vr, trap_std_requires.vr, check/err_std_missing.vr; examples/tally.vr.
 - Next: P6.2 proof export (docs/PLAN.md).

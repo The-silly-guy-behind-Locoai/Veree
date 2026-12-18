@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_std_missing.vr
+---
+--- stderr ---
+[V0128] Error: the standard library has no module `std.lists`
+   ╭─[ err_std_missing.vr:4:5 ]
+   │
+ 4 │ use std.lists
+   │     ────┬────  
+   │         ╰────── bad_module
+   │ 
+   │ Help: its modules are std.math, std.text
+───╯
+--- exit code 1 ---
