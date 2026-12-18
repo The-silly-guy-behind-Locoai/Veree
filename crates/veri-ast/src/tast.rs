@@ -5,6 +5,7 @@
 //! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
 
 mod level;
+pub mod outside;
 mod program;
 pub mod task;
 mod text;
@@ -101,8 +102,8 @@ impl Ty {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Check {
     /// The trap of an operation: integer overflow and division by zero
-    /// (`Arith`, `Neg`, an op-assignment's `Assign`), or bounds (`Index`,
-    /// `Slice`).
+    /// (`Arith`, `Neg`, an op-assignment's `Assign`), bounds (`Index`,
+    /// `Slice`), or an empty range (`Random`).
     Op(TExprId),
     /// The bounds of the element a for-each loop reads, by its array
     /// expression.
@@ -355,6 +356,11 @@ pub enum TExprKind {
     Clone(TExprId),
     /// `read_line()`: the next line of input, or `None` at its end.
     ReadLine,
+    /// `random(lo, hi)`: the next number of the run's generator in
+    /// `lo..hi` (effect `rand`; see tast/outside.rs).
+    Random(TExprId, TExprId),
+    /// `now()`: the time in milliseconds since 1970 (effect `clock`).
+    Now,
     /// A function on text: escaping, validating or parsing.
     Text(TextOp, TExprId),
     /// An operation on a shared cell or lock, with its operands (the cell

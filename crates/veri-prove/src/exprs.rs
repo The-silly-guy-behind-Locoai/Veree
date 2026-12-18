@@ -142,6 +142,17 @@ impl Exec<'_> {
             }
             // Input and text functions: values the prover knows nothing about.
             TExprKind::ReadLine => Some(self.fresh_ty(ty, "line")),
+            // A random number: any in its range, once the range is not empty.
+            TExprKind::Random(lo, hi) => {
+                let lo = self.exec(*lo)?;
+                let hi = self.exec(*hi)?;
+                let msg = "the range of `random` is not empty".to_string();
+                self.goal(Check::Op(id), &format!("(< {lo} {hi})"), span, msg);
+                let r = self.fresh_ty(ty, "random");
+                self.assume(format!("(and (<= {lo} {r}) (< {r} {hi}))"));
+                Some(r)
+            }
+            TExprKind::Now => Some(self.fresh_ty(ty, "now")),
             TExprKind::Text(_, v) => {
                 self.exec(*v)?;
                 Some(self.fresh_ty(ty, "text"))

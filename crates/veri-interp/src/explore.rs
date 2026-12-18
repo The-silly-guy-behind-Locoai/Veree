@@ -226,11 +226,14 @@ impl Explorer<'_> {
     fn step(&self, world: &Rc<RefCell<World>>, t: usize, perform: bool) -> Result<(), String> {
         let mut input: &[u8] = b"";
         let mut sink = std::io::sink();
+        // Unused: a task draws from the world's generator.
+        let mut outside = crate::Outside::test();
         let mut x = Interp::new(
             self.prog,
             self.file,
             &mut input,
             &mut sink,
+            &mut outside,
             Some(RUN_BUDGET),
         );
         x.sched = Some(Sched {

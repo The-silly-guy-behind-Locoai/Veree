@@ -1,6 +1,6 @@
 ---
 source: crates/veri-cli/tests/tooling.rs
-assertion_line: 151
+assertion_line: 55
 expression: "std::fs::read_to_string(&trace).expect(\"the trace is written\")"
 ---
 {
@@ -10,5 +10,6 @@ expression: "std::fs::read_to_string(&trace).expect(\"the trace is written\")"
   "input_ended": true,
   "stdout": "line 1 has 3 characters\nline 2 has 3 characters\n2 lines\n",
   "stderr": "",
-  "exit_code": 0
+  "exit_code": 0,
+  "seed": 1
 }

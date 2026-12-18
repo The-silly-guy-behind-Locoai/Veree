@@ -51,7 +51,7 @@ fn native() {
         let (asm, exe) = (work.join(format!("{stem}.s")), work.join(stem));
         let shown = match veri_cli::compile_native(&load(path), &asm, &exe, false) {
             Ok(_) => {
-                let out = std::process::Command::new(&exe)
+                let out = test_env(std::process::Command::new(&exe))
                     .output()
                     .expect("program runs");
                 show(&veri_cli::Outcome {
@@ -93,7 +93,7 @@ fn node_target(target: &str) {
         };
         let shown = match built {
             Ok(_) => {
-                let out = std::process::Command::new("node")
+                let out = test_env(std::process::Command::new("node"))
                     .arg(&script)
                     .output()
                     .expect("node runs");
@@ -127,7 +127,7 @@ fn drive_page(path: &std::path::Path, work: &std::path::Path) -> String {
     std::fs::write(&driver, veri_codegen_web::DRIVER).expect("write the driver");
     match veri_cli::compile_web(&load(path), &html) {
         Ok(()) => {
-            let mut cmd = std::process::Command::new("node");
+            let mut cmd = test_env(std::process::Command::new("node"));
             cmd.arg(&driver).arg(&html);
             let actions = path.with_extension("do");
             if actions.exists() {
@@ -172,4 +172,12 @@ fn example_pages() {
             insta::assert_snapshot!(drive_page(path, &work));
         }
     });
+}
+
+/// A command with the seed and clock the interpreter uses in tests.
+fn test_env(mut cmd: std::process::Command) -> std::process::Command {
+    use veri_ast::tast::outside::{CLOCK_VAR, SEED_VAR, TEST_CLOCK, TEST_SEED};
+    cmd.env(SEED_VAR, TEST_SEED.to_string())
+        .env(CLOCK_VAR, TEST_CLOCK.to_string());
+    cmd
 }

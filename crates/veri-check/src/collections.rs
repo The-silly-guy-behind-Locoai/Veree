@@ -132,12 +132,12 @@ impl Checker<'_> {
             }
             _ => {
                 let msg = format!("arrays have no method `{}` with these arguments", name.text);
-                self.error_hint(
-                    codes::BAD_CALL,
-                    span,
-                    msg,
-                    "array methods are `xs.push(value)` and `xs.pop()`",
-                );
+                let hint = if name.text == "join" {
+                    "join text with `Str.join(parts, separator)`"
+                } else {
+                    "array methods are `xs.push(value)` and `xs.pop()`"
+                };
+                self.error_hint(codes::BAD_CALL, span, msg, hint);
                 for a in args {
                     self.expr(*a, None);
                 }

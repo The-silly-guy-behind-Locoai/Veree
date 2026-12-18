@@ -128,6 +128,8 @@ impl FnGen<'_, '_> {
             | TExprKind::CtEq(..)
             | TExprKind::Clone(_)
             | TExprKind::ReadLine
+            | TExprKind::Random(..)
+            | TExprKind::Now
             | TExprKind::Text(..) => self.value(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, span),
             _ => {

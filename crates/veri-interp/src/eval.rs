@@ -44,6 +44,8 @@ pub struct Interp<'a> {
     pub held: u32,
     /// Set while the concurrency explorer runs a task.
     pub sched: Option<crate::sched::Sched>,
+    /// Random numbers and the clock.
+    pub outside: &'a mut crate::Outside,
 }
 
 /// One call's local slots.
@@ -55,6 +57,7 @@ impl<'a> Interp<'a> {
         file: &'a Sources,
         input: &'a mut dyn std::io::BufRead,
         out: &'a mut dyn Write,
+        outside: &'a mut crate::Outside,
         steps: Option<u64>,
     ) -> Interp<'a> {
         Interp {
@@ -70,6 +73,7 @@ impl<'a> Interp<'a> {
             spec: 0,
             held: 0,
             sched: None,
+            outside,
         }
     }
 
@@ -216,6 +220,12 @@ impl<'a> Interp<'a> {
                 self.arith(*op, l, r, &e.ty, span)?
             }
             TExprKind::ReadLine => self.read_line(span)?,
+            TExprKind::Random(lo, hi) => {
+                let lo = self.eval(frame, *lo)?.int();
+                let hi = self.eval(frame, *hi)?.int();
+                self.random(lo, hi, span)?
+            }
+            TExprKind::Now => self.now()?,
             TExprKind::Text(op, v) => {
                 let s = self.eval(frame, *v)?;
                 crate::text::apply(*op, &s.text())

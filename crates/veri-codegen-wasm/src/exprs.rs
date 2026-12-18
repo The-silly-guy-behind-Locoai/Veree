@@ -141,6 +141,8 @@ impl FnGen<'_, '_> {
             | TExprKind::Variant(..)
             | TExprKind::CtEq(..)
             | TExprKind::ReadLine
+            | TExprKind::Random(..)
+            | TExprKind::Now
             | TExprKind::Text(..) => self.value(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Scope(body) => self.expr(*body),

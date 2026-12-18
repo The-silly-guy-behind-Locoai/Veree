@@ -285,9 +285,14 @@ pub fn approve(path: &Path, dep: &str, effect: &str) -> crate::Outcome {
         code: crate::EXIT_ERRORS,
         ..crate::Outcome::default()
     };
-    if !["diverge", "io"].contains(&effect) {
+    if !veri_check::EFFECTS.contains(&effect) {
+        let all: Vec<String> = veri_check::EFFECTS
+            .iter()
+            .map(|e| format!("`{e}`"))
+            .collect();
         return fail(format!(
-            "`{effect}` is not an effect; the effects are `diverge` and `io`"
+            "`{effect}` is not an effect; the effects are {}",
+            all.join(", ")
         ));
     }
     let text = match std::fs::read_to_string(path) {

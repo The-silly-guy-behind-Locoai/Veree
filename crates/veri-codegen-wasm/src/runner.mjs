@@ -36,6 +36,8 @@ const imports = {
     escape_html: (s) => newStr(escapeHtml(bytes(s))),
     quote: (s, shell) => newStr(quote(bytes(s), shell)),
     check_path: (s) => (checkPath(bytes(s)) ? 1 : 0),
+    random: (lo, hi) => veriDraw(lo, hi),
+    now: () => veriNow(),
     parse_i64(s, out) {
       const v = parseI64(bytes(s));
       if (v === null) return 0;

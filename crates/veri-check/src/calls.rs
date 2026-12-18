@@ -35,6 +35,24 @@ impl Checker<'_> {
             "Secret" => self.secret_new(args, hint, span),
             "Untrusted" => self.untrusted_new(args, span),
             "read_line" => self.read_line(args, span),
+            "random" => {
+                let Some([lo, hi]) = self.positional::<2>(args, name, span) else {
+                    return self.error_expr(span);
+                };
+                let lo = self.expr(lo, Some(&Ty::I64));
+                let lo = self.coerce(lo, &Ty::I64, "the lowest number");
+                let hi = self.expr(hi, Some(&Ty::I64));
+                let hi = self.coerce(hi, &Ty::I64, "the number above the highest");
+                self.add(TExprKind::Random(lo, hi), Ty::I64, span)
+            }
+            "now" => {
+                if !args.is_empty() {
+                    let msg = format!("`now` takes no arguments, found {}", args.len());
+                    self.error(codes::BAD_CALL, span, msg);
+                    return self.error_expr(span);
+                }
+                self.add(TExprKind::Now, Ty::I64, span)
+            }
             "todo" => {
                 if !args.is_empty() {
                     let msg = format!("`todo` takes no arguments, found {}", args.len());

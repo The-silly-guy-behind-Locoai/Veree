@@ -64,6 +64,10 @@ uint32_t veri_host_f64_text(double x) {
 
 double veri_host_f64_rem(double a, double b) { return fmod(a, b); }
 
+int64_t veri_host_random(int64_t lo, int64_t hi) { return veri_draw(lo, hi); }
+
+int64_t veri_host_now(void) { return veri_now(); }
+
 uint32_t veri_host_read_line(void) {
     veri_str s;
     return veri_read_line(&s) ? veri_new_str(s) : 0;

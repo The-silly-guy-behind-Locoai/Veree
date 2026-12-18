@@ -51,7 +51,11 @@ fn run_compiled(file: &SourceFile, input: &[u8], work: &Path, proved: bool) -> O
 
 /// Run `cmd` with `input` on standard input and collect what it printed.
 fn run_with_input(mut cmd: std::process::Command, input: &[u8]) -> Outcome {
+    use veri_ast::tast::outside::{CLOCK_VAR, SEED_VAR, TEST_CLOCK, TEST_SEED};
+    // The seed and clock the interpreter uses in tests.
     let mut child = cmd
+        .env(SEED_VAR, TEST_SEED.to_string())
+        .env(CLOCK_VAR, TEST_CLOCK.to_string())
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())

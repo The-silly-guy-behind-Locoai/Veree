@@ -163,6 +163,7 @@ fn dispatch(args: &[String]) -> Outcome {
                 std::path::Path::new(trace),
                 &mut std::io::BufReader::new(std::io::stdin()),
                 &mut std::io::stdout(),
+                veri_cli::outside_from_env(),
             ),
             Err(o) => o,
         };
@@ -243,6 +244,7 @@ fn dispatch(args: &[String]) -> Outcome {
             &file,
             &mut std::io::BufReader::new(std::io::stdin()),
             &mut std::io::stdout(),
+            &mut veri_cli::outside_from_env(),
         ),
         "build" => {
             if has("--target=wasm") {

@@ -180,6 +180,12 @@ impl FnGen<'_> {
             TExprKind::Near(a, b, tol) => self.near(*a, *b, *tol),
             TExprKind::CtEq(a, b) => self.ct_eq(*a, *b),
             TExprKind::Steps => "(veri_steps - veri_start)".into(),
+            TExprKind::Random(lo, hi) => {
+                let (lo, hi) = (self.expr(*lo), self.expr(*hi));
+                let call = format!("veri_random({lo}, {hi}, {})", self.loc(span));
+                self.bind(&Ty::I64, &call)
+            }
+            TExprKind::Now => self.bind(&Ty::I64, "veri_now()"),
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),

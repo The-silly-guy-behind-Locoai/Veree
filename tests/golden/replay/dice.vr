@@ -1,0 +1,14 @@
+# Rolls dice and times itself. A trace keeps the seed and every clock
+# reading, so a replay rolls the same dice and reads the same times.
+
+pub fn roll() -> i64 ! rand: random(1, 7)
+
+fn main():
+    let start = now()
+    var total = 0
+    for i in 0..5:
+        let r = roll()
+        total += r
+        print("roll {i + 1}: {r}")
+    print("total {total}")
+    print("started at {start}, took {now() - start} ms")

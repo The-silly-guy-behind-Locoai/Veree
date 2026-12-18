@@ -12,6 +12,7 @@ mod eval;
 mod explore;
 mod format;
 mod ops;
+mod outside;
 mod props;
 mod sched;
 mod tasks;
@@ -19,6 +20,7 @@ mod text;
 mod value;
 
 pub use format::format_f64;
+pub use outside::Outside;
 
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};
 pub use props::{Property, property};
@@ -39,16 +41,18 @@ pub struct Trap {
     pub message: String,
 }
 
-/// Run `main` of a checked program, reading lines from `input` and
-/// writing its output to `out`.
+/// Run `main` of a checked program, reading lines from `input`, writing
+/// its output to `out`, and taking random numbers and the time from
+/// `outside` (which keeps the clock readings the run took).
 pub fn run(
     prog: &TProgram,
     file: &Sources,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
+    outside: &mut Outside,
 ) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
-    match run_fn(prog, file, input, out, main, None) {
+    match run_fn(prog, file, input, out, outside, main, None) {
         Ok(_) => Ok(()),
         Err(Stop::Trap(t)) => Err(t),
         Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
@@ -73,7 +77,8 @@ pub fn run_limited(
     steps: u64,
 ) -> Result<(), Stop> {
     let main = prog.main.expect("run requires a main function");
-    run_fn(prog, file, input, out, main, Some(steps)).map(|_| ())
+    let mut outside = Outside::test();
+    run_fn(prog, file, input, out, &mut outside, main, Some(steps)).map(|_| ())
 }
 
 /// Run `f`, a function without parameters (an example or a test), with at
@@ -87,7 +92,8 @@ pub fn run_nullary(
     steps: u64,
 ) -> Result<Option<bool>, Stop> {
     let mut input: &[u8] = b"";
-    match run_fn(prog, file, &mut input, out, f, Some(steps))? {
+    let mut outside = Outside::test();
+    match run_fn(prog, file, &mut input, out, &mut outside, f, Some(steps))? {
         value::Value::Bool(b) => Ok(Some(b)),
         _ => Ok(None),
     }
@@ -98,10 +104,11 @@ fn run_fn(
     file: &Sources,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
+    outside: &mut Outside,
     main: FnId,
     steps: Option<u64>,
 ) -> Result<value::Value, Stop> {
-    let mut interp = eval::Interp::new(prog, file, input, out, steps);
+    let mut interp = eval::Interp::new(prog, file, input, out, outside, steps);
     let span = prog.func(main).span;
     let result = interp.call(main, Vec::new(), span);
     let _ = interp.out.flush();

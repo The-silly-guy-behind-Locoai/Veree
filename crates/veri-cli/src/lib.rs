@@ -221,7 +221,8 @@ pub fn run(file: &SourceFile) -> Outcome {
 /// `veri run` with `input` as the program's input.
 pub fn run_input(file: &SourceFile, input: &[u8]) -> Outcome {
     let mut out = Vec::new();
-    let mut outcome = run_to(file, &mut &input[..], &mut out);
+    let mut outside = veri_interp::Outside::test();
+    let mut outcome = run_to(file, &mut &input[..], &mut out, &mut outside);
     outcome.stdout = String::from_utf8_lossy(&out).into_owned();
     outcome
 }
@@ -232,11 +233,31 @@ pub fn run_to(
     file: &SourceFile,
     input: &mut (dyn std::io::BufRead + Send),
     out: &mut (dyn std::io::Write + Send),
+    outside: &mut veri_interp::Outside,
 ) -> Outcome {
     match program(file) {
-        Ok((prog, sources)) => interpret(&prog, &sources, input, out),
+        Ok((prog, sources)) => interpret(&prog, &sources, input, out, outside),
         Err(outcome) => outcome,
     }
+}
+
+/// The seed and clock of a run, as compiled programs choose them too:
+/// `VERI_SEED` or else the time, and a fake clock from `VERI_CLOCK` or
+/// else the real one.
+pub fn outside_from_env() -> veri_interp::Outside {
+    use veri_ast::tast::outside::{CLOCK_VAR, SEED_VAR};
+    let number = |var: &str| {
+        std::env::var(var)
+            .ok()
+            .and_then(|v| v.trim().parse::<i128>().ok())
+    };
+    let seed = number(SEED_VAR).map(|s| s as u64).unwrap_or_else(|| {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as u64);
+        nanos ^ u64::from(std::process::id()).rotate_left(32)
+    });
+    veri_interp::Outside::new(seed, number(CLOCK_VAR).map(|c| c as i64))
 }
 
 /// Run a checked program in the interpreter, on a thread with a deep
@@ -246,11 +267,12 @@ pub(crate) fn interpret(
     sources: &Sources,
     input: &mut (dyn std::io::BufRead + Send),
     out: &mut (dyn std::io::Write + Send),
+    outside: &mut veri_interp::Outside,
 ) -> Outcome {
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()
             .stack_size(INTERP_STACK)
-            .spawn_scoped(s, || veri_interp::run(prog, sources, input, out))
+            .spawn_scoped(s, || veri_interp::run(prog, sources, input, out, outside))
             .expect("can start the interpreter thread")
             .join()
     });

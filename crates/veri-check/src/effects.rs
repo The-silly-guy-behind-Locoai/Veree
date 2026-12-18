@@ -4,7 +4,9 @@
 //! - `diverge`: it may run forever, through a `for:` or `for cond:` loop
 //!   without `decreases` (directly or through a call);
 //! - `task`: it reads or changes a shared cell or lock (directly or
-//!   through a call).
+//!   through a call);
+//! - `rand`: it draws a random number with `random(lo, hi)`;
+//! - `clock`: it reads the time with `now()`.
 //!
 //! A `pub fn` writes exactly the effects it has after `!`, and one without
 //! `!` is pure. A private function's effects are inferred, so it writes
@@ -16,7 +18,7 @@ use veri_ast::walk::children;
 use veri_diagnostics::codes;
 
 /// The effects there are, in the order they are listed.
-pub const EFFECTS: [&str; 3] = ["diverge", "io", "task"];
+pub const EFFECTS: [&str; 5] = ["clock", "diverge", "io", "rand", "task"];
 
 impl Checker<'_> {
     pub(crate) fn check_effects(&mut self) {
@@ -109,9 +111,21 @@ impl Checker<'_> {
                 self.error_hint(codes::IMPURE_CONTRACT, f.span, msg, hint);
             }
         }
-        for span in contract_cells {
-            let msg = "a contract cannot read or change a shared cell or lock";
-            let hint = "another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead";
+        for (span, what) in contract_cells {
+            let (msg, hint) = match what {
+                "rand" => (
+                    "a contract cannot draw a random number",
+                    "a contract must say the same thing every time it is checked; draw the number in the body and state what holds for it",
+                ),
+                "clock" => (
+                    "a contract cannot read the clock",
+                    "a contract must say the same thing every time it is checked; read the time in the body and pass it in",
+                ),
+                _ => (
+                    "a contract cannot read or change a shared cell or lock",
+                    "another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead",
+                ),
+            };
             self.error_hint(codes::IMPURE_CONTRACT, span, msg, hint);
         }
         for list in &contract_calls {
@@ -158,7 +172,7 @@ impl Checker<'_> {
                         codes::UNKNOWN_EFFECT,
                         e.span,
                         msg,
-                        "the effects are `diverge`, `io` and `task`",
+                        "the effects are `clock`, `diverge`, `io`, `rand` and `task`",
                     );
                 } else if declared.contains(&e.text.as_str()) {
                     self.duplicate(&e.text, e.span);
@@ -225,7 +239,8 @@ struct Walk<'a> {
     /// Calls inside contracts, with their spans.
     contract_calls: &'a mut Vec<(FnId, veri_diagnostics::Span)>,
     /// Cell and lock operations inside contracts other than `assert`.
-    contract_cells: &'a mut Vec<veri_diagnostics::Span>,
+    /// What contracts take from outside: cells (`task`), `rand`, `clock`.
+    contract_cells: &'a mut Vec<(veri_diagnostics::Span, &'static str)>,
     in_assert: bool,
 }
 
@@ -241,6 +256,8 @@ impl Walk<'_> {
         let e = self.prog.expr(id);
         match &e.kind {
             TExprKind::Print(_) | TExprKind::ReadLine => self.add("io"),
+            TExprKind::Random(..) => self.add("rand"),
+            TExprKind::Now => self.add("clock"),
             TExprKind::Call(f, _) => self.calls.push(*f),
             TExprKind::Task(op, _) if *op != TaskOp::New => self.add("task"),
             TExprKind::Assert(c) => {
@@ -286,7 +303,11 @@ impl Walk<'_> {
         match &e.kind {
             TExprKind::Call(f, _) => self.contract_calls.push((*f, e.span)),
             TExprKind::Task(op, _) if self.in_assert && *op != TaskOp::New => self.add("task"),
-            TExprKind::Task(..) => self.contract_cells.push(e.span),
+            TExprKind::Task(..) => self.contract_cells.push((e.span, "task")),
+            TExprKind::Random(..) if self.in_assert => self.add("rand"),
+            TExprKind::Now if self.in_assert => self.add("clock"),
+            TExprKind::Random(..) => self.contract_cells.push((e.span, "rand")),
+            TExprKind::Now => self.contract_cells.push((e.span, "clock")),
             _ => {}
         }
         for c in children(self.prog, id) {

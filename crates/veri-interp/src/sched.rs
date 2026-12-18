@@ -75,6 +75,8 @@ pub struct World {
     pub input_pos: usize,
     /// Which task holds each lock, by the address of its cell.
     pub holders: HashMap<usize, usize>,
+    /// Random numbers and the clock, shared by the tasks.
+    pub outside: crate::Outside,
 }
 
 impl World {

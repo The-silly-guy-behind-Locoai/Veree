@@ -1,0 +1,6 @@
+# `random(lo, hi)` draws from `lo` up to but not including `hi`, so it
+# needs `lo < hi`.
+
+pub fn pick(n: i64) -> i64 ! rand: random(0, n)
+
+fn main(): print(pick(0))

@@ -33,7 +33,15 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
     let mut sink = std::io::sink();
     let mut rejected = 0;
     for _ in 0..tries {
-        let mut x = Interp::new(prog, file, &mut input, &mut sink, Some(CALL_STEPS));
+        let mut outside = crate::Outside::test();
+        let mut x = Interp::new(
+            prog,
+            file,
+            &mut input,
+            &mut sink,
+            &mut outside,
+            Some(CALL_STEPS),
+        );
         let mut args = Vec::new();
         let mut texts = Vec::new();
         let mut ok = true;

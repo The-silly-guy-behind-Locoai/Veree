@@ -44,7 +44,13 @@ fn record() {
     let dir = repo_root().join("tests/golden/replay");
     let trace = dir.join("greet.recorded");
     let program = load(&dir.join("greet.vr"));
-    let run = veri_cli::run_recording(&program, &trace, &mut &b"Ana\nBob\n"[..], &mut Vec::new());
+    let run = veri_cli::run_recording(
+        &program,
+        &trace,
+        &mut &b"Ana\nBob\n"[..],
+        &mut Vec::new(),
+        veri_interp::Outside::test(),
+    );
     assert_eq!(run.code, 0, "{}", run.stderr);
     insta::assert_snapshot!(std::fs::read_to_string(&trace).expect("the trace is written"));
     let replayed = veri_cli::replay_trace(&trace);

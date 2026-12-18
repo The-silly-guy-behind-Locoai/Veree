@@ -8,6 +8,7 @@ use crate::{EXIT_ERRORS, Outcome, interpret, program};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
+use veri_ast::tast::outside::TEST_CLOCK;
 use veri_diagnostics::SourceFile;
 
 /// A trace file, as JSON.
@@ -24,6 +25,12 @@ struct Trace {
     stdout: String,
     stderr: String,
     exit_code: i32,
+    /// The seed of the run's random numbers.
+    #[serde(default)]
+    seed: u64,
+    /// Every clock reading the run took, in order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    clock: Vec<i64>,
 }
 
 /// Input that remembers what was read from it.
@@ -82,6 +89,7 @@ struct Run {
     read: Vec<u8>,
     ended: bool,
     printed: Vec<u8>,
+    outside: veri_interp::Outside,
 }
 
 /// Check `file`, then run it on `input`, printing to `out`. `Err` when the
@@ -90,6 +98,7 @@ fn taped_run(
     file: &SourceFile,
     input: &mut (dyn BufRead + Send),
     out: &mut (dyn Write + Send),
+    mut outside: veri_interp::Outside,
 ) -> Result<Run, Outcome> {
     let (prog, sources) = program(file)?;
     let mut taped = Taped {
@@ -101,24 +110,26 @@ fn taped_run(
         inner: out,
         kept: Vec::new(),
     };
-    let outcome = interpret(&prog, &sources, &mut taped, &mut tee);
+    let outcome = interpret(&prog, &sources, &mut taped, &mut tee, &mut outside);
     Ok(Run {
         outcome,
         read: taped.read,
         ended: taped.ended,
         printed: tee.kept,
+        outside,
     })
 }
 
-/// `veri run --record trace file.vr`: run as `veri run` does, and save
-/// the trace.
+/// `veri run --record trace file.vr`: run as `veri run` does, with
+/// random numbers and the clock from `outside`, and save the trace.
 pub fn run_recording(
     file: &SourceFile,
     trace: &Path,
     input: &mut (dyn BufRead + Send),
     out: &mut (dyn Write + Send),
+    outside: veri_interp::Outside,
 ) -> Outcome {
-    let run = match taped_run(file, input, out) {
+    let run = match taped_run(file, input, out, outside) {
         Ok(run) => run,
         Err(outcome) => return outcome,
     };
@@ -133,6 +144,8 @@ pub fn run_recording(
         stdout: String::from_utf8_lossy(&run.printed).into_owned(),
         stderr: run.outcome.stderr.clone(),
         exit_code: run.outcome.code,
+        seed: run.outside.seed,
+        clock: run.outside.read.clone(),
     };
     let json = serde_json::to_string_pretty(&saved).expect("a trace serializes") + "\n";
     if let Err(e) = std::fs::write(trace, json) {
@@ -161,7 +174,12 @@ pub fn replay_trace(trace_path: &Path) -> Outcome {
         Err(e) => return failure(format!("cannot read {}: {e}", path.display())),
     };
     let mut input = trace.input.as_bytes();
-    let run = match taped_run(&file, &mut input, &mut std::io::sink()) {
+    // The same seed, and the recorded clock readings; a fake clock after
+    // them.
+    let after = trace.clock.last().map_or(TEST_CLOCK, |t| t.wrapping_add(1));
+    let mut outside = veri_interp::Outside::new(trace.seed, Some(after));
+    outside.taped = trace.clock.iter().copied().collect();
+    let run = match taped_run(&file, &mut input, &mut std::io::sink(), outside) {
         Ok(run) => run,
         Err(outcome) => return outcome,
     };

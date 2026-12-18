@@ -12,6 +12,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Str(_)
         | TExprKind::Unit
         | TExprKind::ReadLine
+        | TExprKind::Now
         | TExprKind::Steps
         | TExprKind::Todo
         | TExprKind::Local(_)
@@ -53,6 +54,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Or(a, b)
         | TExprKind::Index(a, b)
         | TExprKind::Push(a, b)
+        | TExprKind::Random(a, b)
         | TExprKind::Join(a, b)
         | TExprKind::Implies(a, b)
         | TExprKind::Assign(a, _, b) => vec![*a, *b],

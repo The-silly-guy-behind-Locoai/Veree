@@ -88,6 +88,14 @@ impl FnGen<'_, '_> {
                 self.bind(&format!("veri_clone({v})"))
             }
             TExprKind::ReadLine => self.bind("veri_read_line()"),
+            TExprKind::Random(lo, hi) => {
+                let (lo, hi) = (self.expr(*lo), self.expr(*hi));
+                let loc = self.loc(span);
+                let msg = crate::js_string(veri_ast::tast::outside::RANDOM_EMPTY);
+                self.line(&format!("veri_check({lo} < {hi}, {loc}, {msg});"));
+                self.bind(&format!("veriDraw({lo}, {hi})"))
+            }
+            TExprKind::Now => self.bind("veriNow()"),
             TExprKind::Text(op, v) => {
                 let s = self.expr(*v);
                 let value = match op {

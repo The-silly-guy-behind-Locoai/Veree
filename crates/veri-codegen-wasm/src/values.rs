@@ -119,6 +119,20 @@ impl FnGen<'_, '_> {
                 self.option(some, s, &Ty::Str);
             }
             TExprKind::Text(op, v) => self.text_op(*op, *v),
+            TExprKind::Random(lo, hi) => {
+                self.expr(*lo);
+                let lo = self.stash(Val::I64);
+                self.expr(*hi);
+                let hi = self.stash(Val::I64);
+                self.c().local_get(lo);
+                self.c().local_get(hi);
+                self.c().op(I64_LT_S);
+                self.check(span, veri_ast::tast::outside::RANDOM_EMPTY);
+                self.c().local_get(lo);
+                self.c().local_get(hi);
+                self.c().call(host::RANDOM);
+            }
+            TExprKind::Now => self.c().call(host::NOW),
             _ => unreachable!("a value expression"),
         }
     }

@@ -26,9 +26,10 @@ const HOST: &str = include_str!("host.c");
 /// The C host for a program's assembly: the C runtime, then host.c.
 pub fn host() -> String {
     format!(
-        "{}{}{HOST}",
+        "{}{}{}{HOST}",
         veri_codegen_c::RUNTIME,
-        veri_codegen_c::RUNTIME_TEXT
+        veri_codegen_c::RUNTIME_TEXT,
+        veri_codegen_c::RUNTIME_OUTSIDE
     )
 }
 

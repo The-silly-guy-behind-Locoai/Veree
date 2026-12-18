@@ -268,6 +268,45 @@ function parseI64(b) {
   return v < -(2n ** 63n) || v >= 2n ** 63n ? null : v;
 }
 
+// ---- Random numbers and the clock (veri-ast tast/outside.rs): the same
+// splitmix64 generator as every backend, seeded by VERI_SEED (else the
+// time), and a fake clock from VERI_CLOCK (else the real one).
+const M64 = (1n << 64n) - 1n;
+
+function envNumber(name) {
+  const v = typeof process === 'undefined' ? undefined : process.env[name];
+  return v !== undefined && /^-?[0-9]+$/.test(v) ? BigInt(v) : null;
+}
+
+let rngState = null;
+
+function veriDraw(lo, hi) {
+  if (rngState === null) {
+    const seed = envNumber('VERI_SEED');
+    const now = BigInt(Date.now()) * 1000000n + BigInt(Math.floor(Math.random() * 1e6));
+    rngState = (seed === null ? now : seed) & M64;
+  }
+  rngState = (rngState + 0x9e3779b97f4a7c15n) & M64;
+  let z = rngState;
+  z = ((z ^ (z >> 30n)) * 0xbf58476d1ce4e5b9n) & M64;
+  z = ((z ^ (z >> 27n)) * 0x94d049bb133111ebn) & M64;
+  z ^= z >> 31n;
+  return BigInt.asIntN(64, lo + (z % ((hi - lo) & M64)));
+}
+
+let fakeClock;
+
+function veriNow() {
+  if (fakeClock === undefined) {
+    const start = envNumber('VERI_CLOCK');
+    fakeClock = start === null ? null : BigInt.asIntN(64, start);
+  }
+  if (fakeClock === null) return BigInt(Date.now());
+  const t = fakeClock;
+  fakeClock = BigInt.asIntN(64, fakeClock + 1n);
+  return t;
+}
+
 // ---- Start: the program runs in a worker thread, whose stack can be made
 // large enough for 10000 nested calls.
 function start(run) {

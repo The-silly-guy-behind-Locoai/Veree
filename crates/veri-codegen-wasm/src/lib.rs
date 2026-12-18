@@ -45,7 +45,9 @@ pub(crate) mod host {
     pub const QUOTE: u32 = 7;
     pub const CHECK_PATH: u32 = 8;
     pub const PARSE_I64: u32 = 9;
-    pub const COUNT: u32 = 10;
+    pub const RANDOM: u32 = 10;
+    pub const NOW: u32 = 11;
+    pub const COUNT: u32 = 12;
 }
 
 /// Mutable globals, by index.
@@ -80,6 +82,8 @@ fn host_imports() -> Vec<Import> {
         f("quote", &[I32, I32], &[I32]),
         f("check_path", &[I32], &[I32]),
         f("parse_i64", &[I32, I32], &[I32]),
+        f("random", &[I64, I64], &[I64]),
+        f("now", &[], &[I64]),
     ]
 }
 

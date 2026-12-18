@@ -47,6 +47,7 @@ use veri_ast::Ast;
 use veri_ast::tast::*;
 use veri_diagnostics::{Code, Diagnostic, Span};
 
+pub use effects::EFFECTS;
 pub use modules::Module;
 
 /// Check a parsed file. `src` is its text, used to quote contracts in

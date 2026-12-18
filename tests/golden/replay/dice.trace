@@ -1,0 +1,14 @@
+{
+  "veri_trace": 1,
+  "program": "dice.vr",
+  "input": "",
+  "input_ended": false,
+  "stdout": "roll 1: 2\nroll 2: 6\nroll 3: 3\nroll 4: 1\nroll 5: 4\ntotal 16\nstarted at 1797617109478, took 0 ms\n",
+  "stderr": "",
+  "exit_code": 0,
+  "seed": 2026,
+  "clock": [
+    1797617109478,
+    1797617109478
+  ]
+}
