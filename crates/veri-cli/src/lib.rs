@@ -4,6 +4,7 @@
 mod build;
 mod context;
 mod diff;
+mod explore;
 mod load;
 mod manifest;
 mod packages;
@@ -19,6 +20,7 @@ pub use build::{
 };
 pub use context::{context, grammar_check};
 pub use diff::diff;
+pub use explore::{DEFAULT_LIMITS, explore};
 pub use packages::{approve, new_package};
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use publish::publish;

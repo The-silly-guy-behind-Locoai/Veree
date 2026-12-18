@@ -17,6 +17,8 @@ pub enum Flow {
     Trap(String),
     /// The step budget ran out (only when one was given).
     OutOfSteps,
+    /// The explorer stops a task at its next event (sched.rs).
+    Yield,
 }
 
 pub type R = Result<Value, Flow>;
@@ -40,6 +42,8 @@ pub struct Interp<'a> {
     pub spec: u32,
     /// Locks the running task holds.
     pub held: u32,
+    /// Set while the concurrency explorer runs a task.
+    pub sched: Option<crate::sched::Sched>,
 }
 
 /// One call's local slots.
@@ -65,6 +69,7 @@ impl<'a> Interp<'a> {
             starts: Vec::new(),
             spec: 0,
             held: 0,
+            sched: None,
         }
     }
 
@@ -198,8 +203,7 @@ impl<'a> Interp<'a> {
             }
             TExprKind::Print(v) => {
                 let text = self.eval(frame, *v)?.display();
-                let _ = writeln!(self.out, "{text}");
-                Value::Unit
+                self.print_line(text, span)?
             }
             TExprKind::Neg(v) => {
                 let v = self.eval(frame, *v)?;
@@ -211,10 +215,7 @@ impl<'a> Interp<'a> {
                 let r = self.eval(frame, *r)?;
                 self.arith(*op, l, r, &e.ty, span)?
             }
-            TExprKind::ReadLine => {
-                let _ = self.out.flush();
-                crate::text::read_line(self.input)
-            }
+            TExprKind::ReadLine => self.read_line(span)?,
             TExprKind::Text(op, v) => {
                 let s = self.eval(frame, *v)?;
                 crate::text::apply(*op, &s.text())
@@ -300,10 +301,7 @@ impl<'a> Interp<'a> {
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.eval(frame, *v)?,
             TExprKind::Clone(v) => self.eval(frame, *v)?.deep_clone(),
             TExprKind::Task(op, args) => self.task_op(frame, *op, args, span)?,
-            TExprKind::Scope(body) => {
-                self.eval(frame, *body)?;
-                Value::Unit
-            }
+            TExprKind::Scope(body) => self.scope(frame, *body, span)?,
             TExprKind::Spawn(body) => self.spawn(frame, *body, span)?,
             TExprKind::Near(a, b, tol) => {
                 let a = self.eval(frame, *a)?.float();

@@ -1,0 +1,11 @@
+# The first task assumes it runs before the second: in another order its
+# `assert` fails.
+
+fn main():
+    let step = Shared.new(0)
+    scope:
+        spawn:
+            assert step.get() == 0
+            step.set(1)
+        spawn: step.set(2)
+    print(step.get())

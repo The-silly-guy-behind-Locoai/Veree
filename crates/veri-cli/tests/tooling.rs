@@ -168,3 +168,13 @@ fn new() {
     insta::assert_snapshot!(shown);
     let _ = std::fs::remove_dir_all(&parent);
 }
+
+/// `veri check --explore` on each tests/golden/explore/*.vr, with the
+/// default limits.
+#[test]
+fn explore() {
+    insta::glob!("../../../tests/golden", "explore/*.vr", |path| {
+        let outcome = veri_cli::explore(&load(path), veri_cli::DEFAULT_LIMITS);
+        insta::assert_snapshot!(show(&outcome));
+    });
+}

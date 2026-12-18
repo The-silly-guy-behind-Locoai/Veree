@@ -190,6 +190,26 @@ fn main():
 
 A task that ends holding a lock, takes a lock it holds or releases one it does not hold stops with a runtime error.
 
+Every backend runs a task to completion where it is spawned. `veri check --explore` runs the tasks in other orders and reports one whose result differs, with the order that causes it. Without the lock, `add` is `total.set(total.get() + n)` on one line, and the explorer finds the lost update:
+
+```
+the result depends on the order of the tasks' steps
+default order: prints
+    16
+this order: prints
+    11
+the order:
+    main: spawn task 1 (line 7)
+    task 1: `total.get()` (line 1)
+    main: spawn task 2 (line 7)
+    task 2: `total.get()` (line 1)
+    task 2: `total.set(total.get() + n)` (line 1)
+    task 1: `total.set(total.get() + n)` (line 1)
+    ...
+```
+
+It also finds deadlocks (two tasks taking two locks in opposite orders) and `assert`s that hold only in some orders.
+
 ### No slop
 
 Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, comments that only repeat the next line, and a `pub fn` with neither `ensures` nor `examples:` (unless its purpose is an effect, such as printing):

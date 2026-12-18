@@ -601,3 +601,12 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 180. **The prover treats a cell as an opaque value: each `get()` is unknown. It does not follow which task holds a lock, so lock and spawn checks are reported as not decided (V0301), and counterexamples show "a cell" or "a lock" and are not replayed.**
     Reason: anything the prover assumed about a cell could be broken by another task, so unknown values are the sound choice; following locks would need a model of the schedule.
+
+181. **The concurrency explorer is stateless: every order is run from the start, and since the tree-walking interpreter cannot pause a task inside a call, a task is rerun from its start for each of its steps, replaying the results of the events it already performed from a log. Events are what another task can see or change: cell and lock operations, `spawn`, the end of a `scope:` that spawned tasks, `print` and `read_line()`.**
+    Reason: it needs no threads, no unsafe code and no second interpreter, and between events a task only computes with its own variables, so the replay repeats exactly what it did. Rerunning costs time quadratic in a task's steps, which the step limit keeps small.
+
+182. **`Shared.new` is a local event: performed at once and never a point where another task may go, but logged and replayed so a task gets the same cell in every run.**
+    Reason: nobody else can know a new cell, so letting other tasks go there only multiplies the orders; replaying it keeps the cell's identity, which the tasks it is passed to depend on.
+
+183. **The default order runs the newest task that can go, which is the backends' order. The explorer tries every order with at most two changes from it (`CHANGES`), fewest changes first, switching only to the first `--tasks` tasks (default 3) within the first `--steps` steps (default 50), and stops after 10 000 orders. It reports the first order whose output, runtime error or deadlock differs from the default order's.**
+    Reason: bounding changes from a deterministic schedule (delay bounding) finds most concurrency bugs with very few changes, and fewest first makes the reported order short. Comparing outcomes, not memory accesses, reports only differences a user can see, and data races on variables cannot happen (decision 176).

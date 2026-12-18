@@ -1,8 +1,10 @@
 //! Tasks, shared cells and locks. A task runs to completion when it is
-//! spawned, as in every backend; `veri check --explore` tries the other
-//! orders.
+//! spawned, as in every backend; under the explorer (sched.rs) each
+//! operation others can see is an event, and spawned tasks wait for the
+//! explorer to run them.
 
 use crate::eval::{Frame, Interp, R};
+use crate::sched::{Pending, Step, TaskState};
 use crate::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -22,6 +24,48 @@ impl Interp<'_> {
         for a in args {
             values.push(self.eval(frame, *a)?);
         }
+        let cell = match values.first() {
+            Some(Value::Cell(c)) if op != TaskOp::New => Some(c.clone()),
+            _ => None,
+        };
+        let pending = || Pending::Op {
+            op,
+            cell: cell.clone(),
+            span,
+        };
+        let step = if op == TaskOp::New {
+            self.local_event()
+        } else {
+            self.event(pending)?
+        };
+        match step {
+            None => self.cell_op(op, values, span),
+            Some(Step::Replay(v)) => {
+                match op {
+                    TaskOp::Acquire => self.held += 1,
+                    TaskOp::Release => self.held -= 1,
+                    _ => {}
+                }
+                Ok(v)
+            }
+            Some(Step::Perform) => {
+                let v = self.cell_op(op, values, span)?;
+                if let (Some(world), Some(c), Some(s)) = (self.world(), &cell, &self.sched) {
+                    let key = Rc::as_ptr(c) as usize;
+                    let mut world = world.borrow_mut();
+                    match op {
+                        TaskOp::Acquire => _ = world.holders.insert(key, s.task),
+                        TaskOp::Release => _ = world.holders.remove(&key),
+                        _ => {}
+                    }
+                }
+                self.performed(&v);
+                Ok(v)
+            }
+        }
+    }
+
+    fn cell_op(&mut self, op: TaskOp, mut values: Vec<Value>, span: Span) -> R {
         if op == TaskOp::New {
             let v = values.pop().expect("Shared.new has a value");
             return Ok(Value::Cell(Rc::new(RefCell::new(v))));
@@ -56,15 +100,90 @@ impl Interp<'_> {
         }
     }
 
-    /// Run a task now, to completion.
+    /// Run a task now, to completion; under the explorer, register it.
     pub(crate) fn spawn(&mut self, frame: &mut Frame, body: TExprId, span: Span) -> R {
         if self.held > 0 {
             return Err(self.trap(span, SPAWN_HOLDING));
         }
-        self.eval(frame, body)?;
-        if self.held > 0 {
-            return Err(self.trap(span, END_HOLDING));
+        let child = match self.event(|| Pending::Spawn(span))? {
+            None => {
+                self.eval(frame, body)?;
+                if self.held > 0 {
+                    return Err(self.trap(span, END_HOLDING));
+                }
+                return Ok(Value::Unit);
+            }
+            Some(Step::Replay(v)) => v.int() as usize,
+            Some(Step::Perform) => {
+                let world = self.world().expect("exploring");
+                let mut world = world.borrow_mut();
+                world.tasks.push(TaskState {
+                    start: Some((body, frame.iter().map(Value::deep_clone).collect())),
+                    spawned_at: Some(span),
+                    log: Vec::new(),
+                    pending: None,
+                    started: false,
+                    finished: false,
+                });
+                let id = world.tasks.len() - 1;
+                drop(world);
+                self.performed(&Value::Int(id as i64));
+                id
+            }
+        };
+        if let Some(scope) = self.sched.as_mut().and_then(|s| s.scopes.last_mut()) {
+            scope.push(child);
         }
         Ok(Value::Unit)
+    }
+
+    /// A `scope:` block; under the explorer its end waits for the tasks
+    /// spawned in it.
+    pub(crate) fn scope(&mut self, frame: &mut Frame, body: TExprId, span: Span) -> R {
+        if let Some(s) = &mut self.sched {
+            s.scopes.push(Vec::new());
+        }
+        self.eval(frame, body)?;
+        let children = self.sched.as_mut().and_then(|s| s.scopes.pop());
+        if let Some(children) = children.filter(|c| !c.is_empty())
+            && let Some(Step::Perform) = self.event(|| Pending::Join(children, span))?
+        {
+            self.performed(&Value::Unit);
+        }
+        Ok(Value::Unit)
+    }
+
+    pub(crate) fn print_line(&mut self, text: String, span: Span) -> R {
+        match self.event(|| Pending::Print(span))? {
+            None => _ = writeln!(self.out, "{text}"),
+            Some(Step::Replay(_)) => {}
+            Some(Step::Perform) => {
+                let world = self.world().expect("exploring");
+                world.borrow_mut().output += &format!("{text}\n");
+                self.performed(&Value::Unit);
+            }
+        }
+        Ok(Value::Unit)
+    }
+
+    pub(crate) fn read_line(&mut self, span: Span) -> R {
+        match self.event(|| Pending::Read(span))? {
+            None => {
+                let _ = self.out.flush();
+                Ok(crate::text::read_line(self.input))
+            }
+            Some(Step::Replay(v)) => Ok(v),
+            Some(Step::Perform) => {
+                let world = self.world().expect("exploring");
+                let mut w = world.borrow_mut();
+                let mut rest = &w.input[w.input_pos..];
+                let before = rest.len();
+                let v = crate::text::read_line(&mut rest);
+                w.input_pos += before - rest.len();
+                drop(w);
+                self.performed(&v);
+                Ok(v)
+            }
+        }
     }
 }

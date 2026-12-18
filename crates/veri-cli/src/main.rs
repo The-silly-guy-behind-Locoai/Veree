@@ -11,10 +11,14 @@ commands:
   check [--json] <file>       check syntax, layout, names and types
   check --strength <file>     change proved code in small ways; report changes
                               that every proof still accepts (weak specs)
+  check --explore [--tasks N] [--steps N] <file>
+                              run the tasks in many orders; report one whose
+                              result differs from the default order's
   prove [--json] [--save] <file>
                               check, then prove with Z3 that no runtime check
                               fails; --save keeps failing calls in tests/found/
-  test <file>                 run the failing calls saved in tests/found/
+  test <file>                 run examples, test blocks and property tests,
+                              then the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
   context <file> [symbol]     print the specs a task needs, without bodies:
                               the whole file, or a function, type or
@@ -103,7 +107,7 @@ fn dispatch(args: &[String]) -> Outcome {
     let mut paths = Vec::new();
     let mut rest = args[1..].iter();
     while let Some(a) = rest.next() {
-        if a == "--target" || a == "--record" {
+        if a == "--target" || a == "--record" || a == "--tasks" || a == "--steps" {
             match rest.next() {
                 Some(t) => flags.push(format!("{a}={t}")),
                 None => return usage(&format!("{a} needs a value")),
@@ -174,10 +178,29 @@ fn dispatch(args: &[String]) -> Outcome {
         Err(o) => return o,
     };
     let has = |f: &str| flags.iter().any(|x| x == f);
+    let mut limits = veri_cli::DEFAULT_LIMITS;
+    let mut numbers = Vec::new();
+    for f in &flags {
+        for (name, slot) in [
+            ("--tasks=", &mut limits.tasks),
+            ("--steps=", &mut limits.steps),
+        ] {
+            if let Some(n) = f.strip_prefix(name) {
+                match n.parse() {
+                    Ok(n) if command == "check" && has("--explore") => *slot = n,
+                    _ => {
+                        let flag = name.trim_end_matches('=');
+                        return usage(&format!("`{flag} N` needs `check --explore` and a number"));
+                    }
+                }
+                numbers.push(f.clone());
+            }
+        }
+    }
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "ast" | "run" | "test" | "explain" | "context" | "diff" => &[],
         "fmt" => &["--check"],
-        "check" => &["--json", "--strength"],
+        "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
         "build" => &[
             "--target=c",
@@ -188,7 +211,10 @@ fn dispatch(args: &[String]) -> Outcome {
         ],
         other => return usage(&format!("unknown command `{other}`")),
     };
-    if let Some(bad) = flags.iter().find(|f| !allowed.contains(&f.as_str())) {
+    if let Some(bad) = flags
+        .iter()
+        .find(|f| !allowed.contains(&f.as_str()) && !numbers.contains(f))
+    {
         return usage(&format!("unknown option `{bad}` for `{command}`"));
     }
     match command.as_str() {
@@ -196,6 +222,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "ast" => veri_cli::ast(&file),
         "fmt" => fmt(path, &file, has("--check")),
         "check" if has("--strength") => veri_cli::strength(&file, has("--json")),
+        "check" if has("--explore") => veri_cli::explore(&file, limits),
         "check" => veri_cli::check(&file, has("--json")),
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),

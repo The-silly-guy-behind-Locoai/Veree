@@ -9,15 +9,18 @@
 mod collections;
 mod control;
 mod eval;
+mod explore;
 mod format;
 mod ops;
 mod props;
+mod sched;
 mod tasks;
 mod text;
 mod value;
 
 pub use format::format_f64;
 
+pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};
 pub use props::{Property, property};
 use std::io::{BufRead, Write};
 use veri_ast::tast::{FnId, TProgram};
@@ -106,6 +109,7 @@ fn run_fn(
         Ok(v) => Ok(v),
         Err(eval::Flow::Trap(message)) => Err(Stop::Trap(Trap { message })),
         Err(eval::Flow::OutOfSteps) => Err(Stop::OutOfSteps),
+        Err(eval::Flow::Yield) => unreachable!("only the explorer stops tasks"),
         Err(_) => unreachable!("break, continue and return never leave a function"),
     }
 }

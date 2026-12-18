@@ -67,7 +67,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 - [x] **P5.9, property tests:** `veri test` calls each function with an `ensures` 100 times with generated arguments (from a fixed seed, extremes included), skips those its `requires` turns away, and reports the first call that traps.
 - [x] **`veri new`:** a package folder with a manifest and a `main.vr` that checks, runs, passes `veri test` and publishes.
 - [x] **P5.10, tasks:** `scope:` and `spawn:` (only directly inside a `scope:`), `Shared[T]` cells and `Lock`s, the effect `task`. A task reads the variables around it and changes none; every backend runs a task to completion where it is spawned. Lock misuse traps; the prover reports lock checks as not decided. Later: channels, lock levels, real threads.
-- [ ] **P5.11, concurrency explorer:** `veri check --explore` runs the tasks in every order up to limits and reports a deadlock, a trap or an output that depends on the order, with the order that causes it.
+- [x] **P5.11, concurrency explorer:** `veri check --explore [--tasks N] [--steps N]` runs the tasks in every order with up to two changes from the default order (among the first N tasks and steps) and reports a deadlock, a trap or an output that depends on the order, with the order that causes it.
 
 ## Long-term plan
 
@@ -76,6 +76,6 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
 - [x] **Phase 2, proving:** connect Z3 so `requires`, `ensures` and loop invariants are proved before the program runs, and drop runtime checks that are proved. Add the spec strength check, `veri explain`, and failing inputs saved as tests.
 - [x] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
 - [x] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
-- [ ] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
+- [x] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
 - [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.
 - [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap.

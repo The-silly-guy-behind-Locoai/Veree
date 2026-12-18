@@ -1,0 +1,12 @@
+# Two tasks add to a counter without a lock.
+
+pub fn bump(c: Shared[i64]) ! task:
+    let n = c.get()
+    c.set(n + 1)
+
+fn main():
+    let c = Shared.new(0)
+    scope:
+        spawn: bump(c)
+        spawn: bump(c)
+    print(c.get())

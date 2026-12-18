@@ -1,0 +1,6 @@
+# What the tasks print comes out in the order they print it.
+
+fn main():
+    scope:
+        spawn: print("first")
+        spawn: print("second")

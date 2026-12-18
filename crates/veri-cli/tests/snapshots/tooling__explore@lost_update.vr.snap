@@ -1,0 +1,23 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+assertion_line: 178
+expression: show(&outcome)
+input_file: tests/golden/explore/lost_update.vr
+---
+explored 3 orders of 2 tasks (up to 2 changes from the default order, among the first 3 tasks and 50 steps)
+the result depends on the order of the tasks' steps
+default order: prints
+    2
+this order: prints
+    1
+the order:
+    main: spawn task 1 (line 10)
+    task 1: `c.get()` (line 4)
+    main: spawn task 2 (line 11)
+    task 2: `c.get()` (line 4)
+    task 2: `c.set(n + 1)` (line 5)
+    task 1: `c.set(n + 1)` (line 5)
+    main: end of `scope:`, its tasks done (line 9)
+    main: `c.get()` (line 12)
+    main: `print(c.get())` (line 12)
+--- exit code 1 ---
