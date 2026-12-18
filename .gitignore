@@ -3,4 +3,7 @@
 # Output of `veri build` next to example and golden sources.
 /examples/*
 !/examples/*.vr
+!/examples/*.in
 /tests/golden/**/*.c
+/tests/golden/**/*.wasm
+/tests/golden/**/*.mjs
