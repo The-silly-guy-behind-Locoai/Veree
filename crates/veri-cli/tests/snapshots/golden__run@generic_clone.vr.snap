@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/generic_clone.vr
+---
+2
+2

@@ -1,0 +1,19 @@
+# Count the words of a text with `std.collections.Map`, then list the
+# ones that came more than once, in the order they first came.
+
+use std.collections
+use std.text
+
+pub fn count_words(s: Str) -> collections.Map[Str, i64]:
+    ensures result.len() >= 0
+    var counts: collections.Map[Str, i64] = collections.Map.new()
+    for word in text.split(text.trim(s), " "):
+        if word != "": counts.set(word, counts.get_or(word, 0) + 1)
+    counts
+
+fn main():
+    let counts = count_words("a rose is a rose is a rose ")
+    for word in counts.keys():
+        let n = counts.get_or(word, 0)
+        if n > 1: print("{word} x{n}")
+    print("{counts.len()} different words")

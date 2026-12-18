@@ -269,6 +269,7 @@ The standard library is written in Veri and built into the compiler; `use std.te
 
 | Module | Functions |
 | --- | --- |
+| `std.collections` | `Map[K, V]` (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
 | `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat` |
 
@@ -279,7 +280,7 @@ fn main():
     for part in text.split("a, b ,c", ","): print(text.trim(part))
 ```
 
-examples/tally.vr reads a small table with both modules.
+examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`.
 
 ### No slop
 

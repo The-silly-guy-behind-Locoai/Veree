@@ -99,6 +99,10 @@ impl Checker<'_> {
             self.error_hint(codes::LINEAR, span, msg, hint);
             return self.error_expr(span);
         }
+        if self.prog.is_copy(&ty) && self.in_instance {
+            // Written for any type, this one is copied.
+            return r;
+        }
         if self.prog.is_copy(&ty) && !ty.is_bottom() && !self.has_param(&ty) {
             let msg = format!(
                 "values of type `{}` are copied already, so `.clone()` does nothing",

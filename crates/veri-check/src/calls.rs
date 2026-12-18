@@ -325,6 +325,10 @@ impl Checker<'_> {
         if let Some(v) = self.task_method(r, name, args, span) {
             return v;
         }
+        // Any value can be copied, so a type parameter has `.clone()`.
+        if name.text == "clone" && args.is_empty() && matches!(self.ty_of(r), Ty::Param(_)) {
+            return self.clone_call(r, span);
+        }
         if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;
         }

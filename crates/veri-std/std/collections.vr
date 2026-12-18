@@ -1,0 +1,115 @@
+module std.collections
+
+## A map from keys to values, kept in the order keys were first set.
+## Keys are compared with `==`, so they cannot hold floats.
+pub type Map[K, V]:
+    keys: [K]
+    values: [V]
+
+impl Map[K, V]:
+    ## A map with nothing in it.
+    pub fn new() -> Map[K, V]:
+        ensures result.len() == 0
+        Map(keys: [], values: [])
+
+    ## How many keys the map has.
+    pub fn len(self) -> i64:
+        ensures result >= 0
+        self.keys.len
+
+    ## Whether the map has `key`.
+    pub fn has(self, key: K) -> bool:
+        examples:
+            Map(keys: [3], values: [true]).has(3)
+            not Map(keys: [3], values: [true]).has(4)
+        for k in self.keys:
+            if k == key: return true
+        false
+
+    ## A copy of the value of `key`, if the map has it.
+    pub fn get(self, key: K) -> Option[V]:
+        examples:
+            Map(keys: ["a"], values: [1]).get("a") == Some(1)
+            Map(keys: ["a"], values: [1]).get("b") == None
+        for i in 0..self.keys.len:
+            if self.keys[i] == key and i < self.values.len:
+                return Some(self.values[i].clone())
+        None
+
+    ## A copy of the value of `key`, or `default` if the map has none.
+    pub fn get_or(self, key: K, default: V) -> V:
+        examples:
+            Map(keys: ["a"], values: [1]).get_or("a", 0) == 1
+            Map(keys: ["a"], values: [1]).get_or("b", 0) == 0
+        match self.get(key):
+            Some(v): v
+            None: default
+
+    ## Give `key` the value `value`, in place of any value it had.
+    pub fn set(&mut self, key: K, value: V):
+        ensures self.has(key)
+        for i in 0..self.keys.len:
+            if self.keys[i] == key and i < self.values.len:
+                self.values[i] = value
+                return
+        self.keys.push(key)
+        self.values.push(value)
+
+    ## Take `key` and its value out of the map.
+    pub fn remove(&mut self, key: K):
+        ensures not self.has(key)
+        var keys: [K] = []
+        var values: [V] = []
+        for i in 0..self.keys.len:
+            if self.keys[i] != key and i < self.values.len:
+                keys.push(self.keys[i].clone())
+                values.push(self.values[i].clone())
+        self.keys = keys
+        self.values = values
+
+    ## A copy of the keys, in the order they were first set.
+    pub fn keys(self) -> [K]:
+        ensures result.len == self.len()
+        self.keys.clone()
+
+## A set of values without repeats, kept in the order they were added.
+pub type Set[T]:
+    items: [T]
+
+impl Set[T]:
+    ## A set with nothing in it.
+    pub fn new() -> Set[T]:
+        ensures result.len() == 0
+        Set(items: [])
+
+    ## How many values the set has.
+    pub fn len(self) -> i64:
+        ensures result >= 0
+        self.items.len
+
+    ## Whether the set has `value`.
+    pub fn has(self, value: T) -> bool:
+        examples:
+            Set(items: ["x"]).has("x")
+            not Set(items: ["x"]).has("y")
+        for item in self.items:
+            if item == value: return true
+        false
+
+    ## Add `value`, unless the set has it already.
+    pub fn add(&mut self, value: T):
+        ensures self.has(value)
+        if not self.has(value.clone()): self.items.push(value)
+
+    ## Take `value` out of the set.
+    pub fn remove(&mut self, value: T):
+        ensures not self.has(value)
+        var items: [T] = []
+        for item in self.items:
+            if item != value: items.push(item.clone())
+        self.items = items
+
+    ## A copy of the values, in the order they were added.
+    pub fn items(self) -> [T]:
+        ensures result.len == self.len()
+        self.items.clone()

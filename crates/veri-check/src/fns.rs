@@ -306,6 +306,7 @@ impl<'a> Checker<'a> {
         if !self.diags.is_empty() {
             return;
         }
+        self.in_instance = true;
         while let Some((id, src, args)) = self.pending.pop() {
             let s = self.sources[src].clone();
             self.enter(s.module);
@@ -314,6 +315,7 @@ impl<'a> Checker<'a> {
             let checked = self.check_body(s.decl, &tfn);
             self.store(id, checked);
         }
+        self.in_instance = false;
         self.type_env.clear();
         self.enter(0);
     }

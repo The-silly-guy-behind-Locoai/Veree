@@ -168,6 +168,9 @@ pub(crate) struct Checker<'a> {
     /// Type parameters in scope and what they stand for: `Ty::Param` while
     /// a generic body is checked, concrete types in a copy of it.
     pub type_env: Vec<(String, Ty)>,
+    /// While a copy of a generic function is checked: `.clone()` of a
+    /// type parameter that turned out to be copied is the value itself.
+    pub in_instance: bool,
     /// Generic types: name to (module, index of the item, type parameter
     /// names).
     pub generic_types: HashMap<String, (usize, usize, Vec<String>)>,
@@ -250,6 +253,7 @@ impl<'a> Checker<'a> {
             fn_names: HashMap::new(),
             f: FnCtx::default(),
             type_env: Vec::new(),
+            in_instance: false,
             generic_types: HashMap::new(),
             generic_variants: HashMap::new(),
             instances: HashMap::new(),

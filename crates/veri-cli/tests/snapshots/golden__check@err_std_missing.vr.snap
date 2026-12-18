@@ -12,6 +12,6 @@ input_file: tests/golden/check/err_std_missing.vr
    │     ────┬────  
    │         ╰────── bad_module
    │ 
-   │ Help: its modules are std.math, std.text
+   │ Help: its modules are std.collections, std.math, std.text
 ───╯
 --- exit code 1 ---
