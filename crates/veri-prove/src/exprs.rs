@@ -101,6 +101,12 @@ impl Exec<'_> {
             TExprKind::Struct(fields) => self.construct(ty, 0, fields),
             TExprKind::Variant(tag, fields) => self.construct(ty, *tag, fields),
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.exec(*v),
+            TExprKind::Near(a, b, tol) => {
+                let a = self.exec(*a)?;
+                let b = self.exec(*b)?;
+                let tol = self.exec(*tol)?;
+                Some(format!("(fp.leq (fp.abs (fp.sub RNE {a} {b})) {tol})"))
+            }
             TExprKind::Clone(v) => {
                 let x = self.exec(*v)?;
                 Some(self.clone_value(&x, ty))

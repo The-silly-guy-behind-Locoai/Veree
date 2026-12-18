@@ -14,6 +14,7 @@ mod construct;
 mod control;
 mod effects;
 mod exprs;
+mod floats;
 mod fns;
 mod generics;
 mod laws;

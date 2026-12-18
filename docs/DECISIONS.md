@@ -360,3 +360,11 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 107. **Units are erased when checking ends: every `Ty::Measure` becomes its number type, so the interpreter, the C backend and the prover never see a unit. Printing a measure, by `print` or by interpolation, writes its unit after the number (`12.5 m/s`). The checker builds that text before erasing.**
     Reason: units cost nothing at runtime, as the spec says, and no backend needs a change. Printing the unit makes output self-describing, and it costs nothing at runtime because the text is fixed at compile time.
+
+### Checked floats (P3.6)
+
+108. **`==` and `!=` on floats, or on any type that holds a float (a struct, sum type, array, Option or Result), are V0137. `a.near(b, tolerance)` compares two values of one float type, measures included: it is `|a - b| <= tolerance`, so it is false when either side is NaN. `<` and `>` still work on plain floats.**
+    Reason: rounding makes exact float equality almost always a bug (`0.1 + 0.2 == 0.3` is false), and NaN makes it non-reflexive, which breaks structural equality. A required tolerance makes the intent explicit. The spec's `Finite[f64]` for ordering needs refinements over every comparison; it is left for later, and decision 93's refinement types can already express it (`type Finite = f64 where self.near(self, 0.0)` rules out NaN, though not infinities).
+
+109. **Float contracts are proved over IEEE-754 doubles (Z3's floating-point theory), so a proof means exactly what the program computes. That theory is slow. Comparisons and `near` usually decide within the 5-second limit, but many float arithmetic goals come back undecided (V0301).**
+    Reason: proving float code over the real numbers would be unsound for rounding, and the runtime checks remain wherever a goal is undecided.

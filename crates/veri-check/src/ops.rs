@@ -247,7 +247,10 @@ impl Checker<'_> {
             t => t.clone(),
         };
         // `==` and `!=` compare any two values of the same type, field by
-        // field and element by element.
+        // field and element by element, except floats.
+        if matches!(op, BinOp::Eq | BinOp::Ne) {
+            self.check_float_equality(&lty, sym, span);
+        }
         let ok = matches!(op, BinOp::Eq | BinOp::Ne) || base.is_numeric();
         if !ok {
             let msg = format!("`{sym}` is not available for {}", self.name(&lty));

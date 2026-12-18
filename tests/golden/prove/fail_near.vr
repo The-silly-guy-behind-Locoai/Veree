@@ -1,0 +1,6 @@
+fn pick(a: f64, b: f64) -> f64:
+    requires a.near(2.5, 0.0) and b.near(2.0, 0.0)
+    ensures result.near(b, 0.25)
+    a
+
+fn main(): print(pick(2.5, 2.0))

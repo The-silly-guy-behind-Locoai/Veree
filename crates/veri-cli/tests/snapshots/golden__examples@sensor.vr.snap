@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run(&load(path)))"
+input_file: examples/sensor.vr
+---
+kitchen: 294.375 K
+attic: sensors disagree (301.0 K and 297.5 K)

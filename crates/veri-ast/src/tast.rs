@@ -334,6 +334,8 @@ pub enum TExprKind {
     Refine(TExprId),
     /// `x.clone()`: a deep copy, with new arrays.
     Clone(TExprId),
+    /// `a.near(b, tolerance)` on floats: `|a - b| <= tolerance`.
+    Near(TExprId, TExprId, TExprId),
     /// Lossless numeric conversion to the expression's type.
     Convert(TExprId),
     /// `x.try_into[T]()`: `Some` if the value fits in T.

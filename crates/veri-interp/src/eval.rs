@@ -241,6 +241,12 @@ impl Interp<'_> {
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.eval(frame, *v)?,
             TExprKind::Clone(v) => self.eval(frame, *v)?.deep_clone(),
+            TExprKind::Near(a, b, tol) => {
+                let a = self.eval(frame, *a)?.float();
+                let b = self.eval(frame, *b)?.float();
+                let tol = self.eval(frame, *tol)?.float();
+                Value::Bool((a - b).abs() <= tol)
+            }
             TExprKind::Refine(v) => {
                 let v = self.eval(frame, *v)?;
                 self.refined(&e.ty, v, span)?

@@ -286,6 +286,9 @@ impl Checker<'_> {
         if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;
         }
+        if name.text == "near" && matches!(self.ty_of(r).plain(), Ty::F64) {
+            return self.near_call(r, args, span);
+        }
         if name.text == "clone" && args.is_empty() {
             return self.clone_call(r, span);
         }

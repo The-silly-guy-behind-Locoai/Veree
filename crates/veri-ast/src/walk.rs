@@ -48,6 +48,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Join(a, b)
         | TExprKind::Implies(a, b)
         | TExprKind::Assign(a, _, b) => vec![*a, *b],
+        TExprKind::Near(a, b, c) => vec![*a, *b, *c],
         TExprKind::Slice(a, lo, hi) => {
             let mut v = vec![*a];
             v.extend(lo.iter().chain(hi.iter()).copied());

@@ -1,0 +1,13 @@
+# Floats compare with a tolerance: `==` on floats is a compile error.
+
+fn close_enough(a: f64, b: f64) -> bool: a.near(b, 0.000001)
+
+fn main():
+    let third = 1.0 / 3.0
+    print(third * 3.0 < 1.0 or third * 3.0 >= 1.0)
+    print(close_enough(0.1 + 0.2, 0.3))
+    print(close_enough(1.0, 1.1))
+    let nan = 0.0 / 0.0
+    print(nan.near(nan, 1.0))
+    let d: f64[m] = 2.5
+    print(d.near(2.4, 0.2))
