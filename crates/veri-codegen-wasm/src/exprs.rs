@@ -142,6 +142,9 @@ impl FnGen<'_, '_> {
             | TExprKind::CtEq(..)
             | TExprKind::ReadLine
             | TExprKind::Text(..) => self.value(id),
+            TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
+            TExprKind::Scope(body) => self.expr(*body),
+            TExprKind::Spawn(body) => self.spawn(*body, span),
             TExprKind::Error => unreachable!("checked programs contain no errors"),
             _ => self.stmt(id),
         }

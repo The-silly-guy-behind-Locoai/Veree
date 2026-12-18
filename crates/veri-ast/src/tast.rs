@@ -6,10 +6,12 @@
 
 mod level;
 mod program;
+pub mod task;
 mod text;
 mod typedef;
 
 pub use level::Level;
+pub use task::TaskOp;
 pub use text::TextOp;
 pub use typedef::{FieldDef, Refinement, TypeDef, VariantDef};
 
@@ -40,6 +42,9 @@ pub enum Ty {
     Array(Box<Ty>),
     Option(Box<Ty>),
     Result(Box<Ty>, Box<Ty>),
+    /// `Shared[T]`: a handle to a cell that tasks share. Copies reach the
+    /// same cell.
+    Shared(Box<Ty>),
     Struct(TypeId),
     Sum(TypeId),
     Distinct(TypeId),
@@ -341,6 +346,14 @@ pub enum TExprKind {
     ReadLine,
     /// A function on text: escaping, validating or parsing.
     Text(TextOp, TExprId),
+    /// An operation on a shared cell or lock, with its operands (the cell
+    /// first).
+    Task(TaskOp, Vec<TExprId>),
+    /// `scope:`: its block, which waits for every task spawned in it.
+    Scope(TExprId),
+    /// `spawn:`: a task's block. It reads the variables of the code around
+    /// it and changes none of them.
+    Spawn(TExprId),
     /// `steps` in a contract: the loop iterations started and calls made
     /// since the function was entered, callees' steps included.
     Steps,

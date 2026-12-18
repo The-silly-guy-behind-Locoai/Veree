@@ -9,6 +9,7 @@
 //!   aliases and `push` behave as at runtime.
 //! - Structs, sum types, `Option` and `Result` are SMT datatypes.
 //! - `()` is `Int` (always 0). A distinct type is its base type.
+//! - A shared cell is an opaque `Int`: what it holds is not modeled.
 
 use veri_ast::tast::*;
 
@@ -20,9 +21,13 @@ pub fn sort(prog: &TProgram, ty: &Ty) -> String {
         Ty::F64 => "Float64".into(),
         Ty::Str => "Str".into(),
         Ty::Measure(base, _) | Ty::Secret(base) | Ty::Untrusted(base) => sort(prog, base),
-        Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) | Ty::Array(_) => {
-            "Int".into()
-        }
+        Ty::Unit
+        | Ty::Never
+        | Ty::Error
+        | Ty::Param(_)
+        | Ty::State(_)
+        | Ty::Array(_)
+        | Ty::Shared(_) => "Int".into(),
         Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Distinct { base, .. } => sort(prog, base),
             _ => unreachable!("distinct id"),

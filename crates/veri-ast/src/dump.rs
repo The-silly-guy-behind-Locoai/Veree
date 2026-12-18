@@ -95,6 +95,14 @@ impl Dumper<'_> {
                 self.line(depth, "Examples");
                 self.block(depth + 1, *b);
             }
+            StmtKind::Scope(b) => {
+                self.line(depth, "Scope");
+                self.block(depth + 1, *b);
+            }
+            StmtKind::Spawn(b) => {
+                self.line(depth, "Spawn");
+                self.block(depth + 1, *b);
+            }
             StmtKind::Comment(c) => self.comment(depth, c),
         }
     }

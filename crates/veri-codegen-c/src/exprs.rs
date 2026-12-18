@@ -181,6 +181,7 @@ impl FnGen<'_> {
             TExprKind::CtEq(a, b) => self.ct_eq(*a, *b),
             TExprKind::Steps => "(veri_steps - veri_start)".into(),
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
+            TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),
             TExprKind::Refine(v) => {
                 let s = self.expr(*v);

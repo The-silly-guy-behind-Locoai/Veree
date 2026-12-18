@@ -32,6 +32,7 @@ mod resources;
 mod secrets;
 mod states;
 mod stmts;
+mod tasks;
 mod testing;
 mod traits;
 mod types;
@@ -129,6 +130,8 @@ pub(crate) struct FnCtx {
     pub literal_locals: Vec<(LocalId, String)>,
     /// Borrowed parameters (`&T`, `&mut T`, `self`): never replaced whole.
     pub lent: Vec<LocalId>,
+    /// Enclosing `scope:` and `spawn:` blocks, innermost last.
+    pub conc: Vec<tasks::Conc>,
 }
 
 pub(crate) struct Checker<'a> {

@@ -85,6 +85,9 @@ pub const FILLER_COMMENT: Code = code("V0144", "filler_comment");
 pub const EFFECT_NOT_ALLOWED: Code = code("V0145", "effect_not_allowed");
 pub const BAD_MANIFEST: Code = code("V0146", "bad_manifest");
 pub const NO_SPEC: Code = code("V0147", "no_spec");
+pub const SPAWN_OUTSIDE_SCOPE: Code = code("V0148", "spawn_outside_scope");
+pub const TASK_ESCAPE: Code = code("V0149", "task_escape");
+pub const NOT_SHAREABLE: Code = code("V0150", "not_shareable");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

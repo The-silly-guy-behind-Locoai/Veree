@@ -1,0 +1,30 @@
+# Count the words of several lines in parallel tasks. Each task adds its
+# count to one shared total, holding the lock while it reads and writes,
+# so no update is lost.
+
+pub fn count_words(line: Str) -> i64:
+    ensures result >= 0
+    examples:
+        count_words("") == 0
+        count_words("one two") == 2
+    var words = 0
+    var in_word = false
+    for i in 0..line.len:
+        let space = line[i..i + 1] == " "
+        if not space and not in_word: words += 1
+        in_word = not space
+    words
+
+pub fn add(total: Shared[i64], guard: Lock, n: i64) ! task:
+    guard.acquire()
+    total.set(total.get() + n)
+    guard.release()
+
+fn main():
+    let lines = ["the quick brown fox", "jumps over", "the lazy dog"]
+    let total = Shared.new(0)
+    let guard = Lock.new()
+    scope:
+        for line in lines:
+            spawn: add(total, guard, count_words(line))
+    print("{total.get()} words")

@@ -1,0 +1,6 @@
+# A task cannot take a lock it already holds.
+
+fn main():
+    let guard = Lock.new()
+    guard.acquire()
+    guard.acquire()

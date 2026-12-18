@@ -256,6 +256,7 @@ impl Checker<'_> {
         // field and element by element, except floats.
         if matches!(op, BinOp::Eq | BinOp::Ne) {
             self.check_float_equality(&lty, sym, span);
+            self.check_shared_equality(&lty, sym, span);
         }
         let ok = matches!(op, BinOp::Eq | BinOp::Ne) || base.is_numeric();
         if !ok {

@@ -118,6 +118,7 @@ impl TProgram {
             Ty::Secret(t) => format!("Secret[{}]", self.ty_name(t)),
             Ty::Untrusted(t) => format!("Untrusted[{}]", self.ty_name(t)),
             Ty::Option(t) => format!("Option[{}]", self.ty_name(t)),
+            Ty::Shared(t) => format!("Shared[{}]", self.ty_name(t)),
             Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),
             Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {
                 self.type_def(*id).name().to_string()

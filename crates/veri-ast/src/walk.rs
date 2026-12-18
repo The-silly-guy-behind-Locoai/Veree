@@ -41,7 +41,10 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Convert(a)
         | TExprKind::TryInto(a)
         | TExprKind::Let(_, a)
+        | TExprKind::Scope(a)
+        | TExprKind::Spawn(a)
         | TExprKind::Text(_, a) => vec![*a],
+        TExprKind::Task(_, args) => args.clone(),
         TExprKind::Arith(_, a, b)
         | TExprKind::Compare(_, a, b)
         | TExprKind::CtEq(a, b)

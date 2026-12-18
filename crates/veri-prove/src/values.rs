@@ -30,6 +30,12 @@ impl Exec<'_> {
         }
         let written = ty.clone();
         let ty = &erased(ty);
+        // What a cell holds is not modeled, so the call cannot be written.
+        if matches!(sorts::resolve_distinct(self.prog, ty), Ty::Shared(_)) {
+            self.exact = false;
+            let lock = matches!(ty, Ty::Distinct(_));
+            return if lock { "a lock" } else { "a cell" }.into();
+        }
         if let Ty::Distinct(id) = ty {
             let inner = self.show_value(term, &sorts::resolve_distinct(self.prog, ty), depth);
             // A refinement type's value is written as its base value.

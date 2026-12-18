@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_lock_again.vr
+---
+--- stderr ---
+runtime error at trap_lock_again.vr:6:5: lock acquired again by the task that holds it
+--- exit code 101 ---

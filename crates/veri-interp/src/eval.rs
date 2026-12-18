@@ -38,6 +38,8 @@ pub struct Interp<'a> {
     pub starts: Vec<i64>,
     /// Above zero while a contract is checked: nothing is counted there.
     pub spec: u32,
+    /// Locks the running task holds.
+    pub held: u32,
 }
 
 /// One call's local slots.
@@ -62,6 +64,7 @@ impl<'a> Interp<'a> {
             done: 0,
             starts: Vec::new(),
             spec: 0,
+            held: 0,
         }
     }
 
@@ -296,6 +299,12 @@ impl<'a> Interp<'a> {
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.eval(frame, *v)?,
             TExprKind::Clone(v) => self.eval(frame, *v)?.deep_clone(),
+            TExprKind::Task(op, args) => self.task_op(frame, *op, args, span)?,
+            TExprKind::Scope(body) => {
+                self.eval(frame, *body)?;
+                Value::Unit
+            }
+            TExprKind::Spawn(body) => self.spawn(frame, *body, span)?,
             TExprKind::Near(a, b, tol) => {
                 let a = self.eval(frame, *a)?.float();
                 let b = self.eval(frame, *b)?.float();

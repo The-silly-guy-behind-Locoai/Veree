@@ -16,6 +16,8 @@ const BUILTIN_TYPE_NAMES: &[&str] = &[
     "Sql",
     "ShellArg",
     "SafePath",
+    "Shared",
+    "Lock",
     "Some",
     "None",
     "Ok",
@@ -296,6 +298,9 @@ impl Checker<'_> {
                 if args.is_empty() && crate::untrusted::SAFE_TYPES.contains(&name.text.as_str()) {
                     return Ty::Distinct(self.safe_type(&name.text));
                 }
+                if args.is_empty() && name.text == "Lock" {
+                    return Ty::Distinct(self.lock_type());
+                }
                 if args.is_empty()
                     && let Some((_, t)) = self.type_env.iter().rev().find(|(n, _)| *n == name.text)
                 {
@@ -312,6 +317,7 @@ impl Checker<'_> {
                         | "Result"
                         | "Secret"
                         | "Untrusted"
+                        | "Shared"
                 );
                 let key = if builtin {
                     name.text.clone()
@@ -339,7 +345,7 @@ impl Checker<'_> {
                     return self.instance_ty(&key, args);
                 }
                 let want = match name.text.as_str() {
-                    "Option" | "Secret" | "Untrusted" => 1,
+                    "Option" | "Secret" | "Untrusted" | "Shared" => 1,
                     "Result" => 2,
                     _ => 0,
                 };
@@ -360,6 +366,7 @@ impl Checker<'_> {
                     "bool" => Ty::Bool,
                     "Str" => Ty::Str,
                     "Option" => Ty::Option(Box::new(args.next().unwrap_or(Ty::Error))),
+                    "Shared" => self.shared_type(args.next().unwrap_or(Ty::Error), span),
                     "Secret" => self.secret_type(args.next().unwrap_or(Ty::Error), span),
                     "Untrusted" => self.untrusted_type(args.next().unwrap_or(Ty::Error), span),
                     "Result" => {

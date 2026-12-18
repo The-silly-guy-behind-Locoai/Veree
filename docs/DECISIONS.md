@@ -583,3 +583,21 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 
 174. **`veri new folder` writes `veri.toml` (version 0.1.0, no dependencies) and a `main.vr` with one function that has an example. It refuses a folder that exists and a name that is not snake case (the name becomes the package's module prefix).**
     Reason: the first file a person or model sees should already follow every rule, slop rules included, so the template is tested to check, pass `veri test` and publish.
+
+175. **Tasks are `scope:` and `spawn:` blocks, parsed as contextual words like `examples:` (an identifier followed by `:` at the start of a statement), so no names become reserved. `spawn:` is allowed only directly inside a `scope:` (a loop or `if` in between is fine, another task is not), and a `scope:` waits for all its tasks.**
+    Reason: structured concurrency from the spec. Statements rather than expressions keep the value of a task out of the language until channels exist.
+
+176. **A task reads the variables of the code around it and changes none of them (V0149, also for `&mut` and methods that change their receiver); it cannot `return`, `break` or `continue` out of its block. Tasks share changing values only through `Shared[T]` cells (`Shared.new(v)`, `get()`, `set(v)`), whose copies reach the same cell, and order their work with `Lock`s (`Lock.new()`, `acquire()`, `release()`).**
+    Reason: with no writes to shared variables there are no data races on them, and what a task sees is what the variables held when it was spawned, whatever the order. Cells and locks are the one place order matters, so the explorer only has to look there.
+
+177. **A cell holds no arrays (V0150), cells and locks are not compared with `==`, and they cannot be printed.**
+    Reason: an array in a cell would need copies on every `get` and `set` to keep value semantics, in five backends; numbers, text and structs of them cover counters and results for now. Comparing handles would make identity observable.
+
+178. **Reading or changing a cell or lock is the effect `task`; making one is not. Contracts cannot use cells (V0133), `assert` can.**
+    Reason: another task may change a cell between any two steps, so a contract about one would state nothing, and a `--proved` build may leave contracts out. `assert` runs where it is written, so it is a useful check in tests.
+
+179. **Every backend runs a task to completion where it is spawned. A lock is a cell holding whether it is held, so in that order it is free or held by the running task: taking a lock already held, releasing a free one, spawning while holding a lock and ending a task holding one all trap, with the same messages everywhere (tast/task.rs).**
+    Reason: running tasks in place needs no threads, so the interpreter, C, WebAssembly, JavaScript and native code stay identical and the differential test still compares them. The traps rule out the programs that could block in that order (a task waiting for a lock its spawner holds) or leak a lock. Real threads, channels and lock levels come later; `veri check --explore` covers the other orders.
+
+180. **The prover treats a cell as an opaque value: each `get()` is unknown. It does not follow which task holds a lock, so lock and spawn checks are reported as not decided (V0301), and counterexamples show "a cell" or "a lock" and are not replayed.**
+    Reason: anything the prover assumed about a cell could be broken by another task, so unknown values are the sound choice; following locks would need a model of the schedule.

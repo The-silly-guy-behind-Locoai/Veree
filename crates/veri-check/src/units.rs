@@ -230,7 +230,7 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
                 erase(&mut inner);
                 *ty = inner;
             }
-            Ty::Array(t) | Ty::Option(t) => erase(t),
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => erase(t),
             Ty::Result(t, e) => {
                 erase(t);
                 erase(e);
@@ -265,7 +265,7 @@ fn remember_secrets(prog: &mut TProgram) {
     fn secret(ty: &Ty) -> bool {
         match ty {
             Ty::Secret(_) | Ty::Untrusted(_) => true,
-            Ty::Array(t) | Ty::Option(t) => secret(t),
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => secret(t),
             Ty::Result(t, e) => secret(t) || secret(e),
             _ => false,
         }

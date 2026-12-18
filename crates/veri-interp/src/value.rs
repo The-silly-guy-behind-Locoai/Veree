@@ -19,6 +19,9 @@ pub enum Value {
     Struct(Vec<Value>),
     /// A variant of a sum type, Option or Result: tag and fields.
     Variant(u32, Vec<Value>),
+    /// A shared cell (and a lock, a cell holding whether it is held):
+    /// copies reach the same cell.
+    Cell(Rc<RefCell<Value>>),
 }
 
 impl Value {

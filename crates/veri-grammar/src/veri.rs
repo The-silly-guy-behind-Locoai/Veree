@@ -276,6 +276,8 @@ fn statements(g: &mut Grammar, d: usize) {
         alt(vec![
             seq(vec![r("simple"), trailing(), nl()]),
             seq(vec![lit("examples"), block_d.clone()]),
+            seq(vec![lit("scope"), block_d.clone()]),
+            seq(vec![lit("spawn"), block_d.clone()]),
             seq(vec![opt(head), bexpr]),
         ]),
     );

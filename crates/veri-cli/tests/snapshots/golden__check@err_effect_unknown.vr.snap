@@ -12,6 +12,6 @@ input_file: tests/golden/check/err_effect_unknown.vr
    │                             ─┬─  
    │                              ╰─── unknown_effect
    │ 
-   │ Help: the effects are `diverge` and `io`
+   │ Help: the effects are `diverge`, `io` and `task`
 ───╯
 --- exit code 1 ---

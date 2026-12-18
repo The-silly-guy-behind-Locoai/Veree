@@ -18,6 +18,7 @@
 mod exprs;
 mod places;
 mod stmts;
+mod tasks;
 mod values;
 
 use std::collections::BTreeSet;

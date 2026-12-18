@@ -9,6 +9,8 @@
 //!   - a struct: field `i` in the 8-byte slot at `8 * i`.
 //!   - a sum type, `Option` or `Result`: the tag at 0, then the fields of
 //!     the variant in slots from 8 (`Some`'s value, `Ok`'s or `Err`'s at 8).
+//!   - `Shared[T]`: a cell, one 8-byte slot that every copy of the
+//!     pointer reaches (a lock's slot holds whether it is held).
 //!
 //! Structs, sums, options and results are values: a box is changed in
 //! place only through a place (`p.x = 1`), and the place first gets its

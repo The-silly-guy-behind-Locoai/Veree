@@ -8,6 +8,7 @@
 //! - `Option[T]` is `{ tag; T value; }`, `Result[T, E]` is
 //!   `{ tag; T ok; E err; }`, and `[T]` is a pointer to a shared header
 //!   `{ T *ptr; int64_t len; int64_t cap; }`, so every alias sees `push`.
+//! - `Shared[T]` is a pointer to a cell `{ T value; }`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -24,7 +25,9 @@ pub fn c_type(prog: &TProgram, ty: &Ty) -> String {
         Ty::Measure(base, _) | Ty::Secret(base) | Ty::Untrusted(base) => c_type(prog, base),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) => "veri_unit".into(),
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => format!("V_{}", type_ident(prog, *id)),
-        Ty::Array(_) | Ty::Option(_) | Ty::Result(..) => format!("vt_{}", mangle(prog, ty)),
+        Ty::Array(_) | Ty::Option(_) | Ty::Result(..) | Ty::Shared(_) => {
+            format!("vt_{}", mangle(prog, ty))
+        }
     }
 }
 
@@ -41,6 +44,7 @@ pub fn mangle(prog: &TProgram, ty: &Ty) -> String {
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => type_ident(prog, *id),
         Ty::Array(t) => format!("arr_{}_", mangle(prog, t)),
         Ty::Option(t) => format!("opt_{}_", mangle(prog, t)),
+        Ty::Shared(t) => format!("shr_{}_", mangle(prog, t)),
         Ty::Result(t, e) => format!("res_{}_{}_", mangle(prog, t), mangle(prog, e)),
     }
 }
@@ -71,7 +75,7 @@ pub(crate) fn c_ident(name: &str) -> String {
 fn is_open(prog: &TProgram, ty: &Ty) -> bool {
     match ty {
         Ty::Param(_) => true,
-        Ty::Array(t) | Ty::Option(t) => is_open(prog, t),
+        Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => is_open(prog, t),
         Ty::Result(t, e) => is_open(prog, t) || is_open(prog, e),
         Ty::Struct(id) | Ty::Sum(id) => prog.open_types.contains(id),
         _ => false,
@@ -87,7 +91,7 @@ pub fn used_types(prog: &TProgram) -> Vec<Ty> {
         }
         set.push(ty.clone());
         match ty {
-            Ty::Array(t) | Ty::Option(t) => add(set, prog, t),
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => add(set, prog, t),
             Ty::Result(t, e) => {
                 add(set, prog, t);
                 add(set, prog, e);
@@ -136,7 +140,7 @@ fn member_types(prog: &TProgram, id: TypeId) -> Vec<Ty> {
 /// stores by value. Arrays store a pointer, so they need none.
 fn value_deps(prog: &TProgram, ty: &Ty) -> Vec<Ty> {
     match ty {
-        Ty::Option(t) => vec![(**t).clone()],
+        Ty::Option(t) | Ty::Shared(t) => vec![(**t).clone()],
         Ty::Result(t, e) => vec![(**t).clone(), (**e).clone()],
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => member_types(prog, *id),
         _ => vec![],
@@ -146,7 +150,7 @@ fn value_deps(prog: &TProgram, ty: &Ty) -> Vec<Ty> {
 fn is_compound(ty: &Ty) -> bool {
     matches!(
         ty,
-        Ty::Struct(_) | Ty::Sum(_) | Ty::Array(_) | Ty::Option(_) | Ty::Result(..)
+        Ty::Struct(_) | Ty::Sum(_) | Ty::Array(_) | Ty::Option(_) | Ty::Result(..) | Ty::Shared(_)
     )
 }
 
@@ -156,7 +160,7 @@ pub fn emit_types(prog: &TProgram, out: &mut String) {
     let types = used_types(prog);
     for ty in types.iter().filter(|t| is_compound(t)) {
         let name = c_type(prog, ty);
-        if matches!(ty, Ty::Array(_)) {
+        if matches!(ty, Ty::Array(_) | Ty::Shared(_)) {
             let _ = writeln!(out, "typedef struct {} *{name};", struct_name(prog, ty));
         } else {
             let _ = writeln!(out, "typedef struct {name} {name};");
@@ -194,6 +198,7 @@ fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &
             c_type(prog, t)
         ),
         Ty::Option(t) => format!("    uint32_t tag;\n{}", field(t, "value")),
+        Ty::Shared(t) => field(t, "value"),
         Ty::Result(t, e) => format!("    uint32_t tag;\n{}{}", field(t, "ok"), field(e, "err")),
         Ty::Struct(id) => match prog.type_def(*id) {
             TypeDef::Struct { fields, .. } => fields
@@ -234,7 +239,7 @@ fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &
 /// The C struct tag of a compound type: for an array, its header.
 pub fn struct_name(prog: &TProgram, ty: &Ty) -> String {
     match ty {
-        Ty::Array(_) => format!("vs_{}", mangle(prog, ty)),
+        Ty::Array(_) | Ty::Shared(_) => format!("vs_{}", mangle(prog, ty)),
         _ => c_type(prog, ty),
     }
 }
@@ -267,7 +272,9 @@ pub fn emit_equality(prog: &TProgram, out: &mut String) {
 fn eq_body(prog: &TProgram, ty: &Ty) -> String {
     let eq = |t: &Ty, a: &str, b: &str| format!("{}({a}, {b})", eq_fn(prog, t));
     match ty {
-        Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Measure(..) => "    return a == b;\n".into(),
+        Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Measure(..) | Ty::Shared(_) => {
+            "    return a == b;\n".into()
+        }
         Ty::Str => "    return veri_str_eq(a, b);\n".into(),
         Ty::Secret(t) | Ty::Untrusted(t) => format!("    return {};\n", eq(t, "a", "b")),
         Ty::Unit | Ty::Never | Ty::Error | Ty::Param(_) | Ty::State(_) => {

@@ -46,7 +46,7 @@ impl Checker<'_> {
         fn walk(t: &Ty, out: &mut Vec<TypeId>) {
             match t {
                 Ty::Struct(id) | Ty::Sum(id) => out.push(*id),
-                Ty::Option(t) => walk(t, out),
+                Ty::Option(t) | Ty::Shared(t) => walk(t, out),
                 Ty::Result(a, b) => {
                     walk(a, out);
                     walk(b, out);

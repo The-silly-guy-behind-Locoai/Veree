@@ -1,0 +1,5 @@
+# Only the task that holds a lock may release it.
+
+fn main():
+    let guard = Lock.new()
+    guard.release()

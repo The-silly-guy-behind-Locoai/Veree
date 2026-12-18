@@ -1,0 +1,12 @@
+# A task cannot change the variables of the code that spawns it, nor
+# leave its block with `return` or `break`.
+
+fn main():
+    var n = 0
+    for i in 0..3:
+        scope:
+            spawn:
+                n += i
+                if i == 2: break
+                if i == 1: return
+    print(n)

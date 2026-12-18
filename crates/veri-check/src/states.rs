@@ -145,7 +145,7 @@ fn mentions(ty: &Ty, params: &[String]) -> bool {
     match ty {
         Ty::Param(p) => params.contains(p),
         Ty::State(_) => true,
-        Ty::Array(t) | Ty::Option(t) => mentions(t, params),
+        Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => mentions(t, params),
         Ty::Result(t, e) => mentions(t, params) || mentions(e, params),
         _ => false,
     }

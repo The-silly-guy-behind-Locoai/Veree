@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_task_holding.vr
+---
+--- stderr ---
+runtime error at trap_task_holding.vr:6:9: task ended holding a lock
+--- exit code 101 ---

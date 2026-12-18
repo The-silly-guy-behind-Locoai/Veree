@@ -1,0 +1,10 @@
+# Which task holds a lock is not followed, and cells hold unknown values.
+pub fn reset(c: Shared[i64], guard: Lock) ! task:
+    guard.acquire()
+    c.set(0)
+    guard.release()
+
+fn main():
+    let c = Shared.new(5)
+    reset(c, Lock.new())
+    print(c.get())

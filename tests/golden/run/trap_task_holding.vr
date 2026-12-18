@@ -1,0 +1,6 @@
+# A task must release every lock it takes before it ends.
+
+fn main():
+    let guard = Lock.new()
+    scope:
+        spawn: guard.acquire()

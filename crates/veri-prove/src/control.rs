@@ -109,6 +109,7 @@ impl Exec<'_> {
                 hi,
                 body,
             } => self.quantified(*forall, *var, *lo, *hi, *body),
+            TExprKind::Task(..) | TExprKind::Scope(_) | TExprKind::Spawn(_) => self.task(id),
             _ => unreachable!("every expression kind is handled"),
         }
     }

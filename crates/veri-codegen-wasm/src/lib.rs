@@ -21,6 +21,7 @@ mod layout;
 mod places;
 mod runtime;
 mod stmts;
+mod tasks;
 mod values;
 
 use data::Data;
@@ -57,6 +58,8 @@ pub(crate) mod global {
     pub const STEPS: u32 = 2;
     /// Above 0 while a contract is checked: steps are not counted.
     pub const SPEC: u32 = 3;
+    /// Locks the running task holds.
+    pub const HELD: u32 = 4;
 }
 
 fn host_imports() -> Vec<Import> {
@@ -229,6 +232,7 @@ impl Ctx<'_> {
                 (Val::I32, i64::from(heap)),
                 (Val::I32, 0),
                 (Val::I64, 0),
+                (Val::I32, 0),
                 (Val::I32, 0),
             ],
             exports,

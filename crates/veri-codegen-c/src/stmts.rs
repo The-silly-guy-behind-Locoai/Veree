@@ -54,6 +54,8 @@ impl FnGen<'_> {
                 }
                 None => self.line("return 0;"),
             },
+            TExprKind::Scope(body) => self.emit_into(*body, None),
+            TExprKind::Spawn(body) => self.spawn(*body, span),
             TExprKind::Break => self.line("break;"),
             TExprKind::Continue => self.line("continue;"),
             TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}

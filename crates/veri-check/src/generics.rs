@@ -25,7 +25,9 @@ const MAX_TYPE_DEPTH: usize = 64;
 /// How deeply `ty` nests other types.
 fn nesting(ty: &Ty) -> usize {
     match ty {
-        Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => 1 + nesting(t),
+        Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) | Ty::Secret(t) | Ty::Untrusted(t) => {
+            1 + nesting(t)
+        }
         Ty::Result(a, b) => 1 + nesting(a).max(nesting(b)),
         _ => 0,
     }
@@ -114,7 +116,7 @@ impl Checker<'_> {
     pub(crate) fn has_param(&self, ty: &Ty) -> bool {
         match ty {
             Ty::Param(_) => true,
-            Ty::Array(t) | Ty::Option(t) => self.has_param(t),
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => self.has_param(t),
             Ty::Result(a, b) => self.has_param(a) || self.has_param(b),
             Ty::Struct(id) | Ty::Sum(id) => self
                 .instance_of
@@ -133,6 +135,7 @@ impl Checker<'_> {
                 .map_or_else(|| ty.clone(), |(_, t)| t.clone()),
             Ty::Array(t) => Ty::Array(Box::new(self.subst(t, b))),
             Ty::Option(t) => Ty::Option(Box::new(self.subst(t, b))),
+            Ty::Shared(t) => Ty::Shared(Box::new(self.subst(t, b))),
             Ty::Result(t, e) => Ty::Result(Box::new(self.subst(t, b)), Box::new(self.subst(e, b))),
             Ty::Struct(id) | Ty::Sum(id) => match self.instance_of.get(id).cloned() {
                 Some((name, args)) => {
@@ -163,7 +166,9 @@ impl Checker<'_> {
                     true
                 }
             },
-            (Ty::Array(p), Ty::Array(a)) | (Ty::Option(p), Ty::Option(a)) => self.unify(p, a, b),
+            (Ty::Array(p), Ty::Array(a))
+            | (Ty::Option(p), Ty::Option(a))
+            | (Ty::Shared(p), Ty::Shared(a)) => self.unify(p, a, b),
             (Ty::Result(p, q), Ty::Result(a, c)) => self.unify(p, a, b) && self.unify(q, c, b),
             (Ty::Struct(p), Ty::Struct(a)) | (Ty::Sum(p), Ty::Sum(a)) => {
                 match (self.instance_of.get(p), self.instance_of.get(a)) {
@@ -193,7 +198,7 @@ impl Checker<'_> {
                     out.push((n.clone(), Ty::Error));
                 }
             }
-            Ty::Array(t) | Ty::Option(t) => self.collect_params(t, out),
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => self.collect_params(t, out),
             Ty::Result(a, c) => {
                 self.collect_params(a, out);
                 self.collect_params(c, out);

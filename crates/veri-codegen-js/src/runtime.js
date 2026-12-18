@@ -16,6 +16,10 @@ const FALSE_TEXT = enc.encode('false');
 let veri_steps = 0n;
 let veri_spec = 0;
 let veri_depth = 0;
+// Locks the running task holds. A task runs to completion when it is
+// spawned, so a held lock always belongs to the running task. A shared
+// cell is an object `{ v }`, so copies of it reach the same cell.
+let veri_held = 0;
 
 function veri_enter(site) {
   if (veri_depth >= 10000) trap(site, 'stack overflow: more than 10000 nested calls');

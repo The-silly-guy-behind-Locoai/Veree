@@ -18,6 +18,7 @@ pub mod model;
 mod smt;
 mod sorts;
 pub mod strength;
+mod tasks;
 mod values;
 mod walk;
 

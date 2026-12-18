@@ -1,0 +1,37 @@
+# Tasks run inside `scope:`, which waits for all of them. They read the
+# variables around them and share changing values only through cells.
+# Every backend runs a task to completion when it is spawned.
+
+type Tally:
+    count: i64
+    total: i64
+
+pub fn record(tally: Shared[Tally], guard: Lock, n: i64) ! task:
+    guard.acquire()
+    let t = tally.get()
+    tally.set(Tally(count: t.count + 1, total: t.total + n))
+    guard.release()
+
+fn main():
+    let tally = Shared.new(Tally(count: 0, total: 0))
+    let guard = Lock.new()
+    let scores = [3, 5, 8]
+    scope:
+        for s in scores:
+            spawn: record(tally, guard, s)
+        spawn:
+            let bonus = scores.len * 10
+            record(tally, guard, bonus)
+    let t = tally.get()
+    print("{t.count} scores, total {t.total}")
+    # A copy of a cell reaches the same cell.
+    let names = Shared.new("ana")
+    let same = names
+    same.set("bo")
+    print(names.get())
+    # A scope may hold no tasks, and scopes nest inside tasks.
+    scope: print("empty scope")
+    scope:
+        spawn:
+            scope:
+                spawn: print("inner task")

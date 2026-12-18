@@ -29,6 +29,11 @@ typedef struct {
 static int64_t veri_steps = 0;
 static int veri_spec = 0;
 
+/* Locks the running task holds. A task runs to completion when it is
+   spawned, so a held lock always belongs to the running task. */
+static int64_t veri_held = 0;
+VERI_RT int64_t *veri_held_count(void) { return &veri_held; }
+
 #define VERI_MAX_DEPTH 10000
 static int64_t veri_depth = 0;
 

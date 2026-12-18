@@ -285,6 +285,9 @@ impl Checker<'_> {
         if let Some(v) = self.safe_call(recv, name, args, span) {
             return v;
         }
+        if let Some(v) = self.task_call(recv, name, args, hint, span) {
+            return v;
+        }
         if let Some(v) = self.module_call(recv, name, args, hint, span) {
             return v;
         }
@@ -292,6 +295,9 @@ impl Checker<'_> {
             return v;
         }
         let r = self.expr(recv, None);
+        if let Some(v) = self.task_method(r, name, args, span) {
+            return v;
+        }
         if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;
         }

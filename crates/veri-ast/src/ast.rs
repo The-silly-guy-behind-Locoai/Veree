@@ -381,5 +381,9 @@ pub enum StmtKind {
     /// `examples:` with one `bool` expression per line, after a function's
     /// `requires` and `ensures`.
     Examples(BlockId),
+    /// `scope:`: a block that waits for every task spawned in it.
+    Scope(BlockId),
+    /// `spawn:`: a task, inside a `scope:` block.
+    Spawn(BlockId),
     Comment(Comment),
 }

@@ -129,6 +129,7 @@ impl FnGen<'_, '_> {
             | TExprKind::Clone(_)
             | TExprKind::ReadLine
             | TExprKind::Text(..) => self.value(id),
+            TExprKind::Task(op, args) => self.task_op(*op, args, span),
             _ => {
                 // Statements and block expressions.
                 if matches!(ty, Ty::Unit | Ty::Never) {

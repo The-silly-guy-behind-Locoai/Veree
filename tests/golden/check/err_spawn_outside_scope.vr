@@ -1,0 +1,4 @@
+# `spawn` needs a `scope:` around it, which waits for the task.
+
+fn main():
+    spawn: print(1)

@@ -12,6 +12,7 @@ mod eval;
 mod format;
 mod ops;
 mod props;
+mod tasks;
 mod text;
 mod value;
 

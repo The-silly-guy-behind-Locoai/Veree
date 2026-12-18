@@ -1,0 +1,7 @@
+# A cell holds no arrays, and cells are not compared with `==`.
+
+fn main():
+    let a = Shared.new(1)
+    print(a == a)
+    let xs = Shared.new([1, 2])
+    print(xs.get().len)

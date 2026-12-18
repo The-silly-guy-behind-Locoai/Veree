@@ -2,7 +2,9 @@
 //!
 //! - `io`: it prints (directly or through a call);
 //! - `diverge`: it may run forever, through a `for:` or `for cond:` loop
-//!   without `decreases` (directly or through a call).
+//!   without `decreases` (directly or through a call);
+//! - `task`: it reads or changes a shared cell or lock (directly or
+//!   through a call).
 //!
 //! A `pub fn` writes exactly the effects it has after `!`, and one without
 //! `!` is pure. A private function's effects are inferred, so it writes
@@ -14,7 +16,7 @@ use veri_ast::walk::children;
 use veri_diagnostics::codes;
 
 /// The effects there are, in the order they are listed.
-pub const EFFECTS: [&str; 2] = ["diverge", "io"];
+pub const EFFECTS: [&str; 3] = ["diverge", "io", "task"];
 
 impl Checker<'_> {
     pub(crate) fn check_effects(&mut self) {
@@ -22,12 +24,15 @@ impl Checker<'_> {
         let mut own = vec![Vec::new(); n];
         let mut calls = vec![Vec::new(); n];
         let mut contract_calls = vec![Vec::new(); n];
+        let mut contract_cells = Vec::new();
         for (i, f) in self.prog.fns.iter().enumerate() {
             let mut w = Walk {
                 prog: &self.prog,
                 own: &mut own[i],
                 calls: &mut calls[i],
                 contract_calls: &mut contract_calls[i],
+                contract_cells: &mut contract_cells,
+                in_assert: false,
             };
             w.code(f.body);
             for c in f.requires.iter().chain(&f.ensures) {
@@ -104,6 +109,11 @@ impl Checker<'_> {
                 self.error_hint(codes::IMPURE_CONTRACT, f.span, msg, hint);
             }
         }
+        for span in contract_cells {
+            let msg = "a contract cannot read or change a shared cell or lock";
+            let hint = "another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead";
+            self.error_hint(codes::IMPURE_CONTRACT, span, msg, hint);
+        }
         for list in &contract_calls {
             for (callee, span) in list {
                 let f = &self.prog.fns[callee.0 as usize];
@@ -148,7 +158,7 @@ impl Checker<'_> {
                         codes::UNKNOWN_EFFECT,
                         e.span,
                         msg,
-                        "the effects are `diverge` and `io`",
+                        "the effects are `diverge`, `io` and `task`",
                     );
                 } else if declared.contains(&e.text.as_str()) {
                     self.duplicate(&e.text, e.span);
@@ -193,6 +203,9 @@ impl Checker<'_> {
                     );
                     let hint = match e.text.as_str() {
                         "io" => "nothing in it or in what it calls prints; remove `io`",
+                        "task" => {
+                            "nothing in it or in what it calls reads or changes a shared cell or lock; remove `task`"
+                        }
                         _ => {
                             "every loop in it (and in what it calls) has a `decreases` or a fixed range; remove `diverge`"
                         }
@@ -211,6 +224,9 @@ struct Walk<'a> {
     calls: &'a mut Vec<FnId>,
     /// Calls inside contracts, with their spans.
     contract_calls: &'a mut Vec<(FnId, veri_diagnostics::Span)>,
+    /// Cell and lock operations inside contracts other than `assert`.
+    contract_cells: &'a mut Vec<veri_diagnostics::Span>,
+    in_assert: bool,
 }
 
 impl Walk<'_> {
@@ -226,8 +242,11 @@ impl Walk<'_> {
         match &e.kind {
             TExprKind::Print(_) | TExprKind::ReadLine => self.add("io"),
             TExprKind::Call(f, _) => self.calls.push(*f),
+            TExprKind::Task(op, _) if *op != TaskOp::New => self.add("task"),
             TExprKind::Assert(c) => {
+                self.in_assert = true;
                 self.contract(c.cond);
+                self.in_assert = false;
                 return;
             }
             TExprKind::Loop {
@@ -264,8 +283,11 @@ impl Walk<'_> {
     /// A contract: only its calls matter, and they must be pure.
     fn contract(&mut self, id: TExprId) {
         let e = self.prog.expr(id);
-        if let TExprKind::Call(f, _) = &e.kind {
-            self.contract_calls.push((*f, e.span));
+        match &e.kind {
+            TExprKind::Call(f, _) => self.contract_calls.push((*f, e.span)),
+            TExprKind::Task(op, _) if self.in_assert && *op != TaskOp::New => self.add("task"),
+            TExprKind::Task(..) => self.contract_cells.push(e.span),
+            _ => {}
         }
         for c in children(self.prog, id) {
             self.contract(c);

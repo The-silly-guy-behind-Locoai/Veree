@@ -18,6 +18,7 @@ mod collections;
 mod erase;
 mod exprs;
 mod stmts;
+mod tasks;
 mod types;
 
 use std::collections::BTreeSet;

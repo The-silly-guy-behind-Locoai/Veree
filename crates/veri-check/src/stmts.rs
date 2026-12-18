@@ -72,6 +72,14 @@ impl Checker<'_> {
             }
             StmtKind::Assign { target, op, value } => self.assign(*target, *op, *value, span),
             StmtKind::Return(value) => {
+                if self.task_start().is_some() {
+                    self.error_hint(
+                        codes::TASK_ESCAPE,
+                        span,
+                        "`return` cannot leave a task",
+                        "a task ends at the end of its block; pass a result out through a `Shared` cell",
+                    );
+                }
                 if tail {
                     self.error_hint(
                         codes::FINAL_RETURN,
@@ -105,7 +113,14 @@ impl Checker<'_> {
                     Some(has_break) => *has_break |= is_break,
                     None => {
                         let word = if is_break { "break" } else { "continue" };
-                        self.error(codes::LOOP_ONLY, span, format!("`{word}` outside a loop"));
+                        if self.task_start().is_some() {
+                            let msg = format!("`{word}` cannot leave a task");
+                            let hint =
+                                "a task ends at the end of its block; put the loop inside the task";
+                            self.error_hint(codes::TASK_ESCAPE, span, msg, hint);
+                        } else {
+                            self.error(codes::LOOP_ONLY, span, format!("`{word}` outside a loop"));
+                        }
                     }
                 }
                 let kind = if is_break {
@@ -124,6 +139,8 @@ impl Checker<'_> {
                 self.error(codes::MISPLACED_CONTRACT, span, msg);
                 self.error_expr(span)
             }
+            StmtKind::Scope(b) => self.scope_stmt(*b, span),
+            StmtKind::Spawn(b) => self.spawn_stmt(*b, span),
             StmtKind::Examples(_) => {
                 let msg = "`examples:` is not allowed here".to_string();
                 self.error(codes::MISPLACED_CONTRACT, span, msg);
@@ -266,6 +283,19 @@ impl Checker<'_> {
                     let Some(local) = self.lookup(name) else {
                         return;
                     };
+                    if self
+                        .task_start()
+                        .is_some_and(|start| (local.0 as usize) < start)
+                    {
+                        let span = self.ast.expr(target).span;
+                        self.error_hint(
+                            codes::TASK_ESCAPE,
+                            span,
+                            format!("a task cannot {what} `{name}`, a variable of the code that spawns it"),
+                            "tasks change shared values through a cell: `let total = Shared.new(0)` before `scope:`, then `total.set(...)` in the task",
+                        );
+                        return;
+                    }
                     let l = &self.f.locals[local.0 as usize];
                     if l.mutable {
                         return;

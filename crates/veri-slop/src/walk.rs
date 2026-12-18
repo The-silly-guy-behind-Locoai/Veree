@@ -117,7 +117,7 @@ impl<'a> Walk<'a> {
                     self.expr(*e);
                 }
             }
-            StmtKind::Examples(b) => self.block(*b),
+            StmtKind::Examples(b) | StmtKind::Scope(b) | StmtKind::Spawn(b) => self.block(*b),
             StmtKind::Break | StmtKind::Continue | StmtKind::Comment(_) => {}
         }
     }

@@ -169,6 +169,27 @@ test "a value already in range is kept":
     for x in 0..11: assert clamp(x, 0, 10) == x
 ```
 
+### Tasks
+
+Concurrency is structured: `spawn:` only works directly inside a `scope:` block, which waits for all its tasks. A task reads the variables around it but cannot change them; tasks share changing values through `Shared[T]` cells and order their work with locks. Reading or changing a cell is the effect `task`, so a `pub fn` that does it says `! task`:
+
+```veri
+pub fn add(total: Shared[i64], guard: Lock, n: i64) ! task:
+    guard.acquire()
+    total.set(total.get() + n)
+    guard.release()
+
+fn main():
+    let total = Shared.new(0)
+    let guard = Lock.new()
+    scope:
+        for n in [3, 5, 8]:
+            spawn: add(total, guard, n)
+    print(total.get())
+```
+
+A task that ends holding a lock, takes a lock it holds or releases one it does not hold stops with a runtime error.
+
 ### No slop
 
 Code that checks can still be code nobody should ship. `veri check` also rejects unused variables, parameters, pattern bindings, imports and private functions (counting from `main` and `pub`, so two dead functions that call each other are still dead), empty bodies, comments that only repeat the next line, and a `pub fn` with neither `ensures` nor `examples:` (unless its purpose is an effect, such as printing):

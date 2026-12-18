@@ -176,6 +176,19 @@ impl Parser {
                 self.bump();
                 Ok(StmtKind::Examples(self.block(BlockCtx::Examples)?))
             }
+            TokenKind::Ident(w)
+                if (w == "scope" || w == "spawn") && *self.peek_at(1) == TokenKind::Colon =>
+            {
+                let scope = w == "scope";
+                self.bump();
+                self.bump();
+                let body = self.block(BlockCtx::Other)?;
+                Ok(if scope {
+                    StmtKind::Scope(body)
+                } else {
+                    StmtKind::Spawn(body)
+                })
+            }
             TokenKind::Keyword(Keyword::Elif | Keyword::Else) => Err(self
                 .error(codes::EXPECTED, start, "`elif` or `else` without a matching `if`")
                 .with_hint("`elif` and `else` must line up with their `if`")),
