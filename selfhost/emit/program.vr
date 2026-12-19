@@ -20,7 +20,7 @@ use emit.types
 use syntax.tree
 
 # The C program, after checking a source file the checker covers.
-pub fn generate(c: &state.Checker, file: &[tree.Node], g: &mut gen.Gen):
+pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
     g.types = c.types.clone()
     let set = types.used(&c)
@@ -37,7 +37,7 @@ pub fn generate(c: &state.Checker, file: &[tree.Node], g: &mut gen.Gen):
     for k in 0..c.fns.len:
         let f = c.fns[k].clone()
         if f.owner.len == 0 and f.name == "main":
-            let at = g.loc(state.fn_node(&c, &file, k).start)
+            let at = g.loc(state.fn_node(&c, &files, k).start)
             g.open(Untrusted("int main(void)"))
             g.line("v_{g.fn_name(k)}({at});")
             g.line(Untrusted("return 0;"))
@@ -134,12 +134,13 @@ pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
     let file = state.parsed(src)
     var c = state.Checker.new()
     levels.read_level(&mut c, &file)
-    decls.declare_types(&mut c, &file)
-    decls.declare_fns(&mut c, &file)
-    code.check_bodies(&mut c, &file)
-    effects.check_effects(&mut c, &file)
+    let files = [file.clone()]
+    decls.declare_types(&mut c, &files)
+    decls.declare_fns(&mut c, &files)
+    code.check_bodies(&mut c, &files)
+    effects.check_effects(&mut c, &files)
     owner.check_ownership(&mut c)
     var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())
     if c.diags.len > 0: return []
-    generate(&c, &file, &mut g)
+    generate(&c, &files, &mut g)
     g.out.clone()

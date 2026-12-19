@@ -2,6 +2,7 @@
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
 mod build;
+mod bundle;
 mod context;
 mod diff;
 mod explore;
@@ -19,6 +20,7 @@ pub use build::{
     build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_js, compile_native,
     compile_wasm, compile_web,
 };
+pub use bundle::program_bundle;
 pub use context::{context, grammar_check};
 pub use diff::diff;
 pub use explore::{DEFAULT_LIMITS, explore};

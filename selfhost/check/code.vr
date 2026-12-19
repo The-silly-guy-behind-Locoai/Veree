@@ -14,15 +14,19 @@ use check.state
 use check.ty
 use syntax.tree
 
-# Check the body of every function and method of the file.
-pub fn check_bodies(c: &mut state.Checker, file: &[tree.Node]):
+# Check the body of every function and method of the program.
+pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: first_code("fn f() -> i64:\n    true\n") == "V0103"
     for k in 0..c.fns.len:
-        if c.fns[k].member == -2:
-            predicate(&mut c, &state.fn_node(&c, &file, k), k)
-        else: body(&mut c, &state.fn_node(&c, &file, k), k)
+        c.enter(c.fns[k].home)
+        let item = state.fn_node(&c, &files, k)
+        if c.fns[k].member == -2: predicate(&mut c, &item, k)
+        else: body(&mut c, &item, k)
     for k in 0..c.fns.len:
-        if c.fns[k].member != -2: examples(&mut c, &state.fn_node(&c, &file, k))
+        c.enter(c.fns[k].home)
+        if c.fns[k].member != -2:
+            examples(&mut c, &state.fn_node(&c, &files, k))
+    c.enter(0)
 
 # The predicate of a refinement type: a condition about `self`, written
 # like a contract.
@@ -290,9 +294,9 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
 pub fn first_code(src: Str) -> Str ! diverge:
     examples: first_code("fn f():\n    ()\n") == "ok"
     var c = state.Checker.new()
-    let file = state.parsed(src)
-    decls.declare_types(&mut c, &file)
-    decls.declare_fns(&mut c, &file)
-    check_bodies(&mut c, &file)
+    let files = [state.parsed(src)]
+    decls.declare_types(&mut c, &files)
+    decls.declare_fns(&mut c, &files)
+    check_bodies(&mut c, &files)
     if c.diags.len > 0: c.diags[0].code
     else: "ok"

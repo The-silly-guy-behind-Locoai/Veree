@@ -24,6 +24,22 @@ pub type Node:
     # types of a declaration, with their spans (see syntax.types).
     info: [Node]
 
+# A node and everything in it moved `base` bytes later, for a file
+# that starts at `base` in its program. Nodes without a span keep -1.
+pub fn shift(n: Node, base: i64) -> Node:
+    examples: shift(node("Name", Untrusted("x")), 3).start == -1
+    var out = n
+    if out.start >= 0:
+        out.start += base
+        out.end += base
+    var kids: [Node] = []
+    for k in out.kids: kids.push(shift(k.clone(), base))
+    out.kids = kids
+    var info: [Node] = []
+    for k in out.info: info.push(shift(k.clone(), base))
+    out.info = info
+    out
+
 pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
     examples: node("Name", Untrusted("x")).kids.len == 0
     Node(

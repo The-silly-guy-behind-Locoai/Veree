@@ -23,16 +23,23 @@ pub fn read_level(c: &mut state.Checker, file: &[tree.Node]):
 
 # In a `proved` file, a function that may run forever is reported where
 # its loop is: at the function that does not get `diverge` from a call.
-pub fn check_levels(c: &mut state.Checker, file: &[tree.Node]):
+# Code calls only code at its own level or higher.
+pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: endless() == "V0141"
-    if c.level != "proved": return
     for k in 0..c.fns.len:
+        let b = c.bodies[k].clone()
+        for line in b.contracts:
+            if line.kind == "Requires" or line.kind == "Ensures":
+                lower_calls(&mut c, &line, rank(&c, k))
+        lower_calls(&mut c, &b.body, rank(&c, k))
+        c.enter(c.fns[k].home)
+        if c.level != "proved": continue
         let body = c.bodies[k].body.clone()
         if diverges(&c, k) and not calls_diverging(&c, &body):
             let f = c.fns[k].clone()
             if f.member >= 0: c.error("V0141", f.start, f.end)
             else:
-                let item = state.fn_node(&c, &file, k)
+                let item = state.fn_node(&c, &files, k)
                 c.error("V0141", item.start, item.end)
 
 fn diverges(c: &state.Checker, k: i64) -> bool:
@@ -40,8 +47,25 @@ fn diverges(c: &state.Checker, k: i64) -> bool:
         if e == "diverge": return true
     false
 
+# The level of function `k`'s file: 0 for `sketch`, 1 for `checked`, 2
+# for `proved`.
+fn rank(c: &state.Checker, k: i64) -> i64:
+    var level = c.level
+    let home = c.fns[k].home
+    if home < c.modules.len: level = c.modules[home].level
+    if level == "sketch": return 0
+    if level == "proved": return 2
+    1
+
+# Report each call in `n` to a function below `level`.
+fn lower_calls(c: &mut state.Checker, n: &state.TNode, level: i64):
+    if n.kind == "Call" and rank(&c, n.local) < level:
+        c.error("V0141", n.start, n.end)
+    for kid in n.kids: lower_calls(&mut c, &kid, level)
+
 fn calls_diverging(c: &state.Checker, n: &state.TNode) -> bool:
-    if n.kind == "Call" and diverges(&c, n.local): return true
+    if n.kind == "Call" and rank(&c, n.local) == 2 and diverges(&c, n.local):
+        return true
     for kid in n.kids:
         if calls_diverging(&c, &kid): return true
     false
@@ -70,6 +94,7 @@ fn endless() -> Str:
                 known: true,
                 item: 1,
                 member: -1,
+                home: 0,
             ))
     c.bodies.push(state.Body(
         sig: 0,
@@ -78,5 +103,5 @@ fn endless() -> Str:
         contracts: [],
     ))
     c.effects = [["diverge"]]
-    check_levels(&mut c, &file)
+    check_levels(&mut c, &[file.clone()])
     c.diags[0].code

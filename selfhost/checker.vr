@@ -1,46 +1,31 @@
 # The third stage of the compiler in its own language, for the core of
-# the language: read a source file on standard input and print what the
+# the language: read a program's files on standard input (see
+# `front.read_files`) and print what the
 # Rust checker (crates/veri-check) finds first, `V0103 120..131` (the code
 # and the span of the first diagnostic in source order), or `ok`. A file
 # beyond the core prints `outside: ` and what it uses. The checker is in
 # check/; crates/veri-cli/tests/selfhost.rs compares it with veri-check on
 # every file in the core.
 
-use check.code
-use check.decls
-use check.effects
-use check.levels
-use check.owner
+use check.front
 use check.state
-use check.subset
-use syntax.items
-use syntax.lex
-use syntax.parse
+use syntax.tree
 
 fn main():
-    var src = Untrusted("")
-    for:
-        match read_line():
-            None: break
-            Some(line): src = "{src}{line}\n"
-    var p = parse.Parser.new(lex.lex(src))
-    let file = items.file(&mut p)
-    if p.error.len > 0:
+    let files = front.read_files()
+    if files.len == 0:
         print("syntax error")
         return
-    let beyond = subset.outside(&file)
-    if beyond.len > 0:
-        print("outside: {beyond}")
-        return
     var c = state.Checker.new()
-    levels.read_level(&mut c, &file)
-    decls.declare_types(&mut c, &file)
-    decls.declare_fns(&mut c, &file)
-    code.check_bodies(&mut c, &file)
-    if c.diags.len == 0:
-        effects.check_effects(&mut c, &file)
-        levels.check_levels(&mut c, &file)
-        owner.check_ownership(&mut c)
+    var parsed: [[tree.Node]] = []
+    let failed = front.parse_all(&mut c, &files, &mut parsed)
+    if failed == "syntax":
+        print("syntax error")
+        return
+    if failed.len > 0:
+        print(failed)
+        return
+    front.check_all(&mut c, &parsed)
     if c.diags.len == 0:
         print("ok")
         return
@@ -51,4 +36,12 @@ fn main():
             or d.start == first.start and d.end < first.end
         )
         if before: first = d
-    print("{first.code} {first.start}..{first.end}")
+    var m = 0
+    for i in 0..c.modules.len:
+        if c.modules[i].base <= first.start: m = i
+    let base = c.modules[m].base
+    var shown = Untrusted(
+        "{first.code} {first.start - base}..{first.end - base}",
+    )
+    if m > 0: shown = "{shown} in {c.modules[m].file}"
+    print(shown)

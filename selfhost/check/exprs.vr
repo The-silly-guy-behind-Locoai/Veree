@@ -118,17 +118,20 @@ fn name_expr(
             return tagged(state.made("Variant", hint, &e, []), 0)
         c.error("V0116", e.start, e.end)
         return state.error_node(e.start, e.end)
-    let owner = c.variant_owner(e.text)
+    let key = c.resolve(e.text, e.start, e.end)
+    if key.len == 0: return state.error_node(e.start, e.end)
+    let owner = c.variant_owner(key)
     if owner < 0:
         c.error("V0100", e.start, e.end)
         return state.error_node(e.start, e.end)
     for v in c.types[owner].variants:
-        if v.name == e.text and v.fields.len > 0:
+        if v.name == state.last_part(e.text) and v.fields.len > 0:
             c.error("V0115", e.start, e.end)
             return state.error_node(e.start, e.end)
     var n = state.made("Variant", c.types[owner].name, &e, [])
     for i in 0..c.types[owner].variants.len:
-        if c.types[owner].variants[i].name == e.text: n.local = i
+        if c.types[owner].variants[i].name == state.last_part(e.text):
+            n.local = i
     n
 
 # A variant with its tag: its place among its type's variants.

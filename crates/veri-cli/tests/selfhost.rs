@@ -55,16 +55,6 @@ fn tree(text: &str) -> Option<String> {
         .map(|ast| veri_ast::dump_ast_spans(&ast))
 }
 
-/// The first diagnostic veri-check reports for a one-file program, as
-/// `CODE start..end`, or `ok`.
-fn checked(text: &str) -> Option<String> {
-    let ast = veri_parser::parse(text).ok()?;
-    Some(match veri_check::check(&ast, text) {
-        Ok(_) => "ok\n".to_string(),
-        Err(d) => format!("{} {}..{}\n", d[0].code.id, d[0].span.start, d[0].span.end),
-    })
-}
-
 fn formatted(text: &str) -> Option<String> {
     veri_fmt::format_source(text).ok()
 }
@@ -110,6 +100,28 @@ fn corpus(stage: Stage, variants: bool) -> Vec<(PathBuf, String, String)> {
         }
     }
     out
+}
+
+/// Every program of the corpus that loads, as the stages in Veri read
+/// it (all its files in one text), with what veri-check reports first.
+fn programs() -> Vec<(PathBuf, String, String)> {
+    let root = repo_root();
+    let mut paths = Vec::new();
+    for dir in [
+        "tests/golden",
+        "examples",
+        "selfhost",
+        "crates/veri-std/std",
+    ] {
+        sources(&root.join(dir), &mut paths);
+    }
+    paths
+        .into_iter()
+        .filter_map(|path| {
+            let (text, expected) = veri_cli::program_bundle(&load(&path))?;
+            Some((path, text, expected))
+        })
+        .collect()
 }
 
 /// Build selfhost/NAME.vr with the C backend.
@@ -199,7 +211,7 @@ fn compiled_checker_matches_on_the_core() {
     let exe = build("checker");
     let mut covered = 0;
     let mut wrong = Vec::new();
-    for (path, text, expected) in corpus(checked, false) {
+    for (path, text, expected) in programs() {
         let got = run(&exe, &text);
         if got.starts_with("outside: ") {
             continue;
@@ -248,7 +260,10 @@ fn compiled_compiler_runs_like_the_interpreter() {
     for path in paths {
         let file = load(&path);
         let name = file.name.clone();
-        let c = run(&exe, &format!("{name}\n{}", file.text));
+        let Some((bundle, _)) = veri_cli::program_bundle(&file) else {
+            continue;
+        };
+        let c = run(&exe, &bundle);
         if c.starts_with("outside: ") || c.starts_with("error: ") {
             continue;
         }
@@ -334,7 +349,14 @@ fn interpreted_stages_match() {
         "examples/ledger.vr",
         "tests/golden/check/err_borrow_twice.vr",
     ];
-    compare_interpreted("checker", checked, &core);
+    let checker = load(&repo_root().join("selfhost/checker.vr"));
+    for file in core {
+        let program = load(&repo_root().join(file));
+        let (text, expected) = veri_cli::program_bundle(&program).expect("the program loads");
+        let out = veri_cli::run_input(&checker, text.as_bytes());
+        assert_eq!(out.code, 0, "{file}: {}", out.stderr);
+        assert_eq!(out.stdout, expected, "{file}");
+    }
 }
 
 /// Each module of selfhost/syntax, selfhost/fmt and selfhost/check checks

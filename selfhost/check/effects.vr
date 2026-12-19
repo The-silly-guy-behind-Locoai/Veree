@@ -18,7 +18,7 @@ type Found:
     # `random` and `now` inside contracts other than `assert`.
     cells: [state.TNode]
 
-pub fn check_effects(c: &mut state.Checker, file: &[tree.Node]):
+pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: undeclared() == "V0130"
     var found: [Found] = []
     for b in c.bodies:
@@ -39,7 +39,7 @@ pub fn check_effects(c: &mut state.Checker, file: &[tree.Node]):
                         all[i].push(e)
                         changed = true
     for k in 0..c.fns.len:
-        signature(&mut c, &state.fn_node(&c, &file, k), k, &all[k])
+        signature(&mut c, &state.fn_node(&c, &files, k), k, &all[k])
     # A refinement's predicate must be pure.
     for k in 0..c.fns.len:
         if c.fns[k].member == -2 and all[k].len > 0:
@@ -149,9 +149,10 @@ fn undeclared() -> Str:
         known: true,
         item: 1,
         member: -1,
+        home: 0,
     ))
     let body = state.node("Print", Untrusted("()"), 14, 24)
     c.bodies.push(state.Body(sig: 0, locals: [], body: body, contracts: []))
-    check_effects(&mut c, &file)
+    check_effects(&mut c, &[file.clone()])
     if c.diags.len > 0: c.diags[0].code
     else: "ok"

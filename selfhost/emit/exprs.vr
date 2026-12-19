@@ -17,7 +17,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let k = n.kind
     if k == "Int": return int(&n)
     if k == "Float": return n.text
-    if k == "Bool": return g.src[n.start..n.end]
+    if k == "Bool": return g.text(n.start, n.end)
     if k == "Unit": return Untrusted("0")
     if k == "Str": return string(text.literal(n.text))
     if k == "Local": return g.local(n.local)

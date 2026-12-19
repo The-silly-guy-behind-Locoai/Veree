@@ -326,6 +326,7 @@ fn moved_twice() -> Str:
         known: true,
         item: 0,
         member: -1,
+        home: 0,
     ))
     let xs = Untrusted("[i64]")
     var first = state.node("Let", Untrusted("()"), 0, 1)

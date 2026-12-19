@@ -1,17 +1,18 @@
 module check.subset
 
-# The part of the language this checker covers: one file of functions,
-# structs, sum types and distinct types, with contracts, loops, `match`,
-# borrows and the built-in methods. `outside` names the first thing a
-# file uses beyond it (modules, traits, generics, views, units,
-# attributes, tests, refinements, tasks, `unsafe:`,
-# secrets and untrusted input), so it is not checked here.
+# The part of the language this checker covers: modules of functions,
+# methods, structs, sum types, distinct and refinement types, with
+# contracts, loops, `match`, borrows, `unsafe:` blocks and the built-in
+# functions and methods. `outside` names the first thing a file uses
+# beyond it (traits, generics, views, units, attributes, tests, tasks,
+# resource contracts, secrets and untrusted input), so it is not checked
+# here.
 
 use check.state
 use syntax.tree
 
 pub fn outside(file: &[tree.Node]) -> Untrusted[Str]:
-    examples: beyond("use a.b\n") == "Use"
+    examples: beyond("use a.b\n") == ""
     for n in file:
         let f = feature(&n)
         if f.len > 0: return f
@@ -21,8 +22,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     let k = n.kind
     let kinds = [
         "Trait",
-        "Use",
-        "Module",
         "View",
         "Style",
         "Theme",
@@ -47,8 +46,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     if k == "Ensures" and n.text == "alloc":
         return Untrusted("resource contracts")
     if k == "Name" and n.text == "steps": return Untrusted("steps")
-    let named = k == "Name" or k == "Call" or k == "TNamed" or k == "Pat"
-    if named and has_byte(n.text, 46): return Untrusted("modules")
     var name = n.text
     if k == "TNamed": name = n.note
     if (k == "Call" or k == "TNamed") and special(name): return name

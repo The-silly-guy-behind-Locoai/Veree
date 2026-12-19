@@ -17,7 +17,7 @@ use emit.text
 pub fn cname(t: Untrusted[Str]) -> Untrusted[Str]:
     examples: cname(Untrusted("[Option[i64]]")) == "vt_arr_opt_i64__"
     if compound(t) and not user(t): return "vt_{mangle(t)}"
-    if user(t): return "V_{t}"
+    if user(t): return "V_{text.ident(t)}"
     Untrusted(text.ctype(t))
 
 # An identifier fragment that names a type without ambiguity.
@@ -29,7 +29,7 @@ pub fn mangle(t: Untrusted[Str]) -> Untrusted[Str]:
     if ty.wraps(t, "Option"): return "opt_{mangle(ty.first(t))}_"
     if ty.wraps(t, "Result"):
         return "res_{mangle(ty.first(t))}_{mangle(ty.second(t))}_"
-    if user(t): return t
+    if user(t): return text.ident(t)
     Untrusted("unit")
 
 # A user type: a name that starts with a capital, other than `Str`.
@@ -37,10 +37,12 @@ fn user(t: Untrusted[Str]) -> bool:
     if (
         t.len == 0
         or t == "Str"
+        or ty.is_array(t)
         or ty.wraps(t, "Option")
         or ty.wraps(t, "Result")
     ): return false
-    t.byte(0) >= 65 and t.byte(0) <= 90
+    let last = state.last_part(t)
+    last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
 
 fn compound(t: Untrusted[Str]) -> bool:
     ty.is_array(t) or ty.wraps(t, "Option") or ty.wraps(t, "Result") or user(t)
@@ -266,7 +268,7 @@ fn copy_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
 fn defined(src: Str) -> i64:
     var c = state.Checker.new()
     let file = state.parsed(src)
-    decls.declare_types(&mut c, &file)
+    decls.declare_types(&mut c, &[file])
     var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), [])
     let set = used(&c)
     define(&mut g, &c, &set)

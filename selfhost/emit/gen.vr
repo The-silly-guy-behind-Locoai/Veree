@@ -11,6 +11,9 @@ pub type Gen:
     src: Untrusted[Str]
     file: Untrusted[Str]
     starts: [i64]
+    # The program's files, when there are several: spans count from the
+    # program's start, and each file has its own lines.
+    files: [Placed]
     fns: [state.Sig]
     out: [Untrusted[Str]]
     depth: i64
@@ -21,6 +24,13 @@ pub type Gen:
     lent: [bool]
     # The program's types, for field names and distinct bases.
     types: [state.TypeDef]
+
+# A file of the program and the offset its spans start at.
+pub type Placed:
+    base: i64
+    file: Untrusted[Str]
+    src: Untrusted[Str]
+    starts: [i64]
 
 impl Gen:
     pub fn new(
@@ -33,6 +43,7 @@ impl Gen:
             src: src,
             file: file,
             starts: text.line_starts(src),
+            files: [],
             fns: fns,
             out: [],
             depth: 0,
@@ -95,21 +106,34 @@ impl Gen:
     pub fn loc(self, offset: i64) -> Untrusted[Str]:
         examples:
             Gen.new(Untrusted("ab"), Untrusted("a.vr"), []).loc(1) == "\"a.vr:1:2\""
-        text.location(&self.src, &self.file, &self.starts, offset)
+        if self.files.len == 0:
+            return text.location(&self.src, &self.file, &self.starts, offset)
+        let f = self.files[self.placed(offset)].clone()
+        text.location(&f.src, &f.file, &f.starts, offset - f.base)
 
     # The source text from `start` to `end`, as messages quote it.
     pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:
         examples:
             Gen.new(Untrusted("a  < b"), Untrusted("a.vr"), []).text(0, 6) == "a < b"
-        text.squash(self.src[start..end])
+        if self.files.len == 0: return text.squash(self.src[start..end])
+        let f = self.files[self.placed(start)].clone()
+        text.squash(f.src[start - f.base..end - f.base])
+
+    # The file a span starting at `offset` is in.
+    pub fn placed(self, offset: i64) -> i64:
+        examples: Gen.new(Untrusted(""), Untrusted("a.vr"), []).placed(3) == 0
+        var at = 0
+        for i in 0..self.files.len:
+            if self.files[i].base <= offset: at = i
+        at
 
     # The C name of function `k`, after `vb_` (its body) or `v_` (the
     # wrapper that checks its contracts).
     pub fn fn_name(self, k: i64) -> Untrusted[Str]:
         examples: named() == "0_P_get"
         let f = self.fns[k].clone()
-        if f.owner.len > 0: return "{k}_{f.owner}_{f.name}"
-        "{k}_{f.name}"
+        if f.owner.len > 0: return "{k}_{text.ident(f.owner)}_{f.name}"
+        "{k}_{text.ident(f.name)}"
 
     # The base of a distinct type; any other type itself.
     pub fn base(self, t: Untrusted[Str]) -> Untrusted[Str]:
@@ -215,6 +239,7 @@ fn sig() -> state.Sig:
         known: true,
         item: 0,
         member: 0,
+        home: 0,
     )
 
 fn named() -> Untrusted[Str]:

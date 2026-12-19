@@ -1,0 +1,138 @@
+module check.front
+
+# The program as the stages in Veri read it on standard input, and the
+# checking every stage after parsing shares: `read_files` reads the
+# files, `parse_all` parses them (spans counted from the program's
+# start), and `check_all` runs every check.
+
+use check.code
+use check.decls
+use check.effects
+use check.levels
+use check.owner
+use check.state
+use check.subset
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# Parse every file, with its spans moved to its offset, and record the
+# modules in `c`. Gives "syntax" or `outside: ` and a feature on failure.
+pub fn parse_all(
+    c: &mut state.Checker,
+    files: &[Given],
+    parsed: &mut [[tree.Node]],
+) -> Untrusted[Str] ! diverge:
+    examples: parsed_count("fn main(): ()\n") == 1
+    for f in files:
+        var p = parse.Parser.new(lex.lex(f.text))
+        let found = items.file(&mut p)
+        if p.error.len > 0: return Untrusted("syntax")
+        let beyond = subset.outside(&found)
+        if beyond.len > 0: return "outside: {beyond}"
+        var shifted: [tree.Node] = []
+        for item in found: shifted.push(tree.shift(item.clone(), f.base))
+        parsed.push(shifted)
+        c.modules.push(f.file.clone())
+    Untrusted("")
+
+# Every check, in the order veri-check runs them; the diagnostics are in
+# `c.diags`.
+pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
+    examples: parsed_count("fn main(): ()\n") == 1
+    for m in 0..parsed.len:
+        c.enter(m)
+        c.level = Untrusted("checked")
+        levels.read_level(&mut c, &parsed[m])
+        c.modules[m].level = c.level
+    c.enter(0)
+    decls.declare_types(&mut c, &parsed)
+    decls.declare_fns(&mut c, &parsed)
+    code.check_bodies(&mut c, &parsed)
+    if c.diags.len == 0:
+        effects.check_effects(&mut c, &parsed)
+        levels.check_levels(&mut c, &parsed)
+        owner.check_ownership(&mut c)
+
+fn parsed_count(src: Str) -> i64:
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let given = Given(
+        file: state.Module(
+            name: Untrusted(""),
+            base: 0,
+            file: Untrusted("t.vr"),
+            level: Untrusted("checked"),
+            uses: [],
+        ),
+        base: 0,
+        text: Untrusted(src),
+    )
+    parse_all(&mut c, &[given], &mut parsed)
+    check_all(&mut c, &parsed)
+    parsed.len
+
+# One file of the program, as standard input gives it.
+pub type Given:
+    file: state.Module
+    base: i64
+    text: Untrusted[Str]
+
+# The program on standard input: `FILES n`, then for each file a line
+# `PATH BASE LINES NAME ALIAS:INDEX...` (PATH is `-` for the file given)
+# and its lines. Empty if the input is not in that form.
+pub fn read_files() -> [Given] ! io:
+    var out: [Given] = []
+    let head = words(next_line())
+    if head.len != 2 or head[0] != "FILES": return out
+    let count = number(head[1])
+    for index in 0..count:
+        let w = words(next_line())
+        if w.len < 4: return []
+        var path = w[0]
+        if path == "-": path = Untrusted("")
+        var uses: [state.Use] = []
+        for u in w[4..w.len]:
+            let parts = split_at(u, 58)
+            uses.push(state.Use(alias: parts[0], home: number(parts[1])))
+        var text = Untrusted("")
+        for row in 0..number(w[2]): text = "{text}{next_line()}\n"
+        out.push(Given(
+            file: state.Module(
+                name: path,
+                base: number(w[1]),
+                file: w[3],
+                level: Untrusted("checked"),
+                uses: uses,
+            ),
+            base: number(w[1]),
+            text: text,
+        ))
+    out
+
+fn next_line() -> Untrusted[Str]:
+    match read_line():
+        Some(line): line
+        None: Untrusted("")
+
+fn number(s: Untrusted[Str]) -> i64:
+    match s.to_i64():
+        Some(n): n
+        None: -1
+
+# The words of a line, split at spaces.
+fn words(line: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..line.len + 1:
+        if i == line.len or line.byte(i) == 32:
+            if i > from: out.push(line[from..i])
+            from = i + 1
+    out
+
+# `s` split at the first byte `b`: the parts before and after it.
+fn split_at(s: Untrusted[Str], b: i64) -> [Untrusted[Str]]:
+    for i in 0..s.len:
+        if s.byte(i) == b: return [s[0..i], s[i + 1..s.len]]
+    [s, Untrusted("")]

@@ -111,6 +111,17 @@ pub fn line_starts(src: Untrusted[Str]) -> [i64]:
 
 # `file:line:col` of an offset, the column counted in characters, as a
 # C string literal.
+# A qualified name as part of a C identifier: `geo.Point` is `geo_Point`.
+pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: ident(Untrusted("geo.Point")) == "geo_Point"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..name.len:
+        if name.byte(i) == 46:
+            out = "{out}{name[from..i]}_"
+            from = i + 1
+    "{out}{name[from..name.len]}"
+
 pub fn location(
     src: &Untrusted[Str],
     file: &Untrusted[Str],

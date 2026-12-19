@@ -45,15 +45,24 @@ pub fn call(
         if e.kids.len == 0: return state.made("Todo", Untrusted("!"), &e, [])
         c.error("V0121", e.start, e.end)
         return state.error_node(e.start, e.end)
-    let t = c.find_type(name)
+    let key = c.resolve(name, e.info[0].start, e.info[0].end)
+    if key.len == 0:
+        exprs.check_args(&mut c, e.kids.clone())
+        return state.error_node(e.start, e.end)
+    let t = c.find_type(key)
     if t >= 0: return construct(&mut c, &e, t)
-    let owner = c.variant_owner(name)
+    let owner = c.variant_owner(key)
     if owner >= 0: return variant(&mut c, &e, owner)
-    let f = c.find_fn(name)
+    let f = c.find_fn(key)
     if f >= 0: return fn_call(&mut c, &e, f)
     c.error("V0100", e.info[0].start, e.info[0].end)
     exprs.check_args(&mut c, e.kids.clone())
     state.error_node(e.start, e.end)
+
+# A method of another module's type must be `pub`.
+fn check_visible(c: &mut state.Checker, f: i64, at: &tree.Node):
+    if c.fns[f].home != c.current and not c.fns[f].public:
+        c.error("V0127", at.start, at.end)
 
 # `old(x)`: the value of x when the function was called.
 fn entry_value(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
@@ -142,7 +151,7 @@ fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
 fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
     var fields: [state.Field] = []
     for v in c.types[owner].variants:
-        if v.name == e.text: fields = v.fields.clone()
+        if v.name == state.last_part(e.text): fields = v.fields.clone()
     if fields.len == 0:
         c.error("V0115", e.start, e.end)
         return state.error_node(e.start, e.end)
@@ -150,7 +159,8 @@ fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
         Some(values):
             var n = state.made("Variant", c.types[owner].name, &e, values)
             for i in 0..c.types[owner].variants.len:
-                if c.types[owner].variants[i].name == e.text: n.local = i
+                if c.types[owner].variants[i].name == state.last_part(e.text):
+                    n.local = i
             n
         None: state.error_node(e.start, e.end)
 
@@ -219,29 +229,38 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         c.error("V0121", e.start, e.end)
         return fail
     let recv = e.kids[0].clone()
-    let upper = (
-        recv.text.len > 0
-        and recv.text.byte(0) >= 65
-        and recv.text.byte(0) <= 90
-    )
-    if (
-        recv.kind == "Name"
-        and upper
-        and c.lookup(recv.text) < 0
-        and c.find_type(recv.text) >= 0
-    ):
-        let f = c.find_method(recv.text, m)
-        if f < 0: c.error("V0121", e.info[0].start, e.info[0].end)
-        elif c.fns[f].has_self: c.error("V0121", e.start, e.end)
-        else: return call_source(&mut c, &e, f, [])
-        if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
+    let named = recv.kind == "Name" and c.lookup(recv.text) < 0
+    let at = e.info[0].clone()
+    # `alias.f(...)`: a function of another module.
+    if named and c.alias(recv.text) >= 0:
+        let f = c.find_fn(c.resolve("{recv.text}.{m}", at.start, at.end))
+        if f >= 0: return call_source(&mut c, &e, f, [])
+        c.error("V0100", at.start, at.end)
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
         return fail
+    let last = state.last_part(recv.text)
+    let upper = last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
+    if named and upper:
+        let key = c.resolve(recv.text, recv.start, recv.end)
+        if key.len == 0:
+            exprs.check_args(&mut c, e.kids[1..e.kids.len])
+            return fail
+        if c.find_type(key) >= 0:
+            let f = c.find_method(key, m)
+            if f < 0: c.error("V0121", at.start, at.end)
+            elif c.fns[f].has_self: c.error("V0121", e.start, e.end)
+            else:
+                check_visible(&mut c, f, &at)
+                return call_source(&mut c, &e, f, [])
+            if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
+            return fail
     let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
     let method = c.find_method(r.ty, m)
     if c.find_type(r.ty) >= 0 and method >= 0:
         if not c.fns[method].has_self:
             c.error("V0121", e.start, e.end)
             return fail
+        check_visible(&mut c, method, &at)
         if c.fns[method].modes[0] == "mut": rules.lend_mut(&mut c, &recv)
         return call_source(&mut c, &e, method, [r])
     if m == "to_i64":

@@ -25,10 +25,26 @@ pub type Variant:
     name: Untrusted[Str]
     fields: [Field]
 
+# A file of the program: its module path (empty for the file given),
+# its offset in the program (spans count from the program's start), its
+# file name, its proof level and the modules its `use` lines name.
+pub type Module:
+    name: Untrusted[Str]
+    base: i64
+    file: Untrusted[Str]
+    level: Untrusted[Str]
+    uses: [Use]
+
+# `use a.b`: the alias `b` and the index of the module.
+pub type Use:
+    alias: Untrusted[Str]
+    home: i64
+
 # A declared type: `struct`, `sum` or `distinct` (with its base), with the
-# span of its name. A name declared twice keeps its first type. A
-# refinement type is a distinct type whose predicate is function `pred`
-# (else -1).
+# span of its name. Its name is qualified (`geo.Point` for `Point` in
+# module `geo`); its variants' names are not. A name declared twice
+# keeps its first type. A refinement type is a distinct type whose
+# predicate is function `pred` (else -1).
 pub type TypeDef:
     kind: Str
     name: Untrusted[Str]
@@ -39,11 +55,14 @@ pub type TypeDef:
     end: i64
     known: bool
     pred: i64
+    home: i64
+    public: bool
 
 # A function's or method's signature; each parameter's mode is `owned`,
 # `shared` (a `&T` parameter, or `self`) or `mut` (`&mut T`, `&mut
 # self`). Calls reach the first function of a name only. A method has the
-# name of the type it belongs to as its owner. The predicate of a
+# name of the type it belongs to as its owner; a function's name is
+# qualified like a type's, a method's is not. The predicate of a
 # refinement type is the function `where` of that type, at the span of
 # the predicate, with `member` -2.
 pub type Sig:
@@ -58,9 +77,10 @@ pub type Sig:
     end: i64
     known: bool
     # The index of its item in the file, and for a method its place in
-    # the `impl` block (else -1).
+    # the `impl` block (else -1); the module whose file it is in.
     item: i64
     member: i64
+    home: i64
 
 pub type Local:
     name: Untrusted[Str]
@@ -122,6 +142,9 @@ pub type Checker:
     effects: [[Str]]
     # How many `unsafe:` blocks enclose the code being checked.
     unsafe_depth: i64
+    # The program's files, and the one being checked.
+    modules: [Module]
+    current: i64
 
 impl Checker:
     pub fn new() -> Checker:
@@ -145,6 +168,8 @@ impl Checker:
             level: Untrusted("checked"),
             effects: [],
             unsafe_depth: 0,
+            modules: [],
+            current: 0,
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -210,7 +235,8 @@ impl Checker:
         end: i64,
     ) -> i64:
         examples: declared_twice().diags.len == 1
-        if self.lookup(name) >= 0: self.error("V0113", start, end)
+        if self.alias(name) >= 0 or self.lookup(name) >= 0:
+            self.error("V0113", start, end)
         let id = self.hidden(name, t, mutable)
         self.visible.push(id)
         id
@@ -233,13 +259,73 @@ impl Checker:
             if self.types[i].known and self.types[i].name == name: return i
         -1
 
-    # The sum type with a variant of this name, or -1.
-    pub fn variant_owner(self, name: Untrusted[Str]) -> i64:
+    # The sum type with a variant of this qualified name, or -1.
+    pub fn variant_owner(self, key: Untrusted[Str]) -> i64:
         examples: Checker.new().variant_owner(Untrusted("A")) == -1
         for i in 0..self.types.len:
             for v in self.types[i].variants:
-                if v.name == name: return i
+                if self.key_in(self.types[i].home, v.name) == key: return i
         -1
+
+    # Make module `m` the one being checked.
+    pub fn enter(&mut self, m: i64):
+        examples: Checker.new().key(Untrusted("f")) == "f"
+        self.current = m
+        if m < self.modules.len: self.level = self.modules[m].level
+
+    # The qualified name of `name` declared in module `m`.
+    pub fn key_in(self, m: i64, name: Untrusted[Str]) -> Untrusted[Str]:
+        examples: Checker.new().key_in(0, Untrusted("f")) == "f"
+        if m >= self.modules.len or self.modules[m].name.len == 0: return name
+        "{self.modules[m].name}.{name}"
+
+    # The qualified name of `name` declared in the module being checked.
+    pub fn key(self, name: Untrusted[Str]) -> Untrusted[Str]:
+        examples: Checker.new().key(Untrusted("f")) == "f"
+        self.key_in(self.current, name)
+
+    # The module a `use` line of the file being checked calls `alias`,
+    # or -1.
+    pub fn alias(self, alias: Untrusted[Str]) -> i64:
+        examples: Checker.new().alias(Untrusted("geo")) == -1
+        if self.current >= self.modules.len: return -1
+        for u in self.modules[self.current].uses:
+            if u.alias == alias: return u.home
+        -1
+
+    # The qualified name of a type, variant or function as written: `X`
+    # for the module's own, `alias.X` for another module's, which must be
+    # `pub`. An unknown module is reported, and gives "".
+    pub fn resolve(
+        &mut self,
+        written: Untrusted[Str],
+        start: i64,
+        end: i64,
+    ) -> Untrusted[Str]:
+        examples: unknown_module() == ""
+        var dot = -1
+        for i in 0..written.len:
+            if dot < 0 and written.byte(i) == 46: dot = i
+        if dot < 0: return self.key(written)
+        let m = self.alias(written[0..dot])
+        if m < 0:
+            self.error("V0100", start, end)
+            return Untrusted("")
+        let key = self.key_in(m, written[dot + 1..written.len])
+        if not self.visible_key(key): self.error("V0127", start, end)
+        key
+
+    # Whether a declared name is `pub` (an undeclared one counts as
+    # visible, to be reported as unknown).
+    pub fn visible_key(self, key: Untrusted[Str]) -> bool:
+        examples: Checker.new().visible_key(Untrusted("f"))
+        let t = self.find_type(key)
+        if t >= 0: return self.types[t].public
+        let v = self.variant_owner(key)
+        if v >= 0: return self.types[v].public
+        let f = self.find_fn(key)
+        if f >= 0: return self.fns[f].public
+        true
 
     # The function calls by this name reach, or -1.
     pub fn find_fn(self, name: Untrusted[Str]) -> i64:
@@ -297,11 +383,19 @@ impl Checker:
         false
 
 # The declaration of function `k`: its item, or its place in an `impl`.
-pub fn fn_node(c: &Checker, file: &[tree.Node], k: i64) -> tree.Node:
+pub fn fn_node(c: &Checker, files: &[[tree.Node]], k: i64) -> tree.Node:
     examples: method_node() == "Fn"
     let f = c.fns[k].clone()
-    if f.member >= 0: return file[f.item].kids[f.member].clone()
-    file[f.item].clone()
+    if f.member >= 0: return files[f.home][f.item].kids[f.member].clone()
+    files[f.home][f.item].clone()
+
+# The part of a dotted name after its last dot: `Point` in `geo.Point`.
+pub fn last_part(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: last_part(Untrusted("geo.Point")) == "Point"
+    var from = 0
+    for i in 0..name.len:
+        if name.byte(i) == 46: from = i + 1
+    name[from..name.len]
 
 # Checked code of a kind and type at the span of `e`, holding `kids`.
 pub fn made(
@@ -364,10 +458,15 @@ fn method_node() -> Str:
         known: true,
         item: 0,
         member: 0,
+        home: 0,
     ))
     var block = tree.bare("Impl")
     block.kids.push(tree.bare("Fn"))
-    fn_node(&c, &[block], 0).kind
+    fn_node(&c, &[[block]], 0).kind
+
+fn unknown_module() -> Untrusted[Str]:
+    var c = Checker.new()
+    c.resolve(Untrusted("geo.P"), 0, 5)
 
 fn reported(code: Str) -> i64:
     var c = Checker.new()
