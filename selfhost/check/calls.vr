@@ -6,6 +6,7 @@ module check.calls
 use check.code
 use check.decls
 use check.exprs
+use check.generics
 use check.rules
 use check.state
 use check.ty
@@ -68,12 +69,25 @@ pub fn call(
     let t = c.find_type(key)
     if t >= 0: return construct(&mut c, &e, t)
     let owner = c.variant_owner(key)
+    if owner >= 0 and c.types[owner].origin == owner:
+        let tag = tag_of(&c, owner, state.last_part(e.text))
+        return generics.construct(&mut c, &e, owner, tag, hint)
     if owner >= 0: return variant(&mut c, &e, owner)
     let f = c.find_fn(key)
-    if f >= 0: return fn_call(&mut c, &e, f)
+    if f >= 0: return fn_call(&mut c, &e, f, hint)
+    let g = c.find_generic(key)
+    if g >= 0: return generics.construct(&mut c, &e, g, -1, hint)
     c.error("V0100", e.info[0].start, e.info[0].end)
     exprs.check_args(&mut c, e.kids.clone())
     state.error_node(e.start, e.end)
+
+# The place of variant `name` among the variants of type `t`.
+pub fn tag_of(c: &state.Checker, t: i64, name: Untrusted[Str]) -> i64:
+    examples: tag_of(&state.Checker.new(), -1, Untrusted("A")) == -1
+    if t < 0: return -1
+    for i in 0..c.types[t].variants.len:
+        if c.types[t].variants[i].name == name: return i
+    -1
 
 # A method of another module's type must be `pub`.
 fn check_visible(c: &mut state.Checker, f: i64, at: &tree.Node):
@@ -146,7 +160,9 @@ fn wrap(
     if e.text == "Err": tag = 1
     exprs.tagged(state.made("Variant", "Result[{ok}, {err}]", &e, [v]), tag)
 
-fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
+pub fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
+    examples:
+        code.first_code("type P:\n    x: i64\n\nfn f() -> P: P(x: 1)\n") == "ok"
     let def = c.types[t].clone()
     if def.kind == "struct":
         match named_fields(&mut c, &e, def.fields.clone()):
@@ -164,7 +180,9 @@ fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
     c.error("V0121", e.start, e.end)
     state.error_node(e.start, e.end)
 
-fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
+pub fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
+    examples:
+        code.first_code("type S = A or B(x: i64)\n\nfn f() -> S: B(x: 1)\n") == "ok"
     var fields: [state.Field] = []
     for v in c.types[owner].variants:
         if v.name == state.last_part(e.text): fields = v.fields.clone()
@@ -208,7 +226,12 @@ fn named_fields(
         return None
     Some(values)
 
-fn fn_call(c: &mut state.Checker, e: &tree.Node, f: i64) -> state.TNode:
+fn fn_call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    f: i64,
+    hint: Untrusted[Str],
+) -> state.TNode:
     for a in e.kids:
         if a.kind == "Arg":
             c.error("V0121", a.info[0].start, a.info[0].end)
@@ -217,6 +240,8 @@ fn fn_call(c: &mut state.Checker, e: &tree.Node, f: i64) -> state.TNode:
     if e.kids.len != sig.params.len:
         c.error("V0104", e.start, e.end)
         return state.error_node(e.start, e.end)
+    if sig.generics.len > 0:
+        return generics.call(&mut c, &e, f, [], e.kids.clone(), hint)
     var n = state.made("Call", sig.ret, &e, [])
     n.local = f
     for i in 0..e.kids.len:
@@ -225,7 +250,11 @@ fn fn_call(c: &mut state.Checker, e: &tree.Node, f: i64) -> state.TNode:
         n.kids.push(rules.coerce(&mut c, v, sig.params[i]))
     n
 
-pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+pub fn method_call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
     examples: code.first_code("fn f(s: Str) -> i64:\n    s.nope()\n") == "V0121"
     let m = e.info[0].text
     let nargs = e.kids.len - 1
@@ -250,7 +279,7 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     # `alias.f(...)`: a function of another module.
     if named and c.alias(recv.text) >= 0:
         let f = c.find_fn(c.resolve("{recv.text}.{m}", at.start, at.end))
-        if f >= 0: return call_source(&mut c, &e, f, [])
+        if f >= 0: return call_source(&mut c, &e, f, [], hint)
         c.error("V0100", at.start, at.end)
         exprs.check_args(&mut c, e.kids[1..e.kids.len])
         return fail
@@ -261,24 +290,24 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         if key.len == 0:
             exprs.check_args(&mut c, e.kids[1..e.kids.len])
             return fail
-        if c.find_type(key) >= 0:
+        if c.find_type(key) >= 0 or c.find_generic(key) >= 0:
             let f = c.find_method(key, m)
             if f < 0: c.error("V0121", at.start, at.end)
             elif c.fns[f].has_self: c.error("V0121", e.start, e.end)
             else:
                 check_visible(&mut c, f, &at)
-                return call_source(&mut c, &e, f, [])
+                return call_source(&mut c, &e, f, [], hint)
             if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
             return fail
     let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
-    let method = c.find_method(r.ty, m)
+    let method = c.find_method(c.stem_of(r.ty), m)
     if c.find_type(r.ty) >= 0 and method >= 0:
         if not c.fns[method].has_self:
             c.error("V0121", e.start, e.end)
             return fail
         check_visible(&mut c, method, &at)
         if c.fns[method].modes[0] == "mut": rules.lend_mut(&mut c, &recv)
-        return call_source(&mut c, &e, method, [r])
+        return call_source(&mut c, &e, method, [r], hint)
     if m == "to_i64":
         if nargs == 0 and r.ty == "Str":
             return state.made("ParseInt", Untrusted("Option[i64]"), &e, [r])
@@ -288,6 +317,9 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         if not ty.is_bottom(r.ty): c.error("V0121", e.start, e.end)
         return fail
     if m == "clone" and nargs == 0:
+        # In a copy of a generic function, a copied type's `.clone()` is
+        # the value itself.
+        if c.in_instance and c.is_copy(r.ty): return r
         if c.is_copy(r.ty) and not ty.is_bottom(r.ty):
             c.error("V0121", e.start, e.end)
             return fail
@@ -332,6 +364,7 @@ fn call_source(
     e: &tree.Node,
     f: i64,
     pre: [state.TNode],
+    hint: Untrusted[Str],
 ) -> state.TNode:
     let sig = c.fns[f].clone()
     let args = e.kids[1..e.kids.len]
@@ -339,6 +372,8 @@ fn call_source(
         c.error("V0104", e.start, e.end)
         exprs.check_args(&mut c, args)
         return state.error_node(e.start, e.end)
+    if sig.generics.len > 0:
+        return generics.call(&mut c, &e, f, pre, args, hint)
     var values = pre
     for i in 0..args.len:
         let k = values.len

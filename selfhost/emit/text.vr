@@ -112,13 +112,22 @@ pub fn line_starts(src: Untrusted[Str]) -> [i64]:
 # `file:line:col` of an offset, the column counted in characters, as a
 # C string literal.
 # A qualified name as part of a C identifier: `geo.Point` is `geo_Point`.
+# A name as a C identifier: a dot becomes `_`, and the type arguments of
+# a copy of a generic type or function `_L`, `_` and `_J`, so
+# `Pair[[i64], Str]` is `Pair_L_Li64_J_Str_J`.
 pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
-    examples: ident(Untrusted("geo.Point")) == "geo_Point"
+    examples:
+        ident(Untrusted("geo.Pair[[i64], Str]")) == "geo_Pair_L_Li64_J_Str_J"
     var out = Untrusted("")
     var from = 0
     for i in 0..name.len:
-        if name.byte(i) == 46:
-            out = "{out}{name[from..i]}_"
+        let b = name.byte(i)
+        var put = ""
+        if b == 46 or b == 44: put = "_"
+        if b == 91: put = "_L"
+        if b == 93: put = "_J"
+        if b == 46 or b == 44 or b == 91 or b == 93 or b == 32:
+            out = "{out}{name[from..i]}{put}"
             from = i + 1
     "{out}{name[from..name.len]}"
 

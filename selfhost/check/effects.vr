@@ -38,8 +38,19 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
                     if not has(&all[i], e):
                         all[i].push(e)
                         changed = true
+    # A generic function is judged by its first copy: they all have the
+    # same body. One without copies is not judged.
     for k in 0..c.fns.len:
-        signature(&mut c, &state.fn_node(&c, &files, k), k, &all[k])
+        var from = k
+        if c.fns[k].generics.len > 0:
+            from = -1
+            for j in 0..c.fns.len:
+                if from < 0 and c.fns[j].origin == k: from = j
+        var effects: [Str] = []
+        if from >= 0: effects = all[from].clone()
+        if c.fns[k].origin < 0:
+            let item = state.fn_node(&c, &files, k)
+            signature(&mut c, &item, k, &effects, from >= 0)
     # A refinement's predicate must be pure.
     for k in 0..c.fns.len:
         if c.fns[k].member == -2 and all[k].len > 0:
@@ -95,7 +106,13 @@ fn contract(f: &mut Found, n: &state.TNode, asserted: bool):
     for k in n.kids: contract(&mut f, &k, asserted)
 
 # A function's `!` clause against the effects it has.
-fn signature(c: &mut state.Checker, item: &tree.Node, k: i64, effects: &[Str]):
+fn signature(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    k: i64,
+    effects: &[Str],
+    judged: bool,
+):
     var declared: [Untrusted[Str]] = []
     var written: [tree.Node] = []
     for e in item.info:
@@ -117,6 +134,7 @@ fn signature(c: &mut state.Checker, item: &tree.Node, k: i64, effects: &[Str]):
     if not c.fns[k].public:
         if written.len > 0: c.error("V0132", written[0].start, written[0].end)
         return
+    if not judged: return
     var missing = false
     for e in effects:
         var said = false
@@ -150,6 +168,9 @@ fn undeclared() -> Str:
         item: 1,
         member: -1,
         home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
     ))
     let body = state.node("Print", Untrusted("()"), 14, 24)
     c.bodies.push(state.Body(sig: 0, locals: [], body: body, contracts: []))

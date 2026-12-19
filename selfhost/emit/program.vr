@@ -27,13 +27,16 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     types.define(&mut g, &c, &set)
     types.equalities(&mut g, &c, &set)
     types.copies(&mut g, &c, &set)
+    # Generic functions are compiled as their copies.
     for k in 0..c.fns.len:
-        let head = heads(&mut g, &c.bodies[k], k)
-        g.line("{head[0]};")
-        g.line("{head[1]};")
+        if c.fns[k].generics.len == 0:
+            let head = heads(&mut g, &c.bodies[k], k)
+            g.line("{head[0]};")
+            g.line("{head[1]};")
     for k in 0..c.fns.len:
-        body_fn(&mut g, &c.bodies[k], k)
-        wrapper_fn(&mut g, &c.bodies[k], k)
+        if c.fns[k].generics.len == 0:
+            body_fn(&mut g, &c.bodies[k], k)
+            wrapper_fn(&mut g, &c.bodies[k], k)
     for k in 0..c.fns.len:
         let f = c.fns[k].clone()
         if f.owner.len == 0 and f.name == "main":

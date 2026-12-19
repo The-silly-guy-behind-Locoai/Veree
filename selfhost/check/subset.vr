@@ -1,12 +1,12 @@
 module check.subset
 
 # The part of the language this checker covers: modules of functions,
-# methods, structs, sum types, distinct and refinement types, with
-# contracts, loops, `match`, borrows, `unsafe:` blocks and the built-in
-# functions and methods. `outside` names the first thing a file uses
-# beyond it (traits, generics, views, units, attributes, tests, tasks,
-# resource contracts and secrets), so it is not checked
-# here.
+# methods, structs, sum types, distinct and refinement types, generic
+# types and functions, with contracts, loops, `match`, borrows, `unsafe:`
+# blocks and the built-in functions and methods. `outside` names the
+# first thing a file uses beyond it (traits, state types, views, units,
+# attributes, tests, tasks, resource contracts and secrets), so it is not
+# checked here.
 
 use check.state
 use syntax.tree
@@ -37,12 +37,12 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         if k == word: return Untrusted(word)
     # `type usd = unit`; the value `()` is a nameless Unit.
     if k == "Unit" and n.text.len > 0: return Untrusted("units")
-    if k == "Impl" and (has_byte(n.text, 91) or has_byte(n.text, 32)):
-        return Untrusted("generic or trait impl blocks")
-    if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 91):
-        return Untrusted("generic functions")
-    if (k == "Struct" or k == "Sum") and has_byte(n.text, 91):
-        return Untrusted("generic types")
+    if k == "Impl" and has_text(n.text, " for "):
+        return Untrusted("trait impl blocks")
+    if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 58):
+        return Untrusted("trait bounds")
+    if (k == "Struct" or k == "Sum") and has_byte(n.text, 58):
+        return Untrusted("state types")
     if k == "Ensures" and n.text == "alloc":
         return Untrusted("resource contracts")
     if k == "Name" and n.text == "steps": return Untrusted("steps")
@@ -82,6 +82,11 @@ fn special(name: Untrusted[Str]) -> bool:
     ]
     for word in names:
         if name == word: return true
+    false
+
+fn has_text(s: Untrusted[Str], part: Str) -> bool:
+    for i in 0..s.len - part.len + 1:
+        if s[i..i + part.len] == part: return true
     false
 
 fn has_byte(s: Untrusted[Str], b: i64) -> bool:

@@ -4,6 +4,7 @@ module check.decls
 # checked, so they can refer to each other in any order. Written types
 # become type text here (`resolve`).
 
+use check.generics
 use check.state
 use check.ty
 use syntax.tree
@@ -24,11 +25,17 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
         for i in 0..files[m].len:
             let item = files[m][i].clone()
             if is_type(item.kind):
-                if c.types[next].known: fill_type(&mut c, &item, next)
+                if c.types[next].known:
+                    c.env = []
+                    for p in c.types[next].params:
+                        c.env.push(state.Field(name: p, ty: "${p}"))
+                    fill_type(&mut c, &item, next)
+                    c.env = []
                 if item.kind == "Refined" and c.types[next].known:
                     declare_predicate(&mut c, &item, next, i)
                 next += 1
     c.enter(0)
+    generics.fill_all(&mut c)
     for start in 0..c.types.len: check_recursion(&mut c, start)
 
 fn is_type(kind: Str) -> bool:
@@ -46,9 +53,19 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node, public: bool):
             let vname = v.info[0].clone()
             name_is_free(&mut c, &vname)
             variants.push(state.Variant(name: vname.text, fields: []))
+    # `type Pair[A, B]`: a generic type, declared as `Pair[$A, $B]`.
+    let key = c.key(name.text)
+    var params: [Untrusted[Str]] = []
+    if item.kind == "Struct" or item.kind == "Sum": params = ty.args(item.text)
+    let args = generics.open(&params)
+    var origin = -1
+    var full = key
+    if params.len > 0:
+        origin = c.types.len
+        full = "{key}[{join(&args)}]"
     c.types.push(state.TypeDef(
         kind: kind,
-        name: c.key(name.text),
+        name: full,
         fields: [],
         variants: variants,
         base: Untrusted("?"),
@@ -58,6 +75,10 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node, public: bool):
         pred: -1,
         home: c.current,
         public: public,
+        params: params,
+        args: args,
+        origin: origin,
+        stem: key,
     ))
 
 # A refinement type's predicate: a function `where` of the type, from
@@ -96,12 +117,19 @@ fn declare_predicate(
         item: index,
         member: -2,
         home: c.current,
+        generics: [],
+        origin: -1,
+        args: [],
     ))
 
 # Whether no type or variant has this name yet; otherwise report it.
 fn name_is_free(c: &mut state.Checker, name: &tree.Node) -> bool:
     let key = c.key(name.text)
-    let taken = c.find_type(key) >= 0 or c.variant_owner(key) >= 0
+    let taken = (
+        c.find_type(key) >= 0
+        or c.find_generic(key) >= 0
+        or c.variant_owner(key) >= 0
+    )
     if ty.is_builtin_name(name.text) or taken:
         c.error("V0102", name.start, name.end)
         return false
@@ -162,6 +190,34 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     var args: [Untrusted[Str]] = []
     for k in t.kids: args.push(resolve(&mut c, &k))
     let name = t.note
+    if args.len == 0:
+        var i = c.env.len - 1
+        for i >= 0:
+            decreases i + 1
+            if c.env[i].name == name: return c.env[i].ty
+            i -= 1
+    let builtin = (
+        name == "i32"
+        or name == "i64"
+        or name == "f64"
+        or name == "bool"
+        or name == "Str"
+        or name == "Option"
+        or name == "Result"
+        or name == "Untrusted"
+    )
+    var key = name
+    if not builtin:
+        key = c.resolve(name, t.start, t.end)
+        if key.len == 0: return Untrusted("?")
+    let g = c.find_generic(key)
+    if g >= 0:
+        if args.len != c.types[g].params.len:
+            c.error("V0101", t.start, t.end)
+            return Untrusted("?")
+        for a in args:
+            if a == "?": return Untrusted("?")
+        return generics.instance(&mut c, g, &args)
     var want = 0
     if name == "Option" or name == "Untrusted": want = 1
     if name == "Result": want = 2
@@ -184,8 +240,6 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         c.error("V0103", t.start, t.end)
         return Untrusted("?")
     if name == "Result": return "Result[{args[0]}, {args[1]}]"
-    let key = c.resolve(name, t.start, t.end)
-    if key.len == 0: return Untrusted("?")
     if c.find_type(key) >= 0: return key
     c.error("V0101", t.start, t.end)
     Untrusted("?")
@@ -201,7 +255,12 @@ pub fn declare_fns(c: &mut state.Checker, files: &[[tree.Node]]):
         for i in 0..files[m].len:
             let item = files[m][i].clone()
             if item.kind == "Fn":
-                declare_fn(&mut c, &item, Untrusted(""), public, i, -1)
+                let none = Owner(
+                    name: Untrusted(""),
+                    ty: Untrusted(""),
+                    generics: [],
+                )
+                declare_fn(&mut c, &item, none, public, i, -1)
             if item.kind == "Impl": declare_methods(&mut c, &item, i)
             public = item.kind == "Pub"
     c.enter(0)
@@ -209,7 +268,16 @@ pub fn declare_fns(c: &mut state.Checker, files: &[[tree.Node]]):
 fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     let target = item.info[0].clone()
     let owner = c.key(target.text)
-    if c.find_type(owner) < 0:
+    # `impl Pair[A, B]:` names the parameters of generic type `Pair`.
+    let written = ty.args(item.text)
+    var self_ty = owner
+    let g = c.find_generic(owner)
+    if g >= 0:
+        if written != c.types[g].params:
+            c.error("V0101", target.start, target.end)
+            return
+        self_ty = c.types[g].name
+    elif c.find_type(owner) < 0 or written.len > 0:
         c.error("V0101", target.start, target.end)
         return
     for m in 0..item.kids.len:
@@ -218,28 +286,45 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
             declare_fn(
                 &mut c,
                 &member,
-                owner,
+                Owner(name: owner, ty: self_ty, generics: written.clone()),
                 member.kind == "Pub Fn",
                 index,
                 m,
             )
 
+# The type an `impl` block adds functions to: its name, the type of
+# `self` and its type parameters.
+type Owner:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    generics: [Untrusted[Str]]
+
 fn declare_fn(
     c: &mut state.Checker,
     item: &tree.Node,
-    owner: Untrusted[Str],
+    of: Owner,
     public: bool,
     index: i64,
     member: i64,
 ):
+    let owner = of.name
     let name = item.info[0].clone()
+    var names = of.generics.clone()
+    for g in ty.args(item.parts[1]):
+        var twice = false
+        for n in names:
+            if n == g: twice = true
+        if twice: c.error("V0102", name.start, name.end)
+        names.push(g)
+    c.env = []
+    for n in names: c.env.push(state.Field(name: n, ty: "${n}"))
     var params: [Untrusted[Str]] = []
     var modes: [Str] = []
     var has_self = false
     for p in item.info:
         if p.kind == "Param" and p.kids.len == 0 and owner.len > 0:
             if params.len == 0: has_self = true
-            params.push(owner)
+            params.push(of.ty)
             if p.note == "mut": modes.push("mut")
             else: modes.push("shared")
         elif p.kind == "Param" and p.kids.len == 0:
@@ -256,6 +341,7 @@ fn declare_fn(
                 params.push(resolve(&mut c, &written))
     var ret = Untrusted("()")
     if item.info[1].start >= 0: ret = resolve(&mut c, &item.info[1])
+    c.env = []
     var full = name.text
     if owner.len == 0: full = c.key(name.text)
     let known = c.find_method(owner, full) < 0
@@ -265,7 +351,7 @@ fn declare_fn(
         if name.text == b and owner.len == 0: is_builtin = true
     if is_builtin or not known: c.error("V0102", name.start, name.end)
     let main = owner.len == 0 and name.text == "main" and c.current == 0
-    if main and (params.len > 0 or ret != "()"):
+    if main and (params.len > 0 or ret != "()" or names.len > 0):
         c.error("V0120", name.start, name.end)
     c.fns.push(state.Sig(
         name: full,
@@ -281,6 +367,9 @@ fn declare_fn(
         item: index,
         member: member,
         home: c.current,
+        generics: names,
+        origin: -1,
+        args: [],
     ))
 
 fn check_recursion(c: &mut state.Checker, start: i64):
@@ -322,3 +411,10 @@ fn first_error(src: Str) -> Str:
     declare_fns(&mut c, &[file.clone()])
     if c.diags.len > 0: c.diags[0].code
     else: "ok"
+
+fn join(parts: &[Untrusted[Str]]) -> Untrusted[Str]:
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: out = "{out}, {parts[i]}"
+        else: out = parts[i]
+    out

@@ -89,3 +89,30 @@ pub fn is_builtin_name(name: Untrusted[Str]) -> bool:
     for b in builtin:
         if name == b: return true
     false
+
+# Whether `t` mentions a type parameter (`$T`) anywhere.
+pub fn has_param(t: Untrusted[Str]) -> bool:
+    examples: has_param(Untrusted("[Pair[i64, $T]]"))
+    for i in 0..t.len:
+        if t.byte(i) == 36: return true
+    false
+
+# A type's name without its type arguments: `Pair` for `Pair[i64, Str]`.
+pub fn stem(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: stem(Untrusted("geo.Pair[i64, Str]")) == "geo.Pair"
+    if is_array(t): return t
+    for i in 0..t.len:
+        if t.byte(i) == 91: return t[0..i]
+    t
+
+# How deeply brackets nest in `t`.
+pub fn nesting(t: Untrusted[Str]) -> i64:
+    examples: nesting(Untrusted("[[i64]]")) == 2
+    var depth = 0
+    var most = 0
+    for i in 0..t.len:
+        if t.byte(i) == 91:
+            depth += 1
+            if depth > most: most = depth
+        if t.byte(i) == 93: depth -= 1
+    most

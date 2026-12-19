@@ -90,7 +90,7 @@ fn walk(set: &mut [Untrusted[Str]], c: &state.Checker, n: &state.TNode):
 
 fn add(set: &mut [Untrusted[Str]], c: &state.Checker, given: Untrusted[Str]):
     let t = erase(given)
-    if t == "!" or t == "?": return
+    if t == "!" or t == "?" or ty.has_param(t): return
     for s in set:
         if s == t: return
     set.push(t)

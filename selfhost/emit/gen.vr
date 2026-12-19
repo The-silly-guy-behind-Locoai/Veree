@@ -132,7 +132,8 @@ impl Gen:
     pub fn fn_name(self, k: i64) -> Untrusted[Str]:
         examples: named() == "0_P_get"
         let f = self.fns[k].clone()
-        if f.owner.len > 0: return "{k}_{text.ident(f.owner)}_{f.name}"
+        if f.owner.len > 0:
+            return "{k}_{text.ident(f.owner)}_{text.ident(f.name)}"
         "{k}_{text.ident(f.name)}"
 
     # The base of a distinct type; any other type itself.
@@ -241,6 +242,9 @@ fn sig() -> state.Sig:
         item: 0,
         member: 0,
         home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
     )
 
 fn named() -> Untrusted[Str]:

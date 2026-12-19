@@ -95,6 +95,9 @@ fn endless() -> Str:
                 item: 1,
                 member: -1,
                 home: 0,
+                generics: [],
+                origin: -1,
+                args: [],
             ))
     c.bodies.push(state.Body(
         sig: 0,

@@ -9,6 +9,7 @@ module check.code
 
 use check.decls
 use check.exprs
+use check.generics
 use check.rules
 use check.state
 use check.ty
@@ -17,16 +18,18 @@ use syntax.tree
 # Check the body of every function and method of the program.
 pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: first_code("fn f() -> i64:\n    true\n") == "V0103"
-    for k in 0..c.fns.len:
+    let declared = c.fns.len
+    for k in 0..declared:
         c.enter(c.fns[k].home)
         let item = state.fn_node(&c, &files, k)
         if c.fns[k].member == -2: predicate(&mut c, &item, k)
         else: body(&mut c, &item, k)
-    for k in 0..c.fns.len:
+    for k in 0..declared:
         c.enter(c.fns[k].home)
         if c.fns[k].member != -2:
             examples(&mut c, &state.fn_node(&c, &files, k))
     c.enter(0)
+    generics.check_instances(&mut c, &files)
 
 # The predicate of a refinement type: a condition about `self`, written
 # like a contract.
@@ -93,7 +96,18 @@ fn is_statement(k: Str) -> bool:
         if k == w: return true
     false
 
-fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
+# Check the body of function `k`. A generic one is checked with its type
+# parameters open, and then dropped: each copy is checked again, its
+# parameters standing for its type arguments.
+pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
+    examples: first_code("fn f[T](x: T) -> i64:\n    x\n") == "V0103"
+    let f = c.fns[k].clone()
+    c.env = []
+    if f.origin >= 0:
+        let names = c.fns[f.origin].generics.clone()
+        for i in 0..names.len:
+            c.env.push(state.Field(name: names[i], ty: f.args[i]))
+    for g in f.generics: c.env.push(state.Field(name: g, ty: "${g}"))
     let ret = c.fns[k].ret
     c.start_fn(ret)
     c.push_scope()
@@ -131,6 +145,8 @@ fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     c.pop_scope()
     for o in c.olds: contracts.push(o.clone())
     let locals = c.locals.clone()
+    c.env = []
+    if f.generics.len > 0: return
     c.bodies.push(state.Body(
         sig: k,
         locals: locals,

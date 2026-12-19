@@ -57,6 +57,16 @@ pub type TypeDef:
     pred: i64
     home: i64
     public: bool
+    # A generic type `Pair[A, B]` is declared as `Pair[$A, $B]`, its
+    # parameters written `$A` in its fields; each use with type arguments
+    # is a copy, `Pair[i64, Str]`, made on first use. Both have the
+    # parameters' names, their arguments, the index of the generic type
+    # in `origin` (-1 for a type that is not generic) and its name without
+    # arguments in `stem`.
+    params: [Untrusted[Str]]
+    args: [Untrusted[Str]]
+    origin: i64
+    stem: Untrusted[Str]
 
 # A function's or method's signature; each parameter's mode is `owned`,
 # `shared` (a `&T` parameter, or `self`) or `mut` (`&mut T`, `&mut
@@ -81,6 +91,12 @@ pub type Sig:
     item: i64
     member: i64
     home: i64
+    # A generic function's type parameters (an `impl` block's first);
+    # for a copy of one with type arguments, the generic function's
+    # index and the arguments (else -1 and none).
+    generics: [Untrusted[Str]]
+    origin: i64
+    args: [Untrusted[Str]]
 
 pub type Local:
     name: Untrusted[Str]
@@ -145,6 +161,18 @@ pub type Checker:
     # The program's files, and the one being checked.
     modules: [Module]
     current: i64
+    # What the type parameters in scope stand for: `$T` in a generic
+    # body, the type argument in a copy.
+    env: [Field]
+    in_instance: bool
+    # Whether every generic type has its fields, how deeply copies of
+    # generic types are being made, and the generic type whose copies
+    # nest too deeply (else -1).
+    types_ready: bool
+    type_depth: i64
+    too_deep: i64
+    # Whether too many copies of generic functions were reported.
+    too_many: bool
 
 impl Checker:
     pub fn new() -> Checker:
@@ -170,6 +198,12 @@ impl Checker:
             unsafe_depth: 0,
             modules: [],
             current: 0,
+            env: [],
+            in_instance: false,
+            types_ready: false,
+            type_depth: 0,
+            too_deep: -1,
+            too_many: false,
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -263,9 +297,27 @@ impl Checker:
     pub fn variant_owner(self, key: Untrusted[Str]) -> i64:
         examples: Checker.new().variant_owner(Untrusted("A")) == -1
         for i in 0..self.types.len:
+            let own = self.types[i].origin < 0 or self.types[i].origin == i
             for v in self.types[i].variants:
-                if self.key_in(self.types[i].home, v.name) == key: return i
+                if own and self.key_in(self.types[i].home, v.name) == key:
+                    return i
         -1
+
+    # The generic type with this qualified name, or -1.
+    pub fn find_generic(self, key: Untrusted[Str]) -> i64:
+        examples: Checker.new().find_generic(Untrusted("Pair")) == -1
+        for i in 0..self.types.len:
+            let d = self.types[i].clone()
+            if d.known and d.origin == i and d.stem == key: return i
+        -1
+
+    # The name methods of type `t` are declared under: a copy of a
+    # generic type has its generic type's.
+    pub fn stem_of(self, t: Untrusted[Str]) -> Untrusted[Str]:
+        examples: Checker.new().stem_of(Untrusted("i64")) == "i64"
+        let i = self.find_type(t)
+        if i < 0: return t
+        self.types[i].stem
 
     # Make module `m` the one being checked.
     pub fn enter(&mut self, m: i64):
@@ -319,7 +371,8 @@ impl Checker:
     # visible, to be reported as unknown).
     pub fn visible_key(self, key: Untrusted[Str]) -> bool:
         examples: Checker.new().visible_key(Untrusted("f"))
-        let t = self.find_type(key)
+        var t = self.find_type(key)
+        if t < 0: t = self.find_generic(key)
         if t >= 0: return self.types[t].public
         let v = self.variant_owner(key)
         if v >= 0: return self.types[v].public
@@ -346,10 +399,11 @@ impl Checker:
             if f.known and f.owner == owner and f.name == name: return i
         -1
 
-    # Whether values of the type are copied: it holds no array.
+    # Whether values of the type are copied: it holds no array. A type
+    # parameter may stand for one that does.
     pub fn is_copy(self, t: Untrusted[Str]) -> bool:
         examples: Checker.new().is_copy(Untrusted("Option[[i64]]")) == false
-        self.holds(t, "array", 0) == false
+        not ty.has_param(t) and self.holds(t, "array", 0) == false
 
     # Whether the type is f64 or holds one somewhere.
     pub fn holds_float(self, t: Untrusted[Str]) -> bool:
@@ -459,6 +513,9 @@ fn method_node() -> Str:
         item: 0,
         member: 0,
         home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
     ))
     var block = tree.bare("Impl")
     block.kids.push(tree.bare("Fn"))
