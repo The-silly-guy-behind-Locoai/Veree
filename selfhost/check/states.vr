@@ -1,0 +1,191 @@
+module check.states
+
+# State types. `type Door[S: Closed or Open]:` declares a struct whose
+# parameter `S` is one of the states `Closed` and `Open`. `Door[Open]`
+# and `Door[Closed]` are then copies of the generic type with the same
+# fields, so a function that takes `Door[Open]` cannot get a closed one.
+# A state is written as its name in a type's text (`Door[Open]`), and
+# values of a state type move like arrays do.
+
+use check.decls
+use check.generics
+use check.state
+use syntax.tree
+
+# The name of a type parameter written `T`, `T: Show + Eq` or `S: Closed
+# or Open`.
+pub fn param_name(written: Untrusted[Str]) -> Untrusted[Str]:
+    examples: param_name(Untrusted("S: Closed or Open")) == "S"
+    for i in 0..written.len:
+        if written.byte(i) == 58: return written[0..i]
+    written
+
+# The states of each parameter of struct `item` (`Closed or Open`, or
+# nothing for a plain parameter), recorded under `key` if there are any.
+# A state listed twice is V0102 at its name, whose place is found in the
+# head `Door[S: Closed or Open]` starting at `at`.
+pub fn declare(
+    c: &mut state.Checker,
+    key: Untrusted[Str],
+    head: Untrusted[Str],
+    params: &[Untrusted[Str]],
+    at: i64,
+):
+    examples: first_error("type D[S: A or A]:\n    x: i64\n") == "V0102"
+    var lists: [Untrusted[Str]] = []
+    var any = false
+    var place = 0
+    for written in params:
+        for i in place..head.len - written.len + 1:
+            if head[i..i + written.len] == written and place < i: place = i
+        let name = param_name(written)
+        if name.len == written.len: lists.push(Untrusted(""))
+        else:
+            any = true
+            let list = written[name.len + 2..written.len]
+            lists.push(list)
+            let base = at + place + name.len + 2
+            var seen: [Untrusted[Str]] = []
+            var start = 0
+            for i in 0..list.len + 1:
+                if i == list.len or list.byte(i) == 32:
+                    let word = list[start..i]
+                    if word != "or" and has(&seen, word):
+                        c.error("V0102", base + start, base + i)
+                    seen.push(word)
+                    start = i + 1
+    if any: c.states.push(state.States(key: key, lists: lists))
+
+# The states in a list written `Closed or Open`.
+pub fn names(list: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: names(Untrusted("Closed or Open")).len == 2
+    var out: [Untrusted[Str]] = []
+    var start = 0
+    for i in 0..list.len + 1:
+        if i == list.len or list.byte(i) == 32:
+            let word = list[start..i]
+            if word.len > 0 and word != "or": out.push(word)
+            start = i + 1
+    out
+
+fn has(list: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    for y in list:
+        if y == x: return true
+    false
+
+# `Door[Open]` written `t` where `key` is a state type: the copy's type,
+# `?` after an error; nothing if `key` has no states.
+pub fn resolve(
+    c: &mut state.Checker,
+    t: &tree.Node,
+    key: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        first_error("type D[S: A or B]:\n    x: i64\n\ntype E:\n    d: D[C]\n") == "V0101"
+    let s = c.find_states(key)
+    if s < 0: return Untrusted("")
+    let lists = c.states[s].lists.clone()
+    if t.kids.len != lists.len:
+        c.error("V0101", t.start, t.end)
+        return Untrusted("?")
+    var args: [Untrusted[Str]] = []
+    for i in 0..lists.len:
+        if lists[i].len == 0: args.push(decls.resolve(&mut c, &t.kids[i]))
+        else: args.push(state_arg(&mut c, &t.kids[i], lists[i]))
+    for a in args:
+        if a == "?": return Untrusted("?")
+    generics.instance(&mut c, c.find_generic(key), &args)
+
+# A type argument that must be one of the states in `list`, or a type
+# parameter standing for one.
+fn state_arg(
+    c: &mut state.Checker,
+    k: &tree.Node,
+    list: Untrusted[Str],
+) -> Untrusted[Str]:
+    let states = names(list)
+    if k.kind == "TNamed" and k.kids.len == 0:
+        var i = c.env.len - 1
+        for i >= 0:
+            decreases i + 1
+            if c.env[i].name == k.note:
+                let t = c.env[i].ty
+                if t.len > 0 and t.byte(0) == 36: return t
+                if has(&states, t): return t
+                c.error("V0101", k.start, k.end)
+                return Untrusted("?")
+            i -= 1
+        if has(&states, k.note): return k.note
+    c.error("V0101", k.start, k.end)
+    Untrusted("?")
+
+# No field of a state type may have a state as its type: a state holds
+# no data. Reported at the type's name.
+pub fn check_fields(c: &mut state.Checker):
+    examples: first_error("type D[S: A or B]:\n    s: S\n") == "V0101"
+    for s in c.states.clone():
+        let g = c.find_generic(s.key)
+        if g >= 0:
+            let t = c.types[g].clone()
+            var bad = false
+            for i in 0..s.lists.len:
+                if s.lists[i].len > 0:
+                    for f in t.fields:
+                        if mentions(f.ty, "${t.params[i]}"): bad = true
+            if bad: c.error("V0101", t.start, t.end)
+
+# Whether type text `t` names the parameter `p` (written `$S`).
+fn mentions(t: Untrusted[Str], p: Untrusted[Str]) -> bool:
+    for i in 0..t.len - p.len + 1:
+        if t[i..i + p.len] == p:
+            let next = i + p.len
+            let ends = next == t.len or not ident_byte(t.byte(next))
+            if ends: return true
+    false
+
+fn ident_byte(b: i64) -> bool:
+    (
+        b >= 48 and b <= 57
+        or b >= 65 and b <= 90
+        or b >= 97 and b <= 122
+        or b == 95
+    )
+
+# `impl Door[Open]:` adds methods for one state: V0101 at that state,
+# found in the block's text `Door[Open]` starting at `at`. True if so.
+pub fn one_state(
+    c: &mut state.Checker,
+    key: Untrusted[Str],
+    text: Untrusted[Str],
+    written: &[Untrusted[Str]],
+    at: i64,
+) -> bool:
+    examples: impl_error() == "V0101"
+    let s = c.find_states(key)
+    if s < 0: return false
+    var place = 0
+    for a in written:
+        for i in place..text.len - a.len + 1:
+            if text[i..i + a.len] == a and place < i: place = i
+        for list in c.states[s].lists:
+            if has(&names(list), a):
+                c.error("V0101", at + place, at + place + a.len)
+                return true
+    false
+
+fn first_error(src: Str) -> Str:
+    let file = state.parsed(src)
+    var c = state.Checker.new()
+    decls.declare_types(&mut c, &[file])
+    check_fields(&mut c)
+    if c.diags.len > 0: return c.diags[0].code
+    "ok"
+
+fn impl_error() -> Str:
+    let src = "type D[S: A or B]:\n    x: i64\n\nimpl D[A]:\n    fn f(self) -> i64: 1\n"
+    let file = state.parsed(src)
+    var c = state.Checker.new()
+    decls.declare_types(&mut c, &[file.clone()])
+    decls.declare_fns(&mut c, &[file])
+    if c.diags.len > 0: return c.diags[0].code
+    "ok"

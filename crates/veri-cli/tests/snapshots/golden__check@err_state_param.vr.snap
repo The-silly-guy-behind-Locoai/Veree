@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_state_param.vr
+---
+--- stderr ---
+[V0101] Error: `i64` is not a state of `Door`
+   ╭─[ err_state_param.vr:6:19 ]
+   │
+ 6 │ fn label(d: &Door[i64]) -> Str: d.name
+   │                   ─┬─  
+   │                    ╰─── unknown_type
+   │ 
+   │ Help: the states of `Door` are Closed, Open
+───╯
+--- exit code 1 ---

@@ -4,7 +4,7 @@ module check.subset
 # methods, structs, sum types, distinct and refinement types, generic
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
-# first thing a file uses beyond it (state types, views, units,
+# first thing a file uses beyond it (views, units,
 # attributes, tests, tasks, resource contracts and code macros), so it is not checked here. Template macros are expanded
 # first (check/expand.vr).
 
@@ -36,8 +36,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     # `type usd = unit`; the value `()` is a nameless Unit.
     if k == "Unit" and n.text.len > 0: return Untrusted("units")
     if k == "Macro" and n.text == "fn": return Untrusted("code macros")
-    if (k == "Struct" or k == "Sum") and has_byte(n.text, 58):
-        return Untrusted("state types")
     if k == "Ensures" and n.text == "alloc":
         return Untrusted("resource contracts")
     if k == "Name" and n.text == "steps": return Untrusted("steps")
@@ -74,11 +72,6 @@ fn special(name: Untrusted[Str]) -> bool:
     ]
     for word in names:
         if name == word: return true
-    false
-
-fn has_byte(s: Untrusted[Str], b: i64) -> bool:
-    for i in 0..s.len:
-        if s.byte(i) == b: return true
     false
 
 fn beyond(src: Str) -> Untrusted[Str]:

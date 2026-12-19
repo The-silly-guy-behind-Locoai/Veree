@@ -1,0 +1,8 @@
+# A type parameter of a state type can stand for a state, but a plain
+# type is not one.
+type Door[S: Closed or Open]:
+    name: Str
+
+fn label(d: &Door[i64]) -> Str: d.name
+
+fn main(): ()

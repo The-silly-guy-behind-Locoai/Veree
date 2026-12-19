@@ -7,6 +7,7 @@ module check.decls
 use check.generics
 use check.secrets
 use check.state
+use check.states
 use check.traits
 use check.ty
 use syntax.tree
@@ -108,8 +109,13 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node, public: bool):
             variants.push(state.Variant(name: vname.text, fields: []))
     # `type Pair[A, B]`: a generic type, declared as `Pair[$A, $B]`.
     let key = c.key(name.text)
+    var written: [Untrusted[Str]] = []
+    if item.kind == "Struct" or item.kind == "Sum": written = ty.args(item.text)
     var params: [Untrusted[Str]] = []
-    if item.kind == "Struct" or item.kind == "Sum": params = ty.args(item.text)
+    for w in written: params.push(states.param_name(w))
+    # `type Door[S: Closed or Open]`: a state type.
+    if params != written:
+        states.declare(&mut c, key, item.text, &written, name.start)
     let args = generics.open(&params)
     var origin = -1
     var full = key
@@ -241,9 +247,13 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if t.kind != "TNamed":
         c.error("V0101", t.start, t.end)
         return Untrusted("?")
+    let name = t.note
+    if t.kids.len > 0 and c.find_states(c.key(name)) >= 0:
+        let key = c.resolve(name, t.start, t.end)
+        if key.len == 0: return Untrusted("?")
+        return states.resolve(&mut c, &t, key)
     var args: [Untrusted[Str]] = []
     for k in t.kids: args.push(resolve(&mut c, &k))
-    let name = t.note
     if args.len == 0:
         var i = c.env.len - 1
         for i >= 0:
@@ -329,6 +339,8 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     let written = ty.args(item.text)
     var self_ty = owner
     let g = c.find_generic(owner)
+    if states.one_state(&mut c, owner, item.text, &written, target.start):
+        return
     if g >= 0:
         if written != c.types[g].params:
             c.error("V0101", target.start, target.end)
@@ -365,12 +377,6 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
                 m,
             )
 
-# The name of a type parameter written `T` or `T: Show + Eq`.
-fn param_name(written: Untrusted[Str]) -> Untrusted[Str]:
-    for i in 0..written.len:
-        if written.byte(i) == 58: return written[0..i]
-    written
-
 # The traits of a bound `T: Show + Eq` in a function's head (its name
 # and type parameters, the name starting at `at`), by qualified name;
 # unknown ones are reported. The head is as written in canonical form,
@@ -385,7 +391,7 @@ fn bound_traits(
     for i in 0..head.len - written.len + 1:
         if place == 0 and head[i..i + written.len] == written: place = i
     var out: [Untrusted[Str]] = []
-    var start = param_name(written).len + 2
+    var start = states.param_name(written).len + 2
     for i in start..written.len + 1:
         let ends = i == written.len or written.byte(i) == 32
         if ends and i > start:
@@ -420,7 +426,7 @@ fn declare_fn(
     var names = of.generics.clone()
     var bounds: [state.Bound] = []
     for written in ty.args(item.parts[1]):
-        let g = param_name(written)
+        let g = states.param_name(written)
         var twice = false
         for n in names:
             if n == g: twice = true

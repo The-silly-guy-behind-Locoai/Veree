@@ -1,0 +1,7 @@
+# A state type is written with one state for each parameter.
+type Door[S: Closed or Open]:
+    name: Str
+
+fn label(d: &Door) -> Str: d.name
+
+fn main(): ()

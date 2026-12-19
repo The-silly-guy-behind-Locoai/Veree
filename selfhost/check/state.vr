@@ -101,6 +101,12 @@ pub type Sig:
     bounds: [Bound]
 
 # `T: Show + Eq`: a type parameter and the traits it is bounded by.
+# A state type's parameters: for each, its states as written (`Closed or
+# Open`), or nothing for a plain type parameter.
+pub type States:
+    key: Untrusted[Str]
+    lists: [Untrusted[Str]]
+
 pub type Bound:
     param: Untrusted[Str]
     traits: [Untrusted[Str]]
@@ -218,6 +224,8 @@ pub type Checker:
     # The types marked `@linear` and `@must_use`, by qualified name.
     linear: [Untrusted[Str]]
     must_use: [Untrusted[Str]]
+    # The state types, by qualified name.
+    states: [States]
 
 impl Checker:
     pub fn new() -> Checker:
@@ -255,6 +263,7 @@ impl Checker:
             bounds: [],
             linear: [],
             must_use: [],
+            states: [],
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -470,6 +479,13 @@ impl Checker:
         examples: Checker.new().holds_float(Untrusted("Result[i64, f64]"))
         self.holds(t, "float", 0)
 
+    # The state type with this qualified name, or -1.
+    pub fn find_states(self, key: Untrusted[Str]) -> i64:
+        examples: Checker.new().find_states(Untrusted("Door")) == -1
+        for i in 0..self.states.len:
+            if self.states[i].key == key: return i
+        -1
+
     # Whether values of `t` must be used up exactly once: a `@linear`
     # struct or sum type, or an Option or Result of one.
     pub fn is_linear(self, t: Untrusted[Str]) -> bool:
@@ -522,6 +538,9 @@ impl Checker:
             and has_name(&self.linear, self.stem_of(t))
         )
         if what == "array" and linear: return true
+        # So do the values of a state type.
+        if what == "array" and self.find_states(self.stem_of(t)) >= 0:
+            return true
         if self.types[i].kind == "distinct":
             return self.holds(self.types[i].base, what, depth + 1)
         for f in self.types[i].fields:

@@ -1,0 +1,5 @@
+# A state type lists each state once.
+type Door[S: Closed or Open or Closed]:
+    name: Str
+
+fn main(): ()
