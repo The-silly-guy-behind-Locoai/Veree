@@ -1,0 +1,2 @@
+# The text functions take text.
+fn page(n: i64) -> Html: Html.escape(n)

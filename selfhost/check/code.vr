@@ -10,6 +10,7 @@ module check.code
 use check.decls
 use check.exprs
 use check.generics
+use check.lock_order
 use check.resources
 use check.rules
 use check.secrets
@@ -367,6 +368,7 @@ pub fn first_code(src: Str) -> Str ! diverge:
     decls.declare_fns(&mut c, &files)
     check_bodies(&mut c, &files)
     check_tests(&mut c, &files)
+    if c.diags.len == 0: lock_order.check_lock_order(&mut c)
     if c.diags.len == 0: resources.check_allocs(&mut c)
     if c.diags.len > 0: c.diags[0].code
     else: "ok"

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_lock_call.vr
+---
+--- stderr ---
+[V0157] Error: `note` may take a level-1 lock while a level-2 lock is held, taken by `high.acquire()`
+   ╭─[ err_lock_call.vr:8:5 ]
+   │
+ 8 │     note(low)
+   │     ────┬────  
+   │         ╰────── lock_order
+   │ 
+   │ Help: take locks in increasing order of level, or release the higher one first; the order rules out two tasks each waiting for the other's lock
+───╯
+--- exit code 1 ---

@@ -1,0 +1,11 @@
+# A call that may take a lower-level lock while a higher one is held.
+fn note(l: Lock[1]):
+    l.acquire()
+    l.release()
+
+pub fn both(low: Lock[1], high: Lock[2]) ! task:
+    high.acquire()
+    note(low)
+    high.release()
+
+fn main(): ()

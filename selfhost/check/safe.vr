@@ -1,0 +1,97 @@
+module check.safe
+
+# Safe text types for text from outside: `Html.escape(x)`,
+# `Sql.quote(x)` and `ShellArg.quote(x)` give the safe type, and
+# `SafePath.check(x)` gives `Option[SafePath]`. The safe types are
+# distinct types over `Str`, made on first use; `Html`, `Sql` and
+# `ShellArg` may also be made from trusted text (`Html(s)`), a `SafePath`
+# only by `SafePath.check`.
+
+use check.calls
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use syntax.tree
+
+# Whether `name` is one of the safe types, not hidden by a local.
+pub fn is_safe(c: &state.Checker, name: Untrusted[Str]) -> bool:
+    examples: is_safe(&state.Checker.new(), Untrusted("Html"))
+    let safe = (
+        name == "Html"
+        or name == "Sql"
+        or name == "ShellArg"
+        or name == "SafePath"
+    )
+    safe and c.lookup(name) < 0
+
+# The safe type `name`, a distinct type over `Str` made on first use.
+pub fn safe_type(c: &mut state.Checker, name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: made() == 1
+    if c.find_type(name) >= 0: return name
+    c.types.push(state.TypeDef(
+        kind: "distinct",
+        name: name,
+        fields: [],
+        variants: [],
+        base: Untrusted("Str"),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+fn made() -> i64:
+    var c = state.Checker.new()
+    safe_type(&mut c, Untrusted("Sql"))
+    safe_type(&mut c, Untrusted("Sql"))
+    c.types.len
+
+# `Html(s)`, `Sql(s)` or `ShellArg(s)` from trusted text; `SafePath(s)`
+# is V0121.
+pub fn safe_new(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples: code.first_code("fn f(s: Str) -> Html:\n    Html(s)\n") == "ok"
+    if e.text == "SafePath":
+        c.error("V0121", e.start, e.end)
+        exprs.check_args(&mut c, e.kids.clone())
+        return state.error_node(e.start, e.end)
+    let name = safe_type(&mut c, e.text)
+    calls.construct(&mut c, &e, c.find_type(name))
+
+# `Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)` and
+# `SafePath.check(x)`: a `SafeText` node with the operation as its text.
+pub fn safe_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f(s: Str) -> Sql:\n    Sql.quote(s)\n") == "ok"
+    let t = e.kids[0].text
+    let name = e.info[0].clone()
+    let fail = state.error_node(e.start, e.end)
+    var op = Untrusted("")
+    if t == "Html" and name.text == "escape": op = Untrusted("escape_html")
+    if t == "Sql" and name.text == "quote": op = Untrusted("quote_sql")
+    if t == "ShellArg" and name.text == "quote": op = Untrusted("quote_shell")
+    if t == "SafePath" and name.text == "check": op = Untrusted("check_path")
+    if op.len == 0:
+        c.error("V0121", name.start, name.end)
+        return fail
+    if e.kids.len != 2:
+        c.error("V0121", e.start, e.end)
+        return fail
+    let v = exprs.expr(&mut c, &rules.arg_value(&e.kids[1]), Untrusted("Str"))
+    let text = v.ty == "Str" or v.ty == "Untrusted[Str]"
+    if not text and v.ty != "?" and v.ty != "!":
+        c.error("V0103", e.kids[1].start, e.kids[1].end)
+        return fail
+    let safe = safe_type(&mut c, t)
+    var out = safe
+    if op == "check_path": out = "Option[{safe}]"
+    var n = state.made("SafeText", out, &e, [rules.plain_text(v)])
+    n.text = op
+    n

@@ -9,6 +9,7 @@ use check.exprs
 use check.generics
 use check.infer
 use check.rules
+use check.safe
 use check.secrets
 use check.state
 use check.tasks
@@ -57,6 +58,7 @@ pub fn call(
         rules.require(&mut c, &v, Untrusted("Str"))
         return state.made("Wrap", Untrusted("Untrusted[Str]"), &e, [v])
     if name == "Secret": return secrets.wrap(&mut c, &e, hint)
+    if safe.is_safe(&c, name): return safe.safe_new(&mut c, &e)
     if name == "random":
         if not rules.positional(&mut c, &e, 2):
             return state.error_node(e.start, e.end)
@@ -294,6 +296,8 @@ pub fn method_call(
         c.error("V0100", at.start, at.end)
         exprs.check_args(&mut c, e.kids[1..e.kids.len])
         return fail
+    if recv.kind == "Name" and safe.is_safe(&c, recv.text):
+        return safe.safe_call(&mut c, &e)
     if recv.kind == "Name" and tasks.is_task_type(&c, recv.text):
         return tasks.task_call(&mut c, &e, hint)
     let last = state.last_part(recv.text)

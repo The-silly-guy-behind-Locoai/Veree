@@ -1,0 +1,169 @@
+module check.lock_order
+
+# Lock levels: a task takes locks of type `Lock[n]` in increasing order
+# of `n`, so two tasks can never each wait for a lock the other holds.
+# Each body is walked in evaluation order, following the levels of the
+# locks held. Taking a level-`n` lock while one of level `n` or higher
+# may be held is V0157. Branches start from the same levels and join
+# with their union; loop bodies are walked twice, so a lock kept from one
+# iteration is seen at the next. Each function has a summary, found by
+# repeating the walk until nothing changes: the levels it may take
+# (directly or through calls) and the levels it may still hold when it
+# returns. A call checks the first against the levels held and adds the
+# second. A task starts holding nothing. Locks without a level (`Lock`)
+# are not followed.
+
+use check.code
+use check.state
+use check.tasks
+
+# The levels held, each with where it was taken.
+type Held:
+    levels: [i64]
+    starts: [i64]
+    ends: [i64]
+
+type Summary:
+    takes: [i64]
+    leaves: [i64]
+
+type Walk:
+    sums: [Summary]
+    takes: [i64]
+    report: bool
+    starts: [i64]
+    ends: [i64]
+
+pub fn check_lock_order(c: &mut state.Checker):
+    examples:
+        code.first_code("fn f():\n    let l = Lock.new()\n    l.acquire()\n    l.release()\n") == "ok"
+    var sums: [Summary] = []
+    for i in 0..c.fns.len: sums.push(Summary(takes: [], leaves: []))
+    # Summaries only grow, and there are finitely many levels.
+    for round in 0..c.fns.len * 8 + 8:
+        var changed = false
+        for b in c.bodies:
+            if b.sig >= 0:
+                var w = Walk(
+                    sums: sums.clone(),
+                    takes: [],
+                    report: false,
+                    starts: [],
+                    ends: [],
+                )
+                let end = walk(&c, &mut w, &b.body, empty())
+                let next = Summary(
+                    takes: w.takes.clone(),
+                    leaves: end.levels.clone(),
+                )
+                if (
+                    next.takes.len != sums[b.sig].takes.len
+                    or next.leaves.len != sums[b.sig].leaves.len
+                ):
+                    sums[b.sig] = next
+                    changed = true
+        if not changed: break
+    var w = Walk(sums: sums, takes: [], report: true, starts: [], ends: [])
+    for b in c.bodies: walk(&c, &mut w, &b.body, empty())
+    for i in 0..w.starts.len: c.error("V0157", w.starts[i], w.ends[i])
+
+fn empty() -> Held: Held(levels: [], starts: [], ends: [])
+
+fn find(h: &Held, level: i64) -> i64:
+    for i in 0..h.levels.len:
+        if h.levels[i] == level: return i
+    -1
+
+fn add(h: &mut Held, level: i64, start: i64, end: i64):
+    if find(&h, level) >= 0: return
+    h.levels.push(level)
+    h.starts.push(start)
+    h.ends.push(end)
+
+fn remove(h: &mut Held, level: i64):
+    var out = empty()
+    for i in 0..h.levels.len:
+        if h.levels[i] != level:
+            out.levels.push(h.levels[i])
+            out.starts.push(h.starts[i])
+            out.ends.push(h.ends[i])
+    h = out
+
+# Add the levels of `other` to `out`.
+fn join(out: &mut Held, other: &Held):
+    for i in 0..other.levels.len:
+        add(&mut out, other.levels[i], other.starts[i], other.ends[i])
+
+# Walk `n` from the levels `held`; the levels held after it.
+fn walk(c: &state.Checker, w: &mut Walk, n: &state.TNode, given: Held) -> Held:
+    var held = given
+    let k = n.kind
+    if k == "Task" and (n.text == "acquire" or n.text == "release"):
+        held = walk(&c, &mut w, &n.kids[0], held)
+        let level = level_of(&n.kids[0])
+        if level >= 0 and n.text == "acquire":
+            take(&mut w, level, &held, n.start, n.end)
+            add(&mut held, level, n.start, n.end)
+        elif level >= 0: remove(&mut held, level)
+        return held
+    if k == "Call":
+        for a in n.kids: held = walk(&c, &mut w, &a, held)
+        let sum = w.sums[n.local].clone()
+        for level in sum.takes: take(&mut w, level, &held, n.start, n.end)
+        for level in sum.leaves: add(&mut held, level, n.start, n.end)
+        return held
+    if k == "If":
+        var out = empty()
+        let pairs = n.kids.len / 2
+        for i in 0..pairs:
+            held = walk(&c, &mut w, &n.kids[2 * i], held)
+            let end = walk(&c, &mut w, &n.kids[2 * i + 1], held.clone())
+            join(&mut out, &end)
+        if n.kids.len % 2 == 1:
+            let end = walk(&c, &mut w, &n.kids[n.kids.len - 1], held.clone())
+            join(&mut out, &end)
+        else: join(&mut out, &held)
+        return out
+    if k == "Match":
+        held = walk(&c, &mut w, &n.kids[0], held)
+        var out = empty()
+        for i in 1..n.kids.len:
+            let end = walk(&c, &mut w, &n.kids[i].kids[0], held.clone())
+            join(&mut out, &end)
+        return out
+    if k == "Loop":
+        var out = held.clone()
+        var start = held.clone()
+        for round in 0..2:
+            var now = start.clone()
+            for kid in n.kids: now = walk(&c, &mut w, &kid, now)
+            join(&mut out, &now)
+            join(&mut start, &now)
+        return out
+    if k == "Spawn":
+        walk(&c, &mut w, &n.kids[0], empty())
+        return held
+    for kid in n.kids: held = walk(&c, &mut w, &kid, held)
+    held
+
+# The level of the lock `cell` (the lock unwrapped to its cell), or -1.
+fn level_of(cell: &state.TNode) -> i64:
+    var t = cell.ty
+    if cell.kind == "Unwrap": t = cell.kids[0].ty
+    tasks.lock_level(t)
+
+# Taking a lock of `level` at a span, directly or in a call.
+fn take(w: &mut Walk, level: i64, held: &Held, start: i64, end: i64):
+    var known = false
+    for l in w.takes:
+        if l == level: known = true
+    if not known: w.takes.push(level)
+    if not w.report: return
+    var higher = false
+    for l in held.levels:
+        if l >= level: higher = true
+    if not higher: return
+    for s in w.starts:
+        if s == start: return
+    w.starts.push(start)
+    w.ends.push(end)

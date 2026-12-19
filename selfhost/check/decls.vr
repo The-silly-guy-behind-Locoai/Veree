@@ -5,6 +5,7 @@ module check.decls
 # become type text here (`resolve`).
 
 use check.generics
+use check.safe
 use check.secrets
 use check.state
 use check.states
@@ -249,6 +250,9 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         c.error("V0101", t.start, t.end)
         return Untrusted("?")
     let name = t.note
+    # `Lock[2]`: a lock of level 2.
+    if name == "Lock" and t.kids.len == 1 and t.kids[0].kind == "TNumber":
+        return tasks.level_type(&mut c, "Lock[{t.kids[0].text}]")
     if t.kids.len > 0 and c.find_states(c.key(name)) >= 0:
         let key = c.resolve(name, t.start, t.end)
         if key.len == 0: return Untrusted("?")
@@ -274,6 +278,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         or name == "Shared"
         or name == "Channel"
         or name == "Lock"
+        or safe.is_safe(&c, name)
     )
     var key = name
     if not builtin:
@@ -313,6 +318,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         return secrets.secret_type(&mut c, args[0], t.start, t.end)
     if name == "Result": return "Result[{args[0]}, {args[1]}]"
     if name == "Lock": return tasks.lock_type(&mut c)
+    if safe.is_safe(&c, name): return safe.safe_type(&mut c, name)
     if name == "Shared":
         return tasks.shared_type(&mut c, args[0], t.start, t.end)
     if name == "Channel":

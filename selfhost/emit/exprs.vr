@@ -22,6 +22,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Bool" and n.text.len > 0: return n.text
     if k == "Bool": return g.text(n.start, n.end)
     if k == "Task": return task(&mut g, &n)
+    if k == "SafeText": return safe_text(&mut g, &n)
     if k == "Unit": return Untrusted("0")
     if k == "Str": return string(text.literal(n.text))
     if k == "Local": return g.local(n.local)
@@ -453,3 +454,17 @@ fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     g.line("{c}->value = {now};")
     g.line(Untrusted("*veri_held_count() {step};"))
     Untrusted("0")
+
+# Text made safe: escaped, quoted, or a path checked.
+fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
+    let op = n.text
+    if op == "escape_html": return g.bind(n.ty, "veri_escape_html({s})")
+    if op == "quote_sql": return g.bind(n.ty, "veri_quote({s}, \"''\", 2)")
+    if op == "quote_shell":
+        return g.bind(n.ty, "veri_quote({s}, \"'\\\\''\", 4)")
+    let o = types.cname(n.ty)
+    g.bind(
+        n.ty,
+        "veri_check_path({s}) ? ({o})\{.tag = 1, .value = {s}\} : ({o})\{.tag = 0\}",
+    )
