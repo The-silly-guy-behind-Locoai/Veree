@@ -234,6 +234,9 @@ pub type Checker:
     # place here (in `requires` and `decreases`).
     no_alloc: [i64]
     no_steps: bool
+    # The `scope:` (-1) and `spawn:` blocks around the code being checked;
+    # a task's entry is the number of locals declared before it.
+    conc: [i64]
 
 impl Checker:
     pub fn new() -> Checker:
@@ -276,6 +279,7 @@ impl Checker:
             measured: false,
             no_alloc: [],
             no_steps: false,
+            conc: [],
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -308,6 +312,7 @@ impl Checker:
         self.literal_locals = []
         self.lent = []
         self.olds = []
+        self.conc = []
 
     pub fn push_scope(&mut self):
         examples: scoped().marks.len == 1

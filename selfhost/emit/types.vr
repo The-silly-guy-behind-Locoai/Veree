@@ -4,7 +4,9 @@ module emit.types
 # struct with fields `f_<name>`; a sum type is `{ tag; union { struct
 # {...} v0; ... } u; }`; `Option[T]` is `{ tag; value; }` and
 # `Result[T, E]` is `{ tag; ok; err; }`; `[T]` is a pointer to a header
-# `{ ptr; len; cap; }`; a distinct type is a `typedef` of its base.
+# `{ ptr; len; cap; }`; `Shared[T]` is a pointer to a cell `{ value; }`
+# (copies of the pointer reach the same cell); a distinct type is a
+# `typedef` of its base.
 # Every type also gets an equality function `veq_` and a copy `vclone_`.
 
 use check.decls
@@ -64,6 +66,7 @@ pub fn mangle(given: Untrusted[Str]) -> Untrusted[Str]:
     if t == "Str": return Untrusted("str")
     if ty.is_array(t): return "arr_{mangle(ty.elem(t))}_"
     if ty.wraps(t, "Option"): return "opt_{mangle(ty.first(t))}_"
+    if ty.wraps(t, "Shared"): return "shr_{mangle(ty.first(t))}_"
     if ty.wraps(t, "Result"):
         return "res_{mangle(ty.first(t))}_{mangle(ty.second(t))}_"
     if user(t): return text.ident(t)
@@ -78,12 +81,23 @@ fn user(t: Untrusted[Str]) -> bool:
         or ty.wraps(t, "Untrusted")
         or ty.wraps(t, "Option")
         or ty.wraps(t, "Result")
+        or ty.wraps(t, "Shared")
     ): return false
     let last = state.last_part(t)
     last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
 
 fn compound(t: Untrusted[Str]) -> bool:
-    ty.is_array(t) or ty.wraps(t, "Option") or ty.wraps(t, "Result") or user(t)
+    let wrapper = (
+        ty.wraps(t, "Option")
+        or ty.wraps(t, "Result")
+        or ty.wraps(t, "Shared")
+    )
+    ty.is_array(t) or wrapper or user(t)
+
+# A type held through a pointer: an array or a cell.
+pub fn pointer(t: Untrusted[Str]) -> bool:
+    examples: pointer(Untrusted("Shared[i64]"))
+    ty.is_array(t) or ty.wraps(t, "Shared")
 
 # Every type the program uses, the parts of each before it.
 pub fn used(c: &state.Checker) -> [Untrusted[Str]]:
@@ -113,7 +127,8 @@ fn add(set: &mut [Untrusted[Str]], c: &state.Checker, given: Untrusted[Str]):
         if s == t: return
     set.push(t)
     if ty.is_array(t): add(&mut set, &c, ty.elem(t))
-    if ty.wraps(t, "Option"): add(&mut set, &c, ty.first(t))
+    if ty.wraps(t, "Option") or ty.wraps(t, "Shared"):
+        add(&mut set, &c, ty.first(t))
     if ty.wraps(t, "Result"):
         add(&mut set, &c, ty.first(t))
         add(&mut set, &c, ty.second(t))
@@ -136,14 +151,14 @@ fn members(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
 fn value_deps(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
     if ty.wraps(t, "Option"): return [ty.first(t)]
     if ty.wraps(t, "Result"): return [ty.first(t), ty.second(t)]
-    if ty.is_array(t): return []
+    if pointer(t): return []
     members(&c, t)
 
 # The C declarations of every type in `set`.
 pub fn define(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
     examples: defined("type P:\n    x: i64\n") > 0
     for t in set:
-        if ty.is_array(t): g.line("typedef struct vs_{mangle(t)} *{cname(t)};")
+        if pointer(t): g.line("typedef struct vs_{mangle(t)} *{cname(t)};")
         elif compound(t) and not distinct(&c, t):
             g.line("typedef struct {cname(t)} {cname(t)};")
     for t in set:
@@ -173,6 +188,9 @@ fn definition(
         g.line("{cname(ty.elem(t))} *ptr;")
         g.line(Untrusted("int64_t len;"))
         g.line(Untrusted("int64_t cap;"))
+    elif ty.wraps(t, "Shared"):
+        g.open("struct vs_{mangle(t)}")
+        g.line("{cname(ty.first(t))} value;")
     elif ty.wraps(t, "Option"):
         g.open("struct {cname(t)}")
         g.line(Untrusted("uint32_t tag;"))
@@ -218,7 +236,9 @@ pub fn equalities(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
 
 fn equal_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
     let simple = t == "i32" or t == "i64" or t == "f64" or t == "bool"
-    if simple: return g.line(Untrusted("return a == b;"))
+    # Two cells are equal when they are the same cell.
+    if simple or ty.wraps(t, "Shared"):
+        return g.line(Untrusted("return a == b;"))
     if t == "Str": return g.line(Untrusted("return veri_str_eq(a, b);"))
     if ty.is_array(t):
         g.line(Untrusted("if (a->len != b->len) return false;"))

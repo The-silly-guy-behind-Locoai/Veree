@@ -11,6 +11,7 @@ use check.infer
 use check.rules
 use check.secrets
 use check.state
+use check.tasks
 use check.traits
 use check.ty
 use check.units
@@ -293,6 +294,8 @@ pub fn method_call(
         c.error("V0100", at.start, at.end)
         exprs.check_args(&mut c, e.kids[1..e.kids.len])
         return fail
+    if recv.kind == "Name" and tasks.is_task_type(&c, recv.text):
+        return tasks.task_call(&mut c, &e, hint)
     let last = state.last_part(recv.text)
     let upper = last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
     # `T.f()` on a type parameter: through its traits while the body is
@@ -326,6 +329,8 @@ pub fn method_call(
     let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
     if traits.is_param(r.ty) and m != "clone":
         return traits.trait_call(&mut c, r.ty[1..r.ty.len], &e, [r])
+    if tasks.is_task_value(r.ty) and m != "clone":
+        return tasks.task_method(&mut c, &e, r)
     let method = c.find_method(c.stem_of(r.ty), m)
     if c.find_type(r.ty) >= 0 and method >= 0:
         if not c.fns[method].has_self:

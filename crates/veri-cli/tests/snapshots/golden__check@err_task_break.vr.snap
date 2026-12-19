@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_task_break.vr
+---
+--- stderr ---
+[V0149] Error: `break` cannot leave a task
+   ╭─[ err_task_break.vr:6:28 ]
+   │
+ 6 │                 if i == 1: break
+   │                            ──┬──  
+   │                              ╰──── task_escape
+   │ 
+   │ Help: a task ends at the end of its block; put the loop inside the task
+───╯
+--- exit code 1 ---

@@ -1,0 +1,4 @@
+# A channel carries values of one type.
+fn main():
+    let ch: Channel[Str] = Channel.new()
+    ch.send(5)

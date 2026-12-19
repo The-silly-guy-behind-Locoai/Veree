@@ -1,0 +1,9 @@
+# `return` cannot leave a task.
+fn first(xs: [i64]) -> i64:
+    scope:
+        spawn:
+            if xs.len == 0: return 0
+            print(xs[0])
+    1
+
+fn main(): print(first([4]))

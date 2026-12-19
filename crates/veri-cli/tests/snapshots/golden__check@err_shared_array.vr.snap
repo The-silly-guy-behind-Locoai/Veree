@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_shared_array.vr
+---
+--- stderr ---
+[V0150] Error: a shared cell cannot hold [i64], which has an array
+   ╭─[ err_shared_array.vr:3:13 ]
+   │
+ 3 │     let c = Shared.new([1, 2])
+   │             ─────────┬────────  
+   │                      ╰────────── not_shareable
+   │ 
+   │ Help: share numbers, text or structs of them; collect results by adding them to a cell
+───╯
+--- exit code 1 ---

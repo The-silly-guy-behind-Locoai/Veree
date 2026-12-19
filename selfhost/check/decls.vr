@@ -8,6 +8,7 @@ use check.generics
 use check.secrets
 use check.state
 use check.states
+use check.tasks
 use check.traits
 use check.ty
 use check.units
@@ -270,6 +271,9 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         or name == "Result"
         or name == "Untrusted"
         or name == "Secret"
+        or name == "Shared"
+        or name == "Channel"
+        or name == "Lock"
     )
     var key = name
     if not builtin:
@@ -284,7 +288,8 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
             if a == "?": return Untrusted("?")
         return generics.instance(&mut c, g, &args)
     var want = 0
-    if name == "Option" or name == "Untrusted" or name == "Secret": want = 1
+    let one = name == "Option" or name == "Untrusted" or name == "Secret"
+    if one or name == "Shared" or name == "Channel": want = 1
     if name == "Result": want = 2
     if args.len != want:
         c.error("V0101", t.start, t.end)
@@ -307,6 +312,13 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if name == "Secret":
         return secrets.secret_type(&mut c, args[0], t.start, t.end)
     if name == "Result": return "Result[{args[0]}, {args[1]}]"
+    if name == "Lock": return tasks.lock_type(&mut c)
+    if name == "Shared":
+        return tasks.shared_type(&mut c, args[0], t.start, t.end)
+    if name == "Channel":
+        # A channel is a cell of the values sent and not yet received.
+        if ty.is_bottom(args[0]): return Untrusted("?")
+        return "Shared[[{args[0]}]]"
     if c.find_type(key) >= 0: return key
     c.error("V0101", t.start, t.end)
     Untrusted("?")

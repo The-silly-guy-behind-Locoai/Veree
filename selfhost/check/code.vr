@@ -14,6 +14,7 @@ use check.resources
 use check.rules
 use check.secrets
 use check.state
+use check.tasks
 use check.ty
 use check.units
 use syntax.tree
@@ -256,9 +257,13 @@ fn stmt(
     if k == "Break" or k == "Continue":
         if c.loops.len == 0 and c.unsafe_depth > 0:
             c.error("V0158", s.start, s.end)
+        elif c.loops.len == 0 and tasks.task_start(&c) >= 0:
+            c.error("V0149", s.start, s.end)
         elif c.loops.len == 0: c.error("V0118", s.start, s.end)
         elif k == "Break": c.loops[c.loops.len - 1] = true
         return state.node(k, Untrusted("!"), s.start, s.end)
+    if k == "Scope": return tasks.scope_stmt(&mut c, &s)
+    if k == "Spawn": return tasks.spawn_stmt(&mut c, &s)
     if k == "Assert":
         var n = state.node("Assert", Untrusted("()"), s.start, s.end)
         n.kids.push(contract(&mut c, &s.kids[0], false))
@@ -299,6 +304,7 @@ fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
 
 fn return_stmt(c: &mut state.Checker, s: &tree.Node, tail: bool) -> state.TNode:
     if c.unsafe_depth > 0: c.error("V0158", s.start, s.end)
+    if tasks.task_start(&c) >= 0: c.error("V0149", s.start, s.end)
     if tail: c.error("V0108", s.start, s.end)
     let ret = c.ret
     var n = state.node("Return", Untrusted("!"), s.start, s.end)

@@ -25,6 +25,8 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if k == "Return":
         if n.kids.len == 0: return g.line(Untrusted("return 0;"))
         return g.line("return {exprs.expr(&mut g, &n.kids[0])};")
+    if k == "Scope": return into(&mut g, &n.kids[0], Untrusted(""))
+    if k == "Spawn": return spawn(&mut g, &n)
     if k == "Break": return g.line(Untrusted("break;"))
     if k == "Continue": return g.line(Untrusted("continue;"))
     if k == "Assert":
@@ -162,6 +164,16 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
             )
         into(&mut g, &arm.kids[0], to)
     if arms > 0: g.close()
+
+# A task runs to completion where it is spawned, as in the interpreter;
+# it starts and ends holding no lock.
+fn spawn(g: &mut gen.Gen, n: &state.TNode):
+    let at = g.loc(n.start)
+    let start = text.quote(Untrusted("spawn while holding a lock"))
+    g.line("veri_check(*veri_held_count() == 0, {at}, {start});")
+    into(&mut g, &n.kids[0], Untrusted(""))
+    let end = text.quote(Untrusted("task ended holding a lock"))
+    g.line("veri_check(*veri_held_count() == 0, {at}, {end});")
 
 # `for lo..hi`, `for cond`, `for:`; each pass checks the invariants and
 # the measure of `decreases` before the body.

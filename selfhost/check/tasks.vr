@@ -1,0 +1,236 @@
+module check.tasks
+
+# Tasks: `scope:` and `spawn:`, shared cells, locks and channels.
+# `spawn:` is only allowed directly inside a `scope:` block, which waits
+# for its tasks. A task reads the variables of the code around it and
+# changes none of them, and cannot `return`, `break` or `continue` out of
+# its block. Tasks share changing values only through `Shared[T]` cells
+# (`Shared.new(v)`, `c.get()`, `c.set(v)`), order their work with locks
+# (`Lock.new()`, `l.acquire()`, `l.release()`, a distinct type over
+# `Shared[bool]`), and pass values through channels (`Channel[T]`, the
+# type `Shared[[T]]`: `send(v)`, `receive()`). Reading or changing a
+# cell, lock or channel is the effect `task`.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# `scope:`: its tasks run before the code after it.
+pub fn scope_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
+    examples: code.first_code("fn f():\n    scope: print(1)\n") == "ok"
+    c.conc.push(-1)
+    let b = code.block(&mut c, &s.kids[0], true, Untrusted(""), false)
+    c.conc = c.conc[0..c.conc.len - 1]
+    state.made("Scope", Untrusted("()"), &s, [b])
+
+# `spawn:`, directly inside a `scope:` (else V0148). Locals declared
+# before it belong to the code that spawns it.
+pub fn spawn_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
+    examples: code.first_code("fn f():\n    spawn: print(1)\n") == "V0148"
+    if c.conc.len == 0 or c.conc[c.conc.len - 1] != -1:
+        c.error("V0148", s.start, s.end)
+    c.conc.push(c.locals.len)
+    # `break` and `continue` cannot reach a loop outside the task.
+    let loops = c.loops.clone()
+    c.loops = []
+    let b = code.block(&mut c, &s.kids[0], true, Untrusted(""), false)
+    c.loops = loops
+    c.conc = c.conc[0..c.conc.len - 1]
+    state.made("Spawn", Untrusted("()"), &s, [b])
+
+# The first local of the innermost task around the code being checked,
+# or -1 outside every task.
+pub fn task_start(c: &state.Checker) -> i64:
+    examples: task_start(&state.Checker.new()) == -1
+    var i = c.conc.len - 1
+    for i >= 0:
+        decreases i + 1
+        if c.conc[i] >= 0: return c.conc[i]
+        i -= 1
+    -1
+
+# Whether local `l` belongs to the code that spawned the task being
+# checked: a task cannot change it.
+pub fn outside_task(c: &state.Checker, l: i64) -> bool:
+    examples: not outside_task(&state.Checker.new(), 0)
+    let start = task_start(&c)
+    start >= 0 and l < start
+
+# The built-in type `Lock`, declared on first use.
+pub fn lock_type(c: &mut state.Checker) -> Untrusted[Str]:
+    examples: lock_made() == "Lock"
+    let name = Untrusted("Lock")
+    if c.find_type(name) >= 0: return name
+    c.types.push(state.TypeDef(
+        kind: "distinct",
+        name: name,
+        fields: [],
+        variants: [],
+        base: Untrusted("Shared[bool]"),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+fn lock_made() -> Untrusted[Str]:
+    var c = state.Checker.new()
+    lock_type(&mut c)
+    lock_type(&mut c)
+
+# `Shared[T]`: `T` holds no array (V0150 at the span given).
+pub fn shared_type(
+    c: &mut state.Checker,
+    inner: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples: code.first_code("fn f(s: Shared[[i64]]):\n    ()\n") == "V0150"
+    if ty.is_bottom(inner): return Untrusted("?")
+    if not c.is_copy(inner):
+        c.error("V0150", start, end)
+        return Untrusted("?")
+    "Shared[{inner}]"
+
+# Whether `t` is or holds a cell, a lock or a channel.
+pub fn holds_shared(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
+    examples:
+        holds_shared(&state.Checker.new(), Untrusted("Option[Shared[i64]]"), 0)
+    if depth > 32: return false
+    if ty.wraps(t, "Shared") or t == "Lock": return true
+    if ty.is_array(t): return holds_shared(&c, ty.elem(t), depth + 1)
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t):
+            if holds_shared(&c, a, depth + 1): return true
+        return false
+    let i = c.find_type(t)
+    if i < 0: return false
+    if c.types[i].kind == "distinct":
+        return holds_shared(&c, c.types[i].base, depth + 1)
+    for f in c.types[i].fields:
+        if holds_shared(&c, f.ty, depth + 1): return true
+    for v in c.types[i].variants:
+        for f in v.fields:
+            if holds_shared(&c, f.ty, depth + 1): return true
+    false
+
+# Whether `name` written as a receiver is one of the task types.
+pub fn is_task_type(c: &state.Checker, name: Untrusted[Str]) -> bool:
+    examples: is_task_type(&state.Checker.new(), Untrusted("Lock"))
+    let task = name == "Shared" or name == "Lock" or name == "Channel"
+    task and c.lookup(name) < 0
+
+# `Shared.new(v)`, `Lock.new()` and `Channel.new()`; any other function
+# of them is V0121 at its name.
+pub fn task_call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples:
+        code.first_code("fn f():\n    let s = Shared.new(1)\n    s.set(2)\n") == "ok"
+    let t = e.kids[0].text
+    let name = e.info[0].clone()
+    let args = e.kids[1..e.kids.len]
+    let fail = state.error_node(e.start, e.end)
+    if name.text != "new":
+        c.error("V0121", name.start, name.end)
+        return fail
+    if t == "Channel":
+        if args.len != 0: c.error("V0121", e.start, e.end)
+        if not ty.wraps(hint, "Shared"):
+            c.error("V0116", e.start, e.end)
+            return fail
+        let items = ty.first(hint)
+        if not ty.is_array(items):
+            c.error("V0103", e.start, e.end)
+            return fail
+        let empty = state.made("Array", items, &e, [])
+        return op(state.made("Task", hint, &e, [empty]), Untrusted("new"))
+    if t == "Lock":
+        if args.len != 0: c.error("V0121", e.start, e.end)
+        var free = state.made("Bool", Untrusted("bool"), &e, [])
+        free.text = Untrusted("false")
+        let cell = op(
+            state.made("Task", Untrusted("Shared[bool]"), &e, [free]),
+            Untrusted("new"),
+        )
+        # `Lock.new()` makes a lock of the type the context expects.
+        var lock = hint
+        if hint != "Lock": lock = lock_type(&mut c)
+        return state.made("Wrap", lock, &e, [cell])
+    if args.len != 1:
+        c.error("V0121", e.start, e.end)
+        return fail
+    var want = Untrusted("")
+    if ty.wraps(hint, "Shared"): want = ty.first(hint)
+    var v = exprs.expr(&mut c, &rules.arg_value(&args[0]), want)
+    if want.len > 0: v = rules.coerce(&mut c, v, want)
+    let st = shared_type(&mut c, v.ty, e.start, e.end)
+    if ty.is_bottom(st): return fail
+    op(state.made("Task", st, &e, [v]), Untrusted("new"))
+
+fn op(n: state.TNode, name: Untrusted[Str]) -> state.TNode:
+    var out = n
+    out.text = name
+    out
+
+# Whether `t` is a cell, lock or channel, whose methods `task_method`
+# checks.
+pub fn is_task_value(t: Untrusted[Str]) -> bool:
+    examples: is_task_value(Untrusted("Shared[i64]"))
+    t == "Lock" or ty.wraps(t, "Shared")
+
+# `c.get()`, `c.set(v)`, `l.acquire()`, `l.release()`, `ch.send(v)` and
+# `ch.receive()` on the checked receiver `r`.
+pub fn task_method(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    r: state.TNode,
+) -> state.TNode:
+    examples:
+        code.first_code("fn f():\n    let l = Lock.new()\n    l.take()\n") == "V0121"
+    let name = e.info[0].clone()
+    let m = name.text
+    let args = e.kids[1..e.kids.len]
+    let fail = state.error_node(e.start, e.end)
+    if r.ty == "Lock":
+        if m != "acquire" and m != "release":
+            c.error("V0121", name.start, name.end)
+            return fail
+        if args.len != 0: c.error("V0121", e.start, e.end)
+        let cell = state.made("Unwrap", Untrusted("Shared[bool]"), &e, [r])
+        return op(state.made("Task", Untrusted("()"), &e, [cell]), m)
+    let inner = ty.first(r.ty)
+    var get = "get"
+    var set = "set"
+    var t = inner
+    if ty.is_array(inner):
+        # A channel.
+        get = "receive"
+        set = "send"
+        t = ty.elem(inner)
+    if m == get:
+        if args.len != 0: c.error("V0121", e.start, e.end)
+        var out = inner
+        if get == "receive": out = "Option[{t}]"
+        return op(state.made("Task", out, &e, [r]), m)
+    if m == set:
+        if args.len != 1:
+            c.error("V0121", e.start, e.end)
+            return fail
+        var v = exprs.expr(&mut c, &rules.arg_value(&args[0]), t)
+        v = rules.coerce(&mut c, v, t)
+        return op(state.made("Task", Untrusted("()"), &e, [r, v]), m)
+    c.error("V0121", name.start, name.end)
+    fail

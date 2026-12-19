@@ -239,7 +239,8 @@ fn visit(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moving: bool):
         exclusive(&mut c, &p, &n.kids, &modes)
     elif k == "Struct" or k == "Variant" or k == "Array":
         for kid in n.kids: visit(&mut c, &mut p, &kid, true)
-    elif k == "Push":
+    elif k == "Push" or k == "Task" and n.text == "send":
+        # A value sent on a channel leaves the sender.
         visit(&mut c, &mut p, &n.kids[0], false)
         visit(&mut c, &mut p, &n.kids[1], true)
     elif k == "Wrap" or k == "Unwrap": visit(&mut c, &mut p, &n.kids[0], moves)

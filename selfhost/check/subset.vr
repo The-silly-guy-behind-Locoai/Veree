@@ -4,7 +4,7 @@ module check.subset
 # methods, structs, sum types, distinct and refinement types, generic
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
-# first thing a file uses beyond it (views, tasks and code macros), so it is not checked here. Template macros are
+# first thing a file uses beyond it (views, lock levels and code macros), so it is not checked here. Template macros are
 # expanded first (check/expand.vr).
 
 use check.state
@@ -19,7 +19,7 @@ pub fn outside(file: &[tree.Node]) -> Untrusted[Str]:
 
 fn feature(n: &tree.Node) -> Untrusted[Str]:
     let k = n.kind
-    let kinds = ["View", "Style", "Theme", "Spawn", "Scope", "TNumber"]
+    let kinds = ["View", "Style", "Theme", "TNumber"]
     for word in kinds:
         if k == word: return Untrusted(word)
     if k == "Macro" and n.text == "fn": return Untrusted("code macros")
@@ -43,17 +43,9 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         if f.len > 0: return f
     Untrusted("")
 
-# Built-in names of what is outside: safe text types and tasks.
+# Built-in names of what is outside: the safe text types.
 fn special(name: Untrusted[Str]) -> bool:
-    let names = [
-        "Html",
-        "Sql",
-        "ShellArg",
-        "SafePath",
-        "Shared",
-        "Channel",
-        "Lock",
-    ]
+    let names = ["Html", "Sql", "ShellArg", "SafePath"]
     for word in names:
         if name == word: return true
     false

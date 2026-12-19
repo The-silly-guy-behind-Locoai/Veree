@@ -1,0 +1,4 @@
+# A channel has `send(v)` and `receive()`.
+fn main():
+    let ch: Channel[i64] = Channel.new()
+    ch.push(1)

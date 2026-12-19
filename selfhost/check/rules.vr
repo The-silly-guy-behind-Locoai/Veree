@@ -5,6 +5,7 @@ module check.rules
 # places that must be `var`, and borrows. check.code calls them.
 
 use check.state
+use check.tasks
 use check.ty
 use syntax.tree
 
@@ -108,6 +109,8 @@ pub fn comparable(
     if i >= 0 and c.types[i].kind == "distinct": base = c.types[i].base
     let equality = op == "==" or op == "!="
     if equality and c.holds_float(l.ty): c.error("V0137", start, end)
+    if equality and tasks.holds_shared(&c, l.ty, 0):
+        c.error("V0150", start, end)
     if not equality and not ty.is_numeric(ty.plain(base)):
         c.error("V0122", start, end)
 
@@ -147,6 +150,10 @@ pub fn check_mutable(c: &mut state.Checker, target: &tree.Node):
         e = e.kids[0].clone()
     if e.kind != "Name": return
     let local = c.lookup(e.text)
+    # A task changes nothing of the code that spawns it.
+    if local >= 0 and tasks.outside_task(&c, local):
+        c.error("V0149", target.start, target.end)
+        return
     if local >= 0 and not c.locals[local].mutable:
         c.error("V0105", target.start, target.end)
 

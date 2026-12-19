@@ -1,0 +1,8 @@
+# A contract cannot read a shared cell.
+pub fn read(c: Shared[i64]) -> i64 ! task:
+    requires c.get() > 0
+    c.get()
+
+fn main():
+    let c = Shared.new(1)
+    print(read(c))
