@@ -180,7 +180,29 @@ pub enum ItemKind {
         name_span: Span,
         body: BlockId,
     },
+    /// `macro name(a, b) = expr` or `macro name(a, b):` with a block:
+    /// code that `name!(x, y)` stands for (expanded by veri-macro).
+    Macro(MacroDecl),
     Comment(Comment),
+}
+
+/// A macro: its parameters and what a call expands to.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub struct MacroDecl {
+    pub name: Name,
+    #[serde(default)]
+    pub params: Vec<Name>,
+    pub body: MacroBody,
+    /// A comment after `= expr` on the same line.
+    pub comment: Option<Comment>,
+}
+
+/// An expression (`= expr`), used anywhere an expression is; or a block
+/// of statements (`:`), used as a statement.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum MacroBody {
+    Expr(ExprId),
+    Block(BlockId),
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

@@ -5,8 +5,8 @@ module check.subset
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
 # first thing a file uses beyond it (traits, state types, views, units,
-# attributes, tests, tasks, resource contracts and secrets), so it is not
-# checked here.
+# attributes, tests, tasks, resource contracts, secrets and macros), so
+# it is not checked here.
 
 use check.state
 use syntax.tree
@@ -32,6 +32,8 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "Scope",
         "TMeasure",
         "TNumber",
+        "Macro",
+        "MacroCall",
     ]
     for word in kinds:
         if k == word: return Untrusted(word)

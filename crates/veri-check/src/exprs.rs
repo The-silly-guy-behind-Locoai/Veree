@@ -35,6 +35,13 @@ impl Checker<'_> {
             Mode::Discard => None,
         };
         match &e.kind {
+            ExprKind::MacroCall { name, .. } => {
+                // veri-macro expands every call before checking; a tree
+                // that skipped it gets this.
+                let msg = format!("the macro call `{}!` was not expanded", name.text);
+                self.error(codes::BAD_MACRO, span, msg);
+                self.error_expr(span)
+            }
             ExprKind::Int(v) => self.int_literal(*v, false, hint.as_ref(), span),
             ExprKind::Float(v, _) => {
                 let ty = match &hint {

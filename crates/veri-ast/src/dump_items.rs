@@ -134,6 +134,20 @@ impl Dumper<'_> {
                 self.line(0, &format!("Test {name:?}"));
                 self.block(1, *body);
             }
+            ItemKind::Macro(m) => {
+                let params: Vec<&str> = m.params.iter().map(|p| p.text.as_str()).collect();
+                let head = format!("Macro {}({})", m.name.text, params.join(", "));
+                match m.body {
+                    crate::MacroBody::Expr(e) => {
+                        self.line(0, &format!("{head} ="));
+                        self.expr(1, e);
+                    }
+                    crate::MacroBody::Block(b) => {
+                        self.line(0, &head);
+                        self.block(1, b);
+                    }
+                }
+            }
             ItemKind::Comment(c) => self.comment(0, c),
         }
     }

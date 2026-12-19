@@ -1,8 +1,8 @@
 module syntax.items
 
 # The items of a file: functions, types, `impl` blocks, traits, tests,
-# `use` and `module` lines, attributes, and through syntax.views, views
-# and styles.
+# macros, `use` and `module` lines, attributes, and through
+# syntax.views, views and styles.
 
 use syntax.code
 use syntax.parse
@@ -55,7 +55,30 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     elif p.at("Ident", "theme"):
         let n = views.theme_decl(&mut p)
         out.push(p.spanned(n, start))
+    elif p.at("Ident", "macro") and p.kind(1) == "Ident" and p.text(2) == "(":
+        let n = macro_decl(&mut p)
+        out.push(p.spanned(n, start))
     else: p.fail("`fn` or `type`")
+
+# `macro name(a, b) = expr`, with the expression as its child (and a
+# trailing comment as its note), or `macro name(a, b):` and a block.
+fn macro_decl(p: &mut parse.Parser) -> tree.Node:
+    p.bump()
+    let name = p.name()
+    p.expect("(")
+    var params: [Untrusted[Str]] = []
+    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+        params.push(p.name())
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    let head = "{name}({types.join(params, ", ")})"
+    if p.eat("Punct", "="):
+        var n = tree.one("Macro", "{head} =", code.expr(&mut p))
+        n.note = p.end_line()
+        return n
+    if not p.at("Punct", ":"): p.fail("`=` or `:`")
+    p.bump()
+    tree.one("Macro", head, stmts.block(&mut p))
 
 fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     if w == "fn": return fn_decl(&mut p, false)

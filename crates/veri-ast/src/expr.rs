@@ -218,4 +218,11 @@ pub enum ExprKind {
         hi: ExprId,
         body: ExprId,
     },
+    /// `name!(a, b)` or `alias.name!(a, b)`: a macro call, replaced by
+    /// what the macro stands for before checking.
+    MacroCall {
+        name: Name,
+        #[serde(default)]
+        args: Vec<ExprId>,
+    },
 }

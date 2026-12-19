@@ -1,0 +1,4 @@
+# A macro that calls itself never stops expanding.
+macro forever(x) = forever!(x) + 1
+
+fn main(): print(forever!(1))

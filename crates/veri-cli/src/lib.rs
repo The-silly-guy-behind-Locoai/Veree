@@ -126,6 +126,15 @@ pub fn from_json(file: &SourceFile) -> Result<String, Outcome> {
     }
 }
 
+/// `veri expand`: the file given with every macro call expanded, in the
+/// canonical layout (names a macro declares carry a `__N` suffix).
+pub fn expand(file: &SourceFile) -> Outcome {
+    match load::load(file) {
+        Ok(p) => Outcome::ok(veri_fmt::format_ast(&p.expanded[0])),
+        Err((sources, d)) => Outcome::errors(&d, &sources, false),
+    }
+}
+
 /// `veri fmt`: the formatted text, or the syntax errors.
 pub fn fmt(file: &SourceFile) -> Result<String, Outcome> {
     veri_fmt::format_source(&file.text)

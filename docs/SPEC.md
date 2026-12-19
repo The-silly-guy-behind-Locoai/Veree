@@ -489,6 +489,8 @@ Error codes are stable across versions. The counterexample gives concrete values
 
 Proofs are checked once, before code generation, so every target gets the same guarantees. Only the final lowering step differs per target.
 
+Macros expand between parsing and elaboration. `macro name(a, b) = expr` stands for an expression and may be called wherever one may be; `macro name(a, b):` with a block stands for statements and is called on a line of its own. A call is `name!(x, y)`, or `alias.name!(x, y)` for a `pub macro` of a module the file uses. Each parameter becomes the argument's syntax tree, so `square!(n + 1)` means `(n + 1) * (n + 1)`; an argument used twice is evaluated twice. Names the body declares are renamed in each copy, so they never capture or clash with the caller's; other names mean what they mean where the macro is called. Expanded code carries the span of the call, so errors, traps and counterexamples in it point at the call, and it is elaborated, verified and compiled like code written by hand. `veri fmt` keeps macros as written; `veri expand` prints a file with its calls expanded.
+
 ```
 Source (.vr) -> Parse (canonical AST) -> Elaborate (types, ownership, effects, refinements) -> Verify (SMT, tactics, kernel)
 Verify -> Proof export (Lean 4, Rocq, Isabelle/HOL)

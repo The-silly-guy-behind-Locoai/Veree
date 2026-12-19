@@ -1,0 +1,8 @@
+# A `pub macro` of a module, called through the module's alias.
+
+use macro_lib.sizes
+
+fn main():
+    let n = 21
+    print(sizes.twice!(n))
+    print(sizes.kib!(4))

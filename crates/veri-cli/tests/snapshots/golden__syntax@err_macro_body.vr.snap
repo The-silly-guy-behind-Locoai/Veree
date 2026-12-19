@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_macro_body.vr
+---
+--- stderr ---
+[V0010] Error: expected `=` or `:`, found name `x`
+   ╭─[ err_macro_body.vr:2:17 ]
+   │
+ 2 │ macro square(x) x * x
+   │                 ┬  
+   │                 ╰── unexpected_token
+   │ 
+   │ Help: write `macro name(x) = expr`, or `macro name(x):` and a block
+───╯
+--- exit code 1 ---

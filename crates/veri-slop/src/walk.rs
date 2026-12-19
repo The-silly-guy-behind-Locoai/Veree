@@ -168,6 +168,11 @@ impl<'a> Walk<'a> {
                     self.expr(*e);
                 }
             }
+            ExprKind::MacroCall { args, .. } => {
+                for a in args {
+                    self.expr(*a);
+                }
+            }
             ExprKind::Call { callee, args } => {
                 if callee.text == "todo" && args.is_empty() {
                     self.found.todos.push(self.ast.expr(id).span);

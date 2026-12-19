@@ -99,6 +99,10 @@ impl Printer<'_> {
             ExprKind::Measure { base, unit, arg } => {
                 format!("{}[{}]({})", base.text, unit.canonical(), self.expr(*arg))
             }
+            ExprKind::MacroCall { name, args } => {
+                let args: Vec<String> = args.iter().map(|a| self.expr(*a)).collect();
+                format!("{}!({})", name.text, args.join(", "))
+            }
             ExprKind::Call { callee, args } => {
                 let args: Vec<String> = args
                     .iter()

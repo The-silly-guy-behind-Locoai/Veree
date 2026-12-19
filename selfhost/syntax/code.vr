@@ -242,6 +242,25 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
     var name = named.text
     if name == "true" or name == "false":
         return p.spanned(tree.node("Bool", name), m)
+    # `name!(...)` and `alias.name!(...)`: macro calls.
+    let module_macro = (
+        p.at("Punct", ".")
+        and p.kind(1) == "Ident"
+        and p.text(2) == "!"
+        and p.text(3) == "("
+    )
+    if parse.is_snake(name) and module_macro:
+        p.bump()
+        name = "{name}.{p.name()}"
+    if p.at("Punct", "!") and p.text(1) == "(":
+        p.bump()
+        p.bump()
+        var call = tree.node("MacroCall", name)
+        for not p.at("Punct", ")") and p.kind(0) != "Eof":
+            call.kids.push(expr(&mut p))
+            if not p.eat("Punct", ","): break
+        p.expect(")")
+        return p.spanned(call, m)
     let qualified = (
         p.at("Punct", ".")
         and p.kind(1) == "Ident"

@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 338
 expression: "veri_grammar::json_schema()"
 ---
 {
@@ -429,6 +428,33 @@ expression: "veri_grammar::json_schema()"
           },
           "required": [
             "Call"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "MacroCall": {
+              "additionalProperties": false,
+              "properties": {
+                "args": {
+                  "items": {
+                    "$ref": "#/$defs/Expr"
+                  },
+                  "type": "array"
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "MacroCall"
           ],
           "type": "object"
         },
@@ -1587,6 +1613,72 @@ expression: "veri_grammar::json_schema()"
           },
           "required": [
             "Test"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Macro": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "Expr": {
+                          "$ref": "#/$defs/Expr"
+                        }
+                      },
+                      "required": [
+                        "Expr"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "Block": {
+                          "$ref": "#/$defs/Block"
+                        }
+                      },
+                      "required": [
+                        "Block"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                },
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Name"
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "name",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Macro"
           ],
           "type": "object"
         },

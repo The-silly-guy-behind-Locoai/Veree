@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_macro_value.vr
+---
+--- stderr ---
+[V0160] Error: `show!` stands for statements, so it is called on a line of its own
+   ╭─[ err_macro_value.vr:6:13 ]
+   │
+ 6 │     let y = show!(1)
+   │             ────┬───  
+   │                 ╰───── bad_macro
+   │ 
+   │ Help: write `macro name(...) = expr` for a macro that gives a value
+───╯
+--- exit code 1 ---

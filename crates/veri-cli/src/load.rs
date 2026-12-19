@@ -17,7 +17,10 @@ use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes};
 /// given on the command line first).
 pub struct Program {
     pub sources: Sources,
+    /// Each file's tree as written: what `veri fmt` prints.
     pub asts: Vec<Ast>,
+    /// Each file's tree with its macro calls expanded: what is checked.
+    pub expanded: Vec<Ast>,
     /// Each file's module path (empty for the first file).
     pub names: Vec<String>,
     /// Each file's `use` lines: alias and index of the module.
@@ -34,7 +37,7 @@ impl Program {
         (0..self.asts.len())
             .map(|i| veri_check::Module {
                 name: self.names[i].clone(),
-                ast: &self.asts[i],
+                ast: &self.expanded[i],
                 src: &self.sources.files[i].text,
                 base: self.sources.files[i].base,
                 uses: self.uses[i].clone(),
@@ -75,6 +78,7 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
         program: Program {
             sources: Sources::one(root.clone().with_base(0)),
             asts: Vec::new(),
+            expanded: Vec::new(),
             names: vec![String::new()],
             uses: vec![Vec::new()],
             packages: vec![None],
@@ -94,6 +98,12 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
     }
     let manifest_errors = l.program.manifests.add_files(&mut l.program.sources);
     l.diags.extend(manifest_errors);
+    if l.diags.is_empty() {
+        match veri_macro::expand(&l.program.asts, &l.program.uses) {
+            Ok(expanded) => l.program.expanded = expanded,
+            Err(d) => l.diags.extend(d),
+        }
+    }
     if l.diags.is_empty() {
         Ok(l.program)
     } else {

@@ -1,0 +1,4 @@
+# An error in expanded code points at the call.
+macro half(x) = x / 2
+
+fn main(): print(half!("ten"))

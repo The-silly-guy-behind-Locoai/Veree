@@ -1,0 +1,2 @@
+# A macro is followed by `= expr` or by `:` and a block.
+macro square(x) x * x

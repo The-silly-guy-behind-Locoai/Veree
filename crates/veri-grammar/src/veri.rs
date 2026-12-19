@@ -78,6 +78,16 @@ fn items(g: &mut Grammar) {
             ]),
             seq(vec![opt(lit("pub ")), r("fn-0")]),
             seq(vec![lit("test "), r("string"), r("block-0")]),
+            seq(vec![
+                opt(lit("pub ")),
+                lit("macro "),
+                r("ident"),
+                list("(", r("ident"), ")"),
+                alt(vec![
+                    seq(vec![lit(" = "), r("expr"), trailing(), nl()]),
+                    r("block-0"),
+                ]),
+            ]),
             r("style-decl"),
             r("view-decl"),
             r("impl"),
@@ -449,6 +459,7 @@ fn expressions(g: &mut Grammar, f: &str) {
                 seq(vec![lit("."), r("ident")]),
                 seq(vec![lit("["), index, lit("]")]),
                 list("(", arg, ")"),
+                seq(vec![lit("!"), list("(", r("expr-n"), ")")]),
             ]),
         );
     }

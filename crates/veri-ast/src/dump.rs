@@ -192,6 +192,12 @@ impl Dumper<'_> {
                 );
                 self.expr(depth + 1, *arg);
             }
+            ExprKind::MacroCall { name, args } => {
+                self.line(depth, &format!("MacroCall {}", name.text));
+                for a in args {
+                    self.expr(depth + 1, *a);
+                }
+            }
             ExprKind::Call { callee, args } => {
                 self.line(depth, &format!("Call {}", callee.text));
                 for a in args {

@@ -10,6 +10,7 @@ commands:
                               that `fmt --from-json` reads back; --spans:
                               with each node's source span)
   fmt [--check] <file>        rewrite the file in canonical layout
+  expand <file>               print the file with its macro calls expanded
   check [--json] <file>       check syntax, layout, names and types
   check --strength <file>     change proved code in small ways; report changes
                               that every proof still accepts (weak specs)
@@ -214,7 +215,7 @@ fn dispatch(args: &[String]) -> Outcome {
         }
     }
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "run" | "test" | "explain" | "context" | "diff" => &[],
+        "tokens" | "run" | "test" | "explain" | "context" | "diff" | "expand" => &[],
         "ast" => &["--json", "--spans"],
         "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
@@ -250,6 +251,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
         "trust" => veri_cli::trust(&file, has("--json")),
+        "expand" => veri_cli::expand(&file),
         "context" => veri_cli::context(&file, second),
         "diff" => match second.map(read) {
             Some(Ok(new)) => veri_cli::diff(&file, &new),

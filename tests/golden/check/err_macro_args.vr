@@ -1,0 +1,3 @@
+macro square(x) = x * x
+
+fn main(): print(square!(2, 3))

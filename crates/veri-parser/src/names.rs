@@ -17,6 +17,18 @@ impl Parser {
         if name == "true" || name == "false" {
             return Ok(self.add(ExprKind::Bool(name == "true"), start));
         }
+        if self.at_macro_call() {
+            return self.macro_call(ident, start);
+        }
+        if crate::is_snake_case(&name) && self.at_module_macro_call() {
+            self.bump();
+            let second = self.ident("a macro name")?;
+            let name = Name {
+                text: format!("{name}.{}", second.text),
+                span: ident.span.to(second.span),
+            };
+            return self.macro_call(name, start);
+        }
         // `geo.Point` or `geo.Circle`: a type or variant from a module.
         // (`geo.area(x)` stays a method call; the checker resolves it.)
         let mut name = name;

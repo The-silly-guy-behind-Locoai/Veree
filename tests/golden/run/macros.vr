@@ -1,0 +1,25 @@
+# Macros stand for code: an expression macro (`= expr`) gives a value
+# anywhere, a block macro (`:`) stands for statements. Arguments go in as
+# syntax trees, so `square!(t + 1)` is `(t + 1) * (t + 1)`; names a macro
+# declares are renamed in each copy, so `swap!`'s `t` never meets the
+# caller's.
+
+macro square(x) = x * x
+
+macro swap(a, b):
+    let t = a
+    a = b
+    b = t
+
+macro check_sorted(xs):
+    for i in 1..xs.len: assert xs[i - 1] <= xs[i]
+
+fn main():
+    var t = 3
+    var y = square!(t + 1)
+    swap!(t, y)
+    print("{t} {y}")
+    print(square!(square!(2)))
+    let xs = [1, 2, 2, 5]
+    check_sorted!(xs)
+    print("sorted")

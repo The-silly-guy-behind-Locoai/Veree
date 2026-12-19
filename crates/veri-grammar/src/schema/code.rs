@@ -92,6 +92,10 @@ pub(super) fn exprs(def: &mut impl FnMut(&str, Value)) {
                 ]),
             ),
             variant(
+                "MacroCall",
+                obj(vec![req("name", r("Name")), may("args", list(e()))]),
+            ),
+            variant(
                 "Measure",
                 obj(vec![
                     req("base", r("Name")),

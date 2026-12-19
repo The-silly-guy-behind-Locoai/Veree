@@ -23,6 +23,7 @@ veri tokens file.vr            token stream with INDENT/DEDENT
 veri ast file.vr [--json|--spans]  parsed AST (--json: nested JSON, read back by fmt --from-json; --spans: each node's span)
 veri fmt file.vr               rewrite into canonical layout (--check: only report)
 veri fmt --from-json tree.json write tree.vr from a JSON syntax tree
+veri expand file.vr            the file with its macro calls expanded
 veri check file.vr [--json]    syntax, format, names, types, one-way rules
 veri run file.vr               check, then interpret
 veri build --target c file.vr  check, then emit file.c and compile it with cc
@@ -64,6 +65,7 @@ crates/veri-diagnostics/   Diagnostic struct, text and JSON rendering
 crates/veri-lexer/         tokens, indentation into INDENT/DEDENT
 crates/veri-ast/           parsed AST and typed AST, arenas, IDs, spans
 crates/veri-parser/        recursive-descent parser
+crates/veri-macro/         macro expansion between parsing and checking
 crates/veri-fmt/           canonical formatter
 crates/veri-check/         names, types, mutability, match coverage, one-way rules
 crates/veri-interp/        tree-walking interpreter with runtime checks
@@ -175,4 +177,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - Untrusted text in the checker in Veri: type `Untrusted[Str]` (decls.resolve), `read_line` (`ReadLine`), `Untrusted(s)` (`Wrap`), interpolation, `len`, `byte`, slices, `to_i64` and comparisons (`rules.plain_text` adds `Unwrap`); the backend erases it (`types.erase`). The checker now covers every selfhost source.
 - P7.7 done: crates/veri-cli/tests/bootstrap.rs: selfhost/compiler.vr built by Rust compiles itself; the result compiles itself to the same C (fixed point) and builds a checker that agrees with veri-check.
 - Generics in the checker in Veri (check/generics.vr): a generic type `Pair[A, B]` is the `TypeDef` named `Pair[$A, $B]` (`params`, `args`, `origin`, `stem`; `find_generic`, `stem_of`); copies `Pair[i64, Str]` are made by `instance` (filled by substitution, `fill_all` once templates have fields; nesting over 64 is V0119). A generic function's `Sig.generics` are `$`-parameters; its body is checked open (`c.env`) and dropped; `call` unifies arguments and the hint, makes a copy (`instance_fn`: `Sig.origin`, `args`, name `f[i64]`) checked by `check_instances`, which also puts every body at its function's index. In the backend `text.ident` names copies (`Pair_Li64_Str_J`); generic templates are skipped.
-- Next: P7.5 (traits, state types, secrets, tasks, units, views, attributes), P7.8 (files and programs), P7.9 (every tool in Veri), phase 8 (macros); P6.2 proof export needs a proof assistant installed (docs/PLAN.md).
+- P8.1 done: macros. AST `ItemKind::Macro(MacroDecl { name, params, body: MacroBody::{Expr, Block}, comment })`, `ExprKind::MacroCall { name, args }` (parser src/macros.rs; `macro` is a word only at an item's start). crates/veri-macro: `expand(asts, uses)` copies bodies into the caller's arena (copy.rs: every node gets the call's span, parameters become the argument nodes, declared names get a `__N` suffix from names.rs), splices block macros into their block, loops until no call is left (depth over `MAX_DEPTH` = 32 is V0160), and drops macro items. The loader keeps `Program.asts` (as written: fmt, slop, context, diff) and `Program.expanded` (checked). `veri expand`. The selfhost parser and formatter read and print macros; the checker in Veri leaves them outside. Tests: run/macros.vr, run/macro_module.vr (+ run/macro_lib/), check/err_macro_*.vr, syntax/err_macro_body.vr; examples/macros.vr.
+- Next: P7.5 (traits, state types, secrets, tasks, units, views, attributes), P7.8 (files and programs), P7.9 (every tool in Veri), P8.2 (code macros); P6.2 proof export needs a proof assistant installed (docs/PLAN.md).

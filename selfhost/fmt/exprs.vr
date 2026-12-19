@@ -71,6 +71,7 @@ fn inner(n: &tree.Node) -> Untrusted[Str]:
         return s
     if k == "Measure": return "{n.text}({expr(&n.kids[0])})"
     if k == "Call": return "{n.text}({args(&n, 0)})"
+    if k == "MacroCall": return "{n.text}!({args(&n, 0)})"
     if k == "MethodCall":
         return "{expr_prec(&n.kids[0], 9)}.{n.text}({args(&n, 1)})"
     if k == "Field": return "{expr_prec(&n.kids[0], 9)}.{n.text}"
