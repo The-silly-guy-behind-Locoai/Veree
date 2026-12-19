@@ -15,6 +15,7 @@ use check.state
 use check.states
 use check.subset
 use check.traits
+use check.units
 use syntax.items
 use syntax.lex
 use syntax.parse
@@ -54,6 +55,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         levels.read_level(&mut c, &parsed[m])
         c.modules[m].level = c.level
     c.enter(0)
+    units.declare_units(&mut c, &parsed)
     decls.declare_types(&mut c, &parsed)
     traits.declare_traits(&mut c, &parsed)
     decls.declare_fns(&mut c, &parsed)
@@ -66,6 +68,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         effects.check_effects(&mut c, &parsed)
         levels.check_levels(&mut c, &parsed)
         owner.check_ownership(&mut c, &parsed)
+    units.erase_all(&mut c)
 
 fn parsed_count(src: Str) -> i64:
     var c = state.Checker.new()

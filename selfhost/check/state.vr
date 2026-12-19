@@ -226,6 +226,10 @@ pub type Checker:
     must_use: [Untrusted[Str]]
     # The state types, by qualified name.
     states: [States]
+    # The units declared with `type usd = unit`, and whether any type has
+    # a unit (then `units.erase_all` takes them away at the end).
+    units: [Untrusted[Str]]
+    measured: bool
 
 impl Checker:
     pub fn new() -> Checker:
@@ -264,6 +268,8 @@ impl Checker:
             linear: [],
             must_use: [],
             states: [],
+            units: [],
+            measured: false,
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -519,7 +525,8 @@ impl Checker:
         if depth > 32: return false
         if ty.is_array(t):
             what == "array" or self.holds(ty.elem(t), what, depth + 1)
-        elif t == "f64": what == "float"
+        elif t == "f64" or ty.plain(t) == "f64" and ty.is_measure(t):
+            what == "float"
         elif ty.wraps(t, "Secret"):
             what == "secret" or self.holds(ty.first(t), what, depth + 1)
         elif ty.wraps(t, "Option") or ty.wraps(t, "Result"):

@@ -13,6 +13,7 @@ use check.secrets
 use check.state
 use check.trusted
 use check.ty
+use check.units
 use syntax.tree
 
 pub fn expr(
@@ -51,9 +52,13 @@ fn expr_inner(
     if k == "Int":
         return rules.int_literal(&mut c, e.text, false, hint, e.start, e.end)
     if k == "Float":
-        var f = state.node(k, Untrusted("f64"), e.start, e.end)
+        # A float takes the unit it is expected to have.
+        var t = Untrusted("f64")
+        if ty.is_measure(hint) and ty.plain(hint) == "f64": t = hint
+        var f = state.node(k, t, e.start, e.end)
         f.text = e.text
         return f
+    if k == "Measure": return units.measure_expr(&mut c, &e)
     if k == "Bool": return state.node(k, Untrusted("bool"), e.start, e.end)
     if k == "Unit": return state.node(k, Untrusted("()"), e.start, e.end)
     if k == "Str": return string(&mut c, &e)
@@ -101,7 +106,7 @@ fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         else:
             let v = expr(&mut c, &k, Untrusted(""))
             rules.require_printable(&mut c, &v)
-            parts.push(v)
+            for p in units.shown(v): parts.push(p.clone())
     # Text with untrusted text in it is untrusted too.
     var t = Untrusted("Str")
     for p in parts:
@@ -160,7 +165,7 @@ fn unary(
         rules.require(&mut c, &v, Untrusted("bool"))
         return state.made("Not", Untrusted("bool"), &e, [v])
     let v = expr(&mut c, &e.kids[0], hint)
-    if not ty.is_numeric(v.ty) and not ty.is_bottom(v.ty):
+    if not ty.is_numeric(ty.plain(v.ty)) and not ty.is_bottom(v.ty):
         c.error("V0122", e.start, e.end)
         return state.error_node(e.start, e.end)
     state.made("Neg", v.ty, &e, [v])
@@ -184,7 +189,10 @@ fn binary(
     let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
     var h = hint
     if not arith: h = Untrusted("")
-    var both = operands(&mut c, &e.kids[0], &e.kids[1], h)
+    # `*` and `/` combine units: a literal beside a measure is a plain
+    # number.
+    let scales = op == "*" or op == "/"
+    var both = operands_as(&mut c, &e.kids[0], &e.kids[1], h, scales)
     # Comparing untrusted text is safe: it is compared as plain text.
     if not arith:
         both = [
@@ -199,6 +207,9 @@ fn binary(
     if arith and secret:
         n.kind = "Arith"
         n.ty = secrets.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
+    elif arith and measured(both[0].ty, both[1].ty):
+        n.kind = "Arith"
+        n.ty = units.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
     elif arith:
         n.kind = "Arith"
         n.ty = rules.arith_type(&mut c, op, &both[0], &both[1], e.start, e.end)
@@ -216,16 +227,36 @@ pub fn operands(
     hint: Untrusted[Str],
 ) -> [state.TNode]:
     examples: code.first_code("fn f(x: i32) -> bool:\n    x < 2\n") == "ok"
+    operands_as(&mut c, &l, &r, hint, false)
+
+# Two operands; with `plain`, each side's hint is a number without its
+# unit.
+fn operands_as(
+    c: &mut state.Checker,
+    l: &tree.Node,
+    r: &tree.Node,
+    given: Untrusted[Str],
+    plain: bool,
+) -> [state.TNode]:
+    var hint = given
+    if plain: hint = ty.plain(given)
     if rules.untyped(&l) and not rules.untyped(&r):
         let rv = expr(&mut c, &r, hint)
         var lh = rv.ty
+        if plain: lh = ty.plain(rv.ty)
         if ty.is_bottom(rv.ty): lh = hint
         return [expr(&mut c, &l, lh), rv]
     let lv = expr(&mut c, &l, hint)
     var rh = lv.ty
+    if plain: rh = ty.plain(lv.ty)
     if ty.is_bottom(lv.ty): rh = hint
     let rv = expr(&mut c, &r, rh)
     [lv, rv]
+
+# Whether either side has a unit, and both are numbers.
+fn measured(l: Untrusted[Str], r: Untrusted[Str]) -> bool:
+    let numbers = ty.is_numeric(ty.plain(l)) and ty.is_numeric(ty.plain(r))
+    numbers and (ty.is_measure(l) or ty.is_measure(r))
 
 fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let ops = rules.words(e.text)
@@ -267,6 +298,8 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let texts = text or held == "Str"
     if (ty.is_array(held) or texts) and name.text == "len":
         return state.made("Len", Untrusted("i64"), &e, [b])
+    if ty.is_measure(b.ty) and name.text == "raw":
+        return state.made("Unwrap", ty.plain(b.ty), &e, [b])
     let i = c.find_type(b.ty)
     if i >= 0 and c.types[i].kind == "distinct" and name.text == "raw":
         return state.made("Unwrap", c.types[i].base, &e, [b])

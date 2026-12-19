@@ -10,6 +10,7 @@ use check.state
 use check.states
 use check.traits
 use check.ty
+use check.units
 use syntax.tree
 
 # Declare the types of every file, then fill in their fields, then
@@ -152,9 +153,7 @@ fn declare_predicate(
     let base = c.types[t].base
     let pred = item.kids[0].kids[0].clone()
     let fits = (
-        base == "i32"
-        or base == "i64"
-        or base == "f64"
+        ty.is_numeric(ty.plain(base))
         or base == "bool"
         or base == "Str"
         or base == "?"
@@ -244,6 +243,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if t.kind == "TRef":
         c.error("V0136", t.start, t.end)
         return Untrusted("?")
+    if t.kind == "TMeasure": return units.measure_type(&mut c, t.text, t.start)
     if t.kind != "TNamed":
         c.error("V0101", t.start, t.end)
         return Untrusted("?")

@@ -17,6 +17,28 @@ pub fn is_numeric(t: Untrusted[Str]) -> bool:
     examples: is_numeric(Untrusted("f64"))
     is_int(t) or t == "f64"
 
+# Whether `t` is a number with a unit: `f64[m/s]`.
+pub fn is_measure(t: Untrusted[Str]) -> bool:
+    examples: is_measure(Untrusted("i64[usd]"))
+    (
+        t.len > 5
+        and t.byte(3) == 91
+        and is_numeric(t[0..3])
+        and t.byte(t.len - 1) == 93
+    )
+
+# The number type of a measure, or the type itself.
+pub fn plain(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: plain(Untrusted("f64[m]")) == "f64"
+    if is_measure(t): t[0..3]
+    else: t
+
+# The units of a measure: `m/s` in `f64[m/s]`.
+pub fn unit_of(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: unit_of(Untrusted("f64[m/s]")) == "m/s"
+    if is_measure(t): t[4..t.len - 1]
+    else: Untrusted("")
+
 pub fn is_array(t: Untrusted[Str]) -> bool:
     examples: is_array(Untrusted("[i64]"))
     t.len > 1 and t.byte(0) == 91

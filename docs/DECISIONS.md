@@ -718,3 +718,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
 220. **In the checker in Veri, a trait bound's span is found in the function head's canonical text (`Node.parts[1]`, the name with its type parameters) and placed from the name's start; `@linear`/`@must_use` are kept as lists of type names (`Checker.linear`, `must_use`), and the ownership pass tracks live linear locals in its `Flow` beside the moved ones.**
     Reason: the parser in Veri keeps the head as text, and a checked file is canonical, so offsets in that text are offsets in the source; storing names, not type indexes, matches how the checker in Veri keys everything else (types are text), and copies of a generic linear type find their attribute through `stem_of`.
 
+221. **The checker in Veri keeps a number with a unit as its canonical type text (`f64[m/s]`) and erases units from every type, node, local and signature once checking is done (`units.erase_all`), as veri-check does with `erase_units`, instead of teaching the backend to ignore them.**
+    Reason: the parser already gives units in canonical form, so equal units are equal texts and the checker needs no new representation; erasing in one place keeps every backend rule that reads types (C names, printing, copies) unchanged.
+

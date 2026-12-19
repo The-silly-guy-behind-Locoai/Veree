@@ -14,6 +14,7 @@ use check.rules
 use check.secrets
 use check.state
 use check.ty
+use check.units
 use syntax.tree
 
 # Check the body of every function and method of the program.
@@ -302,9 +303,11 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     # value against the refinement.
     var want = t.ty
     if arith: want = c.unrefined(t.ty)
-    if arith and not ty.is_numeric(want) and not ty.is_bottom(want):
+    if arith and not ty.is_numeric(ty.plain(want)) and not ty.is_bottom(want):
         if want == "Str": c.error("V0109", target.start, target.end)
         else: c.error("V0122", target.start, target.end)
+    # `d *= 2.0` scales a measure by a plain number.
+    if s.text == "*=": want = ty.plain(want)
     var v = exprs.expr(&mut c, &s.kids[1], want)
     let clash = (
         v.ty != want
@@ -324,6 +327,7 @@ pub fn first_code(src: Str) -> Str ! diverge:
     examples: first_code("fn f():\n    ()\n") == "ok"
     var c = state.Checker.new()
     let files = [state.parsed(src)]
+    units.declare_units(&mut c, &files)
     decls.declare_types(&mut c, &files)
     decls.declare_fns(&mut c, &files)
     check_bodies(&mut c, &files)

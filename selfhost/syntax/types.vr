@@ -119,7 +119,9 @@ pub fn unit_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
     p.expect("]")
     canonical(names, powers)
 
-fn canonical(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+# Units in canonical form: names in order, each with its total power.
+pub fn canonical(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+    examples: canonical([Untrusted("s"), Untrusted("m")], [-1, 1]) == "m/s"
     var sums: [Untrusted[Str]] = []
     var totals: [i64] = []
     for i in 0..names.len:
