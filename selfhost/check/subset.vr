@@ -5,7 +5,7 @@ module check.subset
 # borrows and the built-in methods. `outside` names the first thing a
 # file uses beyond it (modules, traits, generics, views, units,
 # attributes, tests, refinements, tasks, `unsafe:`,
-# `examples:`, secrets and untrusted input), so it is not checked here.
+# secrets and untrusted input), so it is not checked here.
 
 use check.state
 use syntax.tree
@@ -33,7 +33,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "Spawn",
         "Scope",
         "Unsafe",
-        "Examples",
         "Trusted",
         "TMeasure",
         "TNumber",

@@ -39,7 +39,11 @@ type Pass:
 pub fn check_ownership(c: &mut state.Checker):
     examples: moved_twice() == "V0135"
     for b in c.bodies.clone():
-        let sig = c.fns[b.sig].clone()
+        var sig = c.fns[0].clone()
+        if b.sig >= 0: sig = c.fns[b.sig].clone()
+        else:
+            sig.params = []
+            sig.modes = []
         var p = Pass(
             origin: [],
             parent: [],

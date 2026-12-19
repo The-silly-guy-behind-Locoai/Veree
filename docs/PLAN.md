@@ -90,4 +90,4 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
   - [x] **P7.2, parser:** selfhost/parser.vr prints what `veri ast` prints (modules in selfhost/syntax: lex, tree, parse, types, code, views, items).
   - [x] **P7.3, formatter:** selfhost/formatter.vr prints what `veri fmt` writes, also for each file without blank lines and with doubled line breaks (modules in selfhost/fmt: out, exprs, wrap, blocks, views, layout).
   - [x] **P7.4, checker (core):** selfhost/checker.vr prints veri-check's first diagnostic (code and span) or `ok` on every file in the core of the language, and `outside:` for the rest (modules in selfhost/check: ty, state, decls, rules, code, effects, owner, subset). The parser records spans, checked against `veri ast --spans`.
-  - [ ] **P7.5:** the checker beyond the core (modules, generics, traits, refinements, examples, levels), then a backend.
+  - [ ] **P7.5:** the checker beyond the core (methods, `@level` and `examples:` are in; modules, generics, traits, refinements and the rest are not), then a backend.

@@ -18,6 +18,59 @@ use syntax.tree
 pub fn check_bodies(c: &mut state.Checker, file: &[tree.Node]):
     examples: first_code("fn f() -> i64:\n    true\n") == "V0103"
     for k in 0..c.fns.len: body(&mut c, &state.fn_node(&c, &file, k), k)
+    for k in 0..c.fns.len: examples(&mut c, &state.fn_node(&c, &file, k))
+
+# Each line of a function's `examples:` is checked alone, as the body
+# of a function that takes nothing and gives `bool`.
+fn examples(c: &mut state.Checker, item: &tree.Node):
+    var found = -1
+    let top = item.kids[0].clone()
+    for j in 0..top.kids.len:
+        if found < 0 and top.kids[j].kind == "Examples": found = j
+    if found < 0: return
+    for line in top.kids[found].kids[0].kids:
+        if not is_statement(line.kind):
+            c.start_fn(Untrusted("bool"))
+            c.push_scope()
+            let v = exprs.expr_mode(
+                &mut c,
+                &line,
+                false,
+                Untrusted("bool"),
+                true,
+            )
+            rules.require(&mut c, &v, Untrusted("bool"))
+            c.pop_scope()
+            c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
+            let locals = c.locals.clone()
+            c.bodies.push(state.Body(
+                sig: -1,
+                locals: locals,
+                body: v,
+                contracts: [],
+            ))
+
+# Kinds of statement that are not expressions.
+fn is_statement(k: Str) -> bool:
+    let kinds = [
+        "Comment",
+        "DocComment",
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Examples",
+    ]
+    for w in kinds:
+        if k == w: return true
+    false
 
 fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     let ret = c.fns[k].ret
@@ -143,6 +196,7 @@ fn stmt(
         or k == "Ensures"
         or k == "Invariant"
         or k == "Decreases"
+        or k == "Examples"
     )
     if misplaced:
         c.error("V0014", s.start, s.end)
