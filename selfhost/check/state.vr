@@ -410,13 +410,20 @@ impl Checker:
         examples: Checker.new().holds_float(Untrusted("Result[i64, f64]"))
         self.holds(t, "float", 0)
 
-    # Whether `t`, or a type inside it, is an array (`what` is `array`)
-    # or a float (`float`).
+    # Whether the type is a secret or holds one somewhere.
+    pub fn holds_secret(self, t: Untrusted[Str]) -> bool:
+        examples: Checker.new().holds_secret(Untrusted("Option[Secret[i64]]"))
+        self.holds(t, "secret", 0)
+
+    # Whether `t`, or a type inside it, is an array (`what` is `array`),
+    # a float (`float`) or a secret (`secret`).
     fn holds(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
         if depth > 32: return false
         if ty.is_array(t):
             what == "array" or self.holds(ty.elem(t), what, depth + 1)
         elif t == "f64": what == "float"
+        elif ty.wraps(t, "Secret"):
+            what == "secret" or self.holds(ty.first(t), what, depth + 1)
         elif ty.wraps(t, "Option") or ty.wraps(t, "Result"):
             var any = false
             for a in ty.args(t):

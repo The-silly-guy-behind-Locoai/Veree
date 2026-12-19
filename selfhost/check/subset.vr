@@ -5,8 +5,7 @@ module check.subset
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
 # first thing a file uses beyond it (traits, state types, views, units,
-# attributes, tests, tasks, resource contracts, secrets and code
-# macros), so it is not checked here. Template macros are expanded
+# attributes, tests, tasks, resource contracts and code macros), so it is not checked here. Template macros are expanded
 # first (check/expand.vr).
 
 use check.state
@@ -60,7 +59,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         )
         if recv.kind == "Name" and upper and special(recv.text):
             return recv.text
-        if n.info[0].text == "ct_eq": return Untrusted("secrets")
     for kid in n.kids:
         let f = feature(&kid)
         if f.len > 0: return f
@@ -69,11 +67,9 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         if f.len > 0: return f
     Untrusted("")
 
-# Built-in names of what is outside: secrets, safe text types and
-# tasks.
+# Built-in names of what is outside: safe text types and tasks.
 fn special(name: Untrusted[Str]) -> bool:
     let names = [
-        "Secret",
         "Html",
         "Sql",
         "ShellArg",

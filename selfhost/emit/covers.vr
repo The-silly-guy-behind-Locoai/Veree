@@ -60,6 +60,7 @@ fn known(kind: Str) -> bool:
         "Decreases",
         "Wrap",
         "Unwrap",
+        "CtEq",
         "Struct",
         "Variant",
         "Field",

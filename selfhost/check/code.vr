@@ -11,6 +11,7 @@ use check.decls
 use check.exprs
 use check.generics
 use check.rules
+use check.secrets
 use check.state
 use check.ty
 use syntax.tree
@@ -285,6 +286,14 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
         c.error("V0017", target.start, target.end)
     rules.check_mutable(&mut c, &target)
     let arith = s.text != "="
+    if arith and ty.wraps(t.ty, "Secret"):
+        let sv = exprs.expr(&mut c, &s.kids[1], t.ty)
+        secrets.arith(&mut c, s.text, t.ty, sv.ty, s.start, s.end)
+        var sn = state.node("Assign", Untrusted("()"), s.start, s.end)
+        sn.flag = true
+        sn.text = s.text
+        sn.kids = [t, sv]
+        return sn
     # `p += 1` computes in the base type; the backends check the new
     # value against the refinement.
     var want = t.ty

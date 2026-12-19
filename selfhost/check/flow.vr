@@ -110,7 +110,9 @@ pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     var elem = Untrusted("?")
     if kind == "each":
         let a = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+        let secret = ty.wraps(a.ty, "Secret") and ty.is_array(ty.first(a.ty))
         if ty.is_array(a.ty): elem = ty.elem(a.ty)
+        elif secret: elem = "Secret[{ty.elem(ty.first(a.ty))}]"
         elif a.ty != "?": c.error("V0103", e.kids[0].start, e.kids[0].end)
         n.kids.push(a)
     if kind == "range":

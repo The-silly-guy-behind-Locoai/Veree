@@ -22,7 +22,8 @@ pub fn require_printable(c: &mut state.Checker, v: &state.TNode):
     let t = v.ty
     let text = t == "Str" or t == "Untrusted[Str]"
     if ty.is_numeric(t) or t == "bool" or text or ty.is_bottom(t): return
-    c.error("V0103", v.start, v.end)
+    if c.holds_secret(t): c.error("V0139", v.start, v.end)
+    else: c.error("V0103", v.start, v.end)
 
 # An integer literal, negated or not, as the type `hint` asks for.
 pub fn int_literal(
@@ -38,7 +39,8 @@ pub fn int_literal(
         c.error("V0103", start, end)
         return state.error_node(start, end)
     var t = Untrusted("i64")
-    if hint == "i32": t = Untrusted("i32")
+    # A literal next to a secret is a plain value: `s * 31`.
+    if hint == "i32" or hint == "Secret[i32]": t = Untrusted("i32")
     var fits = false
     match text.to_i64():
         Some(v):

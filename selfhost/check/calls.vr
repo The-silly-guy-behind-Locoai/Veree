@@ -9,6 +9,7 @@ use check.exprs
 use check.generics
 use check.infer
 use check.rules
+use check.secrets
 use check.state
 use check.ty
 use syntax.tree
@@ -47,6 +48,7 @@ pub fn call(
         let v = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
         rules.require(&mut c, &v, Untrusted("Str"))
         return state.made("Wrap", Untrusted("Untrusted[Str]"), &e, [v])
+    if name == "Secret": return secrets.wrap(&mut c, &e, hint)
     if name == "random":
         if not rules.positional(&mut c, &e, 2):
             return state.error_node(e.start, e.end)
@@ -309,6 +311,7 @@ pub fn method_call(
         check_visible(&mut c, method, &at)
         if c.fns[method].modes[0] == "mut": rules.lend_mut(&mut c, &recv)
         return call_source(&mut c, &e, method, [r], hint)
+    if m == "ct_eq": return secrets.ct_eq(&mut c, &e, r)
     if m == "to_i64":
         if nargs == 0 and r.ty == "Str":
             return state.made("ParseInt", Untrusted("Option[i64]"), &e, [r])

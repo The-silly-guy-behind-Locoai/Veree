@@ -21,19 +21,37 @@ pub fn cname(t: Untrusted[Str]) -> Untrusted[Str]:
     if user(e): return "V_{text.ident(e)}"
     Untrusted(text.ctype(e))
 
-# A type with `Untrusted[Str]` read as `Str`: untrusted text is only a
-# rule of the checker, and the C holds plain strings.
+# A type with `Untrusted[Str]` read as `Str` and `Secret[T]` as `T`:
+# untrusted text and secrets are only rules of the checker, and the C
+# holds plain values.
 pub fn erase(t: Untrusted[Str]) -> Untrusted[Str]:
-    examples: erase(Untrusted("Option[Untrusted[Str]]")) == "Option[Str]"
-    let word = "Untrusted[Str]"
+    examples:
+        erase(Untrusted("Option[Untrusted[Str]]")) == "Option[Str]"
+        erase(Untrusted("[Secret[[i64]]]")) == "[[i64]]"
+    let word = "Untrusted["
+    let secret = "Secret["
     var out = Untrusted("")
+    # For each wrapper being left out, how deep in brackets inside it
+    # the text is: its own `]` comes at depth 0.
+    var depth: [i64] = []
     var i = 0
     for i < t.len:
         decreases t.len - i
-        if i + word.len <= t.len and t[i..i + word.len] == word:
-            out = "{out}Str"
+        let at_word = i + word.len <= t.len and t[i..i + word.len] == word
+        let at_secret = (
+            i + secret.len <= t.len
+            and t[i..i + secret.len] == secret
+        )
+        if at_word or at_secret:
+            depth.push(0)
             i += word.len
+            if at_secret: i = i - word.len + secret.len
+        elif t.byte(i) == 93 and depth.len > 0 and depth[depth.len - 1] == 0:
+            depth = depth[0..depth.len - 1]
+            i += 1
         else:
+            if t.byte(i) == 91 and depth.len > 0: depth[depth.len - 1] += 1
+            if t.byte(i) == 93 and depth.len > 0: depth[depth.len - 1] -= 1
             out = "{out}{t[i..i + 1]}"
             i += 1
     out

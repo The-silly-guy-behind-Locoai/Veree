@@ -9,6 +9,7 @@ use check.code
 use check.flow
 use check.infer
 use check.rules
+use check.secrets
 use check.state
 use check.trusted
 use check.ty
@@ -191,10 +192,18 @@ fn binary(
             rules.plain_text(both[1].clone()),
         ]
     var n = state.made("Compare", Untrusted("bool"), &e, [])
-    if arith:
+    let secret = (
+        ty.wraps(both[0].ty, "Secret")
+        or ty.wraps(both[1].ty, "Secret")
+    )
+    if arith and secret:
+        n.kind = "Arith"
+        n.ty = secrets.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
+    elif arith:
         n.kind = "Arith"
         n.ty = rules.arith_type(&mut c, op, &both[0], &both[1], e.start, e.end)
-    else: rules.comparable(&mut c, op, &both[0], &both[1])
+    elif secrets.compared(&mut c, &mut both):
+        rules.comparable(&mut c, op, &both[0], &both[1])
     n.text = op
     n.kids = both
     n
@@ -234,7 +243,9 @@ fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     var plain: [state.TNode] = []
     for v in ids: plain.push(rules.plain_text(v.clone()))
     ids = plain
-    for i in 0..ops.len: rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
+    if secrets.compared(&mut c, &mut ids):
+        for i in 0..ops.len:
+            rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
     var n = state.made("Chain", Untrusted("bool"), &e, ids)
     n.text = e.text
     n
@@ -250,7 +261,11 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let name = e.info[0].clone()
     if b.ty == "?": return state.error_node(e.start, e.end)
     let text = b.ty == "Str" or b.ty == "Untrusted[Str]"
-    if (ty.is_array(b.ty) or text) and name.text == "len":
+    # Lengths are public, also of secrets.
+    var held = b.ty
+    if ty.wraps(b.ty, "Secret"): held = ty.first(b.ty)
+    let texts = text or held == "Str"
+    if (ty.is_array(held) or texts) and name.text == "len":
         return state.made("Len", Untrusted("i64"), &e, [b])
     let i = c.find_type(b.ty)
     if i >= 0 and c.types[i].kind == "distinct" and name.text == "raw":
@@ -275,10 +290,15 @@ fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     for k in 1..e.kids.len:
         let i = expr(&mut c, &e.kids[k], Untrusted("i64"))
         if e.kind == "Slice": rules.require(&mut c, &i, Untrusted("i64"))
+        elif ty.wraps(i.ty, "Secret"):
+            c.error("V0139", e.kids[k].start, e.kids[k].end)
         elif not ty.is_int(i.ty) and not ty.is_bottom(i.ty):
             c.error("V0103", e.kids[k].start, e.kids[k].end)
         n.kids.push(i)
-    if ty.is_array(b.ty) and e.kind == "Index": n.ty = ty.elem(b.ty)
+    let secret_array = ty.wraps(b.ty, "Secret") and ty.is_array(ty.first(b.ty))
+    if secret_array and e.kind == "Index":
+        n.ty = "Secret[{ty.elem(ty.first(b.ty))}]"
+    elif ty.is_array(b.ty) and e.kind == "Index": n.ty = ty.elem(b.ty)
     elif ty.is_array(b.ty) or b.ty == "Str" and e.kind == "Slice" or untrusted:
         ()
     elif b.ty == "?": return state.error_node(e.start, e.end)
