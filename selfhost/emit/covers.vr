@@ -61,6 +61,7 @@ fn known(kind: Str) -> bool:
         "Wrap",
         "Unwrap",
         "CtEq",
+        "Steps",
         "Struct",
         "Variant",
         "Field",

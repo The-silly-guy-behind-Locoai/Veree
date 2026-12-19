@@ -8,6 +8,7 @@ use check.calls
 use check.code
 use check.flow
 use check.infer
+use check.resources
 use check.rules
 use check.secrets
 use check.state
@@ -118,6 +119,7 @@ fn name_expr(
     e: &tree.Node,
     hint: Untrusted[Str],
 ) -> state.TNode:
+    if e.text == "steps" and c.in_contract: return resources.steps(&mut c, &e)
     var id = c.lookup(e.text)
     if e.text == "result" and c.in_ensures: id = c.result
     if id >= 0:

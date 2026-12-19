@@ -195,7 +195,9 @@ pub fn quantified(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
 fn measure(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let was_contract = c.in_contract
     c.in_contract = true
+    c.no_steps = true
     let v = exprs.expr(&mut c, &e, Untrusted(""))
+    c.no_steps = false
     c.in_contract = was_contract
     if not ty.is_int(v.ty) and not ty.is_bottom(v.ty):
         c.error("V0103", e.start, e.end)

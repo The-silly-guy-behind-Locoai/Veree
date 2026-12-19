@@ -10,6 +10,7 @@ module check.code
 use check.decls
 use check.exprs
 use check.generics
+use check.resources
 use check.rules
 use check.secrets
 use check.state
@@ -149,6 +150,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     let block = item.kids[0].clone()
     var contracts: [state.TNode] = []
     var start = block.kids.len
+    var no_alloc = false
     for j in 0..block.kids.len:
         let kind = block.kids[j].kind
         let skip = (
@@ -156,10 +158,14 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             or kind == "DocComment"
             or kind == "Examples"
         )
+        let line = block.kids[j].clone()
         if start < block.kids.len or skip: ()
+        elif kind == "Ensures" and line.text == "alloc":
+            no_alloc = resources.alloc_line(&mut c, &line, k, no_alloc)
         elif kind == "Requires" or kind == "Ensures":
-            let line = block.kids[j].clone()
+            c.no_steps = kind == "Requires"
             let cond = contract(&mut c, &line.kids[0], kind == "Ensures")
+            c.no_steps = false
             contracts.push(state.made(kind, Untrusted("()"), &line, [cond]))
         else: start = j
     let discard = ret == "()"
@@ -355,5 +361,6 @@ pub fn first_code(src: Str) -> Str ! diverge:
     decls.declare_fns(&mut c, &files)
     check_bodies(&mut c, &files)
     check_tests(&mut c, &files)
+    if c.diags.len == 0: resources.check_allocs(&mut c)
     if c.diags.len > 0: c.diags[0].code
     else: "ok"

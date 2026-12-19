@@ -24,6 +24,9 @@ pub type Gen:
     lent: [bool]
     # The program's types, for field names and distinct bases.
     types: [state.TypeDef]
+    # Whether a contract reads `steps`: then calls and loop iterations
+    # are counted, except while a contract is checked.
+    steps: bool
 
 # A file of the program and the offset its spans start at.
 pub type Placed:
@@ -51,7 +54,22 @@ impl Gen:
             locals: [],
             lent: [],
             types: [],
+            steps: false,
         )
+
+    # Around a contract's code: work done there is not counted.
+    pub fn spec_begin(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("veri_spec++;"))
+
+    pub fn spec_end(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("veri_spec--;"))
+
+    # A step: a call starts, or a loop iteration does.
+    pub fn count_step(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("if (!veri_spec) veri_steps++;"))
 
     # Write a line at the current depth.
     pub fn line(&mut self, code: Untrusted[Str]):
@@ -251,3 +269,11 @@ fn sig() -> state.Sig:
 fn named() -> Untrusted[Str]:
     let g = Gen.new(Untrusted(""), Untrusted("a.vr"), [sig()])
     g.fn_name(0)
+
+fn counted() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.steps = true
+    g.spec_begin()
+    g.count_step()
+    g.spec_end()
+    g.out.len

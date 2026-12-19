@@ -1,0 +1,103 @@
+module check.resources
+
+# Resource contracts. `ensures alloc 0` promises that a function
+# allocates no memory, and neither does anything it calls: checked here,
+# over the checked bodies. `steps` in a contract is the work the function
+# has done (loop iterations started and calls made, callees included);
+# the backend counts it at runtime.
+
+use check.code
+use check.state
+use check.ty
+use syntax.tree
+
+# `ensures alloc 0` on function `k`; `seen` says whether it was written
+# already. Only `0` is supported (V0140 at the amount); twice is V0140.
+pub fn alloc_line(
+    c: &mut state.Checker,
+    line: &tree.Node,
+    k: i64,
+    seen: bool,
+) -> bool:
+    examples:
+        code.first_code("fn f() -> i64:\n    ensures alloc 8\n    1\n") == "V0140"
+    let v = line.kids[0].clone()
+    if v.kind != "Int" or v.text != "0":
+        c.error("V0140", v.start, v.end)
+        return seen
+    if seen: c.error("V0140", line.start, line.end)
+    if not has(&c.no_alloc, k): c.no_alloc.push(k)
+    true
+
+fn has(list: &[i64], x: i64) -> bool:
+    for y in list:
+        if y == x: return true
+    false
+
+# `steps` in a contract: the work done so far. A variable named `steps`
+# is V0140 there, and so is `steps` in `requires` or `decreases`.
+pub fn steps(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f(n: i64) -> i64:\n    requires steps == 0\n    n\n") == "V0140"
+    if c.lookup(Untrusted("steps")) >= 0 or c.no_steps:
+        c.error("V0140", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    state.made("Steps", Untrusted("i64"), &e, [])
+
+# Every function with `ensures alloc 0` allocates nothing, and calls only
+# functions that allocate nothing: V0140 where it first allocates.
+pub fn check_allocs(c: &mut state.Checker):
+    examples:
+        code.first_code("fn f() -> i64:\n    ensures alloc 0\n    1\n") == "ok"
+        code.first_code("fn f() -> [i64]:\n    ensures alloc 0\n    [1]\n") == "V0140"
+    if c.no_alloc.len == 0: return
+    # Where each function first allocates, directly or by a call.
+    var starts: [i64] = []
+    var ends: [i64] = []
+    for i in 0..c.fns.len:
+        starts.push(-1)
+        ends.push(-1)
+    # Each round finds at least one more function, or stops.
+    for round in 0..c.fns.len + 1:
+        var changed = false
+        for b in c.bodies:
+            if b.sig >= 0 and starts[b.sig] < 0:
+                let site = first_alloc(&c, &b.body, &starts)
+                if site.len > 0:
+                    starts[b.sig] = site[0]
+                    ends[b.sig] = site[1]
+                    changed = true
+        if not changed: break
+    var reported: [i64] = []
+    for k in c.no_alloc:
+        if starts[k] >= 0 and not has(&reported, starts[k]):
+            c.error("V0140", starts[k], ends[k])
+            reported.push(starts[k])
+
+# The span of the first place in `n` that allocates, or nothing.
+fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> [i64]:
+    let k = n.kind
+    # Contracts are a specification; `--proved` builds leave them out.
+    let spec = (
+        k == "Assert"
+        or k == "Forall"
+        or k == "Exists"
+        or k == "Invariant"
+        or k == "Decreases"
+    )
+    if spec: return []
+    let allocates = (
+        k == "Array"
+        or k == "Push"
+        or k == "Slice" and ty.is_array(n.ty)
+        or k == "Interp"
+        or k == "Join"
+        or k == "ReadLine"
+        or k == "Clone" and not c.is_copy(n.ty)
+        or k == "Call" and starts[n.local] >= 0
+    )
+    if allocates: return [n.start, n.end]
+    for kid in n.kids:
+        let site = first_alloc(&c, &kid, &starts)
+        if site.len > 0: return site
+    []

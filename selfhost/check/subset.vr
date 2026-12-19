@@ -4,8 +4,7 @@ module check.subset
 # methods, structs, sum types, distinct and refinement types, generic
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
-# first thing a file uses beyond it (views, tasks, resource contracts
-# and code macros), so it is not checked here. Template macros are
+# first thing a file uses beyond it (views, tasks and code macros), so it is not checked here. Template macros are
 # expanded first (check/expand.vr).
 
 use check.state
@@ -24,9 +23,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     for word in kinds:
         if k == word: return Untrusted(word)
     if k == "Macro" and n.text == "fn": return Untrusted("code macros")
-    if k == "Ensures" and n.text == "alloc":
-        return Untrusted("resource contracts")
-    if k == "Name" and n.text == "steps": return Untrusted("steps")
     var name = n.text
     if k == "TNamed": name = n.note
     if (k == "Call" or k == "TNamed") and special(name): return name

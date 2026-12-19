@@ -11,6 +11,7 @@ use check.effects
 use check.expand
 use check.levels
 use check.owner
+use check.resources
 use check.state
 use check.states
 use check.subset
@@ -67,6 +68,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     states.check_fields(&mut c)
     if c.diags.len == 0:
         effects.check_effects(&mut c, &parsed)
+        resources.check_allocs(&mut c)
         levels.check_levels(&mut c, &parsed)
         owner.check_ownership(&mut c, &parsed)
     units.erase_all(&mut c)

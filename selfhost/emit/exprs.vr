@@ -36,6 +36,8 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Chain": return chain(&mut g, &n)
     if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
     if k == "CtEq": return ct_eq(&mut g, &n)
+    # The work done since the function started.
+    if k == "Steps": return Untrusted("(veri_steps - veri_start)")
     if k == "Forall" or k == "Exists": return quantified(&mut g, &n)
     if k == "Random":
         let lo = expr(&mut g, &n.kids[0])

@@ -230,6 +230,10 @@ pub type Checker:
     # a unit (then `units.erase_all` takes them away at the end).
     units: [Untrusted[Str]]
     measured: bool
+    # The functions with `ensures alloc 0`, and whether `steps` is out of
+    # place here (in `requires` and `decreases`).
+    no_alloc: [i64]
+    no_steps: bool
 
 impl Checker:
     pub fn new() -> Checker:
@@ -270,6 +274,8 @@ impl Checker:
             states: [],
             units: [],
             measured: false,
+            no_alloc: [],
+            no_steps: false,
         )
 
     # The predicate function of refinement type `t`, or -1.
