@@ -88,4 +88,5 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
 - [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap. Each stage is rewritten in selfhost/ and must give exactly the output of its Rust stage on every file in the repository.
   - [x] **P7.1, lexer:** selfhost/lexer.vr prints what `veri tokens` prints (crates/veri-cli/tests/selfhost.rs, built with the C backend).
   - [x] **P7.2, parser:** selfhost/parser.vr prints what `veri ast` prints (modules in selfhost/syntax: lex, tree, parse, types, code, views, items).
-  - [ ] **P7.3, formatter**, then the checker and a backend.
+  - [x] **P7.3, formatter:** selfhost/formatter.vr prints what `veri fmt` writes, also for each file without blank lines and with doubled line breaks (modules in selfhost/fmt: out, exprs, wrap, blocks, views, layout).
+  - [ ] **P7.4, checker**, then a backend.

@@ -177,14 +177,7 @@ fn string(p: &mut parse.Parser) -> tree.Node:
             n.kids.push(tree.node("Text", "\"{part.text}\""))
         else:
             var toks = part.parts.clone()
-            let eof = lex.Token(
-                kind: "Eof",
-                text: Untrusted(""),
-                start: part.end,
-                end: part.end,
-                parts: [],
-            )
-            toks.push(eof)
+            toks.push(lex.eof(part.end))
             var inner = parse.Parser.new(toks)
             n.kids.push(expr(&mut inner))
             if inner.error.len > 0 and p.error.len == 0: p.error = inner.error
@@ -275,7 +268,7 @@ fn match_expr(p: &mut parse.Parser) -> tree.Node:
     var n = tree.bare("Match")
     n.kids.push(expr(&mut p))
     p.expect(":")
-    p.skip_comment()
+    n.note = p.note()
     if not p.eat("Newline", ""):
         p.fail("match arms on the following indented lines")
     p.leading(&mut n.kids)
@@ -287,9 +280,12 @@ fn match_expr(p: &mut parse.Parser) -> tree.Node:
                 p.end_line()
                 n.kids.push(c)
             None:
+                let blank = p.blank_before()
                 let pat = pattern(&mut p)
                 p.expect(":")
-                n.kids.push(tree.one("Arm", pat, block(&mut p)))
+                var arm = tree.one("Arm", pat, block(&mut p))
+                arm.blank = blank
+                n.kids.push(arm)
     if p.kind(0) == "Dedent": p.bump()
     n
 
@@ -331,7 +327,7 @@ pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
     var n = tree.bare("Block")
     let k = p.kind(0)
     if k == "Comment" or k == "DocComment" or k == "Newline":
-        p.skip_comment()
+        n.note = p.note()
         if not p.eat("Newline", ""): p.fail("end of line")
         p.leading(&mut n.kids)
         if not p.eat("Indent", ""): p.fail("an indented block")
@@ -345,14 +341,16 @@ pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
 
 # One statement and the end of its line.
 fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
+    let blank = p.blank_before()
     match p.comment():
         Some(c):
             p.end_line()
             return c
         None: ()
-    let s = stmt_kind(&mut p, inline)
+    var s = stmt_kind(&mut p, inline)
+    s.blank = blank
     let prev = p.prev_kind()
-    if prev != "Newline" and prev != "Dedent": p.end_line()
+    if prev != "Newline" and prev != "Dedent": s.note = p.end_line()
     s
 
 fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:

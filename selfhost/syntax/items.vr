@@ -19,7 +19,15 @@ pub fn file(p: &mut parse.Parser) -> [tree.Node] ! diverge:
         item(&mut p, &mut out)
     out
 
+# One item, as one node, after its `Attr` and `Pub` nodes; every node of
+# the item records whether a blank line comes before it.
 fn item(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let first = out.len
+    let blank = p.blank_before()
+    item_nodes(&mut p, &mut out)
+    for i in first..out.len: out[i].blank = blank
+
+fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     if p.at("Punct", "@") and p.kind(1) == "Ident" and p.text(1) == "level":
         p.bump()
         p.bump()
@@ -62,67 +70,88 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     p.bump()
     var path = p.name()
     for p.eat("Punct", "."): path = "{path}.{p.name()}"
-    p.end_line()
-    tree.node(kind, path)
+    var n = tree.node(kind, path)
+    n.note = p.end_line()
+    n
 
+# A function. Its parts are what the formatter prints its header from:
+# `pub ` or nothing, the name with its type parameters, the return type,
+# the effects in order, then each parameter.
 fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
-    var kind = "Fn"
-    if in_impl and p.eat("Keyword", "pub"): kind = "Pub Fn"
+    var public = ""
+    if in_impl and p.eat("Keyword", "pub"): public = "pub "
     p.bump()
-    let name = p.name()
-    let bounds = types.bounded_text(&mut p, "+")
+    let head = "{p.name()}{types.bounded_text(&mut p, "+")}"
     let params = types.param_list(&mut p)
+    let joined = types.join(params.clone(), ", ")
     var ret = Untrusted("()")
     if p.eat("Punct", "->"): ret = types.type_text(&mut p)
     var effects = Untrusted("")
+    var sorted = Untrusted("")
     if p.eat("Punct", "!"):
         var names: [Untrusted[Str]] = []
         for:
             names.push(p.name())
             if not p.eat("Punct", ","): break
-        effects = " ! {types.join(names, ", ")}"
+        effects = " ! {types.join(names.clone(), ", ")}"
+        sorted = types.join(types.sorted(names), ", ")
     p.expect(":")
-    tree.one(
+    var kind = "Fn"
+    if public.len > 0: kind = "Pub Fn"
+    var n = tree.one(
         kind,
-        "{name}{bounds}({params}) -> {ret}{effects}",
+        "{head}({joined}) -> {ret}{effects}",
         code.block(&mut p),
     )
+    n.parts = [Untrusted(public), head, ret, sorted]
+    for param in params: n.parts.push(param)
+    n
 
 # The indented lines of an `impl` block, a trait or a struct, after the
-# header's line: comments, and each member `member` parses.
+# header's `:`: comments, and the members `member` parses.
 fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
-    p.end_line()
+    n.note = p.end_line()
     p.leading(&mut n.kids)
     if not p.eat("Indent", ""): p.fail("indented lines")
     for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
         for p.kind(0) == "Newline": p.bump()
         if p.kind(0) == "Dedent": break
+        let blank = p.blank_before()
         match p.comment():
             Some(c):
                 p.end_line()
                 n.kids.push(c)
-            None: n.kids.push(member(&mut p, what))
+            None:
+                var m = member(&mut p, what)
+                m.blank = blank
+                n.kids.push(m)
     if p.kind(0) == "Dedent": p.bump()
 
+# A method, a field, or a trait's signature (parts: name, parameters,
+# return type) or law (parts: name, parameters).
 fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     if what == "impl": return fn_decl(&mut p, true)
     if what == "struct":
         let name = p.name()
         p.expect(":")
-        let field = tree.node("Field", "{name}: {types.type_text(&mut p)}")
-        p.end_line()
+        var field = tree.node("Field", "{name}: {types.type_text(&mut p)}")
+        field.note = p.end_line()
         return field
     let is_law = p.at("Keyword", "law")
     p.bump()
     let name = p.name()
-    let params = types.param_list(&mut p)
+    let params = types.join(types.param_list(&mut p), ", ")
     if is_law:
         p.expect(":")
-        return tree.one("Law", "{name}({params})", code.block(&mut p))
+        var rule = tree.one("Law", "{name}({params})", code.block(&mut p))
+        rule.parts = [name, params]
+        return rule
     var ret = Untrusted("()")
     if p.eat("Punct", "->"): ret = types.type_text(&mut p)
-    p.end_line()
-    tree.node("Sig", "{name}({params}) -> {ret}")
+    var sig = tree.node("Sig", "{name}({params}) -> {ret}")
+    sig.note = p.end_line()
+    sig.parts = [name, params, ret]
+    sig
 
 fn impl_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
@@ -162,17 +191,17 @@ fn type_decl(p: &mut parse.Parser) -> tree.Node:
     p.expect("=")
     if p.at("Ident", "distinct"):
         p.bump()
-        let n = tree.node("Distinct", "{name} = {types.type_text(&mut p)}")
+        let base = types.type_text(&mut p)
+        var n = tree.node("Distinct", "{name} = {base}")
+        n.parts = [name, base]
         p.end_line()
         return n
     if line_has_where(&mut p):
         let base = types.type_text(&mut p)
         p.bump()
-        let n = tree.one(
-            "Refined",
-            "{name} = {base}",
-            tree.one("Where", Untrusted(""), code.expr(&mut p)),
-        )
+        let pred = tree.one("Where", Untrusted(""), code.expr(&mut p))
+        var n = tree.one("Refined", "{name} = {base}", pred)
+        n.parts = [name, base]
         p.end_line()
         return n
     var n = tree.node("Sum", name)

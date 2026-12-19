@@ -1,0 +1,269 @@
+module fmt.blocks
+
+# Blocks and statements: one simple statement on its header's line when it
+# fits, else indented lines; `x = x + e` becomes `x += e`, and a final
+# `return` goes, since a block's last expression is its value.
+
+use fmt.exprs
+use fmt.out
+use fmt.wrap
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# A block after its header, starting with the `:`. `tail` is true when
+# its value is the function's result.
+pub fn block(pr: &mut out.Printer, b: &tree.Node, tail: bool):
+    examples:
+        formatted("if a:\n    b\n") == "if a: b\n"
+        formatted("if a:\n    x = x + 1\n") == "if a: x += 1\n"
+    if b.note.len == 0 and b.kids.len == 1 and is_simple(&b.kids[0]):
+        let line = simple_stmt(&b.kids[0], tail)
+        var note = 0
+        if b.kids[0].note.len > 0: note = 2 + out.width(b.kids[0].note)
+        if pr.col + 2 + out.width(line) + note <= 80:
+            pr.add(": {line}")
+            pr.trailing(b.kids[0].note)
+            pr.put("\n")
+            return
+    pr.put(":")
+    pr.trailing(b.note)
+    pr.put("\n")
+    pr.indent += 1
+    var real = 0
+    var last = -1
+    for i in 0..b.kids.len:
+        if not is_comment(&b.kids[i]):
+            real += 1
+            last = i
+    var first = true
+    for i in 0..b.kids.len:
+        let is_tail = tail and i == last
+        let bare_return = b.kids[i].kind == "Return" and b.kids[i].kids.len == 0
+        if not (is_tail and bare_return and real > 1):
+            if b.kids[i].blank and not first: pr.put("\n")
+            first = false
+            stmt(&mut pr, &b.kids[i], is_tail)
+    pr.indent -= 1
+
+pub fn is_comment(n: &tree.Node) -> bool:
+    examples: not is_comment(&tree.bare("Block"))
+    n.kind == "Comment" or n.kind == "DocComment"
+
+fn is_block(n: &tree.Node) -> bool:
+    n.kind == "If" or n.kind == "Match" or n.kind == "For" or n.kind == "Unsafe"
+
+# The statement words a contract is written with, or nothing.
+fn contract(s: &tree.Node) -> Str:
+    let k = s.kind
+    if k == "Requires": "requires"
+    elif k == "Ensures" and s.text == "alloc": "ensures alloc"
+    elif k == "Ensures": "ensures"
+    elif k == "Invariant": "invariant"
+    elif k == "Decreases": "decreases"
+    elif k == "Trusted": "trusted ensures"
+    else: ""
+
+# Whether a node is a statement rather than an expression.
+fn is_stmt(s: &tree.Node) -> bool:
+    let k = s.kind
+    let words = [
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Examples",
+        "Scope",
+        "Spawn",
+    ]
+    for w in words:
+        if k == w: return true
+    contract(&s).len > 0 or is_comment(&s)
+
+# A statement that fits on one line and holds no block.
+fn is_simple(s: &tree.Node) -> bool:
+    let k = s.kind
+    if k == "Break" or k == "Continue": return true
+    if k == "Return": return s.kids.len == 0 or not is_block(&s.kids[0])
+    if k == "Assert" or k == "Let" or k == "Var":
+        return not is_block(&s.kids[0])
+    if k == "Assign": return not is_block(&s.kids[1])
+    if is_stmt(&s): return false
+    not is_block(&s)
+
+fn simple_stmt(s: &tree.Node, tail: bool) -> Untrusted[Str]:
+    let k = s.kind
+    if k == "Assert": return "assert {exprs.expr(&s.kids[0])}"
+    if k == "Let": return "let {s.text} = {exprs.expr(&s.kids[0])}"
+    if k == "Var": return "var {s.text} = {exprs.expr(&s.kids[0])}"
+    if k == "Assign":
+        return "{exprs.expr(&s.kids[0])} {assign_op(&s)} {exprs.expr(&assign_value(&s))}"
+    if k == "Return" and s.kids.len == 0 and tail: return Untrusted("()")
+    if k == "Return" and s.kids.len == 0: return Untrusted("return")
+    if k == "Return" and tail: return exprs.expr(&s.kids[0])
+    if k == "Return": return "return {exprs.expr(&s.kids[0])}"
+    if k == "Break": return Untrusted("break")
+    if k == "Continue": return Untrusted("continue")
+    if is_comment(&s): return s.note
+    exprs.expr(&s)
+
+# Whether `x = x + e` is written: then it prints as `x += e`.
+fn shortened(s: &tree.Node) -> bool:
+    if s.text != "=" or s.kids[1].kind != "Binary": return false
+    let op = s.kids[1].text
+    let arithmetic = op == "+" or op == "-" or op == "*"
+    arithmetic and same_place(&s.kids[0], &s.kids[1].kids[0])
+
+fn assign_op(s: &tree.Node) -> Untrusted[Str]:
+    if shortened(&s): "{s.kids[1].text}="
+    else: s.text
+
+fn assign_value(s: &tree.Node) -> tree.Node:
+    if shortened(&s): s.kids[1].kids[1].clone()
+    else: s.kids[1].clone()
+
+fn same_place(a: &tree.Node, b: &tree.Node) -> bool:
+    if a.kind != b.kind: return false
+    let k = a.kind
+    if k == "Name" or k == "Int": return a.text == b.text
+    if k == "Field":
+        return a.text == b.text and same_place(&a.kids[0], &b.kids[0])
+    if k == "Index":
+        return (
+            same_place(&a.kids[0], &b.kids[0])
+            and same_place(&a.kids[1], &b.kids[1])
+        )
+    false
+
+fn stmt(pr: &mut out.Printer, s: &tree.Node, tail: bool):
+    pr.pad()
+    let k = s.kind
+    if k == "Examples" or k == "Scope" or k == "Spawn":
+        var word = "spawn"
+        if k == "Examples": word = "examples"
+        elif k == "Scope": word = "scope"
+        pr.put(word)
+        block(&mut pr, &s.kids[0], false)
+        return
+    var prefix = Untrusted("")
+    var rhs_tail = false
+    let words = contract(&s)
+    if k == "Assert": prefix = Untrusted("assert ")
+    elif words.len > 0: prefix = Untrusted("{words} ")
+    elif k == "Let": prefix = "let {s.text} = "
+    elif k == "Var": prefix = "var {s.text} = "
+    elif k == "Assign": prefix = "{exprs.expr(&s.kids[0])} {assign_op(&s)} "
+    elif k == "Return" and s.kids.len > 0:
+        if not tail: prefix = Untrusted("return ")
+        rhs_tail = tail
+    elif is_comment(&s):
+        pr.add("{s.note}\n")
+        return
+    elif is_stmt(&s):
+        pr.add(simple_stmt(&s, tail))
+        pr.trailing(s.note)
+        pr.put("\n")
+        return
+    else: rhs_tail = tail
+    let rhs = rhs_of(&s)
+    pr.add(prefix)
+    if not block_expr(&mut pr, &rhs, rhs_tail):
+        var note = 0
+        if s.note.len > 0: note = 2 + out.width(s.note)
+        pr.add(wrap.wrapped(&rhs, pr.col, pr.indent, note))
+        pr.trailing(s.note)
+        pr.put("\n")
+
+# The expression a statement prints after its words.
+fn rhs_of(s: &tree.Node) -> tree.Node:
+    if s.kind == "Assign": assign_value(&s)
+    elif is_stmt(&s): s.kids[0].clone()
+    else: s.clone()
+
+# `if`, `match`, `for` or `unsafe` at the current position; false, with
+# nothing printed, for any other expression.
+fn block_expr(pr: &mut out.Printer, n: &tree.Node, tail: bool) -> bool:
+    let k = n.kind
+    if k == "If":
+        var branch = 0
+        for i in 0..n.kids.len:
+            let kind = n.kids[i].kind
+            if kind == "Cond":
+                if branch > 0:
+                    pr.pad()
+                    pr.put("elif ")
+                else: pr.put("if ")
+                branch += 1
+                pr.add(wrap.wrapped(&n.kids[i].kids[0], pr.col, pr.indent, 1))
+            elif kind == "Else":
+                pr.pad()
+                pr.put("else")
+                block(&mut pr, &n.kids[i].kids[0], tail)
+            else: block(&mut pr, &n.kids[i], tail)
+        return true
+    if k == "Match":
+        pr.add("match {exprs.expr(&n.kids[0])}:")
+        pr.trailing(n.note)
+        pr.put("\n")
+        pr.indent += 1
+        members(&mut pr, &n, 1, tail)
+        pr.indent -= 1
+        return true
+    if k == "For":
+        pr.add(for_header(&mut pr, &n))
+        block(&mut pr, &n.kids[n.kids.len - 1], false)
+        return true
+    if k == "Unsafe":
+        pr.put("unsafe")
+        block(&mut pr, &n.kids[0], tail)
+        return true
+    false
+
+fn for_header(pr: &mut out.Printer, n: &tree.Node) -> Untrusted[Str]:
+    if n.text == "forever": return Untrusted("for")
+    if n.text == "while":
+        return "for {wrap.wrapped(&n.kids[0], pr.col + 4, pr.indent, 1)}"
+    if n.kids.len == 2:
+        return "for {n.text[5..n.text.len]} in {exprs.expr(&n.kids[0])}"
+    let lo = exprs.expr_prec(&n.kids[0], 6)
+    let hi = exprs.expr_prec(&n.kids[1], 6)
+    "for {n.text[6..n.text.len]} in {lo}..{hi}"
+
+# The members of `n` from child `from` on, one per line, with comments
+# and the blank lines between them: match arms (with their blocks) or a
+# struct's fields.
+pub fn members(pr: &mut out.Printer, n: &tree.Node, from: i64, tail: bool):
+    examples:
+        formatted("match x:\n    A: 1\n\n    B: 2\n") == "match x:\n    A: 1\n\n    B: 2\n"
+    for i in from..n.kids.len:
+        if n.kids[i].blank and i > from: pr.put("\n")
+        pr.pad()
+        if is_comment(&n.kids[i]):
+            pr.add(n.kids[i].note)
+            pr.put("\n")
+        else:
+            pr.add(n.kids[i].text)
+            if n.kids[i].kind == "Arm": block(&mut pr, &n.kids[i].kids[0], tail)
+            if not pr.ends_line():
+                pr.trailing(n.kids[i].note)
+                pr.put("\n")
+
+# Statements written in `src`, formatted, for examples.
+fn formatted(src: Str) -> Untrusted[Str]:
+    var body = "fn f():\n"
+    var line = "    "
+    for i in 0..src.len:
+        line = "{line}{src[i..i + 1]}"
+        if src.byte(i) == 10:
+            body = "{body}{line}"
+            line = "    "
+    var p = parse.Parser.new(lex.lex(Untrusted(body)))
+    p.pos = 5
+    let b = code.block(&mut p)
+    var pr = out.Printer.new()
+    for s in b.kids: stmt(&mut pr, &s, false)
+    pr.out

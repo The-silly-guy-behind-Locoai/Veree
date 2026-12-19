@@ -119,6 +119,15 @@ fn sort(names: &mut [Untrusted[Str]], powers: &mut [i64]):
                 powers[i] = powers[j]
                 powers[j] = q
 
+# The names in order, byte by byte.
+pub fn sorted(names: [Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples: sorted([Untrusted("io"), Untrusted("diverge")])[0] == "diverge"
+    var out = names
+    var unused: [i64] = []
+    for i in 0..out.len: unused.push(i)
+    sort(&mut out, &mut unused)
+    out
+
 # Whether `a` comes before `b`, byte by byte.
 fn less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
     for i in 0..a.len:
@@ -177,7 +186,7 @@ fn kind_of(word: Str) -> Str:
     else: "Punct"
 
 # `(a: T, &mut self)`: the parameters written out.
-pub fn param_list(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+pub fn param_list(p: &mut parse.Parser) -> [Untrusted[Str]] ! diverge:
     p.expect("(")
     var parts: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
@@ -200,4 +209,4 @@ pub fn param_list(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
             parts.push("{name}: {type_text(&mut p)}")
         if not p.eat("Punct", ","): break
     p.expect(")")
-    join(parts, ", ")
+    parts

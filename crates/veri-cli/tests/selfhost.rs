@@ -1,9 +1,11 @@
 //! Phase 7, the compiler in Veri: each stage rewritten in selfhost/ must
 //! print exactly what its Rust stage prints, for every source file in the
 //! repository that the Rust stage accepts. selfhost/lexer.vr is compared
-//! with `veri tokens`, selfhost/parser.vr with `veri ast`. Each is built
-//! with the C backend once and run on every file; the interpreter runs
-//! each on a few.
+//! with `veri tokens`, selfhost/parser.vr with `veri ast`, and
+//! selfhost/formatter.vr with `veri fmt`, which also gets each file with
+//! its blank lines removed and with its line breaks doubled (most files
+//! are already formatted). Each is built with the C backend once and run
+//! on every input; the interpreter runs each on a few files.
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -36,7 +38,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// What a Rust stage prints for a file, or None if it rejects the file.
+/// What a Rust stage prints for a source text, or None if it rejects it.
 type Stage = fn(&str) -> Option<String>;
 
 fn tokens(text: &str) -> Option<String> {
@@ -50,10 +52,26 @@ fn tree(text: &str) -> Option<String> {
         .map(|ast| veri_ast::dump_ast(&ast))
 }
 
-/// The files to compare and what the Rust stage prints for each: those it
-/// accepts that end with a line break (the Veri stages read their input
-/// line by line).
-fn corpus(stage: Stage) -> Vec<(PathBuf, String, String)> {
+fn formatted(text: &str) -> Option<String> {
+    veri_fmt::format_source(text).ok()
+}
+
+/// The inputs made from one file: the file itself, and with `variants`
+/// also the file without blank lines and with every line break doubled.
+fn inputs(text: &str, variants: bool) -> Vec<String> {
+    let mut out = vec![text.to_string()];
+    if variants {
+        let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+        out.push(format!("{}\n", lines.join("\n")));
+        out.push(text.replace('\n', "\n\n"));
+    }
+    out
+}
+
+/// The inputs to compare and what the Rust stage prints for each, made
+/// from the files it accepts that end with a line break (the Veri stages
+/// read their input line by line).
+fn corpus(stage: Stage, variants: bool) -> Vec<(PathBuf, String, String)> {
     let root = repo_root();
     let mut paths = Vec::new();
     for dir in [
@@ -64,21 +82,25 @@ fn corpus(stage: Stage) -> Vec<(PathBuf, String, String)> {
     ] {
         sources(&root.join(dir), &mut paths);
     }
-    paths
-        .into_iter()
-        .filter_map(|p| {
-            let text = std::fs::read_to_string(&p).ok()?;
-            if !text.ends_with('\n') {
-                return None;
+    let mut out = Vec::new();
+    for path in paths {
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            continue;
+        };
+        if !text.ends_with('\n') || stage(&text).is_none() {
+            continue;
+        }
+        for input in inputs(&text, variants) {
+            if let Some(expected) = stage(&input) {
+                out.push((path.clone(), input, expected));
             }
-            let expected = stage(&text)?;
-            Some((p, text, expected))
-        })
-        .collect()
+        }
+    }
+    out
 }
 
-/// Build selfhost/NAME.vr with the C backend and run it on every file.
-fn compare_compiled(name: &str, stage: Stage) {
+/// Build selfhost/NAME.vr with the C backend and run it on every input.
+fn compare_compiled(name: &str, stage: Stage, variants: bool) {
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("selfhost");
     std::fs::create_dir_all(&work).expect("make a work directory");
     let source = repo_root().join(format!("selfhost/{name}.vr"));
@@ -87,10 +109,14 @@ fn compare_compiled(name: &str, stage: Stage) {
     if let Err(o) = veri_cli::compile_c(&load(&source), &c, &exe, false) {
         panic!("selfhost/{name}.vr does not build:\n{}", o.stderr);
     }
-    let files = corpus(stage);
-    assert!(files.len() > 300, "only {} files to compare", files.len());
+    let inputs = corpus(stage, variants);
+    assert!(
+        inputs.len() > 300,
+        "only {} inputs to compare",
+        inputs.len()
+    );
     let mut wrong = Vec::new();
-    for (path, text, expected) in &files {
+    for (path, text, expected) in &inputs {
         let mut child = Command::new(&exe)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -105,14 +131,11 @@ fn compare_compiled(name: &str, stage: Stage) {
             .expect("input is written");
         let out = child.wait_with_output().expect("the stage finishes");
         if String::from_utf8_lossy(&out.stdout) != *expected {
-            wrong.push(
-                path.strip_prefix(repo_root())
-                    .unwrap_or(path)
-                    .display()
-                    .to_string(),
-            );
+            let shown = path.strip_prefix(repo_root()).unwrap_or(path);
+            wrong.push(shown.display().to_string());
         }
     }
+    wrong.dedup();
     assert!(
         wrong.is_empty(),
         "selfhost/{name}.vr differs on: {}",
@@ -133,12 +156,17 @@ fn compare_interpreted(name: &str, stage: Stage, files: &[&str]) {
 
 #[test]
 fn compiled_lexer_matches_on_every_file() {
-    compare_compiled("lexer", tokens);
+    compare_compiled("lexer", tokens, false);
 }
 
 #[test]
 fn compiled_parser_matches_on_every_file() {
-    compare_compiled("parser", tree);
+    compare_compiled("parser", tree, false);
+}
+
+#[test]
+fn compiled_formatter_matches_on_every_file() {
+    compare_compiled("formatter", formatted, true);
 }
 
 #[test]
@@ -150,16 +178,18 @@ fn interpreted_stages_match() {
     ];
     compare_interpreted("lexer", tokens, &files);
     compare_interpreted("parser", tree, &files);
+    compare_interpreted("formatter", formatted, &files);
 }
 
-/// Each module of selfhost/syntax checks alone and passes its examples: a
-/// module given as the main file finds the modules it uses from the folder
-/// its `module` line implies.
+/// Each module of selfhost/syntax and selfhost/fmt checks alone and passes
+/// its examples: a module given as the main file finds the modules it uses
+/// from the folder its `module` line implies.
 #[test]
 fn modules_pass_their_examples() {
     let mut paths = Vec::new();
     sources(&repo_root().join("selfhost/syntax"), &mut paths);
-    assert!(paths.len() >= 6, "found {} modules", paths.len());
+    sources(&repo_root().join("selfhost/fmt"), &mut paths);
+    assert!(paths.len() >= 12, "found {} modules", paths.len());
     for path in paths {
         let file = load(&path);
         let checked = veri_cli::check(&file, false);

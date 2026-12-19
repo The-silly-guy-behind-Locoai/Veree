@@ -1,0 +1,154 @@
+module fmt.exprs
+
+# Expressions on one line, with only the parentheses they need.
+
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+pub fn expr(n: &tree.Node) -> Untrusted[Str]:
+    examples: expr(&of("(a + b) * c")) == "(a + b) * c"
+    expr_prec(&n, 0)
+
+# `n`, in parentheses if it binds looser than `min`.
+pub fn expr_prec(n: &tree.Node, min: i64) -> Untrusted[Str]:
+    examples: expr_prec(&of("a or b"), 3) == "(a or b)"
+    let text = inner(&n)
+    if precedence(&n) < min: "({text})"
+    else: text
+
+# How tightly an expression binds as printed; higher binds tighter.
+fn precedence(n: &tree.Node) -> i64:
+    let k = n.kind
+    if k == "Forall" or k == "Exists": 0
+    elif k == "Binary": op_prec(n.text)
+    elif k == "Not": 4
+    elif k == "Chain" or k == "Is": 5
+    elif k == "Neg" or k == "Borrow": 8
+    else: 9
+
+pub fn op_prec(op: Untrusted[Str]) -> i64:
+    examples: op_prec(Untrusted("and")) == 3
+    if op == "implies": 1
+    elif op == "or": 2
+    elif op == "and": 3
+    elif op == "+" or op == "-": 6
+    elif op == "*" or op == "/" or op == "%": 7
+    else: 5
+
+# A chain of `and`, `or` or `implies`, which long lines break.
+pub fn is_logic(n: &tree.Node) -> bool:
+    examples: is_logic(&of("a and b"))
+    (
+        n.kind == "Binary"
+        and (n.text == "and" or n.text == "or" or n.text == "implies")
+    )
+
+fn inner(n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Int" or k == "Float" or k == "Bool" or k == "Name": return n.text
+    if k == "Unit": return Untrusted("()")
+    if k == "Str":
+        var s = Untrusted("")
+        for kid in n.kids:
+            if kid.kind == "Text": s = "{s}{unquote(kid.text)}"
+            else: s = "{s}\{{expr(&kid)}\}"
+        return "\"{s}\""
+    if k == "Borrow" and n.text == "mut":
+        return "&mut {expr_prec(&n.kids[0], 8)}"
+    if k == "Borrow": return "&{expr_prec(&n.kids[0], 8)}"
+    if k == "Not": return "not {expr_prec(&n.kids[0], 4)}"
+    if k == "Neg" and n.kids[0].kind == "Neg": return "-({expr(&n.kids[0])})"
+    if k == "Neg": return "-{expr_prec(&n.kids[0], 8)}"
+    if k == "Binary": return binary(&n)
+    if k == "Chain":
+        let ops = words(n.text)
+        var s = expr_prec(&n.kids[0], 6)
+        for i in 1..n.kids.len:
+            s = "{s} {ops[i - 1]} {expr_prec(&n.kids[i], 6)}"
+        return s
+    if k == "Measure": return "{n.text}({expr(&n.kids[0])})"
+    if k == "Call": return "{n.text}({args(&n, 0)})"
+    if k == "MethodCall":
+        return "{expr_prec(&n.kids[0], 9)}.{n.text}({args(&n, 1)})"
+    if k == "Field": return "{expr_prec(&n.kids[0], 9)}.{n.text}"
+    if k == "Index": return "{expr_prec(&n.kids[0], 9)}[{expr(&n.kids[1])}]"
+    if k == "Slice": return slice(&n)
+    if k == "Is": return "{expr_prec(&n.kids[0], 6)} is {n.text}"
+    if k == "Array": return "[{args(&n, 0)}]"
+    if k == "Forall" or k == "Exists":
+        let lo = expr_prec(&n.kids[0], 6)
+        let hi = expr_prec(&n.kids[1], 6)
+        var q = "exists"
+        if k == "Forall": q = "forall"
+        return "{q} {n.text} in {lo}..{hi}: {expr(&n.kids[2])}"
+    Untrusted("<block>")
+
+# `implies` groups to the right, comparisons not at all, the rest to the
+# left.
+fn binary(n: &tree.Node) -> Untrusted[Str]:
+    let p = op_prec(n.text)
+    var left = p
+    var right = p + 1
+    if n.text == "implies":
+        left = p + 1
+        right = p
+    elif p == 5: left = p + 1
+    "{expr_prec(&n.kids[0], left)} {n.text} {expr_prec(&n.kids[1], right)}"
+
+fn slice(n: &tree.Node) -> Untrusted[Str]:
+    var lo = Untrusted("")
+    var hi = Untrusted("")
+    var next = 1
+    if n.text == "lo..hi" or n.text == "lo.._":
+        lo = expr(&n.kids[1])
+        next = 2
+    if n.text == "lo..hi" or n.text == "_..hi": hi = expr(&n.kids[next])
+    "{expr_prec(&n.kids[0], 9)}[{lo}..{hi}]"
+
+# The arguments or items from child `from` on, with their names.
+fn args(n: &tree.Node, from: i64) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for i in from..n.kids.len:
+        if n.kids[i].kind == "Arg":
+            parts.push("{n.kids[i].text}: {expr(&n.kids[i].kids[0])}")
+        else: parts.push(expr(&n.kids[i]))
+    types.join(parts, ", ")
+
+# The words of a text, split at spaces.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var start = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[start..i])
+            start = i + 1
+    out.push(s[start..s.len])
+    out
+
+# A string's text as source writes it, from the quoted form the tree
+# keeps (Rust's debug format): braces get a backslash.
+pub fn unquote(quoted: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        unquote(Untrusted("\"a\{\"")) == "a\\\{"
+        unquote(Untrusted("\"ñ\"")) == "ñ"
+    var s = Untrusted("")
+    var i = 1
+    for i < quoted.len - 1:
+        decreases quoted.len - i
+        let b = quoted.byte(i)
+        var n = 1
+        if b >= 240: n = 4
+        elif b >= 224: n = 3
+        elif b >= 192: n = 2
+        if b == 123 or b == 125: s = "{s}\\"
+        s = "{s}{quoted[i..i + n]}"
+        i += n
+    s
+
+# The expression written in `src`, for examples.
+fn of(src: Str) -> tree.Node:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    code.expr(&mut p)

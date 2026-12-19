@@ -11,11 +11,14 @@ pub type Parser:
     toks: [lex.Token]
     pos: i64
     error: Untrusted[Str]
+    # The line of the last token read other than a line break, indentation
+    # or the end, or -1 before the first.
+    last_line: i64
 
 impl Parser:
     pub fn new(toks: [lex.Token]) -> Parser:
         examples: of("x\n").kind(0) == "Ident"
-        Parser(toks: toks, pos: 0, error: Untrusted(""))
+        Parser(toks: toks, pos: 0, error: Untrusted(""), last_line: -1)
 
     # The kind of the token `n` places ahead.
     pub fn kind(self, n: i64) -> Str:
@@ -61,7 +64,22 @@ impl Parser:
 
     pub fn bump(&mut self):
         examples: bumped("x y\n").text(0) == "y"
+        let k = self.kind(0)
+        let layout = (
+            k == "Newline"
+            or k == "Indent"
+            or k == "Dedent"
+            or k == "Eof"
+        )
+        if not layout and self.pos < self.toks.len:
+            self.last_line = self.toks[self.pos].line
         if self.pos < self.toks.len - 1: self.pos += 1
+
+    # Whether a blank line separates the next token from the last one read.
+    pub fn blank_before(self) -> bool:
+        examples: bumped("x\n\ny\n").blank_before() == false
+        if self.last_line < 0 or self.pos >= self.toks.len: return false
+        self.toks[self.pos].line > self.last_line + 1
 
     pub fn eat(&mut self, kind: Str, text: Str) -> bool:
         examples: eats("( x\n", "(")
@@ -97,23 +115,33 @@ impl Parser:
         examples: comment_at("# a\n")
         let k = self.kind(0)
         if k != "Comment" and k != "DocComment": return None
-        let c = tree.node(k, self.text(0))
-        self.bump()
+        var c = tree.node(k, self.text(0))
+        c.blank = self.blank_before()
+        c.note = self.note()
         Some(c)
 
-    # The end of a line: a comment, which is dropped, then a line break.
-    pub fn end_line(&mut self):
+    # The comment here as the formatter prints it, `# text`, passing over
+    # it; or nothing.
+    pub fn note(&mut self) -> Untrusted[Str]:
+        examples: skipped("# a\nx\n") == "# a"
+        let k = self.kind(0)
+        if k != "Comment" and k != "DocComment": return Untrusted("")
+        var marker = "#"
+        if k == "DocComment": marker = "##"
+        let raw = self.toks[self.pos].raw
+        self.bump()
+        if raw.len == 0: return Untrusted(marker)
+        "{marker} {raw}"
+
+    # The end of a line: a comment, which is returned as `note` gives it,
+    # then a line break.
+    pub fn end_line(&mut self) -> Untrusted[Str]:
         examples: ended("# a\nx\n").text(0) == "x"
-        self.skip_comment()
+        let note = self.note()
         let k = self.kind(0)
         if k == "Newline": self.bump()
         elif k != "Eof" and k != "Dedent": self.fail("end of line")
-
-    # Pass over a comment here, if there is one.
-    pub fn skip_comment(&mut self):
-        examples: skipped("# a\nx\n").kind(0) == "Newline"
-        if self.kind(0) == "Comment" or self.kind(0) == "DocComment":
-            self.bump()
+        note
 
     # The comment lines before a block's first indented line, added to
     # `out`.
@@ -123,7 +151,8 @@ impl Parser:
             match self.comment():
                 Some(c): out.push(c)
                 None: break
-            self.end_line()
+            let after = self.end_line()
+            assert after.len == 0
 
 fn of(src: Str) -> Parser: Parser.new(lex.lex(Untrusted(src)))
 
@@ -151,13 +180,13 @@ fn comment_at(src: Str) -> bool:
 
 fn ended(src: Str) -> Parser:
     var p = of(src)
-    p.end_line()
+    let note = p.end_line()
+    assert note.len > 0
     p
 
-fn skipped(src: Str) -> Parser:
+fn skipped(src: Str) -> Untrusted[Str]:
     var p = of(src)
-    p.skip_comment()
-    p
+    p.note()
 
 fn comment_lines(src: Str) -> i64:
     var p = of(src)

@@ -1,0 +1,199 @@
+module fmt.layout
+
+# A file's items in canonical layout: one blank line between declarations,
+# none between `use` lines (sorted by module path), the source's choice
+# after a comment.
+
+use fmt.blocks
+use fmt.exprs
+use fmt.out
+use fmt.views
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+# The file the nodes of `syntax.items.file` hold, formatted.
+pub fn file(nodes: [tree.Node]) -> Untrusted[Str]:
+    examples:
+        formatted("use b\nuse a\nfn f() -> i64:\n    return 1\n") == "use a\nuse b\n\nfn f() -> i64: 1\n"
+    var pr = out.Printer.new()
+    let order = item_order(&nodes)
+    var prev = ""
+    for g in order:
+        let last = group_end(&nodes, g) - 1
+        let kind = nodes[last].kind
+        if prev.len > 0:
+            let uses = prev == "Use" and kind == "Use"
+            let level_then_module = prev == "Level" and kind == "Module"
+            let after_comment = prev == "Comment" or prev == "DocComment"
+            if (
+                not uses
+                and not level_then_module
+                and (not after_comment or nodes[g].blank)
+            ): pr.put("\n")
+        item(&mut pr, &nodes, g, last)
+        prev = kind
+    pr.out
+
+# Where the item starting at node `start` ends: after its `Attr` and `Pub`
+# nodes, its one node.
+fn group_end(nodes: &[tree.Node], start: i64) -> i64:
+    var i = start
+    for (
+        i < nodes.len - 1
+        and (nodes[i].kind == "Attr" or nodes[i].kind == "Pub")
+    ):
+        decreases nodes.len - i
+        i += 1
+    i + 1
+
+# The first node of each item, in printing order: each run of `use` lines
+# sorted by module path.
+fn item_order(nodes: &[tree.Node]) -> [i64]:
+    var order: [i64] = []
+    var run: [i64] = []
+    var g = 0
+    for g < nodes.len:
+        decreases nodes.len - g
+        if nodes[g].kind == "Use": run.push(g)
+        else:
+            sort_run(&nodes, &mut run)
+            for r in run: order.push(r)
+            run = []
+            order.push(g)
+        g = group_end(&nodes, g)
+    sort_run(&nodes, &mut run)
+    for r in run: order.push(r)
+    order
+
+fn sort_run(nodes: &[tree.Node], run: &mut [i64]):
+    var paths: [Untrusted[Str]] = []
+    for r in run: paths.push(nodes[r].text)
+    let sorted = types.sorted(paths.clone())
+    var result: [i64] = []
+    for path in sorted:
+        for r in run:
+            if nodes[r].text == path and not contains(&result, r):
+                result.push(r)
+    for i in 0..result.len: run[i] = result[i]
+
+fn contains(xs: &[i64], x: i64) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+fn item(pr: &mut out.Printer, nodes: &[tree.Node], start: i64, last: i64):
+    var attrs: [Untrusted[Str]] = []
+    var public = false
+    for i in start..last:
+        if nodes[i].kind == "Attr": attrs.push(nodes[i].text)
+        else: public = true
+    for a in types.sorted(attrs): pr.add("@{a}\n")
+    if public: pr.put("pub ")
+    decl(&mut pr, &nodes[last])
+
+fn decl(pr: &mut out.Printer, n: &tree.Node):
+    let k = n.kind
+    if k == "Level": pr.add("@level {n.text}\n")
+    elif k == "Module" or k == "Use":
+        var word = "use"
+        if k == "Module": word = "module"
+        pr.add("{word} {n.text}")
+        pr.trailing(n.note)
+        pr.put("\n")
+    elif blocks.is_comment(&n): pr.add("{n.note}\n")
+    elif k == "Fn": fn_decl(&mut pr, &n)
+    elif k == "Style": views.style_decl(&mut pr, &n)
+    elif k == "View": views.view_decl(&mut pr, &n)
+    elif k == "Test":
+        pr.add("test \"{exprs.unquote(n.text)}\"")
+        blocks.block(&mut pr, &n.kids[0], false)
+    elif k == "Trait": trait_decl(&mut pr, &n)
+    elif k == "Impl": impl_decl(&mut pr, &n)
+    elif k == "Struct":
+        pr.add("type {n.text}:")
+        pr.trailing(n.note)
+        pr.put("\n")
+        pr.indent += 1
+        blocks.members(&mut pr, &n, 0, false)
+        pr.indent -= 1
+    else: pr.add(type_line(&n))
+
+# A one-line type declaration.
+fn type_line(n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Unit": return "type {n.text} = unit\n"
+    if k == "Distinct": return "type {n.parts[0]} = distinct {n.parts[1]}\n"
+    if k == "Refined":
+        let pred = exprs.expr(&n.kids[0].kids[0])
+        return "type {n.parts[0]} = {n.parts[1]} where {pred}\n"
+    var variants: [Untrusted[Str]] = []
+    for v in n.kids: variants.push(v.text)
+    "type {n.text} = {types.join(variants, " or ")}\n"
+
+# A function: its header, with one parameter per line if it is too long,
+# and its body.
+fn fn_decl(pr: &mut out.Printer, f: &tree.Node):
+    var ret = Untrusted("")
+    if f.parts[2] != "()": ret = " -> {f.parts[2]}"
+    if f.parts[3].len > 0: ret = "{ret} ! {f.parts[3]}"
+    let head = "{f.parts[0]}fn {f.parts[1]}"
+    var params: [Untrusted[Str]] = []
+    for i in 4..f.parts.len: params.push(f.parts[i])
+    let flat = "{head}({types.join(params.clone(), ", ")}){ret}"
+    if pr.col + out.width(flat) + 1 <= 80 or params.len == 0: pr.add(flat)
+    else:
+        pr.add("{head}(\n")
+        let pad = out.spaces(pr.indent + 1)
+        for p in params: pr.add("{pad}{p},\n")
+        pr.pad()
+        pr.add("){ret}")
+    blocks.block(&mut pr, &f.kids[0], true)
+
+# One blank line after a method, the source's choice after a comment.
+fn impl_decl(pr: &mut out.Printer, n: &tree.Node):
+    pr.add("impl {n.text}:")
+    pr.trailing(n.note)
+    pr.put("\n")
+    pr.indent += 1
+    for i in 0..n.kids.len:
+        let comment = blocks.is_comment(&n.kids[i])
+        if i > 0 and (not blocks.is_comment(&n.kids[i - 1]) or n.kids[i].blank):
+            pr.put("\n")
+        pr.pad()
+        if comment: pr.add("{n.kids[i].note}\n")
+        else: fn_decl(&mut pr, &n.kids[i])
+    pr.indent -= 1
+
+# One signature per line, a blank line before each law.
+fn trait_decl(pr: &mut out.Printer, n: &tree.Node):
+    pr.add("trait {n.text}:")
+    pr.trailing(n.note)
+    pr.put("\n")
+    pr.indent += 1
+    for i in 0..n.kids.len:
+        let m = n.kids[i].kind
+        let blank = (
+            m == "Law"
+            or blocks.is_comment(&n.kids[i]) and n.kids[i].blank
+        )
+        if blank and i > 0: pr.put("\n")
+        pr.pad()
+        if m == "Sig":
+            var ret = Untrusted("")
+            if n.kids[i].parts[2] != "()": ret = " -> {n.kids[i].parts[2]}"
+            pr.add("fn {n.kids[i].parts[0]}({n.kids[i].parts[1]}){ret}")
+            pr.trailing(n.kids[i].note)
+            pr.put("\n")
+        elif m == "Law":
+            pr.add("law {n.kids[i].parts[0]}({n.kids[i].parts[1]})")
+            blocks.block(&mut pr, &n.kids[i].kids[0], true)
+        else: pr.add("{n.kids[i].note}\n")
+    pr.indent -= 1
+
+# A file written in `src`, formatted, for examples.
+fn formatted(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    file(items.file(&mut p))

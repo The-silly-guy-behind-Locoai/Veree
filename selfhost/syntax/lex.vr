@@ -10,12 +10,16 @@ module syntax.lex
 # One token. `kind` is Ident, Int, Float, Str, Comment, DocComment,
 # Keyword, Punct, Newline, Indent, Dedent or Eof; the parts of a string
 # are tokens of kind Text (its text as Rust's debug format writes it,
-# without the quotes) and Code (the tokens of `{...}` in `parts`).
+# without the quotes) and Code (the tokens of `{...}` in `parts`). A
+# comment's `text` is in quotes, as the debug format writes it, and `raw`
+# is the text itself. `line` counts from 0.
 pub type Token:
     kind: Str
     text: Untrusted[Str]
+    raw: Untrusted[Str]
     start: i64
     end: i64
+    line: i64
     parts: [Token]
 
 type Lexer:
@@ -29,6 +33,9 @@ type Lexer:
     indents: [i64]
     at_line_start: bool
     toks: [Token]
+    # The line of offset `counted`, to number tokens' lines.
+    line: i64
+    counted: i64
 
 impl Lexer:
     fn new(src: Untrusted[Str], start: i64, end: i64, inner: bool) -> Lexer:
@@ -41,6 +48,8 @@ impl Lexer:
             indents: [0],
             at_line_start: not inner,
             toks: [],
+            line: 0,
+            counted: 0,
         )
 
     # The byte `ahead` places on, or 0 past the end.
@@ -50,13 +59,40 @@ impl Lexer:
         else: 0
 
     fn emit(&mut self, kind: Str, start: i64, end: i64, text: Untrusted[Str]):
-        self.toks.push(Token(
+        self.add(kind, start, end, text, empty(), [])
+
+    fn add(
+        &mut self,
+        kind: Str,
+        start: i64,
+        end: i64,
+        text: Untrusted[Str],
+        raw: Untrusted[Str],
+        parts: [Token],
+    ):
+        let line = self.line_of(start)
+        let t = Token(
             kind: kind,
             text: text,
+            raw: raw,
             start: start,
             end: end,
-            parts: [],
-        ))
+            line: line,
+            parts: parts,
+        )
+        self.toks.push(t)
+
+    # The line an offset is on: newlines are counted from the last offset
+    # asked for, or from the start for an earlier one.
+    fn line_of(&mut self, at: i64) -> i64:
+        if at < self.counted:
+            self.line = 0
+            self.counted = 0
+        for self.counted < at and self.counted < self.src.len:
+            decreases at - self.counted
+            if self.src.byte(self.counted) == 10: self.line += 1
+            self.counted += 1
+        self.line
 
     fn top(self) -> i64:
         if self.indents.len > 0: self.indents[self.indents.len - 1]
@@ -141,9 +177,9 @@ impl Lexer:
             decreases hi - lo
             hi -= 1
         if lo < hi and self.src.byte(lo) == 32: lo += 1
-        let text = debug(self.src[lo..hi])
-        if doc: self.emit("DocComment", start, self.pos, text)
-        else: self.emit("Comment", start, self.pos, text)
+        let raw = self.src[lo..hi]
+        if doc: self.add("DocComment", start, self.pos, debug(raw), raw, [])
+        else: self.add("Comment", start, self.pos, debug(raw), raw, [])
 
     fn word(&mut self):
         let start = self.pos
@@ -212,47 +248,21 @@ impl Lexer:
                 has_text = true
                 i += 2
             elif c == 123:
-                if has_text:
-                    parts.push(Token(
-                        kind: "Text",
-                        text: text,
-                        start: i,
-                        end: i,
-                        parts: [],
-                    ))
+                if has_text: parts.push(part("Text", text, i, []))
                 text = empty()
                 has_text = false
                 let stop = code_end(self.src, i + 1, self.end)
                 var inner = Lexer.new(self.src, i + 1, stop, true)
                 inner.run()
-                parts.push(Token(
-                    kind: "Code",
-                    text: empty(),
-                    start: i + 1,
-                    end: stop,
-                    parts: inner.toks.clone(),
-                ))
+                parts.push(part("Code", empty(), stop, inner.toks.clone()))
                 i = stop + 1
             else:
                 let n = char_len(c)
                 text = "{text}{escape(self.src[i..i + n])}"
                 has_text = true
                 i += n
-        if has_text or parts.len == 0:
-            parts.push(Token(
-                kind: "Text",
-                text: text,
-                start: i,
-                end: i,
-                parts: [],
-            ))
-        self.toks.push(Token(
-            kind: "Str",
-            text: empty(),
-            start: start,
-            end: close,
-            parts: parts,
-        ))
+        if has_text or parts.len == 0: parts.push(part("Text", text, i, []))
+        self.add("Str", start, close, empty(), empty(), parts)
         self.pos = close
 
 # The tokens of a source file, ending with Eof.
@@ -275,6 +285,23 @@ pub fn print_tokens(toks: [Token], pad: Str) ! io:
         else: print("{pad}{t.start}..{t.end} {t.kind}")
 
 fn empty() -> Untrusted[Str]: Untrusted("")
+
+# A part of a string token, ending at `end`; its line is not used.
+fn part(kind: Str, text: Untrusted[Str], end: i64, parts: [Token]) -> Token:
+    Token(
+        kind: kind,
+        text: text,
+        raw: empty(),
+        start: end,
+        end: end,
+        line: 0,
+        parts: parts,
+    )
+
+# The token that ends the tokens of `{...}` in a string, for its parser.
+pub fn eof(at: i64) -> Token:
+    examples: eof(3).kind == "Eof"
+    part("Eof", empty(), at, [])
 
 # Drop the last element of a non-empty array.
 fn drop_last(xs: &mut [i64]):

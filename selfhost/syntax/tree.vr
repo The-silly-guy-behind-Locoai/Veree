@@ -8,15 +8,30 @@ pub type Node:
     kind: Str
     text: Untrusted[Str]
     kids: [Node]
+    # Whether a blank line comes before it in the source.
+    blank: bool
+    # The comment that belongs to it, as the formatter prints it: after a
+    # statement, member or `use` line; after the `:` of a block or a
+    # declaration; or, for a comment, the comment itself.
+    note: Untrusted[Str]
+    # The pieces a declaration's header is printed from.
+    parts: [Untrusted[Str]]
 
 pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
     examples: node("Name", Untrusted("x")).kids.len == 0
-    Node(kind: kind, text: text, kids: [])
+    Node(
+        kind: kind,
+        text: text,
+        kids: [],
+        blank: false,
+        note: Untrusted(""),
+        parts: [],
+    )
 
 # A node with no text, such as `Block`.
 pub fn bare(kind: Str) -> Node:
     examples: bare("Block").text.len == 0
-    Node(kind: kind, text: Untrusted(""), kids: [])
+    node(kind, Untrusted(""))
 
 # A node with one child.
 pub fn one(kind: Str, text: Untrusted[Str], kid: Node) -> Node:
