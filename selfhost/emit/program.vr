@@ -1,0 +1,139 @@
+module emit.program
+
+# A checked program as C, after the runtime of crates/veri-codegen-c:
+# two C functions per Veri function, as the Rust backend writes them:
+# `vb_` runs the body, and `v_` counts the call depth, checks `requires`,
+# saves `old(...)` values, calls the body and checks `ensures`. It gets
+# the caller's location, so a failed `requires` points at the call.
+
+use check.code
+use check.decls
+use check.effects
+use check.levels
+use check.owner
+use check.state
+use emit.exprs
+use emit.gen
+use emit.stmts
+use emit.text
+use syntax.tree
+
+# The C program, after checking a source file the checker covers.
+pub fn generate(c: &state.Checker, file: &[tree.Node], g: &mut gen.Gen):
+    examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
+    for k in 0..c.fns.len:
+        let head = heads(&mut g, &c.bodies[k], k)
+        g.line("{head[0]};")
+        g.line("{head[1]};")
+    for k in 0..c.fns.len:
+        body_fn(&mut g, &c.bodies[k], k)
+        wrapper_fn(&mut g, &c.bodies[k], k)
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main":
+            let at = g.loc(state.fn_node(&c, &file, k).start)
+            g.open(Untrusted("int main(void)"))
+            g.line("v_{g.fn_name(k)}({at});")
+            g.line(Untrusted("return 0;"))
+            g.close()
+
+# The heads of a function's body and wrapper.
+fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
+    start(&mut g, &b)
+    let f = g.fns[k].clone()
+    var params = Untrusted("")
+    for i in 0..f.params.len:
+        var star = ""
+        if g.lent[i]: star = "*"
+        let p = "{text.ctype(f.params[i])} {star}{g.raw_local(i)}"
+        if i == 0: params = p
+        else: params = "{params}, {p}"
+    var inner = params
+    if params.len == 0: inner = Untrusted("void")
+    var outer = Untrusted("const char *site")
+    if params.len > 0: outer = "{outer}, {params}"
+    let ret = text.ctype(f.ret)
+    let name = g.fn_name(k)
+    ["static {ret} vb_{name}({inner})", "static {ret} v_{name}({outer})"]
+
+# Make `g` ready for a function: its locals, and which are pointers.
+fn start(g: &mut gen.Gen, b: &state.Body):
+    let f = g.fns[b.sig].clone()
+    g.locals = b.locals.clone()
+    g.lent = []
+    for i in 0..b.locals.len:
+        g.lent.push(i < f.modes.len and f.modes[i] == "mut")
+    g.temps = 0
+
+fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    let head = heads(&mut g, &b, k)
+    g.open(head[0])
+    let ret = g.fns[k].ret
+    if ret == "()" or ret == "!":
+        stmts.into(&mut g, &b.body, Untrusted(""))
+        g.line(Untrusted("return 0;"))
+    else:
+        g.line(Untrusted("{text.ctype(ret)} t0;"))
+        stmts.into(&mut g, &b.body, Untrusted("t0"))
+        g.line(Untrusted("return t0;"))
+    g.close()
+
+fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    let head = heads(&mut g, &b, k)
+    let f = g.fns[k].clone()
+    g.open(head[1])
+    g.line(Untrusted("veri_enter(site);"))
+    for line in b.contracts:
+        if line.kind == "Requires":
+            let cond = line.kids[0].clone()
+            let msg = text.quote(
+                "requires of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
+            )
+            let v = exprs.expr(&mut g, &cond)
+            g.line("veri_check({v}, site, {msg});")
+    for line in b.contracts:
+        if line.kind == "Old":
+            let v = exprs.expr(&mut g, &line.kids[0])
+            let t = text.ctype(line.ty)
+            g.line("{t} {g.raw_local(line.local)} = {v};")
+    var args = Untrusted("")
+    for i in 0..f.params.len:
+        if i == 0: args = g.raw_local(i)
+        else: args = "{args}, {g.raw_local(i)}"
+    let result = g.raw_local(result_local(&b, f.params.len))
+    g.line("{text.ctype(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
+    for line in b.contracts:
+        if line.kind == "Ensures":
+            let cond = line.kids[0].clone()
+            let msg = text.quote(
+                "ensures of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
+            )
+            let v = exprs.expr(&mut g, &cond)
+            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
+    g.line(Untrusted("veri_depth--;"))
+    g.line("return {result};")
+    g.close()
+
+# The hidden local that holds the result: the first `result` after the
+# parameters.
+fn result_local(b: &state.Body, params: i64) -> i64:
+    for i in params..b.locals.len:
+        if b.locals[i].name == "result": return i
+    0
+
+# The C a source text compiles to (without the runtime), or an empty
+# list; for examples.
+pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
+    examples: emitted("fn f() -> i64:\n    1\n").len > 3
+    let file = state.parsed(src)
+    var c = state.Checker.new()
+    levels.read_level(&mut c, &file)
+    decls.declare_types(&mut c, &file)
+    decls.declare_fns(&mut c, &file)
+    code.check_bodies(&mut c, &file)
+    effects.check_effects(&mut c, &file)
+    owner.check_ownership(&mut c)
+    var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())
+    if c.diags.len > 0: return []
+    generate(&c, &file, &mut g)
+    g.out.clone()

@@ -57,7 +57,9 @@ fn entry_value(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     c.visible = visible
     var n = state.made("Local", v.ty, &e, [])
     n.local = c.hidden(Untrusted("old"), v.ty, false)
-    c.olds.push(v)
+    var saved = state.made("Old", v.ty, &e, [v])
+    saved.local = n.local
+    c.olds.push(saved)
     n
 
 fn convert(c: &mut state.Checker, e: &tree.Node) -> state.TNode:

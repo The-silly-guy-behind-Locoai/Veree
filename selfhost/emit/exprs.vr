@@ -1,0 +1,174 @@
+module emit.exprs
+
+# Expressions as C. Each returns a C expression with no side effect (a
+# literal, a local or a temporary) after writing the statements that
+# compute it, so that everything runs left to right as in the
+# interpreter. A step that can trap gets its own temporary.
+
+use check.state
+use emit.gen
+use emit.program
+use emit.stmts
+use emit.text
+
+pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: program.emitted("fn f() -> i64:\n    1 + 2\n").len > 0
+    let k = n.kind
+    if k == "Int": return int(&n)
+    if k == "Float": return n.text
+    if k == "Bool": return g.src[n.start..n.end]
+    if k == "Unit": return Untrusted("0")
+    if k == "Str": return string(text.literal(n.text))
+    if k == "Local": return g.local(n.local)
+    if k == "Interp": return interp(&mut g, &n)
+    if k == "Print": return print_value(&mut g, &n)
+    if k == "Not": return "(!{expr(&mut g, &n.kids[0])})"
+    if k == "Neg": return neg(&mut g, &n)
+    if k == "Convert": return "(({text.ctype(n.ty)}){expr(&mut g, &n.kids[0])})"
+    if k == "Arith": return arith(&mut g, &n)
+    if k == "Compare":
+        let l = expr(&mut g, &n.kids[0])
+        let r = expr(&mut g, &n.kids[1])
+        return compare(n.text, n.kids[0].ty, l, r)
+    if k == "Chain": return chain(&mut g, &n)
+    if k == "Logic": return logic(&mut g, &n)
+    if k == "Call": return call(&mut g, &n)
+    # The rest hold statements: give them a temporary to put their
+    # value in.
+    if n.ty == "!" or n.ty == "()":
+        stmts.into(&mut g, &n, Untrusted(""))
+        return Untrusted("0")
+    let t = g.temp()
+    g.line("{text.ctype(n.ty)} {t};")
+    stmts.into(&mut g, &n, t)
+    t
+
+fn int(n: &state.TNode) -> Untrusted[Str]:
+    if n.ty == "i32":
+        if n.flag: return "((int32_t)-{n.text})"
+        return "((int32_t){n.text})"
+    if n.flag and n.text == "9223372036854775808": return Untrusted("INT64_MIN")
+    if n.flag: return "(-INT64_C({n.text}))"
+    "INT64_C({n.text})"
+
+# A string from a C literal; its length is the literal's size.
+fn string(lit: Untrusted[Str]) -> Untrusted[Str]:
+    "((veri_str)\{{lit}, sizeof({lit}) - 1\})"
+
+fn interp(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let sb = g.temp()
+    g.line("veri_sb {sb} = \{0\};")
+    for part in n.kids:
+        if part.kind == "Text":
+            let lit = text.literal(part.text)
+            g.line("veri_sb_push(&{sb}, {lit}, sizeof({lit}) - 1);")
+        else:
+            let v = expr(&mut g, &part)
+            g.line("veri_sb_{piece(part.ty)}(&{sb}, {v});")
+    g.bind(Untrusted("Str"), "veri_sb_done(&{sb})")
+
+# How a printable type is printed: `veri_print_X`, `veri_sb_X`.
+fn piece(t: Untrusted[Str]) -> Str:
+    if t == "f64": return "f64"
+    if t == "bool": return "bool"
+    if t == "Str": return "str"
+    "i64"
+
+fn print_value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let v = expr(&mut g, &n.kids[0])
+    g.line("veri_print_{piece(n.kids[0].ty)}({v});")
+    Untrusted("0")
+
+# The runtime's suffix for an integer type.
+pub fn suffix(t: Untrusted[Str]) -> Str:
+    examples: suffix(Untrusted("i32")) == "i32"
+    if t == "i32": return "i32"
+    "i64"
+
+fn neg(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let v = expr(&mut g, &n.kids[0])
+    if n.ty == "f64": return "(-{v})"
+    g.bind(n.ty, "veri_neg_{suffix(n.ty)}({v}, {g.loc(n.start)})")
+
+fn arith(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let l = expr(&mut g, &n.kids[0])
+    let r = expr(&mut g, &n.kids[1])
+    if n.ty == "f64":
+        if n.text == "%": return "fmod({l}, {r})"
+        return "({l} {n.text} {r})"
+    g.bind(
+        n.ty,
+        "veri_{op_name(n.text)}_{suffix(n.ty)}({l}, {r}, {g.loc(n.start)})",
+    )
+
+# The runtime's name for an arithmetic operator.
+pub fn op_name(op: Untrusted[Str]) -> Str:
+    examples: op_name(Untrusted("%")) == "rem"
+    if op == "+": return "add"
+    if op == "-": return "sub"
+    if op == "*": return "mul"
+    if op == "/": return "div"
+    "rem"
+
+fn compare(
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: Untrusted[Str],
+    r: Untrusted[Str],
+) -> Untrusted[Str]:
+    if t == "Str" and op == "==": return "veri_str_eq({l}, {r})"
+    if t == "Str": return "(!veri_str_eq({l}, {r}))"
+    "({l} {op} {r})"
+
+# `a < b <= c`: each operand once, the next only while the comparisons
+# hold.
+fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let ops = words(n.text)
+    let result = g.temp()
+    g.line("bool {result} = false;")
+    let t = n.kids[0].ty
+    var left = g.bind(t, expr(&mut g, &n.kids[0]))
+    let opened = g.depth
+    for i in 0..ops.len:
+        let right = g.bind(t, expr(&mut g, &n.kids[i + 1]))
+        g.open("if ({compare(ops[i], t, left, right)})")
+        left = right
+    g.line("{result} = true;")
+    for g.depth > opened:
+        decreases g.depth
+        g.close()
+    result
+
+# The words of a text separated by spaces.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out.push(s[from..s.len])
+    out
+
+# `and`, `or` and `implies`: the right side runs only when needed.
+fn logic(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let l = expr(&mut g, &n.kids[0])
+    var start = l
+    if n.text == "implies": start = "(!{l})"
+    let t = g.bind(Untrusted("bool"), start)
+    if n.text == "and": g.open("if ({t})")
+    else: g.open("if (!{t})")
+    let r = expr(&mut g, &n.kids[1])
+    g.line("{t} = {r};")
+    g.close()
+    t
+
+# A call of a user function through its wrapper, which gets the call's
+# location; a `&mut` argument is passed as a pointer.
+fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let f = g.fns[n.local].clone()
+    var args = g.loc(n.start)
+    for i in 0..n.kids.len:
+        if f.modes[i] == "mut": args = "{args}, &{g.local(n.kids[i].local)}"
+        else: args = "{args}, {expr(&mut g, &n.kids[i])}"
+    g.bind(f.ret, "v_{g.fn_name(n.local)}({args})")

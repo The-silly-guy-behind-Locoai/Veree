@@ -224,6 +224,96 @@ fn compiled_checker_matches_on_the_core() {
     assert!(covered >= 150, "only {covered} files are in the core");
 }
 
+/// The compiler in Veri on every program in tests/golden/run and
+/// examples that it covers: the C it writes, after the C runtime, runs
+/// exactly as the interpreter runs the program (output, errors and exit
+/// code).
+#[test]
+fn compiled_compiler_runs_like_the_interpreter() {
+    let exe = build("compiler");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("selfhost/programs");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    let mut paths = Vec::new();
+    for dir in ["tests/golden/run", "examples"] {
+        let Ok(entries) = std::fs::read_dir(repo_root().join(dir)) else {
+            continue;
+        };
+        let mut found: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        found.retain(|p| p.extension().is_some_and(|e| e == "vr"));
+        found.sort();
+        paths.extend(found);
+    }
+    let mut compiled = 0;
+    let mut wrong = Vec::new();
+    for path in paths {
+        let file = load(&path);
+        let name = file.name.clone();
+        let c = run(&exe, &format!("{name}\n{}", file.text));
+        if c.starts_with("outside: ") || c.starts_with("error: ") {
+            continue;
+        }
+        compiled += 1;
+        let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+        let ours = run_c(&work, &name, &c, &input);
+        let theirs = veri_cli::run_input(&file, &input);
+        let same = (ours.0.as_str(), ours.1.as_str(), ours.2)
+            == (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code);
+        if !same {
+            wrong.push(format!(
+                "{name}: ran with code {}, stdout {:?}, stderr {:?}; the interpreter: code {}, stdout {:?}, stderr {:?}",
+                ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compiled >= 10, "only {compiled} programs compiled");
+}
+
+/// Build C written by the compiler in Veri, after the runtime, and run
+/// it: its output, error output and exit code.
+fn run_c(work: &Path, name: &str, c: &str, input: &[u8]) -> (String, String, i32) {
+    let stem = name.trim_end_matches(".vr");
+    let c_path = work.join(format!("{stem}.c"));
+    let exe = work.join(stem);
+    let text = format!(
+        "{}{}{}\n{c}",
+        veri_codegen_c::RUNTIME,
+        veri_codegen_c::RUNTIME_TEXT,
+        veri_codegen_c::RUNTIME_OUTSIDE
+    );
+    std::fs::write(&c_path, text).expect("write the C");
+    let cc = Command::new("cc")
+        .args(["-std=c11", "-O2", "-o"])
+        .arg(&exe)
+        .arg(&c_path)
+        .arg("-lm")
+        .output()
+        .expect("cc runs");
+    assert!(
+        cc.status.success(),
+        "{name}: the C does not build:\n{}",
+        String::from_utf8_lossy(&cc.stderr)
+    );
+    let mut child = Command::new(&exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("the program runs");
+    child
+        .stdin
+        .take()
+        .expect("piped stdin")
+        .write_all(input)
+        .expect("input is written");
+    let out = child.wait_with_output().expect("the program finishes");
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.code().unwrap_or(-1),
+    )
+}
+
 #[test]
 fn interpreted_stages_match() {
     let files = [

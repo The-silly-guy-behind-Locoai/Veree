@@ -124,9 +124,11 @@ pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         let k = b.kids[j].kind
         if start < b.kids.len or k == "Comment" or k == "DocComment": ()
         elif k == "Invariant":
-            contracts.push(code.contract(&mut c, &b.kids[j].kids[0], false))
+            let cond = code.contract(&mut c, &b.kids[j].kids[0], false)
+            contracts.push(state.made(k, Untrusted("()"), &b.kids[j], [cond]))
         elif k == "Decreases":
-            contracts.push(measure(&mut c, &b.kids[j].kids[0]))
+            let m = measure(&mut c, &b.kids[j].kids[0])
+            contracts.push(state.made(k, Untrusted("()"), &b.kids[j], [m]))
             n.flag = true
         else: start = j
     let body = code.stmts(

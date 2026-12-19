@@ -96,10 +96,10 @@ fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             or kind == "Examples"
         )
         if start < block.kids.len or skip: ()
-        elif kind == "Requires":
-            contracts.push(contract(&mut c, &block.kids[j].kids[0], false))
-        elif kind == "Ensures":
-            contracts.push(contract(&mut c, &block.kids[j].kids[0], true))
+        elif kind == "Requires" or kind == "Ensures":
+            let line = block.kids[j].clone()
+            let cond = contract(&mut c, &line.kids[0], kind == "Ensures")
+            contracts.push(state.made(kind, Untrusted("()"), &line, [cond]))
         else: start = j
     let discard = ret == "()"
     var hint = ret
@@ -257,6 +257,7 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     else: rules.require(&mut c, &v, want)
     var n = state.node("Assign", Untrusted("()"), s.start, s.end)
     n.flag = arith
+    n.text = s.text
     n.kids.push(t)
     n.kids.push(v)
     n

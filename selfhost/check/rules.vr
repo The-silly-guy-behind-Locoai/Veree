@@ -48,7 +48,10 @@ pub fn int_literal(
     if not fits:
         c.error("V0124", start, end)
         return state.error_node(start, end)
-    state.node("Int", t, start, end)
+    var n = state.node("Int", t, start, end)
+    n.text = text
+    n.flag = negative
+    n
 
 # The type of `l op r` for `+ - * / %`.
 pub fn arith_type(

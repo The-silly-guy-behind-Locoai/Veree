@@ -1,0 +1,155 @@
+module emit.text
+
+# Text for the C output: string literals, source locations, contract
+# text and C types.
+
+# A C string literal of raw text: bytes outside printable ASCII are
+# octal escapes, and `?` is escaped so that no trigraph forms.
+pub fn quote(raw: Untrusted[Str]) -> Untrusted[Str]:
+    examples: quote(Untrusted("a\"b?")) == "\"a\\\"b\\?\""
+    var out = Untrusted("\"")
+    var from = 0
+    for i in 0..raw.len:
+        let b = raw.byte(i)
+        let plain = b >= 32 and b <= 126 and b != 34 and b != 92 and b != 63
+        if not plain:
+            out = "{out}{raw[from..i]}{escape(b)}"
+            from = i + 1
+    "{out}{raw[from..raw.len]}\""
+
+# The C escape of one byte.
+fn escape(b: i64) -> Str:
+    if b == 34: return "\\\""
+    if b == 92: return "\\\\"
+    if b == 63: return "\\?"
+    if b == 10: return "\\n"
+    if b == 9: return "\\t"
+    if b == 13: return "\\r"
+    "\\{b / 64}{b / 8 % 8}{b % 8}"
+
+# A C string literal from a string as the parser keeps it: in quotes,
+# with Rust's escapes (`\n`, `\t`, `\r`, `\\`, `\"`, `\'`, `\0` and
+# `\u{1b}`).
+pub fn literal(kept: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        literal(Untrusted("\"a\\nb\"")) == "\"a\\nb\""
+        literal(Untrusted("\"\\u\{e9\}?\"")) == "\"\\303\\251\\?\""
+    var out = Untrusted("\"")
+    let end = kept.len - 1
+    var from = 1
+    var i = 1
+    for i < end:
+        decreases end - i
+        let b = kept.byte(i)
+        if b == 92:
+            out = "{out}{kept[from..i]}"
+            let next = kept.byte(i + 1)
+            if next == 117:
+                var code = 0
+                var j = i + 3
+                for kept.byte(j) != 125:
+                    decreases end - j
+                    code = code * 16 + hex(kept.byte(j))
+                    j += 1
+                out = "{out}{utf8(code)}"
+                i = j + 1
+            else:
+                out = "{out}{simple(next)}"
+                i += 2
+            from = i
+        elif b == 63:
+            out = "{out}{kept[from..i]}\\?"
+            i += 1
+            from = i
+        elif b < 32 or b > 126:
+            out = "{out}{kept[from..i]}{escape(b)}"
+            i += 1
+            from = i
+        else: i += 1
+    "{out}{kept[from..end]}\""
+
+# The C form of `\x` for a one-letter Rust escape.
+fn simple(b: i64) -> Str:
+    if b == 110: return "\\n"
+    if b == 116: return "\\t"
+    if b == 114: return "\\r"
+    if b == 48: return "\\000"
+    if b == 39: return "'"
+    if b == 34: return "\\\""
+    "\\\\"
+
+fn hex(b: i64) -> i64:
+    if b >= 97: return b - 87
+    if b >= 65: return b - 55
+    b - 48
+
+# The octal escapes of a code point's UTF-8 bytes.
+fn utf8(code: i64) -> Str:
+    if code < 128: return escape(code)
+    if code < 2048: return "{escape(192 + code / 64)}{escape(128 + code % 64)}"
+    if code < 65536:
+        let a = escape(224 + code / 4096)
+        return "{a}{escape(128 + code / 64 % 64)}{escape(128 + code % 64)}"
+    let a = escape(240 + code / 262144)
+    let b = escape(128 + code / 4096 % 64)
+    "{a}{b}{escape(128 + code / 64 % 64)}{escape(128 + code % 64)}"
+
+# Where each line starts.
+pub fn line_starts(src: Untrusted[Str]) -> [i64]:
+    examples: line_starts(Untrusted("a\nb\n")) == [0, 2, 4]
+    var out = [0]
+    for i in 0..src.len:
+        if src.byte(i) == 10: out.push(i + 1)
+    out
+
+# `file:line:col` of an offset, the column counted in characters, as a
+# C string literal.
+pub fn location(
+    src: &Untrusted[Str],
+    file: &Untrusted[Str],
+    starts: &[i64],
+    offset: i64,
+) -> Untrusted[Str]:
+    examples: place("ab\ncd", 4) == "\"t.vr:2:2\""
+    var line = 0
+    for i in 0..starts.len:
+        if starts[i] <= offset: line = i
+    var col = 1
+    for i in starts[line]..offset:
+        let b = src.byte(i)
+        if b < 128 or b >= 192: col += 1
+    quote("{file}:{line + 1}:{col}")
+
+fn place(src: Str, offset: i64) -> Untrusted[Str]:
+    let text = Untrusted(src)
+    location(&text, &Untrusted("t.vr"), &line_starts(text), offset)
+
+# Source text with every run of white space made one space, as contract
+# messages quote it.
+pub fn squash(raw: Untrusted[Str]) -> Untrusted[Str]:
+    examples: squash(Untrusted("a <\n        b")) == "a < b"
+    var out = Untrusted("")
+    var word = -1
+    for i in 0..raw.len:
+        let b = raw.byte(i)
+        let space = b == 32 or b == 10 or b == 9 or b == 13
+        if space and word >= 0:
+            out = join_word(out, raw[word..i])
+            word = -1
+        elif not space and word < 0: word = i
+    if word >= 0: out = join_word(out, raw[word..raw.len])
+    out
+
+fn join_word(out: Untrusted[Str], word: Untrusted[Str]) -> Untrusted[Str]:
+    if out.len == 0: return word
+    "{out} {word}"
+
+# The C type of a Veri type.
+pub fn ctype(t: Untrusted[Str]) -> Str:
+    examples: ctype(Untrusted("i64")) == "int64_t"
+    if t == "i64": return "int64_t"
+    if t == "i32": return "int32_t"
+    if t == "f64": return "double"
+    if t == "bool": return "bool"
+    if t == "Str": return "veri_str"
+    "veri_unit"

@@ -31,7 +31,10 @@ pub fn expr_mode(
     let k = e.kind
     if k == "Int":
         return rules.int_literal(&mut c, e.text, false, hint, e.start, e.end)
-    if k == "Float": return state.node(k, Untrusted("f64"), e.start, e.end)
+    if k == "Float":
+        var f = state.node(k, Untrusted("f64"), e.start, e.end)
+        f.text = e.text
+        return f
     if k == "Bool": return state.node(k, Untrusted("bool"), e.start, e.end)
     if k == "Unit": return state.node(k, Untrusted("()"), e.start, e.end)
     if k == "Str": return string(&mut c, &e)
@@ -65,10 +68,17 @@ pub fn expr_mode(
 
 fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     if e.kids.len == 1 and e.kids[0].kind == "Text":
-        return state.made("Str", Untrusted("Str"), &e, [])
+        var s = state.made("Str", Untrusted("Str"), &e, [])
+        s.text = e.kids[0].text
+        return s
+    # Text pieces are kept as `Text` nodes, in Rust's escaped form.
     var parts: [state.TNode] = []
     for k in e.kids:
-        if k.kind != "Text":
+        if k.kind == "Text":
+            var piece = state.node("Text", Untrusted("Str"), k.start, k.end)
+            piece.text = k.text
+            parts.push(piece)
+        else:
             let v = expr(&mut c, &k, Untrusted(""))
             rules.require_printable(&mut c, &v)
             parts.push(v)
@@ -127,7 +137,9 @@ fn binary(
         rules.require(&mut c, &l, Untrusted("bool"))
         let r = expr(&mut c, &e.kids[1], Untrusted("bool"))
         rules.require(&mut c, &r, Untrusted("bool"))
-        return state.made("Logic", Untrusted("bool"), &e, [l, r])
+        var logic = state.made("Logic", Untrusted("bool"), &e, [l, r])
+        logic.text = op
+        return logic
     let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
     var h = hint
     if not arith: h = Untrusted("")

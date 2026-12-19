@@ -1,0 +1,173 @@
+module emit.gen
+
+# The state of C generation for one function: the lines written so far,
+# the temporaries made, and how its locals are named.
+
+use check.state
+use emit.text
+
+pub type Gen:
+    src: Untrusted[Str]
+    file: Untrusted[Str]
+    starts: [i64]
+    fns: [state.Sig]
+    out: [Untrusted[Str]]
+    depth: i64
+    temps: i64
+    # The function's locals, and whether each is a `&mut` parameter,
+    # which C passes as a pointer.
+    locals: [state.Local]
+    lent: [bool]
+
+impl Gen:
+    pub fn new(
+        src: Untrusted[Str],
+        file: Untrusted[Str],
+        fns: [state.Sig],
+    ) -> Gen:
+        examples: Gen.new(Untrusted(""), Untrusted("a.vr"), []).temps == 0
+        Gen(
+            src: src,
+            file: file,
+            starts: text.line_starts(src),
+            fns: fns,
+            out: [],
+            depth: 0,
+            temps: 0,
+            locals: [],
+            lent: [],
+        )
+
+    # Write a line at the current depth.
+    pub fn line(&mut self, code: Untrusted[Str]):
+        examples: written() == "    x;"
+        var pad = Untrusted("")
+        for level in 0..self.depth: pad = "{pad}    "
+        self.out.push("{pad}{code}")
+
+    # Open a C block after `head`, or close one.
+    pub fn open(&mut self, head: Untrusted[Str]):
+        examples: opened() == 1
+        if head.len == 0: self.line(Untrusted("\{"))
+        else: self.line("{head} \{")
+        self.depth += 1
+
+    pub fn close(&mut self):
+        examples: closed() == 0
+        self.depth -= 1
+        self.line(Untrusted("\}"))
+
+    # A new temporary's name.
+    pub fn temp(&mut self) -> Untrusted[Str]:
+        examples: first_temp() == "t1"
+        self.temps += 1
+        Untrusted("t{self.temps}")
+
+    # Declare a temporary of Veri type `t` holding `value`.
+    pub fn bind(
+        &mut self,
+        t: Untrusted[Str],
+        value: Untrusted[Str],
+    ) -> Untrusted[Str]:
+        examples: bound() == "    int64_t t1 = 5;"
+        let name = self.temp()
+        self.line("{text.ctype(t)} {name} = {value};")
+        name
+
+    # The C name of a local; a `&mut` parameter is read through its
+    # pointer.
+    pub fn local(self, id: i64) -> Untrusted[Str]:
+        examples: lent_local() == "(*n_0)"
+        let name = self.raw_local(id)
+        if self.lent[id]: return "(*{name})"
+        name
+
+    # The C name of a local as declared.
+    pub fn raw_local(self, id: i64) -> Untrusted[Str]:
+        examples: lent_local() == "(*n_0)"
+        "{self.locals[id].name}_{id}"
+
+    # A source location as a C string literal.
+    pub fn loc(self, offset: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("ab"), Untrusted("a.vr"), []).loc(1) == "\"a.vr:1:2\""
+        text.location(&self.src, &self.file, &self.starts, offset)
+
+    # The source text from `start` to `end`, as messages quote it.
+    pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("a  < b"), Untrusted("a.vr"), []).text(0, 6) == "a < b"
+        text.squash(self.src[start..end])
+
+    # The C name of function `k`, after `vb_` (its body) or `v_` (the
+    # wrapper that checks its contracts).
+    pub fn fn_name(self, k: i64) -> Untrusted[Str]:
+        examples: named() == "0_P_get"
+        let f = self.fns[k].clone()
+        if f.owner.len > 0: return "{k}_{f.owner}_{f.name}"
+        "{k}_{f.name}"
+
+    # The name of function `k` in messages: `f`, or `Type.f`.
+    pub fn shown(self, k: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), [sig()]).shown(0) == "P.get"
+        let f = self.fns[k].clone()
+        if f.owner.len > 0: return "{f.owner}.{f.name}"
+        f.name
+
+fn written() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.depth = 1
+    g.line(Untrusted("x;"))
+    g.out[0]
+
+fn opened() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.open(Untrusted("if (x)"))
+    g.depth
+
+fn closed() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.open(Untrusted("if (x)"))
+    g.close()
+    g.depth
+
+fn first_temp() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.temp()
+
+fn bound() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.depth = 1
+    g.bind(Untrusted("i64"), Untrusted("5"))
+    g.out[0]
+
+fn lent_local() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.locals.push(state.Local(
+        name: Untrusted("n"),
+        ty: Untrusted("i64"),
+        mutable: true,
+    ))
+    g.lent.push(true)
+    g.local(0)
+
+fn sig() -> state.Sig:
+    state.Sig(
+        name: Untrusted("get"),
+        owner: Untrusted("P"),
+        has_self: true,
+        params: [],
+        modes: [],
+        ret: Untrusted("i64"),
+        public: false,
+        start: 0,
+        end: 0,
+        known: true,
+        item: 0,
+        member: 0,
+    )
+
+fn named() -> Untrusted[Str]:
+    let g = Gen.new(Untrusted(""), Untrusted("a.vr"), [sig()])
+    g.fn_name(0)

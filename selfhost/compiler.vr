@@ -1,0 +1,62 @@
+# The compiler in its own language, for the part of the language its
+# backend covers: read a file name on the first line of standard input
+# and the source after it, check the source with the checker in check/,
+# and print the program as C (emit/), to follow the runtime of
+# crates/veri-codegen-c. A source that the checker rejects prints
+# `error: ` and the first diagnostic's code; one that uses more than the
+# checker or the backend covers prints `outside: ` and what it uses.
+# crates/veri-cli/tests/selfhost.rs builds each program it compiles and
+# compares its run with the interpreter's.
+
+use check.code
+use check.decls
+use check.effects
+use check.levels
+use check.owner
+use check.state
+use check.subset
+use emit.covers
+use emit.gen
+use emit.program
+use syntax.items
+use syntax.lex
+use syntax.parse
+
+fn main():
+    var name = Untrusted("main.vr")
+    match read_line():
+        Some(line): name = line
+        None: ()
+    var src = Untrusted("")
+    for:
+        match read_line():
+            None: break
+            Some(line): src = "{src}{line}\n"
+    var p = parse.Parser.new(lex.lex(src))
+    let file = items.file(&mut p)
+    if p.error.len > 0:
+        print("error: syntax")
+        return
+    let beyond = subset.outside(&file)
+    if beyond.len > 0:
+        print("outside: {beyond}")
+        return
+    var c = state.Checker.new()
+    levels.read_level(&mut c, &file)
+    decls.declare_types(&mut c, &file)
+    decls.declare_fns(&mut c, &file)
+    code.check_bodies(&mut c, &file)
+    if c.diags.len == 0:
+        effects.check_effects(&mut c, &file)
+        levels.check_levels(&mut c, &file)
+        owner.check_ownership(&mut c)
+    if c.diags.len > 0:
+        print("error: {c.diags[0].code}")
+        return
+    let more = covers.missing(&c)
+    if more.len > 0:
+        print("outside: {more}")
+        return
+    var g = gen.Gen.new(src, name, c.fns.clone())
+    program.generate(&c, &file, &mut g)
+    for line in g.out: print(line)

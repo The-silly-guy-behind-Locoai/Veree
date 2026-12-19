@@ -1,0 +1,115 @@
+module emit.stmts
+
+# Statements, blocks, `if` and loops as C. `dest` names the variable
+# that receives a value, or is empty when the value is not used.
+
+use check.state
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.text
+
+pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    examples: program.emitted("fn f():\n    let x = 1\n").len > 0
+    let k = n.kind
+    if k == "Block": return block(&mut g, &n, dest)
+    if k == "If": return if_into(&mut g, &n, 0, dest)
+    if k == "Loop": return loop_into(&mut g, &n)
+    if k == "Let":
+        let v = exprs.expr(&mut g, &n.kids[0])
+        let t = text.ctype(g.locals[n.local].ty)
+        return g.line("{t} {g.raw_local(n.local)} = {v};")
+    if k == "Assign": return assign(&mut g, &n)
+    if k == "Return":
+        if n.kids.len == 0: return g.line(Untrusted("return 0;"))
+        return g.line("return {exprs.expr(&mut g, &n.kids[0])};")
+    if k == "Break": return g.line(Untrusted("break;"))
+    if k == "Continue": return g.line(Untrusted("continue;"))
+    if k == "Assert":
+        let cond = n.kids[0].clone()
+        let msg = text.quote("assert failed: {g.text(cond.start, cond.end)}")
+        let c = exprs.expr(&mut g, &cond)
+        return g.line("veri_check({c}, {g.loc(n.start)}, {msg});")
+    if k == "Todo":
+        let msg = text.quote(Untrusted(
+            "todo() reached: this code is not written yet",
+        ))
+        return g.line("veri_trap({g.loc(n.start)}, {msg});")
+    let v = exprs.expr(&mut g, &n)
+    if dest.len > 0 and n.ty != "!": g.line("{dest} = {v};")
+
+# A block: its statements in a C block, the last one's value to `dest`.
+fn block(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    g.open(Untrusted(""))
+    for i in 0..n.kids.len:
+        if i + 1 == n.kids.len: into(&mut g, &n.kids[i], dest)
+        else: into(&mut g, &n.kids[i], Untrusted(""))
+    if n.kids.len == 0 and dest.len > 0: g.line("{dest} = 0;")
+    g.close()
+
+# Kids are condition, block, condition, block ..., and then the `else`
+# block if there is one. A later condition is computed inside the
+# previous `else`, since it runs only when the earlier ones are false.
+fn if_into(g: &mut gen.Gen, n: &state.TNode, i: i64, dest: Untrusted[Str]):
+    var to = dest
+    if n.ty == "()" or n.ty == "!": to = Untrusted("")
+    let c = exprs.expr(&mut g, &n.kids[i])
+    g.open("if ({c})")
+    into(&mut g, &n.kids[i + 1], to)
+    let rest = i + 2
+    if rest < n.kids.len:
+        g.close()
+        g.open(Untrusted("else"))
+        if rest == n.kids.len - 1: into(&mut g, &n.kids[rest], to)
+        else: if_into(&mut g, &n, rest, to)
+    g.close()
+
+fn assign(g: &mut gen.Gen, n: &state.TNode):
+    let place = g.local(n.kids[0].local)
+    let v = exprs.expr(&mut g, &n.kids[1])
+    if n.text == "=": return g.line("{place} = {v};")
+    let op = n.text[0..1]
+    let t = n.kids[0].ty
+    if t == "f64" and op == "%": return g.line("{place} = fmod({place}, {v});")
+    if t == "f64": return g.line("{place} = ({place} {op} {v});")
+    let call = "veri_{exprs.op_name(op)}_{exprs.suffix(t)}({place}, {v}, {g.loc(n.start)})"
+    g.line("{place} = {call};")
+
+# `for lo..hi`, `for cond`, `for:`; each pass checks the invariants and
+# the measure of `decreases` before the body.
+fn loop_into(g: &mut gen.Gen, n: &state.TNode):
+    var has = Untrusted("")
+    var prev = Untrusted("")
+    for i in n.local + 1..n.kids.len:
+        if n.kids[i].kind == "Decreases":
+            has = g.temp()
+            prev = g.temp()
+            g.line("bool {has} = false;")
+            g.line("int64_t {prev} = 0;")
+    g.open(Untrusted(""))
+    if n.text == "range":
+        let lo = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[0]))
+        let hi = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[1]))
+        let v = g.raw_local(n.locals[0])
+        g.open("for ({text.ctype(n.kids[0].ty)} {v} = {lo}; {v} < {hi}; {v}++)")
+    else:
+        g.open(Untrusted("for (;;)"))
+        if n.text == "while":
+            let c = exprs.expr(&mut g, &n.kids[0])
+            g.line("if (!{c}) break;")
+    for i in n.local + 1..n.kids.len:
+        let line = n.kids[i].clone()
+        let cond = line.kids[0].clone()
+        let said = g.text(cond.start, cond.end)
+        let v = exprs.expr(&mut g, &cond)
+        if line.kind == "Invariant":
+            let msg = text.quote("invariant failed: {said}")
+            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
+        else:
+            let at = g.loc(line.start)
+            g.line(
+                "veri_decreases({v}, &{has}, &{prev}, {at}, {text.quote(said)});",
+            )
+    into(&mut g, &n.kids[n.local], Untrusted(""))
+    g.close()
+    g.close()

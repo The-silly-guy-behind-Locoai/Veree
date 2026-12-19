@@ -1,0 +1,86 @@
+module emit.covers
+
+# What the backend in Veri compiles so far: functions over numbers,
+# `bool`, `Str` and `()`, with contracts, `if`, loops over ranges and
+# conditions, printing and interpolation. `missing` names the first
+# thing a checked program uses beyond that.
+
+use check.state
+
+pub fn missing(c: &state.Checker) -> Untrusted[Str]:
+    examples: missing(&state.Checker.new()) == ""
+    for f in c.fns:
+        for t in f.params:
+            if not simple(t): return "type {t}"
+        if not simple(f.ret): return "type {f.ret}"
+    for b in c.bodies:
+        if b.sig >= 0:
+            for l in b.locals:
+                if not simple(l.ty): return "type {l.ty}"
+            let found = node(&c, &b.body)
+            if found.len > 0: return found
+            for k in b.contracts:
+                let more = node(&c, &k)
+                if more.len > 0: return more
+    Untrusted("")
+
+fn simple(t: Untrusted[Str]) -> bool:
+    let names = ["i64", "i32", "f64", "bool", "Str", "()", "!"]
+    for n in names:
+        if t == n: return true
+    false
+
+fn node(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
+    if not known(n.kind): return Untrusted(n.kind)
+    if not simple(n.ty): return "type {n.ty}"
+    if n.kind == "Loop" and n.text == "each": return Untrusted("for each")
+    if n.kind == "Assign" and n.kids[0].kind != "Local":
+        return Untrusted("assigning to a part of a value")
+    if n.kind == "Call":
+        let f = c.fns[n.local].clone()
+        for i in 0..n.kids.len:
+            if f.modes[i] == "mut" and n.kids[i].kind != "Local":
+                return Untrusted("lending a part of a value")
+    for k in n.kids:
+        let found = node(&c, &k)
+        if found.len > 0: return found
+    Untrusted("")
+
+fn known(kind: Str) -> bool:
+    let kinds = [
+        "Int",
+        "Float",
+        "Bool",
+        "Unit",
+        "Str",
+        "Text",
+        "Interp",
+        "Local",
+        "Print",
+        "Not",
+        "Neg",
+        "Convert",
+        "Arith",
+        "Compare",
+        "Chain",
+        "Logic",
+        "Call",
+        "Block",
+        "If",
+        "Loop",
+        "Let",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Todo",
+        "Requires",
+        "Ensures",
+        "Old",
+        "Invariant",
+        "Decreases",
+    ]
+    for k in kinds:
+        if kind == k: return true
+    false
