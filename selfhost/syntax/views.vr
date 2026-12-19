@@ -8,10 +8,13 @@ use syntax.stmts
 use syntax.tree
 use syntax.types
 
-# `style name:` and its indented `property: value` lines.
+# `style name:` and its indented `property: value` lines; the name, with
+# its span, is the info, and so is each property's.
 pub fn style_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     p.bump()
-    let n = tree.node("Style", p.name())
+    let name = p.named()
+    var n = tree.node("Style", name.text)
+    n.info = [name]
     p.expect(":")
     prop_lines(&mut p, n)
 
@@ -30,25 +33,35 @@ fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
         match p.comment():
             Some(c): n.kids.push(c)
             None:
-                let name = p.name()
+                let name = p.named()
                 p.expect(":")
-                n.kids.push(tree.one("Prop", name, code.expr(&mut p)))
+                var prop = tree.one("Prop", name.text, code.expr(&mut p))
+                prop.info = [name]
+                n.kids.push(prop)
         p.end_line()
     if p.kind(0) == "Dedent": p.bump()
     n
 
+# `view Name(params):`; the info is the name, then the `Param` nodes.
+# A state's name and a `for` variable are their nodes' info.
 pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     p.bump()
-    let name = p.name()
-    let params = types.join(types.param_list(&mut p), ", ")
-    var n = tree.node("View", "{name}({params})")
+    let name = p.named()
+    let params = types.param_nodes(&mut p)
+    var texts: [Untrusted[Str]] = []
+    for q in params: texts.push(q.text)
+    var n = tree.node("View", "{name.text}({types.join(texts, ", ")})")
+    n.info = [name]
+    for q in params: n.info.push(q.clone())
     p.expect(":")
     open_lines(&mut p)
     for p.at("Ident", "state") and p.kind(1) == "Ident":
         p.bump()
-        let state = p.name()
+        let state = p.named()
         p.expect("=")
-        n.kids.push(tree.one("State", state, code.expr(&mut p)))
+        var s = tree.one("State", state.text, code.expr(&mut p))
+        s.info = [state]
+        n.kids.push(s)
         p.end_line()
     view_lines(&mut p, &mut n.kids)
     n
@@ -69,30 +82,35 @@ fn view_block(p: &mut parse.Parser, out: &mut [tree.Node]):
         open_lines(&mut p)
         view_lines(&mut p, &mut out)
 
-# `style: name` at the end of a line: the name, or nothing.
-fn style_ref(p: &mut parse.Parser) -> Untrusted[Str]:
-    if word_colon(&mut p, "style"): return ui_name(&mut p)
-    Untrusted("")
+# `style: name` at the end of a line: the name (a `StyleRef` node with
+# its span), or a node with no text.
+fn style_ref(p: &mut parse.Parser) -> tree.Node:
+    if word_colon(&mut p, "style"): return ui_ref(&mut p, "StyleRef")
+    tree.bare("StyleRef")
 
 # `style s` for a style's name, or nothing.
 fn styled(style: Untrusted[Str]) -> Untrusted[Str]:
     if style.len > 0: "style {style}"
     else: style
 
-# A node whose text names its style, which is its one part.
-fn with_style(kind: Str, style: Untrusted[Str]) -> tree.Node:
-    var n = tree.node(kind, styled(style))
-    n.parts = [style]
+# A node whose text names its style, which is its one part; a style
+# written is also the info.
+fn with_style(kind: Str, style: tree.Node) -> tree.Node:
+    var n = tree.node(kind, styled(style.text))
+    n.parts = [style.text]
+    if style.text.len > 0: n.info = [style]
     n
 
-# A view or style name, perhaps from a module: `parts.Card`.
-fn ui_name(p: &mut parse.Parser) -> Untrusted[Str]:
-    let name = p.name()
+# A view or style name, perhaps from a module: `parts.Card`, as a node
+# of `kind` with its span.
+fn ui_ref(p: &mut parse.Parser, kind: Str) -> tree.Node:
+    let m = p.mark()
+    var name = p.name()
     let in_module = parse.is_snake(name) and p.at("Punct", ".")
     if in_module:
         p.bump()
-        return "{name}.{p.name()}"
-    name
+        name = "{name}.{p.name()}"
+    p.spanned(tree.node(kind, name), m)
 
 fn word_colon(p: &mut parse.Parser, word: Str) -> bool:
     let here = p.at("Ident", word) and p.kind(1) == "Punct" and p.text(1) == ":"
@@ -124,7 +142,9 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         return
     if p.at("Keyword", "for"):
         p.bump()
-        var n = tree.node("For", p.name())
+        let var_name = p.named()
+        var n = tree.node("For", var_name.text)
+        n.info = [var_name]
         if not p.eat("Keyword", "in"): p.fail("`in`")
         n.kids.push(code.additive(&mut p))
         if p.eat("Punct", ".."):
@@ -166,18 +186,21 @@ fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
         return tree.pair("Image", Untrusted(""), value, alt)
     if w == "input":
         expect_word(&mut p, "bind")
-        let bind = p.name()
-        var input = tree.one("Input", "bind {bind}", value)
-        input.parts = [bind]
+        let bind = p.named()
+        var input = tree.one("Input", "bind {bind.text}", value)
+        input.parts = [bind.text]
+        input.info = [bind]
         return input
     if w != "link": p.fail("a line of a view")
     expect_word(&mut p, "to")
-    let to = ui_name(&mut p)
+    let to = ui_ref(&mut p, "To")
     let style = style_ref(&mut p)
-    var text = "to {to}"
-    if style.len > 0: text = "{text} {styled(style)}"
+    var text = "to {to.text}"
+    if style.text.len > 0: text = "{text} {styled(style.text)}"
     var link = tree.one("Link", text, value)
-    link.parts = [to, style]
+    link.parts = [to.text, style.text]
+    link.info = [to]
+    if style.text.len > 0: link.info.push(style)
     link
 
 fn button(p: &mut parse.Parser) -> tree.Node:
@@ -195,12 +218,12 @@ fn button(p: &mut parse.Parser) -> tree.Node:
 # `column(gap: 8, style: card):` or `row:`, after its word.
 fn stack(p: &mut parse.Parser, row: bool) -> tree.Node:
     var gap: [tree.Node] = []
-    var style = Untrusted("")
+    var style = tree.bare("StyleRef")
     if p.eat("Punct", "("):
         if word_colon(&mut p, "gap"):
             gap.push(tree.one("Gap", Untrusted(""), code.expr(&mut p)))
             if not p.at("Punct", ")"): p.expect(",")
-        if word_colon(&mut p, "style"): style = ui_name(&mut p)
+        if word_colon(&mut p, "style"): style = ui_ref(&mut p, "StyleRef")
         p.expect(")")
     p.expect(":")
     var n = with_style("Column", style)

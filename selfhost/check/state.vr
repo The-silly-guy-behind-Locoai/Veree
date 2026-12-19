@@ -237,6 +237,20 @@ pub type Checker:
     # The `scope:` (-1) and `spawn:` blocks around the code being checked;
     # a task's entry is the number of locals declared before it.
     conc: [i64]
+    # The styles and views by qualified name, the `pub` ones among them,
+    # and the functions made from views' code (the body of the one at
+    # index `i` has `sig` -2 - i).
+    styles: [Untrusted[Str]]
+    ui_public: [Untrusted[Str]]
+    views: [ViewFn]
+
+# A function made from a view's code: its parameters' types and modes,
+# and its span.
+pub type ViewFn:
+    params: [Untrusted[Str]]
+    modes: [Str]
+    start: i64
+    end: i64
 
 impl Checker:
     pub fn new() -> Checker:
@@ -280,6 +294,9 @@ impl Checker:
             no_alloc: [],
             no_steps: false,
             conc: [],
+            styles: [],
+            ui_public: [],
+            views: [],
         )
 
     # The predicate function of refinement type `t`, or -1.

@@ -1,0 +1,10 @@
+# A theme value used for a size must be a size.
+theme:
+    ink: "#202020"
+
+style card:
+    color: theme.ink
+    padding: theme.ink
+
+view App():
+    text "Hi" style: card

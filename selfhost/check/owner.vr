@@ -49,11 +49,31 @@ type Pass:
 pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: moved_twice() == "V0135"
     for b in c.bodies.clone():
-        var sig = c.fns[0].clone()
+        # A test or example takes nothing; a view's code borrows its
+        # names, and a handler its states `&mut`.
+        var sig = state.Sig(
+            name: Untrusted(""),
+            owner: Untrusted(""),
+            has_self: false,
+            params: [],
+            modes: [],
+            ret: Untrusted("()"),
+            public: false,
+            start: b.body.start,
+            end: b.body.end,
+            known: true,
+            item: -1,
+            member: -1,
+            home: 0,
+            generics: [],
+            origin: -1,
+            args: [],
+            bounds: [],
+        )
         if b.sig >= 0: sig = c.fns[b.sig].clone()
-        else:
-            sig.params = []
-            sig.modes = []
+        elif b.sig <= -2:
+            sig.params = c.views[-2 - b.sig].params.clone()
+            sig.modes = c.views[-2 - b.sig].modes.clone()
         var p = Pass(
             origin: [],
             parent: [],

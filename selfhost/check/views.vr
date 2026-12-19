@@ -1,0 +1,369 @@
+module check.views
+
+# `view` declarations, checked as veri-check does. Each expression of a
+# view, and each click handler, becomes a function of the names in scope
+# at that point: the view's parameters, its states, then the variables
+# of enclosing `for` lines. Handlers take the states `&mut`; the rest is
+# read only, and a value read is copied out. The functions' bodies come
+# after the other bodies (`sig` -2 - index, `Checker.views`), and once
+# effects are known each must have none (V0153).
+
+use check.code
+use check.decls
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# A view: its qualified name and its parameters' names and types.
+type Sig:
+    key: Untrusted[Str]
+    names: [Untrusted[Str]]
+    types: [Untrusted[Str]]
+
+# A name in scope inside a view.
+type Named:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    start: i64
+    end: i64
+    state: bool
+
+pub fn check_views(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: first_code("view App():\n    text \"hi\"\n") == "ok"
+    var sigs: [Sig] = []
+    var homes: [i64] = []
+    var items: [tree.Node] = []
+    for m in 0..files.len:
+        c.enter(m)
+        for i in 0..files[m].len:
+            let item = files[m][i].clone()
+            if item.kind == "View":
+                let key = c.key(item.info[0].text)
+                if i > 0 and files[m][i - 1].kind == "Pub":
+                    c.ui_public.push(key)
+                var s = Sig(key: key, names: [], types: [])
+                for p in item.info[1..item.info.len]:
+                    s.names.push(p.info[0].text)
+                    s.types.push(decls.resolve(&mut c, &p.kids[0]))
+                for other in sigs:
+                    if other.key == key:
+                        c.error("V0102", item.info[0].start, item.info[0].end)
+                sigs.push(s)
+                homes.push(m)
+                items.push(item)
+    for i in 0..items.len:
+        c.enter(homes[i])
+        check_view(&mut c, &items[i], &sigs[i], &sigs)
+    c.enter(0)
+
+# After effects are known: a view's code has none.
+pub fn check_view_effects(c: &mut state.Checker):
+    examples: first_code("view App():\n    text \"hi\"\n") == "ok"
+    for i in 0..c.bodies.len:
+        let sig = c.bodies[i].sig
+        if sig <= -2 and i < c.effects.len and c.effects[i].len > 0:
+            let f = c.views[-2 - sig].clone()
+            c.error("V0153", f.start, f.end)
+
+fn check_view(c: &mut state.Checker, item: &tree.Node, sig: &Sig, sigs: &[Sig]):
+    var scope: [Named] = []
+    for i in 0..sig.names.len:
+        let p = item.info[i + 1].info[0].clone()
+        scope.push(Named(
+            name: sig.names[i],
+            ty: sig.types[i],
+            start: p.start,
+            end: p.end,
+            state: false,
+        ))
+    let params = scope.clone()
+    var body: [tree.Node] = []
+    for kid in item.kids:
+        if kid.kind == "State":
+            let t = view_fn(&mut c, &params, &kid.kids[0], Untrusted(""))
+            let name = kid.info[0].clone()
+            add_name(
+                &mut c,
+                &mut scope,
+                Named(
+                    name: name.text,
+                    ty: t,
+                    start: name.start,
+                    end: name.end,
+                    state: true,
+                ),
+            )
+        else: body.push(kid.clone())
+    nodes(&mut c, &body, &mut scope, &sigs)
+
+# Add `n` to the scope unless the name is taken.
+fn add_name(c: &mut state.Checker, scope: &mut [Named], n: Named):
+    for m in scope:
+        if m.name == n.name:
+            c.error("V0113", n.start, n.end)
+            return
+    scope.push(n)
+
+fn nodes(
+    c: &mut state.Checker,
+    list: &[tree.Node],
+    scope: &mut [Named],
+    sigs: &[Sig],
+):
+    for n in list: node(&mut c, &n, &mut scope, &sigs)
+
+fn node(
+    c: &mut state.Checker,
+    n: &tree.Node,
+    scope: &mut [Named],
+    sigs: &[Sig],
+):
+    let k = n.kind
+    let text = Untrusted("Str")
+    if k == "Text":
+        view_fn(&mut c, &scope, &n.kids[0], text)
+        style_ref(&mut c, &n)
+    elif k == "Button":
+        view_fn(&mut c, &scope, &n.kids[0], text)
+        style_ref(&mut c, &n)
+        handler(&mut c, &scope, &n.kids[1].kids[0])
+    elif k == "Image":
+        let alt = n.kids[1].kids[0].clone()
+        if blank(&alt): c.error("V0154", alt.start, alt.end)
+        view_fn(&mut c, &scope, &n.kids[0], text)
+        view_fn(&mut c, &scope, &alt, text)
+    elif k == "Input":
+        if blank(&n.kids[0]): c.error("V0154", n.kids[0].start, n.kids[0].end)
+        view_fn(&mut c, &scope, &n.kids[0], text)
+        bound_state(&mut c, &n.info[0], &scope)
+    elif k == "Link":
+        view_fn(&mut c, &scope, &n.kids[0], text)
+        if link_target(&mut c, &n.info[0], &sigs): style_ref(&mut c, &n)
+    elif k == "Column" or k == "Row":
+        var rest = n.kids.clone()
+        if rest.len > 0 and rest[0].kind == "Gap":
+            let g = rest[0].kids[0].clone()
+            var ok = false
+            match g.text.to_i64():
+                Some(v): ok = g.kind == "Int" and v <= 10000
+                None: ()
+            if not ok: c.error("V0153", g.start, g.end)
+            rest = rest[1..rest.len]
+        style_ref(&mut c, &n)
+        nodes(&mut c, &rest, &mut scope, &sigs)
+    elif k == "If" or k == "Elif":
+        view_fn(&mut c, &scope, &n.kids[0], Untrusted("bool"))
+        nodes(&mut c, &n.kids[1..n.kids.len], &mut scope, &sigs)
+    elif k == "Else": nodes(&mut c, &n.kids, &mut scope, &sigs)
+    elif k == "For": view_for(&mut c, &n, &mut scope, &sigs)
+    elif k == "Use": view_use(&mut c, &n.kids[0], &scope, &sigs)
+
+fn view_for(
+    c: &mut state.Checker,
+    n: &tree.Node,
+    scope: &mut [Named],
+    sigs: &[Sig],
+):
+    var elem = Untrusted("i64")
+    var start = 1
+    if n.kids.len > 1 and n.kids[1].kind == "To":
+        view_fn(&mut c, &scope, &n.kids[0], Untrusted("i64"))
+        view_fn(&mut c, &scope, &n.kids[1].kids[0], Untrusted("i64"))
+        start = 2
+    else:
+        let t = view_fn(&mut c, &scope, &n.kids[0], Untrusted(""))
+        elem = Untrusted("?")
+        if ty.is_array(t): elem = ty.elem(t)
+        elif t != "?": c.error("V0153", n.kids[0].start, n.kids[0].end)
+    # The variable is in scope only inside the loop.
+    var inner = scope.clone()
+    let name = n.info[0].clone()
+    add_name(
+        &mut c,
+        &mut inner,
+        Named(
+            name: name.text,
+            ty: elem,
+            start: name.start,
+            end: name.end,
+            state: false,
+        ),
+    )
+    nodes(&mut c, &n.kids[start..n.kids.len], &mut inner, &sigs)
+
+# `Other(a: e)`: each argument a function of the names in scope.
+fn view_use(
+    c: &mut state.Checker,
+    call: &tree.Node,
+    scope: &[Named],
+    sigs: &[Sig],
+):
+    if call.kind != "Call": return
+    let callee = call.info[0].clone()
+    let key = ui_key(&mut c, &callee, &view_keys(&sigs))
+    if key.len == 0: return
+    var index = -1
+    for i in 0..sigs.len:
+        if sigs[i].key == key: index = i
+    if index < 0:
+        c.error("V0153", callee.start, callee.end)
+        return
+    let s = sigs[index].clone()
+    var given: [bool] = []
+    for i in 0..s.names.len: given.push(false)
+    for a in call.kids:
+        if a.kind != "Arg":
+            c.error("V0153", a.start, a.end)
+            return
+        var at = -1
+        for i in 0..s.names.len:
+            if s.names[i] == a.text: at = i
+        if at < 0:
+            c.error("V0153", a.info[0].start, a.info[0].end)
+            return
+        view_fn(&mut c, &scope, &a.kids[0], s.types[at])
+        given[at] = true
+    for g in given:
+        if not g:
+            c.error("V0153", callee.start, callee.end)
+            return
+
+fn view_keys(sigs: &[Sig]) -> [Untrusted[Str]]:
+    var keys: [Untrusted[Str]] = []
+    for s in sigs: keys.push(s.key)
+    keys
+
+# The `Str` state an input changes.
+fn bound_state(c: &mut state.Checker, bind: &tree.Node, scope: &[Named]):
+    for n in scope:
+        if n.state and n.name == bind.text:
+            if n.ty != "Str" and n.ty != "?":
+                c.error("V0153", bind.start, bind.end)
+            return
+    c.error("V0153", bind.start, bind.end)
+
+# Whether a link goes to a view without parameters (else reported).
+fn link_target(c: &mut state.Checker, to: &tree.Node, sigs: &[Sig]) -> bool:
+    let key = ui_key(&mut c, &to, &view_keys(&sigs))
+    if key.len == 0: return false
+    for s in sigs:
+        if s.key == key:
+            if s.names.len == 0: return true
+            c.error("V0153", to.start, to.end)
+            return false
+    c.error("V0153", to.start, to.end)
+    false
+
+# The style a node names, if it names one: it must exist.
+fn style_ref(c: &mut state.Checker, n: &tree.Node):
+    for r in n.info:
+        if r.kind == "StyleRef":
+            let key = ui_key(&mut c, &r, &c.styles.clone())
+            if key.len > 0 and not has(&c.styles, key):
+                c.error("V0153", r.start, r.end)
+
+fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
+    for x in list:
+        if x == s: return true
+    false
+
+# The qualified name of a style or view written `name` or `alias.name`;
+# one of `known` from another module must be `pub`. "" after an unknown
+# module.
+fn ui_key(
+    c: &mut state.Checker,
+    written: &tree.Node,
+    known: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    let text = written.text
+    var dot = -1
+    for i in 0..text.len:
+        if dot < 0 and text.byte(i) == 46: dot = i
+    if dot < 0: return c.key(text)
+    let m = c.alias(text[0..dot])
+    if m < 0:
+        c.error("V0100", written.start, written.end)
+        return Untrusted("")
+    let key = c.key_in(m, text[dot + 1..text.len])
+    if not has(&c.ui_public, key) and has(&known, key):
+        c.error("V0127", written.start, written.end)
+    key
+
+# Whether `e` is a string with nothing but spaces.
+fn blank(e: &tree.Node) -> bool:
+    if e.kind != "Str": return false
+    for piece in e.kids:
+        if piece.kind != "Text": return false
+        for i in 1..piece.text.len - 1:
+            if piece.text.byte(i) != 32: return false
+    true
+
+# A function of the names in `scope` from the expression `e`; its type
+# is `want` or, without one, the expression's.
+fn view_fn(
+    c: &mut state.Checker,
+    scope: &[Named],
+    e: &tree.Node,
+    want: Untrusted[Str],
+) -> Untrusted[Str]:
+    start(&mut c, &scope, false)
+    var v = exprs.expr(&mut c, &e, want)
+    if want.len > 0: rules.require(&mut c, &v, want)
+    # A value read from the view's names is copied out, since the
+    # function only borrows them.
+    if not c.is_copy(v.ty) and not ty.is_bottom(v.ty):
+        v = state.made("Clone", v.ty, &e, [v])
+    var t = want
+    if t.len == 0: t = v.ty
+    finish(&mut c, &scope, false, v, t, e.start, e.end)
+    t
+
+# A click handler: the states are `&mut`.
+fn handler(c: &mut state.Checker, scope: &[Named], block: &tree.Node):
+    start(&mut c, &scope, true)
+    let v = code.block(&mut c, &block, true, Untrusted(""), true)
+    finish(&mut c, &scope, true, v, Untrusted("()"), block.start, block.end)
+
+fn start(c: &mut state.Checker, scope: &[Named], handles: bool):
+    var ret = Untrusted("")
+    if handles: ret = Untrusted("()")
+    c.start_fn(ret)
+    c.push_scope()
+    for n in scope:
+        let mutable = handles and n.state
+        let id = c.declare(n.name, n.ty, mutable, n.start, n.end)
+        if not mutable: c.lent.push(id)
+
+fn finish(
+    c: &mut state.Checker,
+    scope: &[Named],
+    handles: bool,
+    v: state.TNode,
+    t: Untrusted[Str],
+    start: i64,
+    end: i64,
+):
+    c.pop_scope()
+    c.result = c.hidden(Untrusted("result"), t, false)
+    var f = state.ViewFn(params: [], modes: [], start: start, end: end)
+    for n in scope:
+        f.params.push(n.ty)
+        if handles and n.state: f.modes.push("mut")
+        else: f.modes.push("shared")
+    let locals = c.locals.clone()
+    c.bodies.push(state.Body(
+        sig: -2 - c.views.len,
+        locals: locals,
+        body: v,
+        contracts: [],
+    ))
+    c.views.push(f)
+
+fn first_code(src: Str) -> Str:
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    check_views(&mut c, &files)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_gap.vr
+---
+--- stderr ---
+[V0153] Error: `gap` needs a whole number of pixels, such as `8`
+   ╭─[ err_view_gap.vr:4:17 ]
+   │
+ 4 │     column(gap: size): text "Hello"
+   │                 ──┬─  
+   │                   ╰─── bad_view
+   │ 
+   │ Help: a layout's sizes are written out, not computed
+───╯
+--- exit code 1 ---

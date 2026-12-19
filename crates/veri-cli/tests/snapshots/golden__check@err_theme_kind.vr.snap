@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_theme_kind.vr
+---
+--- stderr ---
+[V0151] Error: `padding` needs a whole number of pixels, such as `16`, and `theme.ink` is not one
+   ╭─[ err_theme_kind.vr:7:14 ]
+   │
+ 7 │     padding: theme.ink
+   │              ────┬────  
+   │                  ╰────── bad_style
+   │ 
+   │ Help: use a theme value of the right kind, or write the value here
+───╯
+--- exit code 1 ---
