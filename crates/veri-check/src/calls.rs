@@ -344,7 +344,10 @@ impl Checker<'_> {
         if name.text == "clone" && args.is_empty() {
             return self.clone_call(r, span);
         }
-        if name.text == "byte" && *self.ty_of(r) == Ty::Str {
+        // A byte is a number, safe to read from untrusted text too.
+        let text = matches!(self.ty_of(r), Ty::Str)
+            || matches!(self.ty_of(r), Ty::Untrusted(t) if **t == Ty::Str);
+        if name.text == "byte" && text {
             let [i] = args else {
                 let msg = format!("`byte` takes the index, found {} arguments", args.len());
                 self.error(codes::BAD_CALL, span, msg);

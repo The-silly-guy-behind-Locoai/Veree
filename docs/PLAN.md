@@ -85,4 +85,7 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
 - [x] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
 - [x] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
 - [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.
-- [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap.
+- [ ] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap. Each stage is rewritten in selfhost/ and must give exactly the output of its Rust stage on every file in the repository.
+  - [x] **P7.1, lexer:** selfhost/lexer.vr prints what `veri tokens` prints (crates/veri-cli/tests/selfhost.rs, built with the C backend).
+  - [ ] **P7.2, parser:** selfhost/parser.vr prints what `veri ast` prints.
+  - [ ] **P7.3, formatter**, then the checker and a backend.
