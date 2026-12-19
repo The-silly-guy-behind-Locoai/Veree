@@ -62,6 +62,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     traits.check_impls(&mut c)
     code.check_bodies(&mut c, &parsed)
     traits.check_laws(&mut c, &parsed)
+    code.check_tests(&mut c, &parsed)
     decls.check_linear_holders(&mut c)
     states.check_fields(&mut c)
     if c.diags.len == 0:
