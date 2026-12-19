@@ -20,7 +20,8 @@ pub fn require(c: &mut state.Checker, v: &state.TNode, want: Untrusted[Str]):
 pub fn require_printable(c: &mut state.Checker, v: &state.TNode):
     examples: printable(Untrusted("[i64]")) == 1
     let t = v.ty
-    if ty.is_numeric(t) or t == "bool" or t == "Str" or ty.is_bottom(t): return
+    let text = t == "Str" or t == "Untrusted[Str]"
+    if ty.is_numeric(t) or t == "bool" or text or ty.is_bottom(t): return
     c.error("V0103", v.start, v.end)
 
 # An integer literal, negated or not, as the type `hint` asks for.
@@ -98,6 +99,16 @@ pub fn comparable(
     let equality = op == "==" or op == "!="
     if equality and c.holds_float(l.ty): c.error("V0137", start, end)
     if not equality and not ty.is_numeric(base): c.error("V0122", start, end)
+
+# Untrusted text read as a plain Str, where that is safe (comparing,
+# reading a number or a byte, cutting a piece that stays untrusted).
+pub fn plain_text(v: state.TNode) -> state.TNode:
+    examples:
+        plain_text(state.node("Local", Untrusted("Untrusted[Str]"), 0, 1)).ty == "Str"
+    if v.ty != "Untrusted[Str]": return v
+    var n = state.node("Unwrap", Untrusted("Str"), v.start, v.end)
+    n.kids.push(v)
+    n
 
 # Check that `v` has type `want`, as `require` does; a value of the base
 # of a refinement type `want` becomes one, through a `Refine` node that

@@ -83,6 +83,7 @@ fn known(kind: Str) -> bool:
         "Random",
         "Now",
         "Refine",
+        "ReadLine",
     ]
     for k in kinds:
         if kind == k: return true

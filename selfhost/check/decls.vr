@@ -163,7 +163,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     for k in t.kids: args.push(resolve(&mut c, &k))
     let name = t.note
     var want = 0
-    if name == "Option": want = 1
+    if name == "Option" or name == "Untrusted": want = 1
     if name == "Result": want = 2
     if args.len != want:
         c.error("V0101", t.start, t.end)
@@ -177,6 +177,12 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     )
     if plain: return name
     if name == "Option": return "Option[{args[0]}]"
+    if name == "Untrusted":
+        # Text from outside: `Untrusted` holds a Str.
+        if args[0] == "?": return Untrusted("?")
+        if args[0] == "Str": return Untrusted("Untrusted[Str]")
+        c.error("V0103", t.start, t.end)
+        return Untrusted("?")
     if name == "Result": return "Result[{args[0]}, {args[1]}]"
     let key = c.resolve(name, t.start, t.end)
     if key.len == 0: return Untrusted("?")

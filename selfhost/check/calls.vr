@@ -29,6 +29,22 @@ pub fn call(
         return convert(&mut c, &e)
     if name == "Some" or name == "Ok" or name == "Err":
         return wrap(&mut c, &e, hint)
+    if name == "read_line":
+        if e.kids.len == 0:
+            return state.made(
+                "ReadLine",
+                Untrusted("Option[Untrusted[Str]]"),
+                &e,
+                [],
+            )
+        c.error("V0121", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    if name == "Untrusted":
+        if not rules.positional(&mut c, &e, 1):
+            return state.error_node(e.start, e.end)
+        let v = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
+        rules.require(&mut c, &v, Untrusted("Str"))
+        return state.made("Wrap", Untrusted("Untrusted[Str]"), &e, [v])
     if name == "random":
         if not rules.positional(&mut c, &e, 2):
             return state.error_node(e.start, e.end)
@@ -266,6 +282,9 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     if m == "to_i64":
         if nargs == 0 and r.ty == "Str":
             return state.made("ParseInt", Untrusted("Option[i64]"), &e, [r])
+        if nargs == 0 and r.ty == "Untrusted[Str]":
+            let p = rules.plain_text(r)
+            return state.made("ParseInt", Untrusted("Option[i64]"), &e, [p])
         if not ty.is_bottom(r.ty): c.error("V0121", e.start, e.end)
         return fail
     if m == "clone" and nargs == 0:
@@ -274,7 +293,7 @@ pub fn method_call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             return fail
         return state.made("Clone", r.ty, &e, [r])
     let near = m == "near" and r.ty == "f64"
-    let byte = m == "byte" and r.ty == "Str"
+    let byte = m == "byte" and (r.ty == "Str" or r.ty == "Untrusted[Str]")
     if near or byte:
         var want = [r.ty, r.ty]
         if byte: want = [Untrusted("i64")]

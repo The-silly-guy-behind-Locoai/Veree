@@ -139,9 +139,10 @@ impl Gen:
     pub fn base(self, t: Untrusted[Str]) -> Untrusted[Str]:
         examples:
             Gen.new(Untrusted(""), Untrusted("a.vr"), []).base(Untrusted("i64")) == "i64"
+        let e = types.erase(t)
         for d in self.types:
-            if d.name == t and d.kind == "distinct": return d.base
-        t
+            if d.name == e and d.kind == "distinct": return d.base
+        e
 
     # The C name of field `i` of struct type `t`.
     pub fn field_name(self, t: Untrusted[Str], i: i64) -> Untrusted[Str]:

@@ -16,13 +16,32 @@ use emit.text
 # The C name of a type.
 pub fn cname(t: Untrusted[Str]) -> Untrusted[Str]:
     examples: cname(Untrusted("[Option[i64]]")) == "vt_arr_opt_i64__"
-    if compound(t) and not user(t): return "vt_{mangle(t)}"
-    if user(t): return "V_{text.ident(t)}"
-    Untrusted(text.ctype(t))
+    let e = erase(t)
+    if compound(e) and not user(e): return "vt_{mangle(e)}"
+    if user(e): return "V_{text.ident(e)}"
+    Untrusted(text.ctype(e))
+
+# A type with `Untrusted[Str]` read as `Str`: untrusted text is only a
+# rule of the checker, and the C holds plain strings.
+pub fn erase(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: erase(Untrusted("Option[Untrusted[Str]]")) == "Option[Str]"
+    let word = "Untrusted[Str]"
+    var out = Untrusted("")
+    var i = 0
+    for i < t.len:
+        decreases t.len - i
+        if i + word.len <= t.len and t[i..i + word.len] == word:
+            out = "{out}Str"
+            i += word.len
+        else:
+            out = "{out}{t[i..i + 1]}"
+            i += 1
+    out
 
 # An identifier fragment that names a type without ambiguity.
-pub fn mangle(t: Untrusted[Str]) -> Untrusted[Str]:
+pub fn mangle(given: Untrusted[Str]) -> Untrusted[Str]:
     examples: mangle(Untrusted("Result[i64, Str]")) == "res_i64_str_"
+    let t = erase(given)
     if t == "i32" or t == "i64" or t == "f64" or t == "bool": return t
     if t == "Str": return Untrusted("str")
     if ty.is_array(t): return "arr_{mangle(ty.elem(t))}_"
@@ -38,6 +57,7 @@ fn user(t: Untrusted[Str]) -> bool:
         t.len == 0
         or t == "Str"
         or ty.is_array(t)
+        or ty.wraps(t, "Untrusted")
         or ty.wraps(t, "Option")
         or ty.wraps(t, "Result")
     ): return false
@@ -68,7 +88,8 @@ fn walk(set: &mut [Untrusted[Str]], c: &state.Checker, n: &state.TNode):
     add(&mut set, &c, n.ty)
     for k in n.kids: walk(&mut set, &c, &k)
 
-fn add(set: &mut [Untrusted[Str]], c: &state.Checker, t: Untrusted[Str]):
+fn add(set: &mut [Untrusted[Str]], c: &state.Checker, given: Untrusted[Str]):
+    let t = erase(given)
     if t == "!" or t == "?": return
     for s in set:
         if s == t: return
@@ -120,9 +141,10 @@ fn distinct(c: &state.Checker, t: Untrusted[Str]) -> bool:
 fn definition(
     g: &mut gen.Gen,
     c: &state.Checker,
-    t: Untrusted[Str],
+    given: Untrusted[Str],
     done: &mut [Untrusted[Str]],
 ):
+    let t = erase(given)
     if not compound(t) or distinct(&c, t): return
     for d in done:
         if d == t: return

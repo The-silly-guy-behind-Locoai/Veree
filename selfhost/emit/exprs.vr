@@ -43,6 +43,12 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             "veri_random({lo}, {hi}, {g.loc(n.start)})",
         )
     if k == "Now": return g.bind(Untrusted("i64"), Untrusted("veri_now()"))
+    if k == "ReadLine":
+        let line = g.temp()
+        g.line("veri_str {line};")
+        let o = types.cname(n.ty)
+        let read = "veri_read_line(&{line}) ? ({o})\{.tag = 1, .value = {line}\} : ({o})\{.tag = 0\}"
+        return g.bind(n.ty, read)
     if k == "Refine":
         let t = g.bind(n.ty, expr(&mut g, &n.kids[0]))
         stmts.refine_check(&mut g, n.ty, t, n.start)

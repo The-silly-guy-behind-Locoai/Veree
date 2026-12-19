@@ -5,7 +5,7 @@ module check.subset
 # contracts, loops, `match`, borrows, `unsafe:` blocks and the built-in
 # functions and methods. `outside` names the first thing a file uses
 # beyond it (traits, generics, views, units, attributes, tests, tasks,
-# resource contracts, secrets and untrusted input), so it is not checked
+# resource contracts and secrets), so it is not checked
 # here.
 
 use check.state
@@ -67,13 +67,11 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         if f.len > 0: return f
     Untrusted("")
 
-# Built-in names of what is outside: secrets, untrusted input and
+# Built-in names of what is outside: secrets, safe text types and
 # tasks.
 fn special(name: Untrusted[Str]) -> bool:
     let names = [
         "Secret",
-        "Untrusted",
-        "read_line",
         "Html",
         "Sql",
         "ShellArg",

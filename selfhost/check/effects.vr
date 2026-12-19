@@ -63,7 +63,7 @@ fn has(list: &[Str], e: Str) -> bool:
 
 # Code that runs for what it does.
 fn code(f: &mut Found, n: &state.TNode):
-    if n.kind == "Print": add(&mut f, "io")
+    if n.kind == "Print" or n.kind == "ReadLine": add(&mut f, "io")
     if n.kind == "Random": add(&mut f, "rand")
     if n.kind == "Now": add(&mut f, "clock")
     if n.kind == "Call": f.calls.push(n.local)

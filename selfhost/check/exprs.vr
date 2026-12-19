@@ -100,7 +100,11 @@ fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             let v = expr(&mut c, &k, Untrusted(""))
             rules.require_printable(&mut c, &v)
             parts.push(v)
-    state.made("Interp", Untrusted("Str"), &e, parts)
+    # Text with untrusted text in it is untrusted too.
+    var t = Untrusted("Str")
+    for p in parts:
+        if p.ty == "Untrusted[Str]": t = Untrusted("Untrusted[Str]")
+    state.made("Interp", t, &e, parts)
 
 fn name_expr(
     c: &mut state.Checker,
@@ -175,7 +179,13 @@ fn binary(
     let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
     var h = hint
     if not arith: h = Untrusted("")
-    let both = operands(&mut c, &e.kids[0], &e.kids[1], h)
+    var both = operands(&mut c, &e.kids[0], &e.kids[1], h)
+    # Comparing untrusted text is safe: it is compared as plain text.
+    if not arith:
+        both = [
+            rules.plain_text(both[0].clone()),
+            rules.plain_text(both[1].clone()),
+        ]
     var n = state.made("Compare", Untrusted("bool"), &e, [])
     if arith:
         n.kind = "Arith"
@@ -217,6 +227,9 @@ fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     for i in 0..e.kids.len:
         if i == anchor: ids.push(a.clone())
         else: ids.push(expr(&mut c, &e.kids[i], h))
+    var plain: [state.TNode] = []
+    for v in ids: plain.push(rules.plain_text(v.clone()))
+    ids = plain
     for i in 0..ops.len: rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
     var n = state.made("Chain", Untrusted("bool"), &e, ids)
     n.text = e.text
@@ -232,7 +245,8 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let b = expr(&mut c, &e.kids[0], Untrusted(""))
     let name = e.info[0].clone()
     if b.ty == "?": return state.error_node(e.start, e.end)
-    if (ty.is_array(b.ty) or b.ty == "Str") and name.text == "len":
+    let text = b.ty == "Str" or b.ty == "Untrusted[Str]"
+    if (ty.is_array(b.ty) or text) and name.text == "len":
         return state.made("Len", Untrusted("i64"), &e, [b])
     let i = c.find_type(b.ty)
     if i >= 0 and c.types[i].kind == "distinct" and name.text == "raw":
@@ -250,6 +264,9 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
 fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let b = expr(&mut c, &e.kids[0], Untrusted(""))
     var n = state.made(e.kind, b.ty, &e, [b.clone()])
+    # A piece of untrusted text is untrusted too.
+    let untrusted = b.ty == "Untrusted[Str]" and e.kind == "Slice"
+    if untrusted: n.kids = [rules.plain_text(b.clone())]
     n.text = e.text
     for k in 1..e.kids.len:
         let i = expr(&mut c, &e.kids[k], Untrusted("i64"))
@@ -258,7 +275,8 @@ fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             c.error("V0103", e.kids[k].start, e.kids[k].end)
         n.kids.push(i)
     if ty.is_array(b.ty) and e.kind == "Index": n.ty = ty.elem(b.ty)
-    elif ty.is_array(b.ty) or b.ty == "Str" and e.kind == "Slice": ()
+    elif ty.is_array(b.ty) or b.ty == "Str" and e.kind == "Slice" or untrusted:
+        ()
     elif b.ty == "?": return state.error_node(e.start, e.end)
     else:
         c.error("V0122", e.kids[0].start, e.kids[0].end)
