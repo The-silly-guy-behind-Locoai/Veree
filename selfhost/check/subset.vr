@@ -5,8 +5,9 @@ module check.subset
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
 # first thing a file uses beyond it (traits, state types, views, units,
-# attributes, tests, tasks, resource contracts, secrets and macros), so
-# it is not checked here.
+# attributes, tests, tasks, resource contracts, secrets and code
+# macros), so it is not checked here. Template macros are expanded
+# first (check/expand.vr).
 
 use check.state
 use syntax.tree
@@ -32,13 +33,12 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "Scope",
         "TMeasure",
         "TNumber",
-        "Macro",
-        "MacroCall",
     ]
     for word in kinds:
         if k == word: return Untrusted(word)
     # `type usd = unit`; the value `()` is a nameless Unit.
     if k == "Unit" and n.text.len > 0: return Untrusted("units")
+    if k == "Macro" and n.text == "fn": return Untrusted("code macros")
     if k == "Impl" and has_text(n.text, " for "):
         return Untrusted("trait impl blocks")
     if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 58):

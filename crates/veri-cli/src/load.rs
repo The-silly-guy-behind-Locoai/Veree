@@ -49,6 +49,17 @@ impl Program {
 /// Parse `root` and every module it uses. On failure, returns the files
 /// read so far (to render the errors) and every error found.
 pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
+    match load_unexpanded(root)? {
+        (program, errors) if errors.is_empty() => Ok(program),
+        (program, errors) => Err((program.sources, errors)),
+    }
+}
+
+/// Like [`load`], but a program whose macros do not expand is returned
+/// with the errors of its macros (and `expanded` empty).
+pub fn load_unexpanded(
+    root: &SourceFile,
+) -> Result<(Program, Vec<Diagnostic>), (Sources, Vec<Diagnostic>)> {
     let parsed = veri_parser::parse_at(&root.text, 0);
     let mut dir = root
         .path
@@ -98,21 +109,20 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
     }
     let manifest_errors = l.program.manifests.add_files(&mut l.program.sources);
     l.diags.extend(manifest_errors);
-    if l.diags.is_empty() {
-        match veri_macro::expand(
-            &l.program.asts,
-            &l.program.uses,
-            &l.program.names,
-            &l.program.sources,
-        ) {
-            Ok(expanded) => l.program.expanded = expanded,
-            Err(d) => l.diags.extend(d),
-        }
+    if !l.diags.is_empty() {
+        return Err((l.program.sources, l.diags));
     }
-    if l.diags.is_empty() {
-        Ok(l.program)
-    } else {
-        Err((l.program.sources, l.diags))
+    match veri_macro::expand(
+        &l.program.asts,
+        &l.program.uses,
+        &l.program.names,
+        &l.program.sources,
+    ) {
+        Ok(expanded) => {
+            l.program.expanded = expanded;
+            Ok((l.program, Vec::new()))
+        }
+        Err(d) => Ok((l.program, d)),
     }
 }
 

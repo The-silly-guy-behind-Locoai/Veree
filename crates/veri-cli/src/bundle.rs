@@ -9,10 +9,11 @@ use veri_diagnostics::SourceFile;
 /// (PATH is the module path, `-` for the file given) and its lines. With
 /// it, what veri-check reports first, as the checker in Veri prints it:
 /// `ok`, or the code and the span within its file, and ` in NAME` for a
-/// file other than the first. `None` if the program does not load or a
-/// file does not end with a line break.
+/// file other than the first; for a program whose macros do not expand,
+/// the first error of its macros. `None` if the program does not load or
+/// a file does not end with a line break.
 pub fn program_bundle(file: &SourceFile) -> Option<(String, String)> {
-    let program = load::load(file).ok()?;
+    let (program, macro_errors) = load::load_unexpanded(file).ok()?;
     // The manifests of packages come after the modules.
     let files = &program.sources.files[..program.asts.len()];
     let mut text = format!("FILES {}\n", files.len());
@@ -32,8 +33,13 @@ pub fn program_bundle(file: &SourceFile) -> Option<(String, String)> {
         text.push_str(&format!("{path} {} {lines} {}{uses}\n", f.base, f.name));
         text.push_str(&f.text);
     }
-    let expected = match veri_check::check_modules(&program.modules()) {
-        Ok(_) => "ok".to_string(),
+    let checked = if macro_errors.is_empty() {
+        veri_check::check_modules(&program.modules()).map(|_| ())
+    } else {
+        Err(macro_errors)
+    };
+    let expected = match checked {
+        Ok(()) => "ok".to_string(),
         Err(diags) => {
             let d = diags.first()?;
             let (i, f) = files
