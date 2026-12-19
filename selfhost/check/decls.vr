@@ -18,8 +18,13 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
     for m in 0..files.len:
         c.enter(m)
         var public = false
+        var attrs: [tree.Node] = []
         for item in files[m]:
             if is_type(item.kind): declare_type(&mut c, &item, public)
+            if item.kind == "Attr": attrs.push(item.clone())
+            elif item.kind != "Pub":
+                declare_attrs(&mut c, &attrs, &item)
+                attrs = []
             public = item.kind == "Pub"
     var next = 0
     for m in 0..files.len:
@@ -39,6 +44,52 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
     c.enter(0)
     generics.fill_all(&mut c)
     for start in 0..c.types.len: check_recursion(&mut c, start)
+
+# `@linear` and `@must_use` on the lines before `item`, which must be a
+# struct or sum type.
+fn declare_attrs(c: &mut state.Checker, attrs: &[tree.Node], item: &tree.Node):
+    if attrs.len == 0: return
+    if item.kind != "Struct" and item.kind != "Sum":
+        let a = attrs[0].info[0].clone()
+        c.error("V0138", a.start, a.end)
+        return
+    let key = c.key(item.info[0].text)
+    for a in attrs:
+        if a.text == "linear": c.linear.push(key)
+        if a.text == "must_use": c.must_use.push(key)
+
+# Only a linear type may hold a linear value (an Option or Result may
+# too), and no array may: dropping the holder would drop it.
+pub fn check_linear_holders(c: &mut state.Checker):
+    examples: first_error("type P:\n    x: i64\n") == "ok"
+    for t in c.types.clone():
+        let template = t.params.len > 0 and t.origin < 0
+        if t.kind != "distinct" and not template:
+            var bad = false
+            var fields = t.fields.clone()
+            for v in t.variants:
+                for f in v.fields: fields.push(f)
+            let linear = c.is_linear(t.name)
+            for f in fields:
+                if (
+                    linear_in_array(&c, f.ty)
+                    or not linear and c.is_linear(f.ty)
+                ): bad = true
+            var start = t.start
+            var end = t.end
+            if t.origin >= 0:
+                start = c.types[t.origin].start
+                end = c.types[t.origin].end
+            if bad: c.error("V0138", start, end)
+
+# Whether `t` has an array of linear values somewhere.
+fn linear_in_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    if ty.is_array(t):
+        return c.is_linear(ty.elem(t)) or linear_in_array(&c, ty.elem(t))
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t):
+            if linear_in_array(&c, a): return true
+    false
 
 fn is_type(kind: Str) -> bool:
     kind == "Struct" or kind == "Sum" or kind == "Distinct" or kind == "Refined"

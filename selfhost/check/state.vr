@@ -215,6 +215,9 @@ pub type Checker:
     impls: [Untrusted[Str]]
     pending: [TraitImpl]
     bounds: [Bound]
+    # The types marked `@linear` and `@must_use`, by qualified name.
+    linear: [Untrusted[Str]]
+    must_use: [Untrusted[Str]]
 
 impl Checker:
     pub fn new() -> Checker:
@@ -250,6 +253,8 @@ impl Checker:
             impls: [],
             pending: [],
             bounds: [],
+            linear: [],
+            must_use: [],
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -465,6 +470,28 @@ impl Checker:
         examples: Checker.new().holds_float(Untrusted("Result[i64, f64]"))
         self.holds(t, "float", 0)
 
+    # Whether values of `t` must be used up exactly once: a `@linear`
+    # struct or sum type, or an Option or Result of one.
+    pub fn is_linear(self, t: Untrusted[Str]) -> bool:
+        examples: not Checker.new().is_linear(Untrusted("Option[i64]"))
+        if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+            for a in ty.args(t):
+                if self.is_linear(a): return true
+            return false
+        let i = self.find_type(t)
+        if i < 0 or self.types[i].kind == "distinct": return false
+        has_name(&self.linear, self.stem_of(t))
+
+    # Whether a value of `t` cannot be thrown away as a statement.
+    pub fn is_must_use(self, t: Untrusted[Str]) -> bool:
+        examples: not Checker.new().is_must_use(Untrusted("i64"))
+        let i = self.find_type(t)
+        (
+            i >= 0
+            and self.types[i].kind != "distinct"
+            and has_name(&self.must_use, self.stem_of(t))
+        )
+
     # Whether the type is a secret or holds one somewhere.
     pub fn holds_secret(self, t: Untrusted[Str]) -> bool:
         examples: Checker.new().holds_secret(Untrusted("Option[Secret[i64]]"))
@@ -489,6 +516,12 @@ impl Checker:
     fn holds_declared(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
         let i = self.find_type(t)
         if i < 0: return false
+        # A linear struct moves as if it held an array.
+        let linear = (
+            self.types[i].kind == "struct"
+            and has_name(&self.linear, self.stem_of(t))
+        )
+        if what == "array" and linear: return true
         if self.types[i].kind == "distinct":
             return self.holds(self.types[i].base, what, depth + 1)
         for f in self.types[i].fields:
@@ -613,3 +646,8 @@ fn declared_twice() -> Checker:
     c.declare(Untrusted("x"), Untrusted("i64"), false, 2, 3)
     c.pop_scope()
     c
+
+fn has_name(list: &[Untrusted[Str]], name: Untrusted[Str]) -> bool:
+    for x in list:
+        if x == name: return true
+    false

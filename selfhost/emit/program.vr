@@ -142,7 +142,7 @@ pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
     decls.declare_fns(&mut c, &files)
     code.check_bodies(&mut c, &files)
     effects.check_effects(&mut c, &files)
-    owner.check_ownership(&mut c)
+    owner.check_ownership(&mut c, &files)
     var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())
     if c.diags.len > 0: return []
     generate(&c, &files, &mut g)

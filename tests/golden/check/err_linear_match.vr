@@ -1,0 +1,14 @@
+# A match on a linear value uses it up; its parts must be used too.
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn commit(t: Tx) -> i64: t.id
+
+fn first(o: Option[Tx]) -> i64:
+    match o:
+        Some(t): t.id
+        None: 0
+
+fn main(): print(first(Some(Tx(id: 1))))

@@ -24,7 +24,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "View",
         "Style",
         "Theme",
-        "Attr",
         "Test",
         "Measure",
         "Spawn",

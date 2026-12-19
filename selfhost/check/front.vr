@@ -59,10 +59,11 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     traits.check_impls(&mut c)
     code.check_bodies(&mut c, &parsed)
     traits.check_laws(&mut c, &parsed)
+    decls.check_linear_holders(&mut c)
     if c.diags.len == 0:
         effects.check_effects(&mut c, &parsed)
         levels.check_levels(&mut c, &parsed)
-        owner.check_ownership(&mut c)
+        owner.check_ownership(&mut c, &parsed)
 
 fn parsed_count(src: Str) -> i64:
     var c = state.Checker.new()

@@ -37,7 +37,11 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         p.end_line()
         return
     for p.eat("Punct", "@"):
-        out.push(tree.node("Attr", p.name()))
+        # The name, with its span, is the info: the dump shows no span.
+        let named = p.named()
+        var attr = tree.node("Attr", named.text)
+        attr.info = [named]
+        out.push(attr)
         p.end_line()
     if p.eat("Keyword", "pub"): out.push(tree.bare("Pub"))
     let w = p.text(0)

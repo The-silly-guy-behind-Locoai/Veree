@@ -247,6 +247,8 @@ fn stmt(
     let v = exprs.expr_mode(&mut c, &s, true, Untrusted(""), tail)
     if ty.wraps(v.ty, "Option") or ty.wraps(v.ty, "Result"):
         c.error("V0112", s.start, s.end)
+    elif c.is_linear(v.ty) or c.is_must_use(v.ty):
+        c.error("V0112", s.start, s.end)
     v
 
 fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:

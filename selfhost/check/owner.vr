@@ -9,6 +9,8 @@ module check.owner
 # moved after it, and a loop body must not move a local from outside.
 
 use check.state
+use check.ty
+use syntax.tree
 
 # Where a local's value lives: `OWNED` by it, `BORROWED`, or part of the
 # local with that index (a binding of `match l:`).
@@ -16,12 +18,16 @@ fn owned() -> i64: -1
 
 fn borrowed() -> i64: -2
 
-# The locals moved on some path to here, with where; and whether any path
-# reaches here at all.
+# The locals moved on some path to here, with where; the locals holding
+# a linear value not yet used up, with where it came; and whether any
+# path reaches here at all.
 type Flow:
     moved: [i64]
     starts: [i64]
     ends: [i64]
+    live: [i64]
+    live_starts: [i64]
+    live_ends: [i64]
     dead: bool
 
 type Loop:
@@ -35,8 +41,12 @@ type Pass:
     flow: Flow
     loops: [Loop]
     declared: [i64]
+    # The locals of the function, and the type whose `impl` block it is
+    # in (its functions may use up values of that type).
+    locals: [state.Local]
+    owner: Untrusted[Str]
 
-pub fn check_ownership(c: &mut state.Checker):
+pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: moved_twice() == "V0135"
     for b in c.bodies.clone():
         var sig = c.fns[0].clone()
@@ -50,6 +60,8 @@ pub fn check_ownership(c: &mut state.Checker):
             flow: live(),
             loops: [],
             declared: [],
+            locals: b.locals.clone(),
+            owner: sig.owner,
         )
         for i in 0..b.locals.len:
             p.parent.push(-1)
@@ -57,11 +69,37 @@ pub fn check_ownership(c: &mut state.Checker):
                 p.origin.push(borrowed())
             else: p.origin.push(owned())
             if i < sig.params.len: p.declared.push(i)
+        for i in 0..sig.params.len:
+            if sig.modes[i] == "owned":
+                hold(&mut c, &mut p, i, sig.start, sig.end)
+        var arrays = false
+        for l in b.locals:
+            if linear_in_array(&c, l.ty): arrays = true
+        # Reported at the whole function, as Rust does.
+        if arrays and b.sig >= 0:
+            let item = state.fn_node(&c, &files, b.sig)
+            c.error("V0138", item.start, item.end)
         visit(&mut c, &mut p, &b.body, true)
+        var last = b.body.clone()
+        if last.kind == "Block" and last.kids.len > 0:
+            last = last.kids[last.kids.len - 1].clone()
+        leave_function(&mut c, &mut p, last.start, last.end)
 
-fn live() -> Flow: Flow(moved: [], starts: [], ends: [], dead: false)
+fn live() -> Flow:
+    Flow(
+        moved: [],
+        starts: [],
+        ends: [],
+        live: [],
+        live_starts: [],
+        live_ends: [],
+        dead: false,
+    )
 
-fn dead() -> Flow: Flow(moved: [], starts: [], ends: [], dead: true)
+fn dead() -> Flow:
+    var f = live()
+    f.dead = true
+    f
 
 fn find(f: &Flow, l: i64) -> i64:
     for i in 0..f.moved.len:
@@ -82,8 +120,10 @@ fn insert(f: &mut Flow, l: i64, start: i64, end: i64):
 fn remove(f: &mut Flow, l: i64):
     let i = find(&f, l)
     if i < 0: return
-    var out = dead()
-    out.dead = f.dead
+    var out = f.clone()
+    out.moved = []
+    out.starts = []
+    out.ends = []
     for k in 0..f.moved.len:
         if k != i:
             out.moved.push(f.moved[k])
@@ -101,7 +141,71 @@ fn join(a: Flow, b: Flow) -> Flow:
             out.moved.push(b.moved[k])
             out.starts.push(b.starts[k])
             out.ends.push(b.ends[k])
+    for k in 0..b.live.len:
+        if live_at(&out, b.live[k]) < 0:
+            out.live.push(b.live[k])
+            out.live_starts.push(b.live_starts[k])
+            out.live_ends.push(b.live_ends[k])
     out
+
+# Linear values. A local is live while it holds a linear value not yet
+# used up; one live at a `return` or the end of the function, or at the
+# end of a loop iteration it was made in, would be dropped (V0138).
+fn tracked(c: &state.Checker, p: &Pass, t: Untrusted[Str]) -> bool:
+    if not c.is_linear(t): return false
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"): return true
+    # `Tx.commit` may drop a `Tx`.
+    p.owner != c.stem_of(t)
+
+fn live_at(f: &Flow, l: i64) -> i64:
+    for i in 0..f.live.len:
+        if f.live[i] == l: return i
+    -1
+
+# Local `l` gets a value at a span.
+fn hold(c: &mut state.Checker, p: &mut Pass, l: i64, start: i64, end: i64):
+    # A generic template keeps no locals: its copies are checked.
+    if l >= p.locals.len or not tracked(&c, &p, p.locals[l].ty): return
+    let i = live_at(&p.flow, l)
+    if i >= 0 and not p.flow.dead: c.error("V0138", start, end)
+    if i >= 0:
+        p.flow.live_starts[i] = start
+        p.flow.live_ends[i] = end
+        return
+    p.flow.live.push(l)
+    p.flow.live_starts.push(start)
+    p.flow.live_ends.push(end)
+
+fn unlive(f: &mut Flow, l: i64):
+    let i = live_at(&f, l)
+    if i < 0: return
+    var out = f.clone()
+    out.live = []
+    out.live_starts = []
+    out.live_ends = []
+    for k in 0..f.live.len:
+        if k != i:
+            out.live.push(f.live[k])
+            out.live_starts.push(f.live_starts[k])
+            out.live_ends.push(f.live_ends[k])
+    f = out
+
+# At a `return` or the end of the function: nothing may stay live.
+fn leave_function(c: &mut state.Checker, p: &mut Pass, start: i64, end: i64):
+    if p.flow.dead: return
+    for l in p.flow.live: c.error("V0138", start, end)
+    p.flow.live = []
+    p.flow.live_starts = []
+    p.flow.live_ends = []
+
+# Whether `t` has an array of linear values somewhere.
+fn linear_in_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    if ty.is_array(t):
+        return c.is_linear(ty.elem(t)) or linear_in_array(&c, ty.elem(t))
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t):
+            if linear_in_array(&c, a): return true
+    false
 
 fn contains(list: &[i64], x: i64) -> bool:
     for y in list:
@@ -121,10 +225,12 @@ fn visit(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moving: bool):
         visit(&mut c, &mut p, &n.kids[0], true)
         remove(&mut p.flow, n.local)
         p.declared.push(n.local)
+        hold(&mut c, &mut p, n.local, n.start, n.end)
     elif k == "Assign":
         visit(&mut c, &mut p, &n.kids[1], true)
         if n.kids[0].kind == "Local" and not n.flag:
             remove(&mut p.flow, n.kids[0].local)
+            hold(&mut c, &mut p, n.kids[0].local, n.start, n.end)
         else: visit(&mut c, &mut p, &n.kids[0], false)
     elif k == "Call":
         let modes = c.fns[n.local].modes.clone()
@@ -145,6 +251,7 @@ fn visit(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moving: bool):
     elif k == "Loop": looping(&mut c, &mut p, &n)
     elif k == "Return":
         for kid in n.kids: visit(&mut c, &mut p, &kid, true)
+        leave_function(&mut c, &mut p, n.start, n.end)
         p.flow.dead = true
     elif k == "Break":
         if p.loops.len > 0: p.loops[p.loops.len - 1].exits.push(p.flow.clone())
@@ -172,7 +279,10 @@ fn local(
     if origin == borrowed(): c.error("V0135", start, end)
     else:
         insert(&mut p.flow, l, start, end)
-        if origin >= 0: insert(&mut p.flow, origin, start, end)
+        unlive(&mut p.flow, l)
+        if origin >= 0:
+            insert(&mut p.flow, origin, start, end)
+            unlive(&mut p.flow, origin)
 
 fn branches(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
     var out = dead()
@@ -189,9 +299,12 @@ fn branches(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
 # `match s:`: a binding is part of `s`, so moving it moves `s`.
 fn matching(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
     let s = n.kids[0].clone()
-    visit(&mut c, &mut p, &s, false)
+    # A linear value is used up by the `match`; its bindings own theirs.
+    let linear = c.is_linear(s.ty)
+    visit(&mut c, &mut p, &s, linear)
     var origin = owned()
-    if s.kind == "Local":
+    if linear: ()
+    elif s.kind == "Local":
         origin = p.origin[s.local]
         if origin == owned(): origin = s.local
     elif s.kind == "Field" or s.kind == "Index": origin = borrowed()
@@ -199,11 +312,13 @@ fn matching(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
     var out = dead()
     for i in 1..n.kids.len:
         let saved = p.flow.clone()
+        let arm = n.kids[i].kids[0].clone()
         for b in n.kids[i].locals:
             p.origin[b] = origin
-            p.parent[b] = parent
+            if not linear: p.parent[b] = parent
             p.declared.push(b)
-        visit(&mut c, &mut p, &n.kids[i].kids[0], moves)
+            hold(&mut c, &mut p, b, arm.start, arm.end)
+        visit(&mut c, &mut p, &arm, moves)
         out = join(out, p.flow.clone())
         p.flow = saved
     p.flow = out
@@ -237,6 +352,19 @@ fn looping(c: &mut state.Checker, p: &mut Pass, n: &state.TNode):
 fn end_of_iteration(c: &mut state.Checker, p: &mut Pass):
     if p.loops.len == 0 or p.flow.dead: return
     let lp = p.loops[p.loops.len - 1].clone()
+    # A linear value made in the loop must be used up in it.
+    var kept = p.flow.clone()
+    kept.live = []
+    kept.live_starts = []
+    kept.live_ends = []
+    for i in 0..p.flow.live.len:
+        let l = p.flow.live[i]
+        if contains(&lp.outer, l):
+            kept.live.push(l)
+            kept.live_starts.push(p.flow.live_starts[i])
+            kept.live_ends.push(p.flow.live_ends[i])
+        else: c.error("V0138", p.flow.live_starts[i], p.flow.live_ends[i])
+    p.flow = kept
     let f = p.flow.clone()
     var order: [i64] = []
     for l in f.moved:
@@ -350,6 +478,6 @@ fn moved_twice() -> Str:
         body: body,
         contracts: [],
     ))
-    check_ownership(&mut c)
+    check_ownership(&mut c, &[])
     if c.diags.len > 0: c.diags[0].code
     else: "ok"
