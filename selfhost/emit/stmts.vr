@@ -29,7 +29,10 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if k == "Continue": return g.line(Untrusted("continue;"))
     if k == "Assert":
         let cond = n.kids[0].clone()
-        let msg = text.quote("assert failed: {g.text(cond.start, cond.end)}")
+        var what = Untrusted("assert failed")
+        if n.flag:
+            what = Untrusted("trusted ensures of an `unsafe` block failed")
+        let msg = text.quote("{what}: {g.text(cond.start, cond.end)}")
         let c = exprs.expr(&mut g, &cond)
         return g.line("veri_check({c}, {g.loc(n.start)}, {msg});")
     if k == "Todo":
@@ -74,6 +77,36 @@ fn assign(g: &mut gen.Gen, n: &state.TNode):
     let v = exprs.expr(&mut g, &n.kids[1])
     for check in checks: g.line(check)
     if n.text == "=": return g.line("{place} = {v};")
+    # `p += 1` on a refinement type computes in the base, then checks the
+    # new value against the predicate.
+    op_assign(&mut g, &n, place, v)
+    refine_check(&mut g, n.kids[0].ty, place, n.start)
+
+# Check `value` against the predicate of refinement type `t`, if it is
+# one, with the interpreter's message.
+pub fn refine_check(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    value: Untrusted[Str],
+    at: i64,
+):
+    examples:
+        program.emitted("type P = i64 where self > 0\n\nfn f(p: P) -> P: p\n").len > 0
+    var k = -1
+    for d in g.types:
+        if d.name == t: k = d.pred
+    if k < 0: return
+    let said = g.text(g.fns[k].start, g.fns[k].end)
+    let msg = text.quote("refinement of `{t}` failed: {said}")
+    let loc = g.loc(at)
+    g.line("veri_check(v_{g.fn_name(k)}({loc}, {value}), {loc}, {msg});")
+
+fn op_assign(
+    g: &mut gen.Gen,
+    n: &state.TNode,
+    place: Untrusted[Str],
+    v: Untrusted[Str],
+):
     let op = n.text[0..1]
     let t = g.base(n.kids[0].ty)
     if t == "f64" and op == "%": return g.line("{place} = fmod({place}, {v});")

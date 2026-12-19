@@ -35,6 +35,18 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Chain": return chain(&mut g, &n)
     if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
     if k == "Forall" or k == "Exists": return quantified(&mut g, &n)
+    if k == "Random":
+        let lo = expr(&mut g, &n.kids[0])
+        let hi = expr(&mut g, &n.kids[1])
+        return g.bind(
+            Untrusted("i64"),
+            "veri_random({lo}, {hi}, {g.loc(n.start)})",
+        )
+    if k == "Now": return g.bind(Untrusted("i64"), Untrusted("veri_now()"))
+    if k == "Refine":
+        let t = g.bind(n.ty, expr(&mut g, &n.kids[0]))
+        stmts.refine_check(&mut g, n.ty, t, n.start)
+        return t
     if k == "Struct": return construct(&mut g, &n)
     if k == "Variant": return variant(&mut g, &n)
     if k == "Field":

@@ -9,6 +9,7 @@ use check.code
 use check.flow
 use check.rules
 use check.state
+use check.trusted
 use check.ty
 use syntax.tree
 
@@ -28,6 +29,22 @@ pub fn expr_mode(
     tail: bool,
 ) -> state.TNode:
     examples: code.first_code("fn f():\n    Some(1)\n") == "V0112"
+    # A refinement type as the hint stands for its base (the caller
+    # then checks the value with `coerce`); a refined value is read as
+    # its base.
+    let v = expr_inner(&mut c, &e, discard, c.unrefined(hint), tail)
+    if c.refined(v.ty) < 0: return v
+    var n = state.node("Unwrap", c.unrefined(v.ty), v.start, v.end)
+    n.kids.push(v)
+    n
+
+fn expr_inner(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+    tail: bool,
+) -> state.TNode:
     let k = e.kind
     if k == "Int":
         return rules.int_literal(&mut c, e.text, false, hint, e.start, e.end)
@@ -62,6 +79,7 @@ pub fn expr_mode(
     if k == "Array": return array(&mut c, &e, hint)
     if k == "If": return flow.if_expr(&mut c, &e, discard, hint, tail)
     if k == "Match": return flow.match_expr(&mut c, &e, discard, hint, tail)
+    if k == "Unsafe": return trusted.unsafe_block(&mut c, &e, discard, hint)
     if k == "For": return flow.for_expr(&mut c, &e)
     if k == "Forall" or k == "Exists": return flow.quantified(&mut c, &e)
     state.error_node(e.start, e.end)
@@ -270,7 +288,8 @@ fn array(
     var items: [state.TNode] = []
     for item in e.kids:
         let v = expr(&mut c, &item, elem)
-        if elem.len > 0: rules.require(&mut c, &v, elem)
-        else: elem = v.ty
-        items.push(v)
+        if elem.len > 0: items.push(rules.coerce(&mut c, v, elem))
+        else:
+            elem = v.ty
+            items.push(v)
     state.made("Array", "[{elem}]", &e, items)

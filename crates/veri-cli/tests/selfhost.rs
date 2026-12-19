@@ -295,7 +295,11 @@ fn run_c(work: &Path, name: &str, c: &str, input: &[u8]) -> (String, String, i32
         "{name}: the C does not build:\n{}",
         String::from_utf8_lossy(&cc.stderr)
     );
+    use veri_ast::tast::outside::{CLOCK_VAR, SEED_VAR, TEST_CLOCK, TEST_SEED};
+    // The seed and clock the interpreter uses in tests.
     let mut child = Command::new(&exe)
+        .env(SEED_VAR, TEST_SEED.to_string())
+        .env(CLOCK_VAR, TEST_CLOCK.to_string())
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

@@ -99,6 +99,22 @@ pub fn comparable(
     if equality and c.holds_float(l.ty): c.error("V0137", start, end)
     if not equality and not ty.is_numeric(base): c.error("V0122", start, end)
 
+# Check that `v` has type `want`, as `require` does; a value of the base
+# of a refinement type `want` becomes one, through a `Refine` node that
+# checks the predicate.
+pub fn coerce(
+    c: &mut state.Checker,
+    v: state.TNode,
+    want: Untrusted[Str],
+) -> state.TNode:
+    examples: unchanged() == 1
+    if c.refined(want) >= 0 and v.ty == c.unrefined(want):
+        var n = state.node("Refine", want, v.start, v.end)
+        n.kids.push(v)
+        return n
+    require(&mut c, &v, want)
+    v
+
 # The place `target` changes must start at a `var` (or a `&mut`
 # parameter).
 pub fn check_mutable(c: &mut state.Checker, target: &tree.Node):

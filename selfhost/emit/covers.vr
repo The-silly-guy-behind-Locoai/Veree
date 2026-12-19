@@ -80,6 +80,9 @@ fn known(kind: Str) -> bool:
         "Arm",
         "Forall",
         "Exists",
+        "Random",
+        "Now",
+        "Refine",
     ]
     for k in kinds:
         if kind == k: return true

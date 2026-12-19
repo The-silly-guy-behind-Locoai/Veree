@@ -17,12 +17,17 @@ pub fn declare_types(c: &mut state.Checker, file: &[tree.Node]) ! diverge:
             item.kind == "Struct"
             or item.kind == "Sum"
             or item.kind == "Distinct"
+            or item.kind == "Refined"
         ): declare_type(&mut c, &item)
     var next = 0
-    for item in file:
+    for i in 0..file.len:
+        let item = file[i].clone()
         let kind = item.kind
-        if kind == "Struct" or kind == "Sum" or kind == "Distinct":
+        let typed = kind == "Struct" or kind == "Sum" or kind == "Distinct"
+        if typed or kind == "Refined":
             if c.types[next].known: fill_type(&mut c, &item, next)
+            if kind == "Refined" and c.types[next].known:
+                declare_predicate(&mut c, &item, next, i)
             next += 1
     for start in 0..c.types.len: check_recursion(&mut c, start)
 
@@ -31,7 +36,7 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node):
     let known = name_is_free(&mut c, &name)
     var kind = "struct"
     if item.kind == "Sum": kind = "sum"
-    if item.kind == "Distinct": kind = "distinct"
+    if item.kind == "Distinct" or item.kind == "Refined": kind = "distinct"
     var variants: [state.Variant] = []
     if item.kind == "Sum":
         for v in item.kids:
@@ -47,6 +52,44 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node):
         start: name.start,
         end: name.end,
         known: known,
+        pred: -1,
+    ))
+
+# A refinement type's predicate: a function `where` of the type, from
+# its base to `bool`, checked with the bodies. Only numbers, `bool`,
+# `Str` and arrays are refined.
+fn declare_predicate(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    t: i64,
+    index: i64,
+):
+    let base = c.types[t].base
+    let pred = item.kids[0].kids[0].clone()
+    let fits = (
+        base == "i32"
+        or base == "i64"
+        or base == "f64"
+        or base == "bool"
+        or base == "Str"
+        or base == "?"
+        or ty.is_array(base)
+    )
+    if not fits: c.error("V0101", pred.start, pred.end)
+    c.types[t].pred = c.fns.len
+    c.fns.push(state.Sig(
+        name: Untrusted("where"),
+        owner: c.types[t].name,
+        has_self: false,
+        params: [base],
+        modes: ["owned"],
+        ret: Untrusted("bool"),
+        public: false,
+        start: pred.start,
+        end: pred.end,
+        known: true,
+        item: index,
+        member: -2,
     ))
 
 # Whether no type or variant has this name yet; otherwise report it.
@@ -67,6 +110,8 @@ fn fill_type(c: &mut state.Checker, item: &tree.Node, index: i64):
         for tag in 0..item.kids.len:
             let fields = item.kids[tag].info[1..item.kids[tag].info.len]
             c.types[index].variants[tag].fields = field_defs(&mut c, &fields)
+    elif item.kind == "Refined":
+        c.types[index].base = resolve(&mut c, &item.info[1])
     else:
         let base = resolve(&mut c, &item.info[1])
         let fits = (

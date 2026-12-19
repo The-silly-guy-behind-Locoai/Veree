@@ -26,7 +26,9 @@ pub type Variant:
     fields: [Field]
 
 # A declared type: `struct`, `sum` or `distinct` (with its base), with the
-# span of its name. A name declared twice keeps its first type.
+# span of its name. A name declared twice keeps its first type. A
+# refinement type is a distinct type whose predicate is function `pred`
+# (else -1).
 pub type TypeDef:
     kind: Str
     name: Untrusted[Str]
@@ -36,11 +38,14 @@ pub type TypeDef:
     start: i64
     end: i64
     known: bool
+    pred: i64
 
 # A function's or method's signature; each parameter's mode is `owned`,
 # `shared` (a `&T` parameter, or `self`) or `mut` (`&mut T`, `&mut
 # self`). Calls reach the first function of a name only. A method has the
-# name of the type it belongs to as its owner.
+# name of the type it belongs to as its owner. The predicate of a
+# refinement type is the function `where` of that type, at the span of
+# the predicate, with `member` -2.
 pub type Sig:
     name: Untrusted[Str]
     owner: Untrusted[Str]
@@ -115,6 +120,8 @@ pub type Checker:
     # they are known.
     level: Untrusted[Str]
     effects: [[Str]]
+    # How many `unsafe:` blocks enclose the code being checked.
+    unsafe_depth: i64
 
 impl Checker:
     pub fn new() -> Checker:
@@ -137,7 +144,21 @@ impl Checker:
             olds: [],
             level: Untrusted("checked"),
             effects: [],
+            unsafe_depth: 0,
         )
+
+    # The predicate function of refinement type `t`, or -1.
+    pub fn refined(self, t: Untrusted[Str]) -> i64:
+        examples: Checker.new().refined(Untrusted("i64")) == -1
+        let i = self.find_type(t)
+        if i < 0: return -1
+        self.types[i].pred
+
+    # The base of a refinement type; any other type itself.
+    pub fn unrefined(self, t: Untrusted[Str]) -> Untrusted[Str]:
+        examples: Checker.new().unrefined(Untrusted("i64")) == "i64"
+        if self.refined(t) < 0: return t
+        self.types[self.find_type(t)].base
 
     pub fn error(&mut self, code: Str, start: i64, end: i64):
         examples: reported("V0100") == 1

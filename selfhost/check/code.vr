@@ -17,8 +17,25 @@ use syntax.tree
 # Check the body of every function and method of the file.
 pub fn check_bodies(c: &mut state.Checker, file: &[tree.Node]):
     examples: first_code("fn f() -> i64:\n    true\n") == "V0103"
-    for k in 0..c.fns.len: body(&mut c, &state.fn_node(&c, &file, k), k)
-    for k in 0..c.fns.len: examples(&mut c, &state.fn_node(&c, &file, k))
+    for k in 0..c.fns.len:
+        if c.fns[k].member == -2:
+            predicate(&mut c, &state.fn_node(&c, &file, k), k)
+        else: body(&mut c, &state.fn_node(&c, &file, k), k)
+    for k in 0..c.fns.len:
+        if c.fns[k].member != -2: examples(&mut c, &state.fn_node(&c, &file, k))
+
+# The predicate of a refinement type: a condition about `self`, written
+# like a contract.
+fn predicate(c: &mut state.Checker, item: &tree.Node, k: i64):
+    c.start_fn(Untrusted("bool"))
+    c.push_scope()
+    let f = c.fns[k].clone()
+    c.declare(Untrusted("self"), f.params[0], false, f.start, f.end)
+    let cond = contract(&mut c, &item.kids[0].kids[0], false)
+    c.pop_scope()
+    c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
+    let locals = c.locals.clone()
+    c.bodies.push(state.Body(sig: k, locals: locals, body: cond, contracts: []))
 
 # Each line of a function's `examples:` is checked alone, as the body
 # of a function that takes nothing and gives `bool`.
@@ -105,8 +122,8 @@ fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     var hint = ret
     if discard: hint = Untrusted("")
     let rest = block.kids[start..block.kids.len]
-    let b = stmts(&mut c, rest, discard, hint, true, block.start, block.end)
-    if not discard: rules.require(&mut c, &b, ret)
+    var b = stmts(&mut c, rest, discard, hint, true, block.start, block.end)
+    if not discard: b = rules.coerce(&mut c, b, ret)
     c.pop_scope()
     for o in c.olds: contracts.push(o.clone())
     let locals = c.locals.clone()
@@ -184,7 +201,9 @@ fn stmt(
     if k == "Assign": return assign(&mut c, &s)
     if k == "Return": return return_stmt(&mut c, &s, tail)
     if k == "Break" or k == "Continue":
-        if c.loops.len == 0: c.error("V0118", s.start, s.end)
+        if c.loops.len == 0 and c.unsafe_depth > 0:
+            c.error("V0158", s.start, s.end)
+        elif c.loops.len == 0: c.error("V0118", s.start, s.end)
         elif k == "Break": c.loops[c.loops.len - 1] = true
         return state.node(k, Untrusted("!"), s.start, s.end)
     if k == "Assert":
@@ -211,8 +230,8 @@ fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     let name = s.info[0].clone()
     var declared = Untrusted("")
     if s.info.len > 1: declared = decls.resolve(&mut c, &s.info[1])
-    let v = exprs.expr(&mut c, &s.kids[0], declared)
-    if declared.len > 0: rules.require(&mut c, &v, declared)
+    var v = exprs.expr(&mut c, &s.kids[0], declared)
+    if declared.len > 0: v = rules.coerce(&mut c, v, declared)
     var t = declared
     if t.len == 0: t = v.ty
     let local = c.declare(name.text, t, s.kind == "Var", name.start, name.end)
@@ -224,37 +243,43 @@ fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     n
 
 fn return_stmt(c: &mut state.Checker, s: &tree.Node, tail: bool) -> state.TNode:
+    if c.unsafe_depth > 0: c.error("V0158", s.start, s.end)
     if tail: c.error("V0108", s.start, s.end)
     let ret = c.ret
     var n = state.node("Return", Untrusted("!"), s.start, s.end)
     if s.kids.len > 0:
         let v = exprs.expr(&mut c, &s.kids[0], ret)
-        rules.require(&mut c, &v, ret)
-        n.kids.push(v)
+        n.kids.push(rules.coerce(&mut c, v, ret))
     elif ret != "()" and not ty.is_bottom(ret): c.error("V0103", s.start, s.end)
     n
 
 fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     let target = s.kids[0].clone()
-    let t = exprs.expr(&mut c, &target, Untrusted(""))
+    var t = exprs.expr(&mut c, &target, Untrusted(""))
+    # A refined place is assigned as itself, not read as its base.
+    if t.kind == "Unwrap" and c.refined(t.kids[0].ty) >= 0:
+        t = t.kids[0].clone()
     rules.check_not_lent(&mut c, &t)
     let k = t.kind
     if k != "Local" and k != "Field" and k != "Index" and k != "Error":
         c.error("V0017", target.start, target.end)
     rules.check_mutable(&mut c, &target)
     let arith = s.text != "="
-    if arith and not ty.is_numeric(t.ty) and not ty.is_bottom(t.ty):
-        if t.ty == "Str": c.error("V0109", target.start, target.end)
+    # `p += 1` computes in the base type; the backends check the new
+    # value against the refinement.
+    var want = t.ty
+    if arith: want = c.unrefined(t.ty)
+    if arith and not ty.is_numeric(want) and not ty.is_bottom(want):
+        if want == "Str": c.error("V0109", target.start, target.end)
         else: c.error("V0122", target.start, target.end)
-    let want = t.ty
-    let v = exprs.expr(&mut c, &s.kids[1], want)
+    var v = exprs.expr(&mut c, &s.kids[1], want)
     let clash = (
         v.ty != want
         and not ty.is_bottom(v.ty)
         and not ty.is_bottom(want)
     )
     if clash and rules.literal_hint(&c, &t): c.error("V0103", v.start, v.end)
-    else: rules.require(&mut c, &v, want)
+    else: v = rules.coerce(&mut c, v, want)
     var n = state.node("Assign", Untrusted("()"), s.start, s.end)
     n.flag = arith
     n.text = s.text

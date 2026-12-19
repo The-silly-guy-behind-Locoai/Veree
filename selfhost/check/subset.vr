@@ -28,12 +28,9 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "Theme",
         "Attr",
         "Test",
-        "Refined",
         "Measure",
         "Spawn",
         "Scope",
-        "Unsafe",
-        "Trusted",
         "TMeasure",
         "TNumber",
     ]
@@ -73,15 +70,13 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         if f.len > 0: return f
     Untrusted("")
 
-# Built-in names of what is outside: secrets, untrusted input, tasks,
-# randomness and time.
+# Built-in names of what is outside: secrets, untrusted input and
+# tasks.
 fn special(name: Untrusted[Str]) -> bool:
     let names = [
         "Secret",
         "Untrusted",
         "read_line",
-        "random",
-        "now",
         "Html",
         "Sql",
         "ShellArg",

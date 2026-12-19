@@ -1,9 +1,10 @@
 module check.effects
 
-# Effects: `io` (it prints, directly or through a call) and `diverge` (a
-# `for:` or `for cond:` loop without `decreases` may run forever). A `pub
-# fn` writes exactly its effects after `!`; a private one writes none;
-# contracts call only functions without effects.
+# Effects: `io` (it prints, directly or through a call), `diverge` (a
+# `for:` or `for cond:` loop without `decreases` may run forever), `rand`
+# (`random`) and `clock` (`now`). A `pub fn` writes exactly its effects
+# after `!`; a private one writes none; contracts call only functions
+# without effects, and draw no number and read no clock, except `assert`.
 
 use check.state
 use syntax.tree
@@ -14,14 +15,16 @@ type Found:
     calls: [i64]
     # Calls inside contracts: the function, and the span of the call.
     contract_calls: [state.TNode]
+    # `random` and `now` inside contracts other than `assert`.
+    cells: [state.TNode]
 
 pub fn check_effects(c: &mut state.Checker, file: &[tree.Node]):
     examples: undeclared() == "V0130"
     var found: [Found] = []
     for b in c.bodies:
-        var f = Found(own: [], calls: [], contract_calls: [])
+        var f = Found(own: [], calls: [], contract_calls: [], cells: [])
         code(&mut f, &b.body)
-        for k in b.contracts: contract(&mut f, &k)
+        for k in b.contracts: contract(&mut f, &k, false)
         found.push(f)
     var all: [[Str]] = []
     for f in found: all.push(f.own.clone())
@@ -37,6 +40,12 @@ pub fn check_effects(c: &mut state.Checker, file: &[tree.Node]):
                         changed = true
     for k in 0..c.fns.len:
         signature(&mut c, &state.fn_node(&c, &file, k), k, &all[k])
+    # A refinement's predicate must be pure.
+    for k in 0..c.fns.len:
+        if c.fns[k].member == -2 and all[k].len > 0:
+            c.error("V0133", c.fns[k].start, c.fns[k].end)
+    for f in found:
+        for cell in f.cells: c.error("V0133", cell.start, cell.end)
     for f in found:
         for call in f.contract_calls:
             if all[call.local].len > 0: c.error("V0133", call.start, call.end)
@@ -54,10 +63,12 @@ fn has(list: &[Str], e: Str) -> bool:
 
 # Code that runs for what it does.
 fn code(f: &mut Found, n: &state.TNode):
-    if n.kind == "Print" and not has(&f.own, "io"): f.own.push("io")
+    if n.kind == "Print": add(&mut f, "io")
+    if n.kind == "Random": add(&mut f, "rand")
+    if n.kind == "Now": add(&mut f, "clock")
     if n.kind == "Call": f.calls.push(n.local)
     if n.kind == "Assert":
-        contract(&mut f, &n.kids[0])
+        contract(&mut f, &n.kids[0], true)
         return
     if n.kind == "Loop":
         let open = n.text == "forever" or n.text == "while"
@@ -65,14 +76,23 @@ fn code(f: &mut Found, n: &state.TNode):
             f.own.push("diverge")
         for i in 0..n.kids.len:
             if i <= n.local: code(&mut f, &n.kids[i])
-            else: contract(&mut f, &n.kids[i])
+            else: contract(&mut f, &n.kids[i], false)
         return
     for k in n.kids: code(&mut f, &k)
 
-# A contract: only its calls matter, and they must have no effects.
-fn contract(f: &mut Found, n: &state.TNode):
+fn add(f: &mut Found, e: Str):
+    if not has(&f.own, e): f.own.push(e)
+
+# A contract: its calls must have no effects. In an `assert`, `random`
+# and `now` are effects of the function; elsewhere they are errors.
+fn contract(f: &mut Found, n: &state.TNode, asserted: bool):
     if n.kind == "Call": f.contract_calls.push(n.clone())
-    for k in n.kids: contract(&mut f, &k)
+    let outside = n.kind == "Random" or n.kind == "Now"
+    if outside and asserted:
+        if n.kind == "Random": add(&mut f, "rand")
+        else: add(&mut f, "clock")
+    elif outside: f.cells.push(n.clone())
+    for k in n.kids: contract(&mut f, &k, asserted)
 
 # A function's `!` clause against the effects it has.
 fn signature(c: &mut state.Checker, item: &tree.Node, k: i64, effects: &[Str]):
