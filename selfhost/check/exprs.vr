@@ -7,7 +7,7 @@ module check.exprs
 use check.calls
 use check.code
 use check.flow
-use check.generics
+use check.infer
 use check.rules
 use check.state
 use check.trusted
@@ -131,7 +131,7 @@ fn name_expr(
         return state.error_node(e.start, e.end)
     if c.types[owner].origin == owner:
         let tag = calls.tag_of(&c, owner, state.last_part(e.text))
-        return generics.unit_variant(&mut c, &e, owner, tag, hint)
+        return infer.unit_variant(&mut c, &e, owner, tag, hint)
     for v in c.types[owner].variants:
         if v.name == state.last_part(e.text) and v.fields.len > 0:
             c.error("V0115", e.start, e.end)

@@ -1,0 +1,148 @@
+module check.infer
+
+# Uses of generic functions and types: the type arguments of a call or a
+# constructor come from its arguments and from the type expected (see
+# check/generics.vr for the copies they make).
+
+use check.calls
+use check.code
+use check.exprs
+use check.generics
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# A call of generic function `f`: the values in `pre` (a method's
+# receiver) and the written arguments `args`, with the type arguments
+# found from them and from the type expected.
+pub fn call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    f: i64,
+    pre: [state.TNode],
+    args: [tree.Node],
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples:
+        code.first_code("fn e[T]() -> [T]: []\n\nfn g():\n    let x = e()\n") == "V0116"
+    let s = c.fns[f].clone()
+    var bound: [Untrusted[Str]] = []
+    for g in s.generics: bound.push(Untrusted(""))
+    for i in 0..pre.len:
+        generics.unify(s.params[i], pre[i].ty, &s.generics, &mut bound)
+    var values = pre
+    for a in args:
+        let k = values.len
+        let pat = s.params[k]
+        var h = Untrusted("")
+        if generics.all_bound(pat, &s.generics, &bound):
+            h = generics.subst(&mut c, pat, &s.generics, &bound)
+        let arg = rules.argument(&mut c, &a, s.modes[k])
+        let v = exprs.expr(&mut c, &arg, h)
+        generics.unify(pat, v.ty, &s.generics, &mut bound)
+        values.push(v)
+    if hint.len > 0:
+        var extra = bound.clone()
+        if generics.unify(s.ret, hint, &s.generics, &mut extra): bound = extra
+    for b in bound:
+        if b.len == 0:
+            c.error("V0116", e.start, e.end)
+            return state.error_node(e.start, e.end)
+    var kids: [state.TNode] = []
+    for i in 0..values.len:
+        let want = generics.subst(&mut c, s.params[i], &s.generics, &bound)
+        kids.push(rules.coerce(&mut c, values[i].clone(), want))
+    let ret = generics.subst(&mut c, s.ret, &s.generics, &bound)
+    for b in bound:
+        if ty.has_param(b) or ty.is_bottom(b):
+            # Inside a generic body: no copy is made, only the type
+            # matters.
+            return state.made("Open", ret, &e, [])
+    let k = generics.instance_fn(&mut c, f, &bound, &e)
+    if k < 0: return state.error_node(e.start, e.end)
+    var n = state.made("Call", ret, &e, kids)
+    n.local = k
+    n
+
+# `Name(field: ...)` of generic type `g`, or of its variant `tag` (else
+# -1): the type arguments come from the type expected, or from the
+# fields.
+pub fn construct(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    g: i64,
+    tag: i64,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples:
+        code.first_code("type B[T]:\n    x: T\n\nfn g():\n    let b = B(x: 1)\n") == "ok"
+    let h = c.find_type(hint)
+    if h >= 0 and c.types[h].origin == g:
+        if tag < 0: return calls.construct(&mut c, &e, h)
+        return calls.variant(&mut c, &e, h)
+    let d = c.types[g].clone()
+    var fields = d.fields.clone()
+    if tag >= 0: fields = d.variants[tag].fields.clone()
+    if fields.len == 0:
+        c.error("V0115", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    for a in e.kids:
+        if a.kind != "Arg":
+            c.error("V0115", e.start, e.end)
+            return state.error_node(e.start, e.end)
+    var bound: [Untrusted[Str]] = []
+    for p in d.params: bound.push(Untrusted(""))
+    var values: [state.TNode] = []
+    for i in 0..e.kids.len:
+        let n = e.kids[i].info[0].clone()
+        if i < fields.len and fields[i].name == n.text:
+            let pat = fields[i].ty
+            var fh = Untrusted("")
+            if generics.all_bound(pat, &d.params, &bound):
+                fh = generics.subst(&mut c, pat, &d.params, &bound)
+            let v = exprs.expr(&mut c, &e.kids[i].kids[0], fh)
+            if not generics.unify(pat, v.ty, &d.params, &mut bound):
+                rules.require(
+                    &mut c,
+                    &v,
+                    generics.subst(&mut c, pat, &d.params, &bound),
+                )
+            values.push(v)
+        else:
+            var elsewhere = false
+            for f in fields:
+                if f.name == n.text: elsewhere = true
+            if elsewhere: c.error("V0115", n.start, n.end)
+            else: c.error("V0114", n.start, n.end)
+            return state.error_node(e.start, e.end)
+    if e.kids.len < fields.len:
+        c.error("V0115", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    for b in bound:
+        if b.len == 0:
+            c.error("V0116", e.start, e.end)
+            return state.error_node(e.start, e.end)
+    let t = generics.instance(&mut c, g, &bound)
+    if tag < 0: return state.made("Struct", t, &e, values)
+    exprs.tagged(state.made("Variant", t, &e, values), tag)
+
+# A variant without fields of generic type `g`: its type is the one
+# expected.
+pub fn unit_variant(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    g: i64,
+    tag: i64,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples:
+        code.first_code("type B[T] = N or S(x: T)\n\nfn g():\n    let b = N\n") == "V0116"
+    if c.types[g].variants[tag].fields.len > 0:
+        c.error("V0115", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    let h = c.find_type(hint)
+    if h < 0 or c.types[h].origin != g:
+        c.error("V0116", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    exprs.tagged(state.made("Variant", hint, &e, []), tag)

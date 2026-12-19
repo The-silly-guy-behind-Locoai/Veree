@@ -7,6 +7,7 @@ use check.code
 use check.decls
 use check.exprs
 use check.generics
+use check.infer
 use check.rules
 use check.state
 use check.ty
@@ -71,12 +72,12 @@ pub fn call(
     let owner = c.variant_owner(key)
     if owner >= 0 and c.types[owner].origin == owner:
         let tag = tag_of(&c, owner, state.last_part(e.text))
-        return generics.construct(&mut c, &e, owner, tag, hint)
+        return infer.construct(&mut c, &e, owner, tag, hint)
     if owner >= 0: return variant(&mut c, &e, owner)
     let f = c.find_fn(key)
     if f >= 0: return fn_call(&mut c, &e, f, hint)
     let g = c.find_generic(key)
-    if g >= 0: return generics.construct(&mut c, &e, g, -1, hint)
+    if g >= 0: return infer.construct(&mut c, &e, g, -1, hint)
     c.error("V0100", e.info[0].start, e.info[0].end)
     exprs.check_args(&mut c, e.kids.clone())
     state.error_node(e.start, e.end)
@@ -241,7 +242,7 @@ fn fn_call(
         c.error("V0104", e.start, e.end)
         return state.error_node(e.start, e.end)
     if sig.generics.len > 0:
-        return generics.call(&mut c, &e, f, [], e.kids.clone(), hint)
+        return infer.call(&mut c, &e, f, [], e.kids.clone(), hint)
     var n = state.made("Call", sig.ret, &e, [])
     n.local = f
     for i in 0..e.kids.len:
@@ -372,8 +373,7 @@ fn call_source(
         c.error("V0104", e.start, e.end)
         exprs.check_args(&mut c, args)
         return state.error_node(e.start, e.end)
-    if sig.generics.len > 0:
-        return generics.call(&mut c, &e, f, pre, args, hint)
+    if sig.generics.len > 0: return infer.call(&mut c, &e, f, pre, args, hint)
     var values = pre
     for i in 0..args.len:
         let k = values.len
