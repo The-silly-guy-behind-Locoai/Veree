@@ -97,6 +97,41 @@ pub type Sig:
     generics: [Untrusted[Str]]
     origin: i64
     args: [Untrusted[Str]]
+    # The traits each bounded type parameter needs: `fn f[T: Show]`.
+    bounds: [Bound]
+
+# `T: Show + Eq`: a type parameter and the traits it is bounded by.
+pub type Bound:
+    param: Untrusted[Str]
+    traits: [Untrusted[Str]]
+
+# A trait: its qualified name, its module and item, whether it is `pub`,
+# and its signatures with `$Self` for the implementing type.
+pub type Trait:
+    key: Untrusted[Str]
+    home: i64
+    item: i64
+    public: bool
+    sigs: [TraitSig]
+
+pub type TraitSig:
+    name: Untrusted[Str]
+    has_self: bool
+    params: [Untrusted[Str]]
+    modes: [Str]
+    ret: Untrusted[Str]
+
+# An `impl Trait for Type:` block, checked once every function is
+# declared: its module, the trait's name and span, the type's name, and
+# the names of its functions as nodes.
+pub type TraitImpl:
+    home: i64
+    name: Untrusted[Str]
+    start: i64
+    end: i64
+    owner: Untrusted[Str]
+    fns: [tree.Node]
+    generic: bool
 
 pub type Local:
     name: Untrusted[Str]
@@ -173,6 +208,13 @@ pub type Checker:
     too_deep: i64
     # Whether too many copies of generic functions were reported.
     too_many: bool
+    # The traits, the implementations made (`Show for geo.Point`), the
+    # `impl Trait for Type:` blocks to check, and the bounds of the type
+    # parameters of the function being checked.
+    traits: [Trait]
+    impls: [Untrusted[Str]]
+    pending: [TraitImpl]
+    bounds: [Bound]
 
 impl Checker:
     pub fn new() -> Checker:
@@ -204,6 +246,10 @@ impl Checker:
             type_depth: 0,
             too_deep: -1,
             too_many: false,
+            traits: [],
+            impls: [],
+            pending: [],
+            bounds: [],
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -378,7 +424,16 @@ impl Checker:
         if v >= 0: return self.types[v].public
         let f = self.find_fn(key)
         if f >= 0: return self.fns[f].public
+        let tr = self.find_trait(key)
+        if tr >= 0: return self.traits[tr].public
         true
+
+    # The trait with this qualified name, or -1.
+    pub fn find_trait(self, key: Untrusted[Str]) -> i64:
+        examples: Checker.new().find_trait(Untrusted("Show")) == -1
+        for i in 0..self.traits.len:
+            if self.traits[i].key == key: return i
+        -1
 
     # The function calls by this name reach, or -1.
     pub fn find_fn(self, name: Untrusted[Str]) -> i64:
@@ -523,6 +578,7 @@ fn method_node() -> Str:
         generics: [],
         origin: -1,
         args: [],
+        bounds: [],
     ))
     var block = tree.bare("Impl")
     block.kids.push(tree.bare("Fn"))

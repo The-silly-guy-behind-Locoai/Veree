@@ -1,0 +1,8 @@
+# An `impl` names a trait that exists.
+type Point:
+    x: i64
+
+impl Printable for Point:
+    fn show(self) -> Str: "{self.x}"
+
+fn main(): print(Point(x: 1).show())

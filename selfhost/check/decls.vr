@@ -7,6 +7,7 @@ module check.decls
 use check.generics
 use check.secrets
 use check.state
+use check.traits
 use check.ty
 use syntax.tree
 
@@ -121,6 +122,7 @@ fn declare_predicate(
         generics: [],
         origin: -1,
         args: [],
+        bounds: [],
     ))
 
 # Whether no type or variant has this name yet; otherwise report it.
@@ -284,6 +286,22 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     elif c.find_type(owner) < 0 or written.len > 0:
         c.error("V0101", target.start, target.end)
         return
+    # `impl Show for Point:` is checked against `Show` later.
+    let named = trait_named(item.text)
+    if named.len > 0:
+        var fns: [tree.Node] = []
+        for member in item.kids:
+            if member.kind == "Fn" or member.kind == "Pub Fn":
+                fns.push(member.info[0].clone())
+        c.pending.push(state.TraitImpl(
+            home: c.current,
+            name: named,
+            start: item.start + 5,
+            end: item.start + 5 + named.len,
+            owner: owner,
+            fns: fns,
+            generic: written.len > 0,
+        ))
     for m in 0..item.kids.len:
         let member = item.kids[m].clone()
         if member.kind == "Fn" or member.kind == "Pub Fn":
@@ -295,6 +313,41 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
                 index,
                 m,
             )
+
+# The name of a type parameter written `T` or `T: Show + Eq`.
+fn param_name(written: Untrusted[Str]) -> Untrusted[Str]:
+    for i in 0..written.len:
+        if written.byte(i) == 58: return written[0..i]
+    written
+
+# The traits of a bound `T: Show + Eq` in a function's head (its name
+# and type parameters, the name starting at `at`), by qualified name;
+# unknown ones are reported. The head is as written in canonical form,
+# so each trait's place in it is its place in the source.
+fn bound_traits(
+    c: &mut state.Checker,
+    head: Untrusted[Str],
+    written: Untrusted[Str],
+    at: i64,
+) -> [Untrusted[Str]]:
+    var place = 0
+    for i in 0..head.len - written.len + 1:
+        if place == 0 and head[i..i + written.len] == written: place = i
+    var out: [Untrusted[Str]] = []
+    var start = param_name(written).len + 2
+    for i in start..written.len + 1:
+        let ends = i == written.len or written.byte(i) == 32
+        if ends and i > start:
+            let s = at + place + start
+            let key = traits.trait_key(
+                &mut c,
+                written[start..i],
+                s,
+                s + i - start,
+            )
+            if key.len > 0: out.push(key)
+        if ends: start = i + 3
+    out
 
 # The type an `impl` block adds functions to: its name, the type of
 # `self` and its type parameters.
@@ -314,12 +367,17 @@ fn declare_fn(
     let owner = of.name
     let name = item.info[0].clone()
     var names = of.generics.clone()
-    for g in ty.args(item.parts[1]):
+    var bounds: [state.Bound] = []
+    for written in ty.args(item.parts[1]):
+        let g = param_name(written)
         var twice = false
         for n in names:
             if n == g: twice = true
         if twice: c.error("V0102", name.start, name.end)
         names.push(g)
+        if g.len < written.len:
+            let needs = bound_traits(&mut c, item.parts[1], written, name.start)
+            bounds.push(state.Bound(param: g, traits: needs))
     c.env = []
     for n in names: c.env.push(state.Field(name: n, ty: "${n}"))
     var params: [Untrusted[Str]] = []
@@ -374,6 +432,7 @@ fn declare_fn(
         generics: names,
         origin: -1,
         args: [],
+        bounds: bounds,
     ))
 
 fn check_recursion(c: &mut state.Checker, start: i64):
@@ -422,3 +481,10 @@ fn join(parts: &[Untrusted[Str]]) -> Untrusted[Str]:
         if i > 0: out = "{out}, {parts[i]}"
         else: out = parts[i]
     out
+
+# The trait an `impl Trait for Type:` block names (its text is `Trait
+# for Type`), or nothing.
+fn trait_named(text: Untrusted[Str]) -> Untrusted[Str]:
+    for i in 0..text.len:
+        if i + 5 <= text.len and text[i..i + 5] == " for ": return text[0..i]
+    Untrusted("")

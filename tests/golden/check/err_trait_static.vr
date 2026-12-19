@@ -1,0 +1,7 @@
+# A function of a trait without `self` is called on the type.
+trait Make:
+    fn make() -> Self
+
+fn build[T: Make](x: T) -> T: x.make()
+
+fn main(): ()

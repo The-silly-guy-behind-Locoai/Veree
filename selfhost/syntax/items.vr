@@ -180,7 +180,9 @@ fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
     if p.kind(0) == "Dedent": p.bump()
 
 # A method, a field, or a trait's signature (parts: name, parameters,
-# return type) or law (parts: name, parameters).
+# return type; info: the name, each parameter as a `Param` node, and the
+# return type, `TUnit` without a span when none is written) or law
+# (parts: name, parameters; info: the name and each parameter).
 fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     if what == "impl": return fn_decl(&mut p, true)
     if what == "struct":
@@ -189,18 +191,30 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
         return field
     let is_law = p.at("Keyword", "law")
     p.bump()
-    let name = p.name()
-    let params = types.join(types.param_list(&mut p), ", ")
+    let named = p.named()
+    let name = named.text
+    let param_nodes = types.param_nodes(&mut p)
+    var texts: [Untrusted[Str]] = []
+    for param in param_nodes: texts.push(param.text)
+    let params = types.join(texts, ", ")
+    var info = [named]
+    for param in param_nodes: info.push(param.clone())
     if is_law:
         p.expect(":")
         var rule = tree.one("Law", "{name}({params})", stmts.block(&mut p))
         rule.parts = [name, params]
+        rule.info = info
         return rule
     var ret = Untrusted("()")
-    if p.eat("Punct", "->"): ret = types.type_text(&mut p)
+    var ret_node = tree.node("TUnit", Untrusted("()"))
+    if p.eat("Punct", "->"):
+        ret_node = types.type_node(&mut p)
+        ret = ret_node.text
+    info.push(ret_node)
     var sig = tree.node("Sig", "{name}({params}) -> {ret}")
     sig.note = p.end_line()
     sig.parts = [name, params, ret]
+    sig.info = info
     sig
 
 # An `impl` block; its info is the name of the type it is for.

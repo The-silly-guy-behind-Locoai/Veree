@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_twice.vr
+---
+--- stderr ---
+[V0102] Error: `Point` already implements `Show`
+    ╭─[ err_trait_twice.vr:11:6 ]
+    │
+ 11 │ impl Show for Point:
+    │      ──┬─  
+    │        ╰─── duplicate_definition
+────╯
+--- exit code 1 ---

@@ -10,6 +10,7 @@ use check.exprs
 use check.generics
 use check.rules
 use check.state
+use check.traits
 use check.ty
 use syntax.tree
 
@@ -45,6 +46,10 @@ pub fn call(
     if hint.len > 0:
         var extra = bound.clone()
         if generics.unify(s.ret, hint, &s.generics, &mut extra): bound = extra
+    if (
+        s.bounds.len > 0
+        and not traits.check_bounds(&mut c, f, &bound, e.start, e.end)
+    ): return state.error_node(e.start, e.end)
     for b in bound:
         if b.len == 0:
             c.error("V0116", e.start, e.end)

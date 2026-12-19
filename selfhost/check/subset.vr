@@ -4,7 +4,7 @@ module check.subset
 # methods, structs, sum types, distinct and refinement types, generic
 # types and functions, with contracts, loops, `match`, borrows, `unsafe:`
 # blocks and the built-in functions and methods. `outside` names the
-# first thing a file uses beyond it (traits, state types, views, units,
+# first thing a file uses beyond it (state types, views, units,
 # attributes, tests, tasks, resource contracts and code macros), so it is not checked here. Template macros are expanded
 # first (check/expand.vr).
 
@@ -21,7 +21,6 @@ pub fn outside(file: &[tree.Node]) -> Untrusted[Str]:
 fn feature(n: &tree.Node) -> Untrusted[Str]:
     let k = n.kind
     let kinds = [
-        "Trait",
         "View",
         "Style",
         "Theme",
@@ -38,10 +37,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     # `type usd = unit`; the value `()` is a nameless Unit.
     if k == "Unit" and n.text.len > 0: return Untrusted("units")
     if k == "Macro" and n.text == "fn": return Untrusted("code macros")
-    if k == "Impl" and has_text(n.text, " for "):
-        return Untrusted("trait impl blocks")
-    if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 58):
-        return Untrusted("trait bounds")
     if (k == "Struct" or k == "Sum") and has_byte(n.text, 58):
         return Untrusted("state types")
     if k == "Ensures" and n.text == "alloc":
@@ -80,11 +75,6 @@ fn special(name: Untrusted[Str]) -> bool:
     ]
     for word in names:
         if name == word: return true
-    false
-
-fn has_text(s: Untrusted[Str], part: Str) -> bool:
-    for i in 0..s.len - part.len + 1:
-        if s[i..i + part.len] == part: return true
     false
 
 fn has_byte(s: Untrusted[Str], b: i64) -> bool:

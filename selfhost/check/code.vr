@@ -109,6 +109,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
         for i in 0..names.len:
             c.env.push(state.Field(name: names[i], ty: f.args[i]))
     for g in f.generics: c.env.push(state.Field(name: g, ty: "${g}"))
+    c.bounds = f.bounds.clone()
     let ret = c.fns[k].ret
     c.start_fn(ret)
     c.push_scope()
@@ -147,6 +148,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     for o in c.olds: contracts.push(o.clone())
     let locals = c.locals.clone()
     c.env = []
+    c.bounds = []
     if f.generics.len > 0: return
     c.bodies.push(state.Body(
         sig: k,

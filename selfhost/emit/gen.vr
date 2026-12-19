@@ -245,6 +245,7 @@ fn sig() -> state.Sig:
         generics: [],
         origin: -1,
         args: [],
+        bounds: [],
     )
 
 fn named() -> Untrusted[Str]:

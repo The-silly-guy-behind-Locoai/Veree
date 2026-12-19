@@ -171,6 +171,7 @@ fn undeclared() -> Str:
         generics: [],
         origin: -1,
         args: [],
+        bounds: [],
     ))
     let body = state.node("Print", Untrusted("()"), 14, 24)
     c.bodies.push(state.Body(sig: 0, locals: [], body: body, contracts: []))

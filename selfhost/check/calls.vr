@@ -11,6 +11,7 @@ use check.infer
 use check.rules
 use check.secrets
 use check.state
+use check.traits
 use check.ty
 use syntax.tree
 
@@ -288,6 +289,20 @@ pub fn method_call(
         return fail
     let last = state.last_part(recv.text)
     let upper = last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
+    # `T.f()` on a type parameter: through its traits while the body is
+    # generic, on the type it stands for in a copy.
+    var param = -1
+    for i in 0..c.env.len:
+        if named and upper and c.env[i].name == recv.text: param = i
+    if param >= 0:
+        let pt = c.env[param].ty
+        if traits.is_param(pt):
+            return traits.trait_call(&mut c, pt[1..pt.len], &e, [])
+        let f = c.find_method(c.stem_of(pt), m)
+        if f >= 0: return call_source(&mut c, &e, f, [], hint)
+        c.error("V0121", at.start, at.end)
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
+        return fail
     if named and upper:
         let key = c.resolve(recv.text, recv.start, recv.end)
         if key.len == 0:
@@ -303,6 +318,8 @@ pub fn method_call(
             if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
             return fail
     let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+    if traits.is_param(r.ty) and m != "clone":
+        return traits.trait_call(&mut c, r.ty[1..r.ty.len], &e, [r])
     let method = c.find_method(c.stem_of(r.ty), m)
     if c.find_type(r.ty) >= 0 and method >= 0:
         if not c.fns[method].has_self:

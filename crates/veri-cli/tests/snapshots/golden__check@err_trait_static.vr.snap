@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_static.vr
+---
+--- stderr ---
+[V0121] Error: `make` has no `self`
+   ╭─[ err_trait_static.vr:5:31 ]
+   │
+ 5 │ fn build[T: Make](x: T) -> T: x.make()
+   │                               ────┬───  
+   │                                   ╰───── invalid_call
+   │ 
+   │ Help: call it on the type: `T.make(...)`
+───╯
+--- exit code 1 ---
