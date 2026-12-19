@@ -7,9 +7,9 @@ module fmt.blocks
 use fmt.exprs
 use fmt.out
 use fmt.wrap
-use syntax.code
 use syntax.lex
 use syntax.parse
+use syntax.stmts
 use syntax.tree
 
 # A block after its header, starting with the `:`. `tail` is true when
@@ -263,7 +263,7 @@ fn formatted(src: Str) -> Untrusted[Str]:
             line = "    "
     var p = parse.Parser.new(lex.lex(Untrusted(body)))
     p.pos = 5
-    let b = code.block(&mut p)
+    let b = stmts.block(&mut p)
     var pr = out.Printer.new()
     for s in b.kids: stmt(&mut pr, &s, false)
     pr.out

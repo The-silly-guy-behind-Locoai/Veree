@@ -1,0 +1,82 @@
+module check.levels
+
+# Proof levels in one file: `@level sketch|checked|proved` on its first
+# line, `checked` if there is none. A `sketch` file may match its own
+# sum types with `_`; every function of a `proved` file must finish.
+
+use check.state
+use syntax.tree
+
+# Read the file's `@level` line; an unknown level is reported at its
+# word.
+pub fn read_level(c: &mut state.Checker, file: &[tree.Node]):
+    examples: read("@level proved\n")
+    for item in file:
+        if item.kind == "Level":
+            let known = (
+                item.text == "sketch"
+                or item.text == "checked"
+                or item.text == "proved"
+            )
+            if known: c.level = item.text
+            else: c.error("V0141", item.end - item.text.len, item.end)
+
+# In a `proved` file, a function that may run forever is reported where
+# its loop is: at the function that does not get `diverge` from a call.
+pub fn check_levels(c: &mut state.Checker, file: &[tree.Node]):
+    examples: endless() == "V0141"
+    if c.level != "proved": return
+    for k in 0..c.fns.len:
+        let body = c.bodies[k].body.clone()
+        if diverges(&c, k) and not calls_diverging(&c, &body):
+            let f = c.fns[k].clone()
+            if f.member >= 0: c.error("V0141", f.start, f.end)
+            else:
+                let item = state.fn_node(&c, &file, k)
+                c.error("V0141", item.start, item.end)
+
+fn diverges(c: &state.Checker, k: i64) -> bool:
+    for e in c.effects[k]:
+        if e == "diverge": return true
+    false
+
+fn calls_diverging(c: &state.Checker, n: &state.TNode) -> bool:
+    if n.kind == "Call" and diverges(&c, n.local): return true
+    for kid in n.kids:
+        if calls_diverging(&c, &kid): return true
+    false
+
+fn read(src: Str) -> bool:
+    var c = state.Checker.new()
+    read_level(&mut c, &state.parsed(src))
+    c.level == "proved"
+
+fn endless() -> Str:
+    var c = state.Checker.new()
+    let file = state.parsed("@level proved\n\nfn f():\n    for:\n        ()\n")
+    read_level(&mut c, &file)
+    for item in file:
+        if item.kind == "Fn":
+            c.fns.push(state.Sig(
+                name: item.info[0].text,
+                owner: Untrusted(""),
+                has_self: false,
+                params: [],
+                modes: [],
+                ret: Untrusted("()"),
+                public: false,
+                start: item.info[0].start,
+                end: item.info[0].end,
+                known: true,
+                item: 1,
+                member: -1,
+            ))
+    c.bodies.push(state.Body(
+        sig: 0,
+        locals: [],
+        body: state.node("Block", Untrusted("()"), 0, 0),
+        contracts: [],
+    ))
+    c.effects = [["diverge"]]
+    check_levels(&mut c, &file)
+    c.diags[0].code

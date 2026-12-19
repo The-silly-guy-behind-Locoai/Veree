@@ -4,6 +4,7 @@ module syntax.views
 
 use syntax.code
 use syntax.parse
+use syntax.stmts
 use syntax.tree
 use syntax.types
 
@@ -188,7 +189,7 @@ fn button(p: &mut parse.Parser) -> tree.Node:
     p.bump()
     p.expect(":")
     n.kids.push(label)
-    n.kids.push(tree.one("OnClick", Untrusted(""), code.block(&mut p)))
+    n.kids.push(tree.one("OnClick", Untrusted(""), stmts.block(&mut p)))
     n
 
 # `column(gap: 8, style: card):` or `row:`, after its word.

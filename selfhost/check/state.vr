@@ -107,6 +107,10 @@ pub type Checker:
     lent: [i64]
     result: i64
     olds: [TNode]
+    # The file's proof level, and the effects of each function once
+    # they are known.
+    level: Untrusted[Str]
+    effects: [[Str]]
 
 impl Checker:
     pub fn new() -> Checker:
@@ -127,6 +131,8 @@ impl Checker:
             lent: [],
             result: -1,
             olds: [],
+            level: Untrusted("checked"),
+            effects: [],
         )
 
     pub fn error(&mut self, code: Str, start: i64, end: i64):
@@ -271,6 +277,18 @@ pub fn fn_node(c: &Checker, file: &[tree.Node], k: i64) -> tree.Node:
     let f = c.fns[k].clone()
     if f.member >= 0: return file[f.item].kids[f.member].clone()
     file[f.item].clone()
+
+# Checked code of a kind and type at the span of `e`, holding `kids`.
+pub fn made(
+    kind: Str,
+    t: Untrusted[Str],
+    e: &tree.Node,
+    kids: [TNode],
+) -> TNode:
+    examples: made("Not", Untrusted("bool"), &tree.bare("Not"), []).ty == "bool"
+    var n = node(kind, t, e.start, e.end)
+    n.kids = kids
+    n
 
 # The items of a source text, for examples.
 pub fn parsed(src: Str) -> [tree.Node] ! diverge:

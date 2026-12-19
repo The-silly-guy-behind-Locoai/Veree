@@ -1,0 +1,196 @@
+module check.flow
+
+# Expressions that hold blocks or bind names: `if`, `match`, `for`,
+# quantifiers, and the measure of a `decreases`.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+pub fn if_expr(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+    tail: bool,
+) -> state.TNode:
+    examples:
+        code.first_code("fn f() -> i64:\n    if 1: 2\n    else: 3\n") == "V0103"
+    let has_else = e.kids[e.kids.len - 1].kind == "Else"
+    let open = hint.len > 0 and hint != "()" and not ty.is_bottom(hint)
+    let missing = not discard and not has_else and open
+    if missing: c.error("V0103", e.start, e.end)
+    let has_value = not discard and has_else
+    var h = Untrusted("")
+    if has_value: h = hint
+    var joined = rules.Joined.new(h)
+    var n = state.made("If", Untrusted("()"), &e, [])
+    n.flag = has_else
+    for k in e.kids:
+        if k.kind == "Cond":
+            let cond = exprs.expr(&mut c, &k.kids[0], Untrusted("bool"))
+            rules.require(&mut c, &cond, Untrusted("bool"))
+            n.kids.push(cond)
+        else:
+            var b = k.clone()
+            if k.kind == "Else": b = k.kids[0].clone()
+            let branch = code.block(&mut c, &b, not has_value, joined.ty, tail)
+            joined.add(&mut c, &branch)
+            n.kids.push(branch)
+    if missing: return state.error_node(e.start, e.end)
+    if joined.all_never and has_else: n.ty = Untrusted("!")
+    elif has_value and joined.ty.len > 0: n.ty = joined.ty
+    n
+
+pub fn match_expr(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+    tail: bool,
+) -> state.TNode:
+    examples:
+        code.first_code("fn f(x: Option[i64]) -> i64:\n    match x:\n        Some(v): v\n") == "V0106"
+    let s = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+    if s.ty == "?": return state.error_node(e.start, e.end)
+    let all = rules.cases(&c, s.ty)
+    if all.len == 0:
+        c.error("V0126", e.start, e.end)
+        return state.error_node(e.start, e.end)
+    let own_sum = not ty.wraps(s.ty, "Option") and not ty.wraps(s.ty, "Result")
+    var covered: [bool] = []
+    for cs in all: covered.push(false)
+    var wildcard = false
+    var joined = rules.Joined.new(hint)
+    var n = state.made("Match", Untrusted("()"), &e, [s])
+    var arms = 0
+    for k in e.kids:
+        if k.kind == "Arm":
+            c.push_scope()
+            let locals = rules.pattern(
+                &mut c,
+                &k.info[0],
+                &all,
+                &mut covered,
+                &mut wildcard,
+                own_sum,
+            )
+            let b = code.block(&mut c, &k.kids[0], discard, joined.ty, tail)
+            c.pop_scope()
+            joined.add(&mut c, &b)
+            var arm = state.node("Arm", b.ty, b.start, b.end)
+            arm.locals = locals
+            arm.kids.push(b)
+            n.kids.push(arm)
+            arms += 1
+    var missing = false
+    for cov in covered:
+        if not cov: missing = true
+    if not wildcard and missing: c.error("V0106", e.start, e.kids[0].end)
+    if joined.all_never and arms > 0: n.ty = Untrusted("!")
+    elif not discard and joined.ty.len > 0: n.ty = joined.ty
+    n
+
+pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples: code.first_code("fn f():\n    for i in 0..true: ()\n") == "V0103"
+    c.loops.push(false)
+    c.push_scope()
+    let kind = rules.words(e.text)[0]
+    var n = state.made("Loop", Untrusted("()"), &e, [])
+    n.text = kind
+    if kind == "while":
+        let cond = exprs.expr(&mut c, &e.kids[0], Untrusted("bool"))
+        rules.require(&mut c, &cond, Untrusted("bool"))
+        n.kids.push(cond)
+    var elem = Untrusted("?")
+    if kind == "each":
+        let a = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+        if ty.is_array(a.ty): elem = ty.elem(a.ty)
+        elif a.ty != "?": c.error("V0103", e.kids[0].start, e.kids[0].end)
+        n.kids.push(a)
+    if kind == "range":
+        n.kids = range_bounds(&mut c, &e.kids[0], &e.kids[1])
+        elem = n.kids[0].ty
+    if kind == "each" or kind == "range":
+        let v = e.info[0].clone()
+        n.locals.push(c.declare(v.text, elem, false, v.start, v.end))
+    let b = e.kids[e.kids.len - 1].clone()
+    var contracts: [state.TNode] = []
+    var start = b.kids.len
+    for j in 0..b.kids.len:
+        let k = b.kids[j].kind
+        if start < b.kids.len or k == "Comment" or k == "DocComment": ()
+        elif k == "Invariant":
+            contracts.push(code.contract(&mut c, &b.kids[j].kids[0], false))
+        elif k == "Decreases":
+            contracts.push(measure(&mut c, &b.kids[j].kids[0]))
+            n.flag = true
+        else: start = j
+    let body = code.stmts(
+        &mut c,
+        b.kids[start..b.kids.len],
+        true,
+        Untrusted(""),
+        false,
+        b.start,
+        b.end,
+    )
+    c.pop_scope()
+    var has_break = false
+    match c.loops.pop():
+        Some(broke): has_break = broke
+        None: ()
+    if kind == "forever" and not has_break: n.ty = Untrusted("!")
+    n.local = n.kids.len
+    n.kids.push(body)
+    for k in contracts: n.kids.push(k.clone())
+    n
+
+# The two ends of `a..b`: integers of one type.
+fn range_bounds(
+    c: &mut state.Checker,
+    lo: &tree.Node,
+    hi: &tree.Node,
+) -> [state.TNode]:
+    let both = exprs.operands(&mut c, &lo, &hi, Untrusted(""))
+    let l = both[0].ty
+    let h = both[1].ty
+    if not ty.is_bottom(l) and not ty.is_int(l):
+        c.error("V0103", lo.start, lo.end)
+    else: rules.require(&mut c, &both[1], l)
+    if ty.is_bottom(l) and not ty.is_bottom(h) and not ty.is_int(h):
+        c.error("V0103", hi.start, hi.end)
+    both
+
+# `forall i in lo..hi: cond` and `exists`, only in contracts.
+pub fn quantified(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f() -> bool:\n    forall i in 0..3: i > 0\n") == "V0117"
+    if not c.in_contract: c.error("V0117", e.start, e.end)
+    var n = state.made(
+        e.kind,
+        Untrusted("bool"),
+        &e,
+        range_bounds(&mut c, &e.kids[0], &e.kids[1]),
+    )
+    c.push_scope()
+    let v = e.info[0].clone()
+    n.locals.push(c.declare(v.text, n.kids[0].ty, false, v.start, v.end))
+    let b = exprs.expr(&mut c, &e.kids[2], Untrusted("bool"))
+    rules.require(&mut c, &b, Untrusted("bool"))
+    c.pop_scope()
+    n.kids.push(b)
+    n
+
+# A `decreases` measure: an integer.
+fn measure(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    let was_contract = c.in_contract
+    c.in_contract = true
+    let v = exprs.expr(&mut c, &e, Untrusted(""))
+    c.in_contract = was_contract
+    if not ty.is_int(v.ty) and not ty.is_bottom(v.ty):
+        c.error("V0103", e.start, e.end)
+    v

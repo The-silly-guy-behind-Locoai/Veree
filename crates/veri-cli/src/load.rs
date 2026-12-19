@@ -54,10 +54,20 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
         .unwrap_or_default();
     // A module given as the main file (to test or check it alone) finds
     // the modules it uses from the folder its own path starts in.
+    let mut main_path = None;
     if let Ok(ast) = &parsed {
+        if module_depth(ast) > 1 {
+            // `code.vr` given inside its own folder has the folder "".
+            let here = if dir.as_os_str().is_empty() { "." } else { "" };
+            dir = std::fs::canonicalize(dir.join(here)).unwrap_or(dir);
+        }
         for _ in 1..module_depth(ast) {
             dir = dir.parent().map(|d| d.to_path_buf()).unwrap_or_default();
         }
+        main_path = ast.items.iter().find_map(|item| match &item.kind {
+            ItemKind::Module { path, .. } => Some(path.text.clone()),
+            _ => None,
+        });
     }
     let manifests = read_packages(&dir);
     let mut l = Loader {
@@ -73,6 +83,7 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
         diags: Vec::new(),
         stack: Vec::new(),
         files: Vec::new(),
+        main_path,
     };
     match parsed {
         Ok(ast) => l.program.asts.push(ast),
@@ -109,6 +120,9 @@ struct Loader {
     stack: Vec<String>,
     /// The files being loaded, innermost last.
     files: Vec<usize>,
+    /// The `module` line of the main file, if it has one: a module of the
+    /// program that uses this path means the main file.
+    main_path: Option<String>,
 }
 
 impl Loader {
@@ -149,17 +163,29 @@ impl Loader {
         *self.files.last().expect("a file is being loaded")
     }
 
-    /// The index of module `path`, loading it on first use.
+    /// The index of module `path`, loading it on first use. Modules of one
+    /// package may use each other in a cycle; packages may not.
     fn module(&mut self, path: &str, span: Span) -> Option<usize> {
+        let own = self.program.packages[self.current()].is_none();
+        if own && self.main_path.as_deref() == Some(path) {
+            return Some(0);
+        }
         if let Some(pos) = self.stack.iter().position(|p| p == path) {
+            let m = self.files[pos];
+            if self.program.packages[m] == self.program.packages[self.current()] {
+                return Some(m);
+            }
             let mut cycle: Vec<&str> = self.stack[pos..].iter().map(|s| s.as_str()).collect();
             cycle.push(path);
-            let msg = format!("modules use each other in a cycle: {}", cycle.join(" -> "));
+            let msg = format!(
+                "modules of different packages use each other in a cycle: {}",
+                cycle.join(" -> ")
+            );
             self.error(
                 codes::BAD_MODULE,
                 span,
                 msg,
-                "move what both need into a third module",
+                "packages cannot depend on each other in a cycle; move what both need into a third package",
             );
             return None;
         }

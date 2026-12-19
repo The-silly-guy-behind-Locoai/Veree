@@ -235,7 +235,7 @@ pub fn pattern(
         var every = true
         for k in covered:
             if not k: every = false
-        if own_sum: c.error("V0107", pat.start, pat.end)
+        if own_sum and c.level != "sketch": c.error("V0107", pat.start, pat.end)
         elif every: c.error("V0123", pat.start, pat.end)
         wildcard = true
         return out

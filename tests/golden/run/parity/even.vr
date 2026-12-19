@@ -1,0 +1,20 @@
+module parity.even
+
+use parity.odd
+
+pub type Wrapped:
+    n: i64
+    tag: odd.Tag
+
+pub fn is_even(n: i64) -> bool:
+    requires n >= 0
+    examples:
+        is_even(4)
+        not is_even(3)
+    if n == 0: true
+    else: odd.is_odd(n - 1)
+
+pub fn wrap(n: i64) -> Wrapped:
+    requires n >= 0
+    examples: wrap(3).tag.odd
+    Wrapped(n: n, tag: odd.tag(n))

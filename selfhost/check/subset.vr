@@ -4,7 +4,7 @@ module check.subset
 # structs, sum types and distinct types, with contracts, loops, `match`,
 # borrows and the built-in methods. `outside` names the first thing a
 # file uses beyond it (modules, traits, generics, views, units,
-# levels, attributes, tests, refinements, tasks, `unsafe:`,
+# attributes, tests, refinements, tasks, `unsafe:`,
 # `examples:`, secrets and untrusted input), so it is not checked here.
 
 use check.state
@@ -26,8 +26,6 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
         "View",
         "Style",
         "Theme",
-        "Unit",
-        "Level",
         "Attr",
         "Test",
         "Refined",
@@ -42,6 +40,8 @@ fn feature(n: &tree.Node) -> Untrusted[Str]:
     ]
     for word in kinds:
         if k == word: return Untrusted(word)
+    # `type usd = unit`; the value `()` is a nameless Unit.
+    if k == "Unit" and n.text.len > 0: return Untrusted("units")
     if k == "Impl" and (has_byte(n.text, 91) or has_byte(n.text, 32)):
         return Untrusted("generic or trait impl blocks")
     if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 91):

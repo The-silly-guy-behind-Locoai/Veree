@@ -1,0 +1,8 @@
+module ping.serve
+
+use pong.back
+
+pub fn ball(n: i64) -> Str:
+    examples: ball(0) == "ping"
+    if n == 0: "ping"
+    else: back.ball(n - 1)

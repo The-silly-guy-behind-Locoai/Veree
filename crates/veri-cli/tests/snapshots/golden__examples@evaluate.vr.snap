@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/evaluate.vr
+---
+1+2*3 = 7
+(1+2)*3 = 9
+2*(3+4)*5-6 = 64
+((7)) = 7

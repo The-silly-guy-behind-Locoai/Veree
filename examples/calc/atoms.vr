@@ -1,0 +1,36 @@
+module calc.atoms
+
+use calc.sums
+
+# Text being read, and how far.
+pub type Cursor:
+    text: Str
+    at: i64
+
+# The byte at the cursor, or 0 at the end.
+pub fn peek(c: &Cursor) -> i64:
+    examples: peek(&Cursor(text: "7", at: 0)) == 55
+    if c.at < c.text.len: c.text.byte(c.at)
+    else: 0
+
+# A number, or a sum in parentheses.
+pub fn atom(c: &mut Cursor) -> i64:
+    examples:
+        first("12+3") == 12
+        first("(2*3)+1") == 6
+    if peek(&c) == 40:
+        c.at += 1
+        let v = sums.sum(&mut c)
+        c.at += 1
+        return v
+    var n = 0
+    for peek(&c) >= 48 and peek(&c) <= 57:
+        decreases c.text.len - c.at
+        n = n * 10 + peek(&c) - 48
+        c.at += 1
+    n
+
+# The first atom of `text`.
+fn first(text: Str) -> i64:
+    var c = Cursor(text: text, at: 0)
+    atom(&mut c)

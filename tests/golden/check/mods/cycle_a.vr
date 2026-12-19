@@ -1,3 +1,0 @@
-module mods.cycle_a
-
-use mods.cycle_b

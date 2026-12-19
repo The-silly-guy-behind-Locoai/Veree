@@ -6,6 +6,7 @@ module syntax.items
 
 use syntax.code
 use syntax.parse
+use syntax.stmts
 use syntax.tree
 use syntax.types
 use syntax.views
@@ -69,7 +70,7 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
             if part.kind == "Text": name = part.text
         p.bump()
         p.expect(":")
-        return tree.one("Test", "\"{name}\"", code.block(&mut p))
+        return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
     if w != "module" and w != "use": p.fail("`fn` or `type`")
     var kind = "Module"
     if w == "use": kind = "Use"
@@ -119,7 +120,7 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     var n = tree.one(
         kind,
         "{head}({joined}) -> {ret}{effects}",
-        code.block(&mut p),
+        stmts.block(&mut p),
     )
     n.parts = [Untrusted(public), head, ret, sorted]
     for param in params: n.parts.push(param)
@@ -161,7 +162,7 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     let params = types.join(types.param_list(&mut p), ", ")
     if is_law:
         p.expect(":")
-        var rule = tree.one("Law", "{name}({params})", code.block(&mut p))
+        var rule = tree.one("Law", "{name}({params})", stmts.block(&mut p))
         rule.parts = [name, params]
         return rule
     var ret = Untrusted("()")

@@ -9,6 +9,7 @@
 use check.code
 use check.decls
 use check.effects
+use check.levels
 use check.owner
 use check.state
 use check.subset
@@ -32,11 +33,13 @@ fn main():
         print("outside: {beyond}")
         return
     var c = state.Checker.new()
+    levels.read_level(&mut c, &file)
     decls.declare_types(&mut c, &file)
     decls.declare_fns(&mut c, &file)
     code.check_bodies(&mut c, &file)
     if c.diags.len == 0:
         effects.check_effects(&mut c, &file)
+        levels.check_levels(&mut c, &file)
         owner.check_ownership(&mut c)
     if c.diags.len == 0:
         print("ok")

@@ -1,0 +1,10 @@
+# Modules of one program may use each other in a cycle: parity/even.vr
+# and parity/odd.vr call each other, and a type in each holds the other's.
+use parity.even
+use parity.odd
+
+fn main():
+    print("{even.is_even(10)} {odd.is_odd(10)}")
+    let w = even.wrap(4)
+    print("{w.n} {w.tag.odd}")
+    print(odd.tag(7).odd)
