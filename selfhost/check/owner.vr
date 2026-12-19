@@ -1,0 +1,346 @@
+module check.owner
+
+# Ownership: a value that holds an array has one owner. Binding,
+# assigning, passing it to a parameter that owns it, returning or storing
+# it moves it, and the local it came from cannot be used again until it
+# gets a new value. Fields, elements, loop variables and borrowed
+# parameters are parts of something else: they are cloned, never moved.
+# The pass follows control flow: a value moved on one path of an `if` is
+# moved after it, and a loop body must not move a local from outside.
+
+use check.state
+
+# Where a local's value lives: `OWNED` by it, `BORROWED`, or part of the
+# local with that index (a binding of `match l:`).
+fn owned() -> i64: -1
+
+fn borrowed() -> i64: -2
+
+# The locals moved on some path to here, with where; and whether any path
+# reaches here at all.
+type Flow:
+    moved: [i64]
+    starts: [i64]
+    ends: [i64]
+    dead: bool
+
+type Loop:
+    outer: [i64]
+    before: [i64]
+    exits: [Flow]
+
+type Pass:
+    origin: [i64]
+    parent: [i64]
+    flow: Flow
+    loops: [Loop]
+    declared: [i64]
+
+pub fn check_ownership(c: &mut state.Checker):
+    examples: moved_twice() == "V0135"
+    for b in c.bodies.clone():
+        let sig = c.fns[b.sig].clone()
+        var p = Pass(
+            origin: [],
+            parent: [],
+            flow: live(),
+            loops: [],
+            declared: [],
+        )
+        for i in 0..b.locals.len:
+            p.parent.push(-1)
+            if i < sig.modes.len and sig.modes[i] != "owned":
+                p.origin.push(borrowed())
+            else: p.origin.push(owned())
+            if i < sig.params.len: p.declared.push(i)
+        visit(&mut c, &mut p, &b.body, true)
+
+fn live() -> Flow: Flow(moved: [], starts: [], ends: [], dead: false)
+
+fn dead() -> Flow: Flow(moved: [], starts: [], ends: [], dead: true)
+
+fn find(f: &Flow, l: i64) -> i64:
+    for i in 0..f.moved.len:
+        if f.moved[i] == l: return i
+    -1
+
+# Mark `l` moved at a span, replacing an earlier span.
+fn insert(f: &mut Flow, l: i64, start: i64, end: i64):
+    let i = find(&f, l)
+    if i >= 0:
+        f.starts[i] = start
+        f.ends[i] = end
+        return
+    f.moved.push(l)
+    f.starts.push(start)
+    f.ends.push(end)
+
+fn remove(f: &mut Flow, l: i64):
+    let i = find(&f, l)
+    if i < 0: return
+    var out = dead()
+    out.dead = f.dead
+    for k in 0..f.moved.len:
+        if k != i:
+            out.moved.push(f.moved[k])
+            out.starts.push(f.starts[k])
+            out.ends.push(f.ends[k])
+    f = out
+
+# What holds after either of two paths.
+fn join(a: Flow, b: Flow) -> Flow:
+    if a.dead: return b
+    if b.dead: return a
+    var out = a
+    for k in 0..b.moved.len:
+        if find(&out, b.moved[k]) < 0:
+            out.moved.push(b.moved[k])
+            out.starts.push(b.starts[k])
+            out.ends.push(b.ends[k])
+    out
+
+fn contains(list: &[i64], x: i64) -> bool:
+    for y in list:
+        if y == x: return true
+    false
+
+# Visit `n`; `moves` says whether its value is taken (bound, passed,
+# returned or stored) rather than only read.
+fn visit(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moving: bool):
+    let moves = moving and not c.is_copy(n.ty)
+    let k = n.kind
+    if k == "Local": local(&mut c, &mut p, n.local, n.start, n.end, moves)
+    elif k == "Field" or k == "Index":
+        for kid in n.kids: visit(&mut c, &mut p, &kid, false)
+        if moves: c.error("V0135", n.start, n.end)
+    elif k == "Let":
+        visit(&mut c, &mut p, &n.kids[0], true)
+        remove(&mut p.flow, n.local)
+        p.declared.push(n.local)
+    elif k == "Assign":
+        visit(&mut c, &mut p, &n.kids[1], true)
+        if n.kids[0].kind == "Local" and not n.flag:
+            remove(&mut p.flow, n.kids[0].local)
+        else: visit(&mut c, &mut p, &n.kids[0], false)
+    elif k == "Call":
+        let modes = c.fns[n.local].modes.clone()
+        for i in 0..n.kids.len:
+            visit(&mut c, &mut p, &n.kids[i], modes[i] == "owned")
+        exclusive(&mut c, &p, &n.kids, &modes)
+    elif k == "Struct" or k == "Variant" or k == "Array":
+        for kid in n.kids: visit(&mut c, &mut p, &kid, true)
+    elif k == "Push":
+        visit(&mut c, &mut p, &n.kids[0], false)
+        visit(&mut c, &mut p, &n.kids[1], true)
+    elif k == "Wrap" or k == "Unwrap": visit(&mut c, &mut p, &n.kids[0], moves)
+    elif k == "Block":
+        for i in 0..n.kids.len:
+            visit(&mut c, &mut p, &n.kids[i], moves and i + 1 == n.kids.len)
+    elif k == "If": branches(&mut c, &mut p, &n, moves)
+    elif k == "Match": matching(&mut c, &mut p, &n, moves)
+    elif k == "Loop": looping(&mut c, &mut p, &n)
+    elif k == "Return":
+        for kid in n.kids: visit(&mut c, &mut p, &kid, true)
+        p.flow.dead = true
+    elif k == "Break":
+        if p.loops.len > 0: p.loops[p.loops.len - 1].exits.push(p.flow.clone())
+        p.flow.dead = true
+    elif k == "Continue":
+        end_of_iteration(&mut c, &mut p)
+        p.flow.dead = true
+    elif k == "Todo": p.flow.dead = true
+    elif k != "Assert" and k != "Forall" and k != "Exists":
+        for kid in n.kids: visit(&mut c, &mut p, &kid, false)
+
+fn local(
+    c: &mut state.Checker,
+    p: &mut Pass,
+    l: i64,
+    start: i64,
+    end: i64,
+    moves: bool,
+):
+    if find(&p.flow, l) >= 0:
+        c.error("V0135", start, end)
+        return
+    if not moves: return
+    let origin = p.origin[l]
+    if origin == borrowed(): c.error("V0135", start, end)
+    else:
+        insert(&mut p.flow, l, start, end)
+        if origin >= 0: insert(&mut p.flow, origin, start, end)
+
+fn branches(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
+    var out = dead()
+    let pairs = n.kids.len / 2
+    for i in 0..pairs:
+        visit(&mut c, &mut p, &n.kids[2 * i], false)
+        let saved = p.flow.clone()
+        visit(&mut c, &mut p, &n.kids[2 * i + 1], moves)
+        out = join(out, p.flow.clone())
+        p.flow = saved
+    if n.flag: visit(&mut c, &mut p, &n.kids[n.kids.len - 1], moves)
+    p.flow = join(out, p.flow.clone())
+
+# `match s:`: a binding is part of `s`, so moving it moves `s`.
+fn matching(c: &mut state.Checker, p: &mut Pass, n: &state.TNode, moves: bool):
+    let s = n.kids[0].clone()
+    visit(&mut c, &mut p, &s, false)
+    var origin = owned()
+    if s.kind == "Local":
+        origin = p.origin[s.local]
+        if origin == owned(): origin = s.local
+    elif s.kind == "Field" or s.kind == "Index": origin = borrowed()
+    let parent = root(&p, &s)
+    var out = dead()
+    for i in 1..n.kids.len:
+        let saved = p.flow.clone()
+        for b in n.kids[i].locals:
+            p.origin[b] = origin
+            p.parent[b] = parent
+            p.declared.push(b)
+        visit(&mut c, &mut p, &n.kids[i].kids[0], moves)
+        out = join(out, p.flow.clone())
+        p.flow = saved
+    p.flow = out
+
+fn looping(c: &mut state.Checker, p: &mut Pass, n: &state.TNode):
+    for i in 0..n.local: visit(&mut c, &mut p, &n.kids[i], false)
+    if n.text == "range": p.declared.push(n.locals[0])
+    if n.text == "each":
+        let v = n.locals[0]
+        p.origin[v] = borrowed()
+        p.parent[v] = root(&p, &n.kids[0])
+        p.declared.push(v)
+    let entry = p.flow.clone()
+    p.loops.push(Loop(
+        outer: p.declared.clone(),
+        before: entry.moved.clone(),
+        exits: [],
+    ))
+    visit(&mut c, &mut p, &n.kids[n.local], false)
+    end_of_iteration(&mut c, &mut p)
+    var after = dead()
+    if n.text != "forever": after = join(entry, p.flow.clone())
+    match p.loops.pop():
+        Some(lp):
+            for s in lp.exits: after = join(after, s.clone())
+        None: ()
+    p.flow = after
+
+# At the end of a loop body or a `continue`: a local from outside the
+# loop must not stay moved, or the next time around would use it.
+fn end_of_iteration(c: &mut state.Checker, p: &mut Pass):
+    if p.loops.len == 0 or p.flow.dead: return
+    let lp = p.loops[p.loops.len - 1].clone()
+    let f = p.flow.clone()
+    var order: [i64] = []
+    for l in f.moved:
+        if contains(&lp.outer, l) and not contains(&lp.before, l): order.push(l)
+    sort(&mut order)
+    for l in order:
+        let i = find(&p.flow, l)
+        c.error("V0135", p.flow.starts[i], p.flow.ends[i])
+        remove(&mut p.flow, l)
+
+fn sort(xs: &mut [i64]):
+    for i in 0..xs.len:
+        for j in i + 1..xs.len:
+            if xs[j] < xs[i]:
+                let t = xs[i]
+                xs[i] = xs[j]
+                xs[j] = t
+
+# In one call, a value lent with `&mut`, or moved, does not also reach
+# the call through another argument.
+fn exclusive(
+    c: &mut state.Checker,
+    p: &Pass,
+    args: &[state.TNode],
+    modes: &[Str],
+):
+    var holds: [i64] = []
+    for i in 0..args.len:
+        if modes[i] == "mut": holds.push(2)
+        elif modes[i] == "shared": holds.push(1)
+        elif c.is_copy(args[i].ty): holds.push(0)
+        else: holds.push(2)
+    for i in 0..args.len:
+        for j in 0..i:
+            let a = path(&p, &args[i])
+            let b = path(&p, &args[j])
+            if a.len > 0 and b.len > 0 and a[0] == b[0]:
+                var apart = false
+                for s in 1..a.len:
+                    if s < b.len and a[s] >= 0 and b[s] >= 0 and a[s] != b[s]:
+                        apart = true
+                var most = holds[i]
+                if holds[j] > most: most = holds[j]
+                var least = holds[i]
+                if holds[j] < least: least = holds[j]
+                if not apart and most == 2 and least >= 1:
+                    c.error("V0136", args[i].start, args[i].end)
+
+# A place as its root local, then a field's index or -1 for an element at
+# each step; empty if it is not a place.
+fn path(p: &Pass, n: &state.TNode) -> [i64]:
+    if n.kind == "Field" or n.kind == "Index":
+        var out = path(&p, &n.kids[0])
+        if out.len == 0: return out
+        if n.kind == "Field": out.push(n.local)
+        else: out.push(-1)
+        return out
+    if n.kind == "Unwrap": return path(&p, &n.kids[0])
+    let r = root(&p, &n)
+    if r < 0: return []
+    [r]
+
+# The local a place belongs to, following loop variables and `match`
+# bindings to what they are part of; -1 if it is not a place.
+fn root(p: &Pass, n: &state.TNode) -> i64:
+    if n.kind == "Field" or n.kind == "Index" or n.kind == "Unwrap":
+        return root(&p, &n.kids[0])
+    if n.kind != "Local": return -1
+    var l = n.local
+    for p.parent[l] >= 0:
+        decreases l
+        l = p.parent[l]
+    l
+
+fn moved_twice() -> Str:
+    var c = state.Checker.new()
+    c.fns.push(state.Sig(
+        name: Untrusted("f"),
+        owner: Untrusted(""),
+        has_self: false,
+        params: [],
+        modes: [],
+        ret: Untrusted("()"),
+        public: false,
+        start: 0,
+        end: 1,
+        known: true,
+        item: 0,
+        member: -1,
+    ))
+    let xs = Untrusted("[i64]")
+    var first = state.node("Let", Untrusted("()"), 0, 1)
+    first.local = 1
+    var read = state.node("Local", xs, 2, 3)
+    read.local = 0
+    first.kids.push(read.clone())
+    var second = state.node("Let", Untrusted("()"), 4, 5)
+    second.local = 2
+    second.kids.push(read)
+    var body = state.node("Block", Untrusted("()"), 0, 5)
+    body.kids = [first, second]
+    let x = state.Local(name: Untrusted("x"), ty: xs, mutable: false)
+    c.bodies.push(state.Body(
+        sig: 0,
+        locals: [x, x, x],
+        body: body,
+        contracts: [],
+    ))
+    check_ownership(&mut c)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

@@ -1,0 +1,352 @@
+module check.state
+
+# What the checker knows: the declared types and functions, the
+# diagnostics found so far, and while a body is checked, its locals and
+# scopes. Checked code is kept as `TNode`s, which the effect and ownership
+# passes walk after type checking.
+
+use check.ty
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# A diagnostic: its code and the span it points at.
+pub type Diag:
+    code: Str
+    start: i64
+    end: i64
+
+pub type Field:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+
+pub type Variant:
+    name: Untrusted[Str]
+    fields: [Field]
+
+# A declared type: `struct`, `sum` or `distinct` (with its base), with the
+# span of its name. A name declared twice keeps its first type.
+pub type TypeDef:
+    kind: Str
+    name: Untrusted[Str]
+    fields: [Field]
+    variants: [Variant]
+    base: Untrusted[Str]
+    start: i64
+    end: i64
+    known: bool
+
+# A function's or method's signature; each parameter's mode is `owned`,
+# `shared` (a `&T` parameter, or `self`) or `mut` (`&mut T`, `&mut
+# self`). Calls reach the first function of a name only. A method has the
+# name of the type it belongs to as its owner.
+pub type Sig:
+    name: Untrusted[Str]
+    owner: Untrusted[Str]
+    has_self: bool
+    params: [Untrusted[Str]]
+    modes: [Str]
+    ret: Untrusted[Str]
+    public: bool
+    start: i64
+    end: i64
+    known: bool
+    # The index of its item in the file, and for a method its place in
+    # the `impl` block (else -1).
+    item: i64
+    member: i64
+
+pub type Local:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    mutable: bool
+
+# Checked code. `kind` says what it does (`Local`, `Call`, `If`, `Loop`,
+# ...), `local` is the local it reads, binds or assigns, `text` a called
+# function's index, a loop's kind or an operator, `flag` whether an `if`
+# has an `else` or an assignment has an operator, and `locals` what a
+# loop or a `match` arm binds.
+pub type TNode:
+    kind: Str
+    ty: Untrusted[Str]
+    start: i64
+    end: i64
+    local: i64
+    text: Untrusted[Str]
+    flag: bool
+    kids: [TNode]
+    locals: [i64]
+
+# A checked function: its signature's index, its locals (the parameters
+# first), its body, and the conditions of its contracts and `old(...)`.
+pub type Body:
+    sig: i64
+    locals: [Local]
+    body: TNode
+    contracts: [TNode]
+
+pub type Checker:
+    types: [TypeDef]
+    fns: [Sig]
+    diags: [Diag]
+    bodies: [Body]
+    # The function being checked: its locals, the ones in scope (scopes
+    # start at the marks), its result type and one entry per enclosing
+    # loop, true once it has a `break`.
+    locals: [Local]
+    visible: [i64]
+    marks: [i64]
+    ret: Untrusted[Str]
+    loops: [bool]
+    in_contract: bool
+    in_ensures: bool
+    # Locals that are i64 only because a literal started them, and the
+    # parameters that are borrowed.
+    literal_locals: [i64]
+    lent: [i64]
+    result: i64
+    olds: [TNode]
+
+impl Checker:
+    pub fn new() -> Checker:
+        examples: Checker.new().diags.len == 0
+        Checker(
+            types: [],
+            fns: [],
+            diags: [],
+            bodies: [],
+            locals: [],
+            visible: [],
+            marks: [],
+            ret: Untrusted("()"),
+            loops: [],
+            in_contract: false,
+            in_ensures: false,
+            literal_locals: [],
+            lent: [],
+            result: -1,
+            olds: [],
+        )
+
+    pub fn error(&mut self, code: Str, start: i64, end: i64):
+        examples: reported("V0100") == 1
+        self.diags.push(Diag(code: code, start: start, end: end))
+
+    # Start checking a function that returns `ret`.
+    pub fn start_fn(&mut self, ret: Untrusted[Str]):
+        examples: started().ret == "i64"
+        self.locals = []
+        self.visible = []
+        self.marks = []
+        self.ret = ret
+        self.loops = []
+        self.in_contract = false
+        self.in_ensures = false
+        self.literal_locals = []
+        self.lent = []
+        self.olds = []
+
+    pub fn push_scope(&mut self):
+        examples: scoped().marks.len == 1
+        self.marks.push(self.visible.len)
+
+    pub fn pop_scope(&mut self):
+        examples: declared_twice().visible.len == 0
+        match self.marks.pop():
+            Some(mark): self.visible = self.visible[0..mark]
+            None: ()
+
+    # The local a name means here, or -1.
+    pub fn lookup(self, name: Untrusted[Str]) -> i64:
+        examples: scoped().lookup(Untrusted("x")) == -1
+        var i = self.visible.len - 1
+        for i >= 0:
+            decreases i + 1
+            let id = self.visible[i]
+            if self.locals[id].name == name: return id
+            i -= 1
+        -1
+
+    # A new local in the innermost scope; a name already in scope is an
+    # error.
+    pub fn declare(
+        &mut self,
+        name: Untrusted[Str],
+        t: Untrusted[Str],
+        mutable: bool,
+        start: i64,
+        end: i64,
+    ) -> i64:
+        examples: declared_twice().diags.len == 1
+        if self.lookup(name) >= 0: self.error("V0113", start, end)
+        let id = self.hidden(name, t, mutable)
+        self.visible.push(id)
+        id
+
+    # A local no name reaches, like the result of `old(x)`.
+    pub fn hidden(
+        &mut self,
+        name: Untrusted[Str],
+        t: Untrusted[Str],
+        mutable: bool,
+    ) -> i64:
+        examples: hid() == 0
+        self.locals.push(Local(name: name, ty: t, mutable: mutable))
+        self.locals.len - 1
+
+    # The type declared with this name, or -1.
+    pub fn find_type(self, name: Untrusted[Str]) -> i64:
+        examples: Checker.new().find_type(Untrusted("P")) == -1
+        for i in 0..self.types.len:
+            if self.types[i].known and self.types[i].name == name: return i
+        -1
+
+    # The sum type with a variant of this name, or -1.
+    pub fn variant_owner(self, name: Untrusted[Str]) -> i64:
+        examples: Checker.new().variant_owner(Untrusted("A")) == -1
+        for i in 0..self.types.len:
+            for v in self.types[i].variants:
+                if v.name == name: return i
+        -1
+
+    # The function calls by this name reach, or -1.
+    pub fn find_fn(self, name: Untrusted[Str]) -> i64:
+        examples: Checker.new().find_fn(Untrusted("f")) == -1
+        self.find_method(Untrusted(""), name)
+
+    # The method of a type with this name (the function, for no owner),
+    # or -1.
+    pub fn find_method(
+        self,
+        owner: Untrusted[Str],
+        name: Untrusted[Str],
+    ) -> i64:
+        examples:
+            Checker.new().find_method(Untrusted("P"), Untrusted("f")) == -1
+        for i in 0..self.fns.len:
+            let f = self.fns[i].clone()
+            if f.known and f.owner == owner and f.name == name: return i
+        -1
+
+    # Whether values of the type are copied: it holds no array.
+    pub fn is_copy(self, t: Untrusted[Str]) -> bool:
+        examples: Checker.new().is_copy(Untrusted("Option[[i64]]")) == false
+        self.holds(t, "array", 0) == false
+
+    # Whether the type is f64 or holds one somewhere.
+    pub fn holds_float(self, t: Untrusted[Str]) -> bool:
+        examples: Checker.new().holds_float(Untrusted("Result[i64, f64]"))
+        self.holds(t, "float", 0)
+
+    # Whether `t`, or a type inside it, is an array (`what` is `array`)
+    # or a float (`float`).
+    fn holds(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
+        if depth > 32: return false
+        if ty.is_array(t):
+            what == "array" or self.holds(ty.elem(t), what, depth + 1)
+        elif t == "f64": what == "float"
+        elif ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+            var any = false
+            for a in ty.args(t):
+                if self.holds(a, what, depth + 1): any = true
+            any
+        else: self.holds_declared(t, what, depth)
+
+    fn holds_declared(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
+        let i = self.find_type(t)
+        if i < 0: return false
+        if self.types[i].kind == "distinct":
+            return self.holds(self.types[i].base, what, depth + 1)
+        for f in self.types[i].fields:
+            if self.holds(f.ty, what, depth + 1): return true
+        for v in self.types[i].variants:
+            for f in v.fields:
+                if self.holds(f.ty, what, depth + 1): return true
+        false
+
+# The declaration of function `k`: its item, or its place in an `impl`.
+pub fn fn_node(c: &Checker, file: &[tree.Node], k: i64) -> tree.Node:
+    examples: method_node() == "Fn"
+    let f = c.fns[k].clone()
+    if f.member >= 0: return file[f.item].kids[f.member].clone()
+    file[f.item].clone()
+
+# The items of a source text, for examples.
+pub fn parsed(src: Str) -> [tree.Node] ! diverge:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    items.file(&mut p)
+
+# Checked code of a kind and type at a span.
+pub fn node(kind: Str, t: Untrusted[Str], start: i64, end: i64) -> TNode:
+    examples: node("Int", Untrusted("i64"), 0, 1).end == 1
+    TNode(
+        kind: kind,
+        ty: t,
+        start: start,
+        end: end,
+        local: -1,
+        text: Untrusted(""),
+        flag: false,
+        kids: [],
+        locals: [],
+    )
+
+# What an expression with an error checks to: type `?`, which fits
+# anywhere.
+pub fn error_node(start: i64, end: i64) -> TNode:
+    examples: error_node(0, 1).ty == "?"
+    node("Error", Untrusted("?"), start, end)
+
+# Where a value comes from: for a block, its last expression.
+pub fn value_of(n: &TNode) -> TNode:
+    examples: value_of(&node("Int", Untrusted("i64"), 0, 1)).kind == "Int"
+    if n.kind == "Block" and n.kids.len > 0:
+        return value_of(&n.kids[n.kids.len - 1])
+    n.clone()
+
+fn method_node() -> Str:
+    var c = Checker.new()
+    c.fns.push(Sig(
+        name: Untrusted("f"),
+        owner: Untrusted("P"),
+        has_self: true,
+        params: [],
+        modes: [],
+        ret: Untrusted("()"),
+        public: false,
+        start: 0,
+        end: 0,
+        known: true,
+        item: 0,
+        member: 0,
+    ))
+    var block = tree.bare("Impl")
+    block.kids.push(tree.bare("Fn"))
+    fn_node(&c, &[block], 0).kind
+
+fn reported(code: Str) -> i64:
+    var c = Checker.new()
+    c.error(code, 0, 1)
+    c.diags.len
+
+fn started() -> Checker:
+    var c = Checker.new()
+    c.start_fn(Untrusted("i64"))
+    c
+
+fn hid() -> i64:
+    var c = started()
+    c.hidden(Untrusted("r"), Untrusted("i64"), false)
+
+fn scoped() -> Checker:
+    var c = started()
+    c.push_scope()
+    c
+
+fn declared_twice() -> Checker:
+    var c = scoped()
+    c.declare(Untrusted("x"), Untrusted("i64"), false, 0, 1)
+    c.declare(Untrusted("x"), Untrusted("i64"), false, 2, 3)
+    c.pop_scope()
+    c

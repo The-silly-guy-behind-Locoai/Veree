@@ -40,6 +40,7 @@ impl Dumper<'_> {
         if item.public {
             self.line(0, "Pub");
         }
+        self.mark(item.span);
         match &item.kind {
             ItemKind::Module { path, .. } => self.line(0, &format!("Module {}", path.text)),
             ItemKind::Level(level) => self.line(0, &format!("Level {}", level.text)),

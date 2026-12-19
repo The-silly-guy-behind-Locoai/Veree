@@ -1,0 +1,105 @@
+module check.subset
+
+# The part of the language this checker covers: one file of functions,
+# structs, sum types and distinct types, with contracts, loops, `match`,
+# borrows and the built-in methods. `outside` names the first thing a
+# file uses beyond it (modules, traits, generics, views, units,
+# levels, attributes, tests, refinements, tasks, `unsafe:`,
+# `examples:`, secrets and untrusted input), so it is not checked here.
+
+use check.state
+use syntax.tree
+
+pub fn outside(file: &[tree.Node]) -> Untrusted[Str]:
+    examples: beyond("use a.b\n") == "Use"
+    for n in file:
+        let f = feature(&n)
+        if f.len > 0: return f
+    Untrusted("")
+
+fn feature(n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    let kinds = [
+        "Trait",
+        "Use",
+        "Module",
+        "View",
+        "Style",
+        "Theme",
+        "Unit",
+        "Level",
+        "Attr",
+        "Test",
+        "Refined",
+        "Measure",
+        "Spawn",
+        "Scope",
+        "Unsafe",
+        "Examples",
+        "Trusted",
+        "TMeasure",
+        "TNumber",
+    ]
+    for word in kinds:
+        if k == word: return Untrusted(word)
+    if k == "Impl" and (has_byte(n.text, 91) or has_byte(n.text, 32)):
+        return Untrusted("generic or trait impl blocks")
+    if (k == "Fn" or k == "Pub Fn") and has_byte(n.parts[1], 91):
+        return Untrusted("generic functions")
+    if (k == "Struct" or k == "Sum") and has_byte(n.text, 91):
+        return Untrusted("generic types")
+    if k == "Ensures" and n.text == "alloc":
+        return Untrusted("resource contracts")
+    if k == "Name" and n.text == "steps": return Untrusted("steps")
+    let named = k == "Name" or k == "Call" or k == "TNamed" or k == "Pat"
+    if named and has_byte(n.text, 46): return Untrusted("modules")
+    var name = n.text
+    if k == "TNamed": name = n.note
+    if (k == "Call" or k == "TNamed") and special(name): return name
+    if k == "MethodCall":
+        let recv = n.kids[0].clone()
+        let upper = (
+            recv.text.len > 0
+            and recv.text.byte(0) >= 65
+            and recv.text.byte(0) <= 90
+        )
+        if recv.kind == "Name" and upper and special(recv.text):
+            return recv.text
+        if n.info[0].text == "ct_eq": return Untrusted("secrets")
+    for kid in n.kids:
+        let f = feature(&kid)
+        if f.len > 0: return f
+    for kid in n.info:
+        let f = feature(&kid)
+        if f.len > 0: return f
+    Untrusted("")
+
+# Built-in names of what is outside: secrets, untrusted input, tasks,
+# randomness and time.
+fn special(name: Untrusted[Str]) -> bool:
+    let names = [
+        "Secret",
+        "Untrusted",
+        "read_line",
+        "random",
+        "now",
+        "Html",
+        "Sql",
+        "ShellArg",
+        "SafePath",
+        "Shared",
+        "Channel",
+        "Lock",
+    ]
+    for word in names:
+        if name == word: return true
+    false
+
+fn has_byte(s: Untrusted[Str], b: i64) -> bool:
+    for i in 0..s.len:
+        if s.byte(i) == b: return true
+    false
+
+fn beyond(src: Str) -> Untrusted[Str]:
+    let file = state.parsed(src)
+    outside(&file)

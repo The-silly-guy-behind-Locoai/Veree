@@ -3,11 +3,24 @@
 use crate::ast::*;
 use crate::expr::*;
 use std::fmt::Write;
+use veri_diagnostics::Span;
 
 pub fn dump_ast(ast: &Ast) -> String {
+    dump(ast, false)
+}
+
+/// The dump with source spans: each line of an item, statement, block,
+/// expression or comment ends with ` @start..end`.
+pub fn dump_ast_spans(ast: &Ast) -> String {
+    dump(ast, true)
+}
+
+fn dump(ast: &Ast, spans: bool) -> String {
     let mut d = Dumper {
         ast,
         out: String::new(),
+        spans,
+        next: None,
     };
     for item in &ast.items {
         d.item(item);
@@ -18,13 +31,32 @@ pub fn dump_ast(ast: &Ast) -> String {
 pub(crate) struct Dumper<'a> {
     pub ast: &'a Ast,
     pub out: String,
+    /// Whether lines end with their node's span.
+    pub spans: bool,
+    /// The span of the node whose line comes next.
+    pub next: Option<Span>,
 }
 
 impl Dumper<'_> {
     pub(crate) fn line(&mut self, depth: usize, text: &str) {
-        let _ = writeln!(self.out, "{}{}", "  ".repeat(depth), text);
+        let pad = "  ".repeat(depth);
+        match self.next.take() {
+            Some(s) if self.spans => {
+                let _ = writeln!(self.out, "{pad}{text} @{}..{}", s.start, s.end);
+            }
+            _ => {
+                let _ = writeln!(self.out, "{pad}{text}");
+            }
+        }
     }
+
+    /// Give the next line this span.
+    pub(crate) fn mark(&mut self, span: Span) {
+        self.next = Some(span);
+    }
+
     pub(crate) fn comment(&mut self, depth: usize, c: &Comment) {
+        self.mark(c.span);
         let kind = if c.doc { "DocComment" } else { "Comment" };
         self.line(depth, &format!("{kind} {:?}", c.text));
     }
@@ -48,6 +80,7 @@ impl Dumper<'_> {
 
     pub(crate) fn block(&mut self, depth: usize, id: BlockId) {
         let block = self.ast.block(id);
+        self.mark(block.span);
         self.line(depth, "Block");
         for stmt in &block.stmts {
             self.stmt(depth + 1, stmt);
@@ -55,6 +88,7 @@ impl Dumper<'_> {
     }
 
     pub(crate) fn stmt(&mut self, depth: usize, stmt: &Stmt) {
+        self.mark(stmt.span);
         match &stmt.kind {
             StmtKind::Let {
                 mutable,
@@ -110,6 +144,7 @@ impl Dumper<'_> {
 
     pub(crate) fn expr(&mut self, depth: usize, id: ExprId) {
         let e = self.ast.expr(id);
+        self.mark(e.span);
         match &e.kind {
             ExprKind::Int(v) => self.line(depth, &format!("Int {v}")),
             ExprKind::Float(_, text) => self.line(depth, &format!("Float {text}")),

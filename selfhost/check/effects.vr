@@ -1,0 +1,136 @@
+module check.effects
+
+# Effects: `io` (it prints, directly or through a call) and `diverge` (a
+# `for:` or `for cond:` loop without `decreases` may run forever). A `pub
+# fn` writes exactly its effects after `!`; a private one writes none;
+# contracts call only functions without effects.
+
+use check.state
+use syntax.tree
+
+# What one body does and calls.
+type Found:
+    own: [Str]
+    calls: [i64]
+    # Calls inside contracts: the function, and the span of the call.
+    contract_calls: [state.TNode]
+
+pub fn check_effects(c: &mut state.Checker, file: &[tree.Node]):
+    examples: undeclared() == "V0130"
+    var found: [Found] = []
+    for b in c.bodies:
+        var f = Found(own: [], calls: [], contract_calls: [])
+        code(&mut f, &b.body)
+        for k in b.contracts: contract(&mut f, &k)
+        found.push(f)
+    var all: [[Str]] = []
+    for f in found: all.push(f.own.clone())
+    var changed = true
+    for changed:
+        decreases 3 * found.len - total(&all)
+        changed = false
+        for i in 0..found.len:
+            for callee in found[i].calls:
+                for e in all[callee].clone():
+                    if not has(&all[i], e):
+                        all[i].push(e)
+                        changed = true
+    for k in 0..c.fns.len:
+        signature(&mut c, &state.fn_node(&c, &file, k), k, &all[k])
+    for f in found:
+        for call in f.contract_calls:
+            if all[call.local].len > 0: c.error("V0133", call.start, call.end)
+
+fn total(all: &[[Str]]) -> i64:
+    var n = 0
+    for a in all: n += a.len
+    n
+
+fn has(list: &[Str], e: Str) -> bool:
+    for x in list:
+        if x == e: return true
+    false
+
+# Code that runs for what it does.
+fn code(f: &mut Found, n: &state.TNode):
+    if n.kind == "Print" and not has(&f.own, "io"): f.own.push("io")
+    if n.kind == "Call": f.calls.push(n.local)
+    if n.kind == "Assert":
+        contract(&mut f, &n.kids[0])
+        return
+    if n.kind == "Loop":
+        let open = n.text == "forever" or n.text == "while"
+        if open and not n.flag and not has(&f.own, "diverge"):
+            f.own.push("diverge")
+        for i in 0..n.kids.len:
+            if i <= n.local: code(&mut f, &n.kids[i])
+            else: contract(&mut f, &n.kids[i])
+        return
+    for k in n.kids: code(&mut f, &k)
+
+# A contract: only its calls matter, and they must have no effects.
+fn contract(f: &mut Found, n: &state.TNode):
+    if n.kind == "Call": f.contract_calls.push(n.clone())
+    for k in n.kids: contract(&mut f, &k)
+
+# A function's `!` clause against the effects it has.
+fn signature(c: &mut state.Checker, item: &tree.Node, k: i64, effects: &[Str]):
+    var declared: [Untrusted[Str]] = []
+    var written: [tree.Node] = []
+    for e in item.info:
+        if e.kind == "Effect":
+            written.push(e.clone())
+            let known = (
+                e.text == "clock"
+                or e.text == "diverge"
+                or e.text == "io"
+                or e.text == "rand"
+                or e.text == "task"
+            )
+            var twice = false
+            for d in declared:
+                if d == e.text: twice = true
+            if not known: c.error("V0129", e.start, e.end)
+            elif twice: c.error("V0102", e.start, e.end)
+            else: declared.push(e.text)
+    if not c.fns[k].public:
+        if written.len > 0: c.error("V0132", written[0].start, written[0].end)
+        return
+    var missing = false
+    for e in effects:
+        var said = false
+        for d in declared:
+            if d == e: said = true
+        if not said: missing = true
+    if missing: c.error("V0130", c.fns[k].start, c.fns[k].end)
+    for e in written:
+        var had = false
+        for x in effects:
+            if e.text == x: had = true
+        var known = false
+        for d in declared:
+            if d == e.text: known = true
+        if known and not had: c.error("V0131", e.start, e.end)
+
+fn undeclared() -> Str:
+    var c = state.Checker.new()
+    let file = state.parsed("pub fn f():\n    print(\"x\")\n")
+    c.fns.push(state.Sig(
+        name: Untrusted("f"),
+        owner: Untrusted(""),
+        has_self: false,
+        params: [],
+        modes: [],
+        ret: Untrusted("()"),
+        public: true,
+        start: 7,
+        end: 8,
+        known: true,
+        item: 1,
+        member: -1,
+    ))
+    let body = state.node("Print", Untrusted("()"), 14, 24)
+    c.bodies.push(state.Body(sig: 0, locals: [], body: body, contracts: []))
+    check_effects(&mut c, &file)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

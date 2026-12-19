@@ -3,39 +3,70 @@ module syntax.types
 # Types, units of measure, type parameter lists and parameter lists. The
 # tree keeps a type as the text `veri ast` prints for it.
 
+use syntax.lex
 use syntax.parse
+use syntax.tree
 
 # A type, written out: `[i64]`, `&mut Point`, `Map[Str, i64]`, `f64[m/s]`.
 pub fn type_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    type_node(&mut p).text
+
+# A type as a node: its text is the type written out, and its kind one of
+# `TRef` (text `&T` or `&mut T`), `TUnit`, `TArray`, `TMeasure`, `TNumber`
+# (a lock's level), `TNamed` (the name alone in `note`) and `T?` after an
+# error. The children are the types inside it.
+pub fn type_node(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: type_of("Option[[i64]]\n").kids[0].kind == "TArray"
+    let m = p.mark()
     if p.eat("Punct", "&"):
+        var n = tree.bare("TRef")
+        var prefix = "&"
         if p.at("Ident", "mut"):
             p.bump()
-            return "&mut {type_text(&mut p)}"
-        return "&{type_text(&mut p)}"
+            prefix = "&mut "
+        n.kids.push(type_node(&mut p))
+        n.text = "{prefix}{n.kids[0].text}"
+        return p.spanned(n, m)
     if p.eat("Punct", "("):
         p.expect(")")
-        return Untrusted("()")
+        return p.spanned(tree.node("TUnit", Untrusted("()")), m)
     if p.eat("Punct", "["):
-        let inner = type_text(&mut p)
+        let inner = type_node(&mut p)
         p.expect("]")
-        return "[{inner}]"
+        var n = tree.node("TArray", "[{inner.text}]")
+        n.kids.push(inner)
+        return p.spanned(n, m)
     if p.kind(0) != "Ident":
         p.fail("a type")
-        return Untrusted("?")
+        return p.spanned(tree.node("T?", Untrusted("?")), m)
     var name = p.name()
     if parse.is_snake(name) and p.eat("Punct", "."): name = "{name}.{p.name()}"
     if is_number_type(name) and p.at("Punct", "["):
-        return "{name}[{unit_text(&mut p)}]"
-    if not p.eat("Punct", "["): return name
+        let measure = tree.node("TMeasure", "{name}[{unit_text(&mut p)}]")
+        return p.spanned(measure, m)
+    var n = tree.node("TNamed", name)
+    n.note = name
+    if not p.eat("Punct", "["): return p.spanned(n, m)
     var args: [Untrusted[Str]] = []
     for:
         if p.kind(0) == "Int":
-            args.push(number(p.text(0)))
+            let level = p.mark()
+            let text = number(p.text(0))
             p.bump()
-        else: args.push(type_text(&mut p))
+            n.kids.push(p.spanned(tree.node("TNumber", text), level))
+            args.push(text)
+        else:
+            let arg = type_node(&mut p)
+            args.push(arg.text)
+            n.kids.push(arg)
         if not p.eat("Punct", ","): break
     p.expect("]")
-    "{name}[{join(args, ", ")}]"
+    n.text = "{name}[{join(args, ", ")}]"
+    p.spanned(n, m)
+
+fn type_of(src: Str) -> tree.Node:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    type_node(&mut p)
 
 # Whether a name is one of the number types units can follow.
 pub fn is_number_type(name: Untrusted[Str]) -> bool:
@@ -187,12 +218,22 @@ fn kind_of(word: Str) -> Str:
 
 # `(a: T, &mut self)`: the parameters written out.
 pub fn param_list(p: &mut parse.Parser) -> [Untrusted[Str]] ! diverge:
-    p.expect("(")
     var parts: [Untrusted[Str]] = []
+    for n in param_nodes(&mut p): parts.push(n.text)
+    parts
+
+# The parameters as `Param` nodes: the text written out, the span and
+# (as the info) the name, and the type as the child (none for `self`,
+# whose note is `mut` for `&mut self`).
+pub fn param_nodes(p: &mut parse.Parser) -> [tree.Node] ! diverge:
+    examples: params_of("(a: i64, self)\n")[1].text == "self"
+    p.expect("(")
+    var out: [tree.Node] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
         let amp = (
             p.at("Punct", "&")
             and p.kind(1) == "Ident"
+            and p.kind(2) == "Ident"
             and p.text(1) == "mut"
             and p.text(2) == "self"
         )
@@ -200,13 +241,28 @@ pub fn param_list(p: &mut parse.Parser) -> [Untrusted[Str]] ! diverge:
             p.bump()
             p.bump()
         if p.at("Ident", "self"):
-            p.bump()
-            if amp: parts.push(Untrusted("&mut self"))
-            else: parts.push(Untrusted("self"))
+            let name = p.named()
+            var n = name.clone()
+            n.kind = "Param"
+            n.info = [name]
+            if amp:
+                n.text = Untrusted("&mut self")
+                n.note = Untrusted("mut")
+            out.push(n)
         else:
-            let name = p.name()
+            let name = p.named()
+            var n = name.clone()
+            n.kind = "Param"
+            n.info = [name]
             p.expect(":")
-            parts.push("{name}: {type_text(&mut p)}")
+            let ty = type_node(&mut p)
+            n.text = "{n.text}: {ty.text}"
+            n.kids.push(ty)
+            out.push(n)
         if not p.eat("Punct", ","): break
     p.expect(")")
-    parts
+    out
+
+fn params_of(src: Str) -> [tree.Node]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    param_nodes(&mut p)

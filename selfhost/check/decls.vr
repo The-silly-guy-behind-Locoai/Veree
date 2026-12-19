@@ -1,0 +1,249 @@
+module check.decls
+
+# Declarations: every type and function of a file, before any body is
+# checked, so they can refer to each other in any order. Written types
+# become type text here (`resolve`).
+
+use check.state
+use check.ty
+use syntax.tree
+
+# Declare the types of `items`, then fill in their fields, then report a
+# type that contains itself other than through an array.
+pub fn declare_types(c: &mut state.Checker, file: &[tree.Node]) ! diverge:
+    examples: first_error("type P:\n    x: Q\n") == "V0101"
+    for item in file:
+        if (
+            item.kind == "Struct"
+            or item.kind == "Sum"
+            or item.kind == "Distinct"
+        ): declare_type(&mut c, &item)
+    var next = 0
+    for item in file:
+        let kind = item.kind
+        if kind == "Struct" or kind == "Sum" or kind == "Distinct":
+            if c.types[next].known: fill_type(&mut c, &item, next)
+            next += 1
+    for start in 0..c.types.len: check_recursion(&mut c, start)
+
+fn declare_type(c: &mut state.Checker, item: &tree.Node):
+    let name = item.info[0].clone()
+    let known = name_is_free(&mut c, &name)
+    var kind = "struct"
+    if item.kind == "Sum": kind = "sum"
+    if item.kind == "Distinct": kind = "distinct"
+    var variants: [state.Variant] = []
+    if item.kind == "Sum":
+        for v in item.kids:
+            let vname = v.info[0].clone()
+            name_is_free(&mut c, &vname)
+            variants.push(state.Variant(name: vname.text, fields: []))
+    c.types.push(state.TypeDef(
+        kind: kind,
+        name: name.text,
+        fields: [],
+        variants: variants,
+        base: Untrusted("?"),
+        start: name.start,
+        end: name.end,
+        known: known,
+    ))
+
+# Whether no type or variant has this name yet; otherwise report it.
+fn name_is_free(c: &mut state.Checker, name: &tree.Node) -> bool:
+    let taken = c.find_type(name.text) >= 0 or c.variant_owner(name.text) >= 0
+    if ty.is_builtin_name(name.text) or taken:
+        c.error("V0102", name.start, name.end)
+        return false
+    true
+
+fn fill_type(c: &mut state.Checker, item: &tree.Node, index: i64):
+    if item.kind == "Struct":
+        var fields: [tree.Node] = []
+        for m in item.kids:
+            if m.kind == "Field": fields.push(m.clone())
+        c.types[index].fields = field_defs(&mut c, &fields)
+    elif item.kind == "Sum":
+        for tag in 0..item.kids.len:
+            let fields = item.kids[tag].info[1..item.kids[tag].info.len]
+            c.types[index].variants[tag].fields = field_defs(&mut c, &fields)
+    else:
+        let base = resolve(&mut c, &item.info[1])
+        let fits = (
+            base == "i32"
+            or base == "i64"
+            or base == "f64"
+            or base == "bool"
+            or base == "Str"
+            or base == "?"
+        )
+        if not fits: c.error("V0101", item.info[1].start, item.info[1].end)
+        c.types[index].base = base
+
+# The fields of a struct or variant; a name used twice is reported and
+# left out.
+fn field_defs(c: &mut state.Checker, fields: &[tree.Node]) -> [state.Field]:
+    var out: [state.Field] = []
+    for f in fields:
+        let name = f.info[0].clone()
+        var seen = false
+        for d in out:
+            if d.name == name.text: seen = true
+        if seen: c.error("V0102", name.start, name.end)
+        else:
+            let t = resolve(&mut c, &f.info[1])
+            out.push(state.Field(name: name.text, ty: t))
+    out
+
+# A written type as type text; an unknown or malformed one is reported
+# and becomes `?`.
+pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
+    examples: first_error("fn f(x: Option[i64, Str]):\n    ()\n") == "V0101"
+    if t.kind == "TUnit": return Untrusted("()")
+    if t.kind == "TArray": return "[{resolve(&mut c, &t.kids[0])}]"
+    if t.kind == "TRef":
+        c.error("V0136", t.start, t.end)
+        return Untrusted("?")
+    if t.kind != "TNamed":
+        c.error("V0101", t.start, t.end)
+        return Untrusted("?")
+    var args: [Untrusted[Str]] = []
+    for k in t.kids: args.push(resolve(&mut c, &k))
+    let name = t.note
+    var want = 0
+    if name == "Option": want = 1
+    if name == "Result": want = 2
+    if args.len != want:
+        c.error("V0101", t.start, t.end)
+        return Untrusted("?")
+    let plain = (
+        name == "i32"
+        or name == "i64"
+        or name == "f64"
+        or name == "bool"
+        or name == "Str"
+    )
+    if plain or c.find_type(name) >= 0: return name
+    if name == "Option": return "Option[{args[0]}]"
+    if name == "Result": return "Result[{args[0]}, {args[1]}]"
+    c.error("V0101", t.start, t.end)
+    Untrusted("?")
+
+# Declare every function and method: its signature, and whether calls
+# reach it. The methods of an `impl` block for an unknown type are not
+# declared.
+pub fn declare_fns(c: &mut state.Checker, file: &[tree.Node]):
+    examples: first_error("fn main(x: i64):\n    ()\n") == "V0120"
+    var public = false
+    for i in 0..file.len:
+        let item = file[i].clone()
+        if item.kind == "Fn":
+            declare_fn(&mut c, &item, Untrusted(""), public, i, -1)
+        if item.kind == "Impl":
+            let target = item.info[0].clone()
+            if c.find_type(target.text) < 0:
+                c.error("V0101", target.start, target.end)
+            else:
+                for m in 0..item.kids.len:
+                    let member = item.kids[m].clone()
+                    let method = member.kind == "Fn" or member.kind == "Pub Fn"
+                    if method:
+                        let shown = member.kind == "Pub Fn"
+                        declare_fn(&mut c, &member, target.text, shown, i, m)
+        public = item.kind == "Pub"
+
+fn declare_fn(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    owner: Untrusted[Str],
+    public: bool,
+    index: i64,
+    member: i64,
+):
+    let name = item.info[0].clone()
+    var params: [Untrusted[Str]] = []
+    var modes: [Str] = []
+    var has_self = false
+    for p in item.info:
+        if p.kind == "Param" and p.kids.len == 0 and owner.len > 0:
+            if params.len == 0: has_self = true
+            params.push(owner)
+            if p.note == "mut": modes.push("mut")
+            else: modes.push("shared")
+        elif p.kind == "Param" and p.kids.len == 0:
+            params.push(Untrusted("?"))
+            modes.push("owned")
+        elif p.kind == "Param":
+            let written = p.kids[0].clone()
+            if written.kind == "TRef":
+                if written.text[0..4] == "&mut": modes.push("mut")
+                else: modes.push("shared")
+                params.push(resolve(&mut c, &written.kids[0]))
+            else:
+                modes.push("owned")
+                params.push(resolve(&mut c, &written))
+    var ret = Untrusted("()")
+    if item.info[1].start >= 0: ret = resolve(&mut c, &item.info[1])
+    let known = c.find_method(owner, name.text) < 0
+    let builtin = ["print", "old", "i32", "i64", "f64", "todo", "random", "now"]
+    var is_builtin = false
+    for b in builtin:
+        if name.text == b and owner.len == 0: is_builtin = true
+    if is_builtin or not known: c.error("V0102", name.start, name.end)
+    let main = owner.len == 0 and name.text == "main"
+    if main and (params.len > 0 or ret != "()"):
+        c.error("V0120", name.start, name.end)
+    c.fns.push(state.Sig(
+        name: name.text,
+        owner: owner,
+        has_self: has_self,
+        params: params,
+        modes: modes,
+        ret: ret,
+        public: public,
+        start: name.start,
+        end: name.end,
+        known: known,
+        item: index,
+        member: member,
+    ))
+
+fn check_recursion(c: &mut state.Checker, start: i64):
+    var stack = contained(&c, start)
+    var seen: [i64] = []
+    for stack.len > 0:
+        let t = stack[stack.len - 1]
+        stack = stack[0..stack.len - 1]
+        if t == start:
+            let at = c.find_type(c.types[start].name)
+            if at >= 0: c.error("V0119", c.types[at].start, c.types[at].end)
+            return
+        var known = false
+        for s in seen:
+            if s == t: known = true
+        if not known:
+            seen.push(t)
+            for inner in contained(&c, t): stack.push(inner)
+
+# The declared types stored directly, not through an array, in type `i`.
+fn contained(c: &state.Checker, i: i64) -> [i64]:
+    var out: [i64] = []
+    for f in c.types[i].fields: direct(&c, f.ty, &mut out)
+    for v in c.types[i].variants:
+        for f in v.fields: direct(&c, f.ty, &mut out)
+    out
+
+fn direct(c: &state.Checker, t: Untrusted[Str], out: &mut [i64]):
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t): direct(&c, a, &mut out)
+        return
+    let i = c.find_type(t)
+    if i >= 0 and c.types[i].kind != "distinct": out.push(i)
+
+fn first_error(src: Str) -> Str:
+    var c = state.Checker.new()
+    let file = state.parsed(src)
+    declare_types(&mut c, &file)
+    declare_fns(&mut c, &file)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

@@ -1,0 +1,341 @@
+module check.rules
+
+# The checks that look at code already checked, or at written code
+# without checking it: types that must match, operators, literals,
+# places that must be `var`, and borrows. check.code calls them.
+
+use check.state
+use check.ty
+use syntax.tree
+
+# `v` must have type `want`; a mismatch points at where the value comes
+# from (a block's last expression).
+pub fn require(c: &mut state.Checker, v: &state.TNode, want: Untrusted[Str]):
+    examples: mismatch(Untrusted("i64"), "Str") == 1
+    if v.ty == want or ty.is_bottom(v.ty) or ty.is_bottom(want): return
+    let from = state.value_of(&v)
+    c.error("V0103", from.start, from.end)
+
+# `print` and interpolation take numbers, bool and Str.
+pub fn require_printable(c: &mut state.Checker, v: &state.TNode):
+    examples: printable(Untrusted("[i64]")) == 1
+    let t = v.ty
+    if ty.is_numeric(t) or t == "bool" or t == "Str" or ty.is_bottom(t): return
+    c.error("V0103", v.start, v.end)
+
+# An integer literal, negated or not, as the type `hint` asks for.
+pub fn int_literal(
+    c: &mut state.Checker,
+    text: Untrusted[Str],
+    negative: bool,
+    hint: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> state.TNode:
+    examples: literal("2147483648", "i32") == "?"
+    if hint == "f64":
+        c.error("V0103", start, end)
+        return state.error_node(start, end)
+    var t = Untrusted("i64")
+    if hint == "i32": t = Untrusted("i32")
+    var fits = false
+    match text.to_i64():
+        Some(v):
+            var value = v
+            if negative: value = 0 - v
+            fits = t == "i64" or -2147483648 <= value and value <= 2147483647
+        None: fits = negative and t == "i64" and text == "9223372036854775808"
+    if not fits:
+        c.error("V0124", start, end)
+        return state.error_node(start, end)
+    state.node("Int", t, start, end)
+
+# The type of `l op r` for `+ - * / %`.
+pub fn arith_type(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: &state.TNode,
+    r: &state.TNode,
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples: arith("Str", "Str") == "?"
+    if ty.is_bottom(l.ty) or ty.is_bottom(r.ty):
+        if ty.is_numeric(l.ty): return l.ty
+        if ty.is_numeric(r.ty): return r.ty
+        return Untrusted("?")
+    if l.ty == r.ty and ty.is_numeric(l.ty): return l.ty
+    if l.ty == "Str" and r.ty == "Str" and op == "+":
+        c.error("V0109", start, end)
+    elif ty.is_numeric(l.ty) and ty.is_numeric(r.ty):
+        c.error("V0110", start, end)
+    else: c.error("V0122", start, end)
+    Untrusted("?")
+
+# Both sides of a comparison have one type; `<` and the others need
+# numbers, and `==` never compares floats.
+pub fn comparable(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: &state.TNode,
+    r: &state.TNode,
+):
+    examples: compared("<", "bool") == "V0122"
+    let start = l.start
+    let end = r.end
+    if ty.is_bottom(l.ty) or ty.is_bottom(r.ty): return
+    if l.ty != r.ty:
+        if ty.is_numeric(l.ty) and ty.is_numeric(r.ty):
+            c.error("V0110", start, end)
+        else: c.error("V0103", start, end)
+        return
+    var base = l.ty
+    let i = c.find_type(l.ty)
+    if i >= 0 and c.types[i].kind == "distinct": base = c.types[i].base
+    let equality = op == "==" or op == "!="
+    if equality and c.holds_float(l.ty): c.error("V0137", start, end)
+    if not equality and not ty.is_numeric(base): c.error("V0122", start, end)
+
+# The place `target` changes must start at a `var` (or a `&mut`
+# parameter).
+pub fn check_mutable(c: &mut state.Checker, target: &tree.Node):
+    examples: unchanged() == 1
+    var e = target.clone()
+    for e.kind == "Field" or e.kind == "Index":
+        decreases e.end - e.start
+        e = e.kids[0].clone()
+    if e.kind != "Name": return
+    let local = c.lookup(e.text)
+    if local >= 0 and not c.locals[local].mutable:
+        c.error("V0105", target.start, target.end)
+
+# `&mut x` lends a variable or one of its fields, which must be `var`.
+pub fn lend_mut(c: &mut state.Checker, place: &tree.Node):
+    examples: unchanged() == 1
+    var e = place.clone()
+    for e.kind == "Field":
+        decreases e.end - e.start
+        e = e.kids[0].clone()
+    if e.kind != "Name":
+        c.error("V0136", place.start, place.end)
+        return
+    check_mutable(&mut c, &place)
+
+# The expression to check for an argument passed as `mode`, after
+# reporting a missing or extra `&`.
+pub fn argument(c: &mut state.Checker, a: &tree.Node, mode: Str) -> tree.Node:
+    examples: unchanged() == 1
+    let borrow = a.kind == "Borrow"
+    if borrow and a.text == "" and mode == "shared": return a.kids[0].clone()
+    if borrow and a.text == "mut" and mode == "mut":
+        lend_mut(&mut c, &a.kids[0])
+        return a.kids[0].clone()
+    if not borrow and mode == "owned": return a.clone()
+    c.error("V0136", a.start, a.end)
+    if borrow: a.kids[0].clone()
+    else: a.clone()
+
+# A borrowed array parameter keeps its identity: it is not replaced.
+pub fn check_not_lent(c: &mut state.Checker, t: &state.TNode):
+    examples: unchanged() == 1
+    if t.kind != "Local": return
+    for l in c.lent:
+        if l == t.local and ty.is_array(c.locals[l].ty):
+            c.error("V0136", t.start, t.end)
+
+# Whether `v` reads a local that is i64 only because a literal started it.
+pub fn literal_hint(c: &state.Checker, v: &state.TNode) -> bool:
+    examples:
+        literal_hint(&state.Checker.new(), &state.error_node(0, 1)) == false
+    if v.kind == "Block" and v.kids.len > 0:
+        return literal_hint(&c, &v.kids[v.kids.len - 1])
+    if v.kind != "Local": return false
+    for l in c.literal_locals:
+        if l == v.local: return true
+    false
+
+# An integer literal, negated or not.
+pub fn is_int_literal(e: &tree.Node) -> bool:
+    examples: is_int_literal(&tree.node("Int", Untrusted("1")))
+    e.kind == "Int" or e.kind == "Neg" and e.kids[0].kind == "Int"
+
+# Written code whose type comes from where it is used: a number, `None`,
+# `Some(...)`, `Ok(...)`, `Err(...)` or `[]`.
+pub fn untyped(e: &tree.Node) -> bool:
+    examples: untyped(&tree.node("Name", Untrusted("None")))
+    let k = e.kind
+    if k == "Int" or k == "Float": return true
+    if k == "Name": return e.text == "None"
+    if k == "Call": return e.text == "Some" or e.text == "Ok" or e.text == "Err"
+    if k == "Array": return e.kids.len == 0
+    if k == "Neg": return e.kids[0].kind == "Int" or e.kids[0].kind == "Float"
+    false
+
+# The cases a `match` on type `t` covers, or none for a type it cannot
+# match on.
+pub fn cases(c: &state.Checker, t: Untrusted[Str]) -> [state.Variant]:
+    examples: cases(&state.Checker.new(), Untrusted("Option[i64]")).len == 2
+    if ty.wraps(t, "Option"):
+        return [case("None", Untrusted("")), case("Some", ty.first(t))]
+    if ty.wraps(t, "Result"):
+        return [case("Ok", ty.first(t)), case("Err", ty.second(t))]
+    let i = c.find_type(t)
+    if i >= 0 and c.types[i].kind == "sum": return c.types[i].variants.clone()
+    []
+
+fn case(name: Str, t: Untrusted[Str]) -> state.Variant:
+    var fields: [state.Field] = []
+    if t.len > 0: fields.push(state.Field(name: Untrusted("value"), ty: t))
+    state.Variant(name: Untrusted(name), fields: fields)
+
+# The words of a chain's operators, `<= <`.
+pub fn words(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("<= <"))[1] == "<"
+    var out: [Untrusted[Str]] = []
+    var start = 0
+    for i in 0..text.len + 1:
+        if i == text.len or text.byte(i) == 32:
+            out.push(text[start..i])
+            start = i + 1
+    out
+
+# The common type of the branches of an `if` or `match`: the expected
+# type, or the first branch's; and whether every branch never finishes.
+pub type Joined:
+    ty: Untrusted[Str]
+    all_never: bool
+
+impl Joined:
+    pub fn new(hint: Untrusted[Str]) -> Joined:
+        examples: Joined.new(Untrusted("?")).ty == ""
+        var t = hint
+        if ty.is_bottom(hint): t = Untrusted("")
+        Joined(ty: t, all_never: true)
+
+    pub fn add(&mut self, c: &mut state.Checker, b: &state.TNode):
+        examples: joined_twice() == 1
+        if b.ty != "!": self.all_never = false
+        if ty.is_bottom(b.ty): return
+        if self.ty.len == 0: self.ty = b.ty
+        elif self.ty != b.ty: require(&mut c, &b, self.ty)
+
+# A `match` arm's pattern against the cases: what it covers, and the
+# locals it binds, in order.
+pub fn pattern(
+    c: &mut state.Checker,
+    pat: &tree.Node,
+    all: &[state.Variant],
+    covered: &mut [bool],
+    wildcard: &mut bool,
+    own_sum: bool,
+) -> [i64]:
+    examples: unchanged() == 1
+    var out: [i64] = []
+    if pat.kind == "Wild":
+        var every = true
+        for k in covered:
+            if not k: every = false
+        if own_sum: c.error("V0107", pat.start, pat.end)
+        elif every: c.error("V0123", pat.start, pat.end)
+        wildcard = true
+        return out
+    if wildcard: c.error("V0123", pat.start, pat.end)
+    var tag = -1
+    for i in 0..all.len:
+        if tag < 0 and all[i].name == pat.parts[0]: tag = i
+    if tag < 0:
+        c.error("V0125", pat.start, pat.end)
+        return out
+    if covered[tag]: c.error("V0123", pat.start, pat.end)
+    covered[tag] = true
+    let fields = all[tag].fields.clone()
+    var taken: [i64] = []
+    for b in pat.info:
+        if not own_sum:
+            if fields.len == 0 or pat.info.len != 1 or b.info.len > 0:
+                c.error("V0125", b.start, b.end)
+                break
+            out.push(c.declare(b.text, fields[0].ty, false, b.start, b.end))
+            continue
+        var index = -1
+        for i in 0..fields.len:
+            if fields[i].name == b.text: index = i
+        var bound = b.clone()
+        if b.info.len > 0: bound = b.info[0].clone()
+        var twice = false
+        for t in taken:
+            if t == index: twice = true
+        if index < 0:
+            c.error("V0114", b.start, b.end)
+            c.declare(bound.text, Untrusted("?"), false, b.start, b.end)
+        elif twice: c.error("V0125", b.start, b.end)
+        else:
+            out.push(c.declare(
+                bound.text,
+                fields[index].ty,
+                false,
+                bound.start,
+                bound.end,
+            ))
+            taken.push(index)
+    out
+
+# Exactly `n` arguments, none of them named.
+pub fn positional(c: &mut state.Checker, e: &tree.Node, n: i64) -> bool:
+    examples: unchanged() == 1
+    for a in e.kids:
+        if a.kind == "Arg":
+            c.error("V0121", a.info[0].start, a.info[0].end)
+            return false
+    if e.kids.len != n:
+        c.error("V0104", e.start, e.end)
+        return false
+    true
+
+# The value of an argument, named or not.
+pub fn arg_value(a: &tree.Node) -> tree.Node:
+    examples: arg_value(&tree.node("Int", Untrusted("1"))).kind == "Int"
+    if a.kind == "Arg": a.kids[0].clone()
+    else: a.clone()
+
+fn joined_twice() -> i64:
+    var c = state.Checker.new()
+    var j = Joined.new(Untrusted(""))
+    j.add(&mut c, &state.node("Int", Untrusted("i64"), 0, 1))
+    j.add(&mut c, &state.node("Str", Untrusted("Str"), 2, 3))
+    c.diags.len
+
+fn mismatch(got: Untrusted[Str], want: Str) -> i64:
+    var c = state.Checker.new()
+    require(&mut c, &state.node("Int", got, 0, 1), Untrusted(want))
+    c.diags.len
+
+fn printable(t: Untrusted[Str]) -> i64:
+    var c = state.Checker.new()
+    require_printable(&mut c, &state.node("Array", t, 0, 1))
+    c.diags.len
+
+fn literal(text: Str, hint: Str) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    int_literal(&mut c, Untrusted(text), false, Untrusted(hint), 0, 1).ty
+
+fn arith(l: Str, r: Str) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    let a = state.node("Str", Untrusted(l), 0, 1)
+    let b = state.node("Str", Untrusted(r), 4, 5)
+    arith_type(&mut c, Untrusted("+"), &a, &b, 0, 5)
+
+fn compared(op: Str, t: Str) -> Str:
+    var c = state.Checker.new()
+    let a = state.node("Bool", Untrusted(t), 0, 1)
+    comparable(&mut c, Untrusted(op), &a, &a)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"
+
+fn unchanged() -> i64:
+    var c = state.Checker.new()
+    c.start_fn(Untrusted("()"))
+    c.push_scope()
+    c.declare(Untrusted("x"), Untrusted("i64"), false, 0, 1)
+    check_mutable(&mut c, &tree.node("Name", Untrusted("x")))
+    c.diags.len

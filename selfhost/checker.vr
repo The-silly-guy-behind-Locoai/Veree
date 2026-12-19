@@ -1,0 +1,51 @@
+# The third stage of the compiler in its own language, for the core of
+# the language: read a source file on standard input and print what the
+# Rust checker (crates/veri-check) finds first, `V0103 120..131` (the code
+# and the span of the first diagnostic in source order), or `ok`. A file
+# beyond the core prints `outside: ` and what it uses. The checker is in
+# check/; crates/veri-cli/tests/selfhost.rs compares it with veri-check on
+# every file in the core.
+
+use check.code
+use check.decls
+use check.effects
+use check.owner
+use check.state
+use check.subset
+use syntax.items
+use syntax.lex
+use syntax.parse
+
+fn main():
+    var src = Untrusted("")
+    for:
+        match read_line():
+            None: break
+            Some(line): src = "{src}{line}\n"
+    var p = parse.Parser.new(lex.lex(src))
+    let file = items.file(&mut p)
+    if p.error.len > 0:
+        print("syntax error")
+        return
+    let beyond = subset.outside(&file)
+    if beyond.len > 0:
+        print("outside: {beyond}")
+        return
+    var c = state.Checker.new()
+    decls.declare_types(&mut c, &file)
+    decls.declare_fns(&mut c, &file)
+    code.check_bodies(&mut c, &file)
+    if c.diags.len == 0:
+        effects.check_effects(&mut c, &file)
+        owner.check_ownership(&mut c)
+    if c.diags.len == 0:
+        print("ok")
+        return
+    var first = c.diags[0]
+    for d in c.diags:
+        let before = (
+            d.start < first.start
+            or d.start == first.start and d.end < first.end
+        )
+        if before: first = d
+    print("{first.code} {first.start}..{first.end}")

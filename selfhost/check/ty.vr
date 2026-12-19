@@ -1,0 +1,91 @@
+module check.ty
+
+# Types as text, the way the checker compares them: `i64`, `[Str]`,
+# `Option[i64]`, `Result[i64, Str]`, `()`, a declared type's name; `!` for
+# code that never finishes and `?` after an error. Those two fit
+# anywhere, so one mistake is reported once.
+
+pub fn is_bottom(t: Untrusted[Str]) -> bool:
+    examples: is_bottom(Untrusted("?"))
+    t == "!" or t == "?"
+
+pub fn is_int(t: Untrusted[Str]) -> bool:
+    examples: is_int(Untrusted("i32"))
+    t == "i32" or t == "i64"
+
+pub fn is_numeric(t: Untrusted[Str]) -> bool:
+    examples: is_numeric(Untrusted("f64"))
+    is_int(t) or t == "f64"
+
+pub fn is_array(t: Untrusted[Str]) -> bool:
+    examples: is_array(Untrusted("[i64]"))
+    t.len > 1 and t.byte(0) == 91
+
+# The element type of an array type.
+pub fn elem(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: elem(Untrusted("[[i64]]")) == "[i64]"
+    t[1..t.len - 1]
+
+# Whether `t` is `name[...]`, like `Option[i64]` for `Option`.
+pub fn wraps(t: Untrusted[Str], name: Str) -> bool:
+    examples: wraps(Untrusted("Option[Str]"), "Option")
+    let n = name.len
+    t.len > n + 1 and t[0..n] == name and t.byte(n) == 91
+
+# The type arguments of `Name[A, B]`.
+pub fn args(t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: args(Untrusted("Result[[i64], Str]"))[1] == "Str"
+    var out: [Untrusted[Str]] = []
+    var depth = 0
+    var start = -1
+    for i in 0..t.len:
+        let b = t.byte(i)
+        if b == 91:
+            depth += 1
+            if depth == 1: start = i + 1
+        elif b == 93:
+            depth -= 1
+            if depth == 0: out.push(t[start..i])
+        elif b == 44 and depth == 1:
+            out.push(t[start..i])
+            start = i + 2
+    out
+
+# The first type argument: what an `Option` holds, a `Result`'s success.
+pub fn first(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: first(Untrusted("Option[i64]")) == "i64"
+    let all = args(t)
+    if all.len > 0: all[0]
+    else: Untrusted("?")
+
+# A `Result`'s error type.
+pub fn second(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: second(Untrusted("Result[i64, Str]")) == "Str"
+    let all = args(t)
+    if all.len > 1: all[1]
+    else: Untrusted("?")
+
+# Whether the name is a built-in type a program cannot declare again.
+pub fn is_builtin_name(name: Untrusted[Str]) -> bool:
+    examples: is_builtin_name(Untrusted("Some"))
+    let builtin = [
+        "Str",
+        "Option",
+        "Result",
+        "Secret",
+        "Untrusted",
+        "Html",
+        "Sql",
+        "ShellArg",
+        "SafePath",
+        "Shared",
+        "Channel",
+        "Lock",
+        "Some",
+        "None",
+        "Ok",
+        "Err",
+    ]
+    for b in builtin:
+        if name == b: return true
+    false

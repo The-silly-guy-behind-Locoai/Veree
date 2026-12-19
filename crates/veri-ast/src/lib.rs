@@ -17,7 +17,7 @@ pub mod view;
 pub mod walk;
 
 pub use ast::*;
-pub use dump::{dump_ast, pattern_text, state_params, type_params};
+pub use dump::{dump_ast, dump_ast_spans, pattern_text, state_params, type_params};
 pub use dump_traits::bounded;
 pub use expr::*;
 pub use view::*;

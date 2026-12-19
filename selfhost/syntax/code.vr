@@ -13,33 +13,46 @@ use syntax.tree
 use syntax.types
 
 pub fn expr(p: &mut parse.Parser) -> tree.Node ! diverge:
+    let m = p.mark()
     let left = or_expr(&mut p)
     if p.at("Ident", "implies"):
         p.bump()
-        return tree.pair("Binary", Untrusted("implies"), left, expr(&mut p))
+        let n = tree.pair("Binary", Untrusted("implies"), left, expr(&mut p))
+        return p.spanned(n, m)
     left
 
 fn or_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     var left = and_expr(&mut p)
     for p.eat("Keyword", "or"):
-        left = tree.pair("Binary", Untrusted("or"), left, and_expr(&mut p))
+        let n = tree.pair("Binary", Untrusted("or"), left, and_expr(&mut p))
+        left = p.spanned(n, m)
     left
 
 fn and_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     var left = not_expr(&mut p)
     for p.eat("Keyword", "and"):
-        left = tree.pair("Binary", Untrusted("and"), left, not_expr(&mut p))
+        let n = tree.pair("Binary", Untrusted("and"), left, not_expr(&mut p))
+        left = p.spanned(n, m)
     left
 
 fn not_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     if p.eat("Keyword", "not"):
-        return tree.one("Not", Untrusted(""), not_expr(&mut p))
+        let n = tree.one("Not", Untrusted(""), not_expr(&mut p))
+        return p.spanned(n, m)
     comparison(&mut p)
 
 # `a < b`, a chain `a <= b < c`, or `x is Some`.
 fn comparison(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     let first = additive(&mut p)
-    if p.eat("Keyword", "is"): return tree.one("Is", p.name(), first)
+    if p.eat("Keyword", "is"):
+        let name = p.named()
+        var check = tree.one("Is", name.text, first)
+        check.info = [name]
+        return p.spanned(check, m)
     var n = tree.node("Chain", Untrusted(""))
     n.kids.push(first)
     var ops: [Untrusted[Str]] = []
@@ -53,60 +66,78 @@ fn comparison(p: &mut parse.Parser) -> tree.Node:
             None: ()
     if ops.len == 1: n.kind = "Binary"
     n.text = types.join(ops, " ")
-    n
+    p.spanned(n, m)
 
 fn is_comparison(t: Untrusted[Str]) -> bool:
     t == "==" or t == "!=" or t == "<" or t == "<=" or t == ">" or t == ">="
 
 pub fn additive(p: &mut parse.Parser) -> tree.Node ! diverge:
+    let m = p.mark()
     var left = multiplicative(&mut p)
     for p.at("Punct", "+") or p.at("Punct", "-"):
         let op = p.text(0)
         p.bump()
-        left = tree.pair("Binary", op, left, multiplicative(&mut p))
+        let n = tree.pair("Binary", op, left, multiplicative(&mut p))
+        left = p.spanned(n, m)
     left
 
 fn multiplicative(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     var left = unary(&mut p)
     for p.at("Punct", "*") or p.at("Punct", "/") or p.at("Punct", "%"):
         let op = p.text(0)
         p.bump()
-        left = tree.pair("Binary", op, left, unary(&mut p))
+        let n = tree.pair("Binary", op, left, unary(&mut p))
+        left = p.spanned(n, m)
     left
 
 fn unary(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     if p.eat("Punct", "&"):
+        var n = tree.bare("Borrow")
         if p.at("Ident", "mut"):
             p.bump()
-            return tree.one("Borrow", Untrusted("mut"), unary(&mut p))
-        return tree.one("Borrow", Untrusted(""), unary(&mut p))
-    if p.eat("Punct", "-"): return tree.one("Neg", Untrusted(""), unary(&mut p))
+            n.text = Untrusted("mut")
+        n.kids.push(unary(&mut p))
+        return p.spanned(n, m)
+    if p.eat("Punct", "-"):
+        let n = tree.one("Neg", Untrusted(""), unary(&mut p))
+        return p.spanned(n, m)
     postfix(&mut p)
 
 # Fields, method calls, indexing and slices after a primary expression.
 fn postfix(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     var e = primary(&mut p)
     for:
         if p.eat("Punct", "."):
-            let name = p.name()
+            let named = p.named()
+            let name = named.text
             var targs = Untrusted("")
+            var info = [named.clone()]
             if p.at("Punct", "[") and brackets_then_call(&mut p):
                 p.bump()
                 var ts: [Untrusted[Str]] = []
                 for:
-                    ts.push(types.type_text(&mut p))
+                    let ty = types.type_node(&mut p)
+                    ts.push(ty.text)
+                    info.push(ty)
                     if not p.eat("Punct", ","): break
                 p.expect("]")
                 targs = "[{types.join(ts, ", ")}]"
             if p.eat("Punct", "("):
                 var call = tree.node("MethodCall", "{name}{targs}")
+                call.info = info
                 call.kids.push(e)
                 for not p.at("Punct", ")") and p.kind(0) != "Eof":
                     call.kids.push(expr(&mut p))
                     if not p.eat("Punct", ","): break
                 p.expect(")")
-                e = call
-            else: e = tree.one("Field", name, e)
+                e = p.spanned(call, m)
+            else:
+                var field = tree.one("Field", name, e)
+                field.info = [named]
+                e = p.spanned(field, m)
         elif p.eat("Punct", "["):
             var n = tree.bare("Index")
             n.kids.push(e)
@@ -121,8 +152,8 @@ fn postfix(p: &mut parse.Parser) -> tree.Node:
                     hi = "hi"
                 n.kind = "Slice"
                 n.text = Untrusted("{lo}..{hi}")
-            e = n
             p.expect("]")
+            e = p.spanned(n, m)
         else: break
     e
 
@@ -142,18 +173,19 @@ fn brackets_then_call(p: &mut parse.Parser) -> bool:
         i += 1
 
 fn primary(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     let k = p.kind(0)
     let t = p.text(0)
     if k == "Int":
         p.bump()
-        return tree.node("Int", types.number(t))
+        return p.spanned(tree.node("Int", types.number(t)), m)
     if k == "Float":
         p.bump()
-        return tree.node("Float", t)
+        return p.spanned(tree.node("Float", t), m)
     if k == "Str": return string(&mut p)
     if k == "Ident": return name_expr(&mut p)
     if p.eat("Punct", "("):
-        if p.eat("Punct", ")"): return tree.bare("Unit")
+        if p.eat("Punct", ")"): return p.spanned(tree.bare("Unit"), m)
         let inner = expr(&mut p)
         p.expect(")")
         return inner
@@ -163,15 +195,16 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
             n.kids.push(expr(&mut p))
             if not p.eat("Punct", ","): break
         p.expect("]")
-        return n
+        return p.spanned(n, m)
     p.fail("an expression")
     tree.bare("?")
 
 # A string: its text parts, and each `{...}` parsed as an expression.
 fn string(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     let parts = p.parts()
     p.bump()
-    var n = tree.bare("Str")
+    var n = p.spanned(tree.bare("Str"), m)
     for part in parts:
         if part.kind == "Text":
             n.kids.push(tree.node("Text", "\"{part.text}\""))
@@ -187,6 +220,7 @@ fn string(p: &mut parse.Parser) -> tree.Node:
 
 # A name, a call with its arguments, a quantifier or a measure.
 fn name_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     let first = p.text(0)
     let quantifier = first == "forall" or first == "exists"
     if (
@@ -196,17 +230,21 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
         and p.text(2) == "in"
     ):
         p.bump()
-        var n = tree.node("Exists", p.name())
-        if first == "forall": n = tree.node("Forall", n.text)
+        let bound = p.named()
+        var n = tree.node("Exists", bound.text)
+        if first == "forall": n.kind = "Forall"
+        n.info = [bound]
         p.bump()
         n.kids.push(additive(&mut p))
         p.expect("..")
         n.kids.push(additive(&mut p))
         p.expect(":")
         n.kids.push(expr(&mut p))
-        return n
-    var name = p.name()
-    if name == "true" or name == "false": return tree.node("Bool", name)
+        return p.spanned(n, m)
+    var named = p.named()
+    var name = named.text
+    if name == "true" or name == "false":
+        return p.spanned(tree.node("Bool", name), m)
     let qualified = (
         p.at("Punct", ".")
         and p.kind(1) == "Ident"
@@ -215,23 +253,27 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
     if parse.is_snake(name) and qualified:
         p.bump()
         name = "{name}.{p.name()}"
+        named = p.spanned(tree.node("Name", name), m)
     if types.is_number_type(name) and p.at("Punct", "["):
         let unit = types.unit_text(&mut p)
         p.expect("(")
         let arg = expr(&mut p)
         p.expect(")")
-        return tree.one("Measure", "{name}[{unit}]", arg)
-    if not p.eat("Punct", "("): return tree.node("Name", name)
+        return p.spanned(tree.one("Measure", "{name}[{unit}]", arg), m)
+    if not p.eat("Punct", "("): return p.spanned(tree.node("Name", name), m)
     var call = tree.node("Call", name)
+    call.info = [named]
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
         if p.kind(0) == "Ident" and p.kind(1) == "Punct" and p.text(1) == ":":
-            let field = p.name()
+            let field = p.named()
             p.bump()
-            call.kids.push(tree.one("Arg", field, expr(&mut p)))
+            var arg = tree.one("Arg", field.text, expr(&mut p))
+            arg.info = [field]
+            call.kids.push(arg)
         else: call.kids.push(expr(&mut p))
         if not p.eat("Punct", ","): break
     p.expect(")")
-    call
+    p.spanned(call, m)
 
 # An expression that may also be a block expression, where a statement
 # may end: at its start, after `=`, `return`, `assert` and contracts.
@@ -245,11 +287,13 @@ pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
     if w == "if": return if_expr(&mut p)
     if w == "match": return match_expr(&mut p)
     if w == "for": return for_expr(&mut p)
+    let m = p.mark()
     p.bump()
     p.expect(":")
-    tree.one("Unsafe", Untrusted(""), block(&mut p))
+    p.spanned(tree.one("Unsafe", Untrusted(""), block(&mut p)), m)
 
 fn if_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     p.bump()
     var n = tree.bare("If")
     var more = true
@@ -261,9 +305,10 @@ fn if_expr(p: &mut parse.Parser) -> tree.Node:
     if p.eat("Keyword", "else"):
         p.expect(":")
         n.kids.push(tree.one("Else", Untrusted(""), block(&mut p)))
-    n
+    p.spanned(n, m)
 
 fn match_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     p.bump()
     var n = tree.bare("Match")
     n.kids.push(expr(&mut p))
@@ -283,48 +328,68 @@ fn match_expr(p: &mut parse.Parser) -> tree.Node:
                 let blank = p.blank_before()
                 let pat = pattern(&mut p)
                 p.expect(":")
-                var arm = tree.one("Arm", pat, block(&mut p))
+                var arm = tree.one("Arm", pat.text, block(&mut p))
+                arm.info = [pat]
                 arm.blank = blank
                 n.kids.push(arm)
+    let spanned = p.spanned(n, m)
     if p.kind(0) == "Dedent": p.bump()
-    n
+    spanned
 
-# `_`, `None`, `Some(x)`, `Circle(radius: r)`, as written.
-fn pattern(p: &mut parse.Parser) -> Untrusted[Str]:
-    if p.eat("Punct", "_"): return Untrusted("_")
-    let name = p.name()
-    if not p.eat("Punct", "("): return name
+# `_`, `None`, `Some(x)`, `Circle(radius: r)`: a `Wild` node, or a `Pat`
+# node with the span of the variant's name (alone in its parts), its note `(` when bindings
+# follow, and as its info each binding: a `Bind` node for the field, with
+# the name it is bound to as its own info when that differs.
+fn pattern(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    if p.eat("Punct", "_"):
+        return p.spanned(tree.node("Wild", Untrusted("_")), m)
+    var pat = p.named()
+    pat.kind = "Pat"
+    let name = pat.text
+    pat.parts = [name]
+    if not p.eat("Punct", "("): return pat
+    pat.note = Untrusted("(")
     var parts: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        let field = p.name()
-        if p.eat("Punct", ":"): parts.push("{field}: {p.name()}")
-        else: parts.push(field)
+        var field = p.named()
+        field.kind = "Bind"
+        if p.eat("Punct", ":"):
+            let rename = p.named()
+            parts.push("{field.text}: {rename.text}")
+            field.info = [rename]
+        else: parts.push(field.text)
+        pat.info.push(field)
         if not p.eat("Punct", ","): break
     p.expect(")")
-    "{name}({types.join(parts, ", ")})"
+    pat.text = "{name}({types.join(parts, ", ")})"
+    pat
 
 fn for_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
     p.bump()
     var n = tree.node("For", Untrusted("while"))
     if p.at("Punct", ":"): n = tree.node("For", Untrusted("forever"))
     elif p.kind(0) == "Ident" and p.kind(1) == "Keyword" and p.text(1) == "in":
-        let v = p.name()
+        let v = p.named()
         p.bump()
         let first = additive(&mut p)
         if p.eat("Punct", ".."):
-            n = tree.node("For", "range {v}")
+            n = tree.node("For", "range {v.text}")
             n.kids.push(first)
             n.kids.push(additive(&mut p))
-        else: n = tree.one("For", "each {v}", first)
+        else: n = tree.one("For", "each {v.text}", first)
+        n.info = [v]
     else: n.kids.push(expr(&mut p))
     p.expect(":")
     n.kids.push(block(&mut p))
-    n
+    p.spanned(n, m)
 
 # A block after its header's `:`: indented lines, or one statement on the
 # header line.
 pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
     var n = tree.bare("Block")
+    let m = p.mark()
     let k = p.kind(0)
     if k == "Comment" or k == "DocComment" or k == "Newline":
         n.note = p.note()
@@ -333,11 +398,12 @@ pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
         if not p.eat("Indent", ""): p.fail("an indented block")
         for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
             n.kids.push(stmt(&mut p, false))
+        let spanned = p.spanned(n, m)
         if p.kind(0) == "Dedent": p.bump()
-        return n
+        return spanned
     if p.at_line_end(): p.fail("a statement or an indented block")
     n.kids.push(stmt(&mut p, true))
-    n
+    p.spanned(n, m)
 
 # One statement and the end of its line.
 fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
@@ -347,7 +413,9 @@ fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
             p.end_line()
             return c
         None: ()
+    let m = p.mark()
     var s = stmt_kind(&mut p, inline)
+    if s.start < 0 or s.kind == "Assign": s = p.spanned(s, m)
     s.blank = blank
     let prev = p.prev_kind()
     if prev != "Newline" and prev != "Dedent": s.note = p.end_line()
@@ -358,11 +426,18 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
     let w = p.text(0)
     if k == "Keyword" and (w == "let" or w == "var"):
         p.bump()
-        var text = p.name()
-        if p.eat("Punct", ":"): text = "{text}: {types.type_text(&mut p)}"
+        let name = p.named()
+        var text = name.text
+        var info = [name]
+        if p.eat("Punct", ":"):
+            let ty = types.type_node(&mut p)
+            text = "{text}: {ty.text}"
+            info.push(ty)
         p.expect("=")
-        if w == "var": return tree.one("Var", text, rhs(&mut p, inline))
-        return tree.one("Let", text, rhs(&mut p, inline))
+        var n = tree.one("Let", text, rhs(&mut p, inline))
+        if w == "var": n.kind = "Var"
+        n.info = info
+        return n
     if k == "Keyword" and w == "return":
         p.bump()
         if p.at_line_end(): return tree.bare("Return")

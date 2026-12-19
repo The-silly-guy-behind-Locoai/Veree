@@ -236,3 +236,10 @@ fn collect_vr(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
         }
     }
 }
+
+/// `veri ast --spans` ends each node's line with its span.
+#[test]
+fn ast_spans() {
+    let file = load(&repo_root().join("examples/fib.vr"));
+    insta::assert_snapshot!(show(&veri_cli::ast_spans(&file)));
+}

@@ -6,8 +6,9 @@ const USAGE: &str = "usage: veri <command> <file.vr>
 
 commands:
   tokens <file>               print the token stream
-  ast [--json] <file>         print the parsed syntax tree (--json: as JSON
-                              that `fmt --from-json` reads back)
+  ast [--json|--spans] <file> print the parsed syntax tree (--json: as JSON
+                              that `fmt --from-json` reads back; --spans:
+                              with each node's source span)
   fmt [--check] <file>        rewrite the file in canonical layout
   check [--json] <file>       check syntax, layout, names and types
   check --strength <file>     change proved code in small ways; report changes
@@ -214,7 +215,7 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "run" | "test" | "explain" | "context" | "diff" => &[],
-        "ast" => &["--json"],
+        "ast" => &["--json", "--spans"],
         "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
@@ -238,6 +239,7 @@ fn dispatch(args: &[String]) -> Outcome {
     match command.as_str() {
         "tokens" => veri_cli::tokens(&file),
         "ast" if has("--json") => veri_cli::ast_json(&file),
+        "ast" if has("--spans") => veri_cli::ast_spans(&file),
         "ast" => veri_cli::ast(&file),
         "fmt" if has("--from-json") => from_json(path, &file),
         "fmt" => fmt(path, &file, has("--check")),

@@ -1,0 +1,85 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+expression: "show(&veri_cli::ast_spans(&file))"
+---
+Comment "Fibonacci numbers, recursively and with a loop whose termination is" @0..69
+Comment "stated by `decreases`." @70..94
+Fn fib(n: i64) -> i64 @95..187
+  Block @117..187
+    Requires @122..137
+      Binary >= @131..137
+        Name n @131..132
+        Int 0 @136..137
+    If @142..187
+      Cond
+        Binary < @145..150
+          Name n @145..146
+          Int 2 @149..150
+      Block @152..153
+        Name n @152..153
+      Else
+        Block @164..187
+          Binary + @164..187
+            Call fib @164..174
+              Binary - @168..173
+                Name n @168..169
+                Int 1 @172..173
+            Call fib @177..187
+              Binary - @181..186
+                Name n @181..182
+                Int 2 @185..186
+Fn fib_fast(n: i64) -> i64 @189..440
+  Block @216..440
+    Requires @221..236
+      Binary >= @230..236
+        Name n @230..231
+        Int 0 @235..236
+    Var a: i64 @241..255
+      Int 0 @254..255
+    Var b: i64 @260..274
+      Int 1 @273..274
+    Var left @279..291
+      Name n @290..291
+    For while @296..434
+      Binary > @300..308
+        Name left @300..304
+        Int 0 @307..308
+      Block @309..434
+        Invariant @318..337
+          Binary >= @328..337
+            Name left @328..332
+            Int 0 @336..337
+        Decreases @346..360
+          Name left @356..360
+        Let next @369..385
+          Binary + @380..385
+            Name a @380..381
+            Name b @384..385
+        Assign = @394..399
+          Name a @394..395
+          Name b @398..399
+        Assign = @408..416
+          Name b @408..409
+          Name next @412..416
+        Assign -= @425..434
+          Name left @425..429
+          Int 1 @433..434
+    Name a @439..440
+Fn main() -> () @442..539
+  Block @452..539
+    For range n @457..501
+      Int 0 @466..467
+      Int 11 @469..471
+      Block @473..501
+        Call print @473..501
+          Str @479..500
+            Text "fib("
+            Name n @485..486
+            Text ") = "
+            Call fib @492..498
+              Name n @496..497
+    Call print @506..539
+      Str @512..538
+        Text "fib(90) = "
+        Call fib_fast @524..536
+          Int 90 @533..535

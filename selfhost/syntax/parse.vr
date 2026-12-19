@@ -12,13 +12,20 @@ pub type Parser:
     pos: i64
     error: Untrusted[Str]
     # The line of the last token read other than a line break, indentation
-    # or the end, or -1 before the first.
+    # or the end, or -1 before the first; and where that token ends.
     last_line: i64
+    last_end: i64
 
 impl Parser:
     pub fn new(toks: [lex.Token]) -> Parser:
         examples: of("x\n").kind(0) == "Ident"
-        Parser(toks: toks, pos: 0, error: Untrusted(""), last_line: -1)
+        Parser(
+            toks: toks,
+            pos: 0,
+            error: Untrusted(""),
+            last_line: -1,
+            last_end: 0,
+        )
 
     # The kind of the token `n` places ahead.
     pub fn kind(self, n: i64) -> Str:
@@ -73,7 +80,24 @@ impl Parser:
         )
         if not layout and self.pos < self.toks.len:
             self.last_line = self.toks[self.pos].line
+            self.last_end = self.toks[self.pos].end
         if self.pos < self.toks.len - 1: self.pos += 1
+
+    # Where a node starts: the next token, which `spanned` reads back.
+    pub fn mark(self) -> i64:
+        examples: of("x\n").mark() == 0
+        if self.pos < self.toks.len: self.pos
+        else: self.toks.len - 1
+
+    # `n`, spanning from the token `mark` gave to the end of the last
+    # token read.
+    pub fn spanned(self, n: tree.Node, mark: i64) -> tree.Node:
+        examples: span_end("x y\n") == 1
+        var out = n
+        out.start = self.toks[mark].start
+        out.end = self.last_end
+        if out.end < out.start: out.end = out.start
+        out
 
     # Whether a blank line separates the next token from the last one read.
     pub fn blank_before(self) -> bool:
@@ -116,9 +140,18 @@ impl Parser:
         let k = self.kind(0)
         if k != "Comment" and k != "DocComment": return None
         var c = tree.node(k, self.text(0))
+        c.start = self.toks[self.pos].start
+        c.end = self.toks[self.pos].end
         c.blank = self.blank_before()
         c.note = self.note()
         Some(c)
+
+    # A name as a `Name` node with its span.
+    pub fn named(&mut self) -> tree.Node:
+        examples: first_named("ab\n").end == 2
+        let m = self.mark()
+        let text = self.name()
+        self.spanned(tree.node("Name", text), m)
 
     # The comment here as the formatter prints it, `# text`, passing over
     # it; or nothing.
@@ -174,6 +207,10 @@ fn first_name(src: Str) -> Untrusted[Str]:
     var p = of(src)
     p.name()
 
+fn first_named(src: Str) -> tree.Node:
+    var p = of(src)
+    p.named()
+
 fn comment_at(src: Str) -> bool:
     var p = of(src)
     p.comment() is Some
@@ -193,6 +230,11 @@ fn comment_lines(src: Str) -> i64:
     var out: [tree.Node] = []
     p.leading(&mut out)
     out.len
+
+fn span_end(src: Str) -> i64:
+    var p = of(src)
+    p.bump()
+    p.spanned(tree.bare("Name"), 0).end
 
 fn failed(src: Str) -> Parser:
     var p = of(src)

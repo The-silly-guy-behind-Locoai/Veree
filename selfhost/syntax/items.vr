@@ -28,10 +28,11 @@ fn item(p: &mut parse.Parser, out: &mut [tree.Node]):
     for i in first..out.len: out[i].blank = blank
 
 fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let start = p.mark()
     if p.at("Punct", "@") and p.kind(1) == "Ident" and p.text(1) == "level":
         p.bump()
         p.bump()
-        out.push(tree.node("Level", p.name()))
+        out.push(p.spanned(tree.node("Level", p.name()), start))
         p.end_line()
         return
     for p.eat("Punct", "@"):
@@ -39,15 +40,20 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         p.end_line()
     if p.eat("Keyword", "pub"): out.push(tree.bare("Pub"))
     let w = p.text(0)
-    if p.kind(0) == "Keyword": out.push(keyword_item(&mut p, w))
+    if p.kind(0) == "Keyword":
+        let n = keyword_item(&mut p, w)
+        out.push(p.spanned(n, start))
     elif p.kind(0) == "Comment" or p.kind(0) == "DocComment":
         match p.comment():
             Some(c): out.push(c)
             None: ()
         p.end_line()
     elif p.at("Ident", "style") and p.kind(1) == "Ident":
-        out.push(views.style_decl(&mut p))
-    elif p.at("Ident", "theme"): out.push(views.theme_decl(&mut p))
+        let n = views.style_decl(&mut p)
+        out.push(p.spanned(n, start))
+    elif p.at("Ident", "theme"):
+        let n = views.theme_decl(&mut p)
+        out.push(p.spanned(n, start))
     else: p.fail("`fn` or `type`")
 
 fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
@@ -76,22 +82,34 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
 
 # A function. Its parts are what the formatter prints its header from:
 # `pub ` or nothing, the name with its type parameters, the return type,
-# the effects in order, then each parameter.
+# the effects in order, then each parameter. Its info is the name, the
+# return type (`TUnit` without a span when none is written), each effect
+# as an `Effect` node and each parameter as a `Param` node.
 fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     var public = ""
     if in_impl and p.eat("Keyword", "pub"): public = "pub "
     p.bump()
-    let head = "{p.name()}{types.bounded_text(&mut p, "+")}"
-    let params = types.param_list(&mut p)
+    var info = [p.named()]
+    let head = "{info[0].text}{types.bounded_text(&mut p, "+")}"
+    let param_nodes = types.param_nodes(&mut p)
+    var params: [Untrusted[Str]] = []
+    for param in param_nodes: params.push(param.text)
     let joined = types.join(params.clone(), ", ")
     var ret = Untrusted("()")
-    if p.eat("Punct", "->"): ret = types.type_text(&mut p)
+    if p.eat("Punct", "->"):
+        let ty = types.type_node(&mut p)
+        ret = ty.text
+        info.push(ty)
+    else: info.push(tree.node("TUnit", Untrusted("()")))
     var effects = Untrusted("")
     var sorted = Untrusted("")
     if p.eat("Punct", "!"):
         var names: [Untrusted[Str]] = []
         for:
-            names.push(p.name())
+            var effect = p.named()
+            names.push(effect.text)
+            effect.kind = "Effect"
+            info.push(effect)
             if not p.eat("Punct", ","): break
         effects = " ! {types.join(names.clone(), ", ")}"
         sorted = types.join(types.sorted(names), ", ")
@@ -105,6 +123,8 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     )
     n.parts = [Untrusted(public), head, ret, sorted]
     for param in params: n.parts.push(param)
+    for param in param_nodes: info.push(param.clone())
+    n.info = info
     n
 
 # The indented lines of an `impl` block, a trait or a struct, after the
@@ -132,9 +152,7 @@ fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
 fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     if what == "impl": return fn_decl(&mut p, true)
     if what == "struct":
-        let name = p.name()
-        p.expect(":")
-        var field = tree.node("Field", "{name}: {types.type_text(&mut p)}")
+        var field = field_node(&mut p)
         field.note = p.end_line()
         return field
     let is_law = p.at("Keyword", "law")
@@ -153,14 +171,16 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     sig.parts = [name, params, ret]
     sig
 
+# An `impl` block; its info is the name of the type it is for.
 fn impl_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
-    var target = p.name()
+    var target = p.named()
     var of = Untrusted("")
     if p.eat("Keyword", "for"):
-        of = "{target} for "
-        target = p.name()
-    var n = tree.node("Impl", "{of}{target}{types.params_text(&mut p)}")
+        of = "{target.text} for "
+        target = p.named()
+    var n = tree.node("Impl", "{of}{target.text}{types.params_text(&mut p)}")
+    n.info = [target]
     p.expect(":")
     members(&mut p, &mut n, "impl")
     n
@@ -171,6 +191,15 @@ fn trait_decl(p: &mut parse.Parser) -> tree.Node:
     p.expect(":")
     members(&mut p, &mut n, "trait")
     n
+
+# `name: T`, with the name and the type as its info.
+fn field_node(p: &mut parse.Parser) -> tree.Node:
+    let name = p.named()
+    p.expect(":")
+    let ty = types.type_node(&mut p)
+    var field = tree.node("Field", "{name.text}: {ty.text}")
+    field.info = [name, ty]
+    field
 
 # `type`: a unit, a struct, a distinct or refinement type, or a sum type.
 fn type_decl(p: &mut parse.Parser) -> tree.Node:
@@ -183,28 +212,35 @@ fn type_decl(p: &mut parse.Parser) -> tree.Node:
         p.end_line()
         return n
     p.bump()
-    let name = "{p.name()}{types.bounded_text(&mut p, "or")}"
+    let named = p.named()
+    let name = "{named.text}{types.bounded_text(&mut p, "or")}"
     if p.eat("Punct", ":"):
         var n = tree.node("Struct", name)
+        n.info = [named]
         members(&mut p, &mut n, "struct")
         return n
     p.expect("=")
     if p.at("Ident", "distinct"):
         p.bump()
-        let base = types.type_text(&mut p)
+        let ty = types.type_node(&mut p)
+        let base = ty.text
         var n = tree.node("Distinct", "{name} = {base}")
         n.parts = [name, base]
+        n.info = [named, ty]
         p.end_line()
         return n
     if line_has_where(&mut p):
-        let base = types.type_text(&mut p)
+        let ty = types.type_node(&mut p)
+        let base = ty.text
         p.bump()
         let pred = tree.one("Where", Untrusted(""), code.expr(&mut p))
         var n = tree.one("Refined", "{name} = {base}", pred)
         n.parts = [name, base]
+        n.info = [named, ty]
         p.end_line()
         return n
     var n = tree.node("Sum", name)
+    n.info = [named]
     n.kids.push(variant(&mut p))
     for p.eat("Keyword", "or"): n.kids.push(variant(&mut p))
     p.end_line()
@@ -222,14 +258,18 @@ fn line_has_where(p: &mut parse.Parser) -> bool:
         if k == "Ident" and t == "where" and depth == 0: return true
         i += 1
 
+# A variant; its info is the name, then each field (`Field` nodes).
 fn variant(p: &mut parse.Parser) -> tree.Node:
-    let name = p.name()
-    if not p.eat("Punct", "("): return tree.node("Variant", name)
+    let name = p.named()
+    var n = tree.node("Variant", name.text)
+    n.info = [name.clone()]
+    if not p.eat("Punct", "("): return n
     var fields: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        let field = p.name()
-        p.expect(":")
-        fields.push("{field}: {types.type_text(&mut p)}")
+        let field = field_node(&mut p)
+        fields.push(field.text)
+        n.info.push(field)
         if not p.eat("Punct", ","): break
     p.expect(")")
-    tree.node("Variant", "{name}({types.join(fields, ", ")})")
+    n.text = "{name.text}({types.join(fields, ", ")})"
+    n

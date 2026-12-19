@@ -87,6 +87,14 @@ pub fn ast(file: &SourceFile) -> Outcome {
     }
 }
 
+/// `veri ast --spans`: the tree with each node's source span.
+pub fn ast_spans(file: &SourceFile) -> Outcome {
+    match veri_parser::parse(&file.text) {
+        Ok(ast) => Outcome::ok(veri_ast::dump_ast_spans(&ast)),
+        Err(diags) => Outcome::errors(&diags, &Sources::one(file.clone()), false),
+    }
+}
+
 /// `veri ast --json`: the tree as nested JSON (veri-ast src/json.rs).
 pub fn ast_json(file: &SourceFile) -> Outcome {
     match veri_parser::parse(&file.text) {

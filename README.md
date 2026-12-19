@@ -94,7 +94,7 @@ Every command takes one `.vr` file.
 | Command | What it does |
 | --- | --- |
 | `veri tokens file.vr` | Print the token stream, including INDENT and DEDENT |
-| `veri ast file.vr` | Print the parsed syntax tree (`--json` as nested JSON) |
+| `veri ast file.vr` | Print the parsed syntax tree (`--json` as nested JSON, `--spans` with each node's span) |
 | `veri fmt --from-json tree.json` | Read a program written as a JSON syntax tree and write it as canonical source, `tree.vr` |
 | `veri fmt file.vr` | Rewrite the file into its canonical layout (`--check` only reports) |
 | `veri check file.vr` | Check syntax, format, names, types and the one-way rules (`--json` for machine-readable errors) |
@@ -281,7 +281,7 @@ Views and styles can live in modules: `pub view Stat(...)` and `pub style frame`
 
 ### Self-hosting
 
-Phase 7 rewrites the compiler in Veri, one stage at a time, each required to match its Rust stage exactly on every file in the repository. selfhost/lexer.vr was the first: `veri run selfhost/lexer.vr < file.vr` prints the same tokens as `veri tokens file.vr`. selfhost/parser.vr is the second: it prints the same tree as `veri ast file.vr`, on all of the more than 400 files in the repository that the Rust parser accepts. Its parts are modules in selfhost/syntax, each with examples that `veri test selfhost/syntax/parse.vr` runs. selfhost/formatter.vr is the third: it writes what `veri fmt` writes, on every file and on each file with its blank lines removed or doubled. It reads its source as `Untrusted[Str]`, so even the compiler cannot misuse the text it reads.
+Phase 7 rewrites the compiler in Veri, one stage at a time, each required to match its Rust stage exactly on every file in the repository. selfhost/lexer.vr was the first: `veri run selfhost/lexer.vr < file.vr` prints the same tokens as `veri tokens file.vr`. selfhost/parser.vr is the second: it prints the same tree as `veri ast --spans file.vr`, spans included, on all of the more than 400 files in the repository that the Rust parser accepts. Its parts are modules in selfhost/syntax, each with examples that `veri test selfhost/syntax/parse.vr` runs. selfhost/formatter.vr is the third: it writes what `veri fmt` writes, on every file and on each file with its blank lines removed or doubled. selfhost/checker.vr is the fourth, for the core of the language: it prints the first error the Rust checker reports, its code and position, or `ok`, and says `outside:` for a file that uses more than the core (modules, traits, generics and the like). The stages read their source as `Untrusted[Str]`, so even the compiler cannot misuse the text it reads.
 
 ### Standard library
 

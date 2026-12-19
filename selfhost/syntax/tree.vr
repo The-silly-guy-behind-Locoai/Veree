@@ -16,6 +16,13 @@ pub type Node:
     note: Untrusted[Str]
     # The pieces a declaration's header is printed from.
     parts: [Untrusted[Str]]
+    # Where it is in the source, or -1 for lines `veri ast --spans` gives
+    # no span.
+    start: i64
+    end: i64
+    # What later stages need and the dump does not show: the names and
+    # types of a declaration, with their spans (see syntax.types).
+    info: [Node]
 
 pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
     examples: node("Name", Untrusted("x")).kids.len == 0
@@ -26,6 +33,9 @@ pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
         blank: false,
         note: Untrusted(""),
         parts: [],
+        start: -1,
+        end: -1,
+        info: [],
     )
 
 # A node with no text, such as `Block`.
@@ -50,7 +60,9 @@ pub fn pair(kind: Str, text: Untrusted[Str], a: Node, b: Node) -> Node:
     n
 
 # Print a node and, indented below it, its children.
-pub fn print_tree(n: &Node, pad: Str) ! io:
-    if n.text.len > 0: print("{pad}{n.kind} {n.text}")
-    else: print("{pad}{n.kind}")
-    for k in n.kids: print_tree(&k, "{pad}  ")
+pub fn print_tree(n: &Node, pad: Str, spans: bool) ! io:
+    var line = Untrusted("{pad}{n.kind}")
+    if n.text.len > 0: line = "{line} {n.text}"
+    if spans and n.start >= 0: line = "{line} @{n.start}..{n.end}"
+    print(line)
+    for k in n.kids: print_tree(&k, "{pad}  ", spans)
