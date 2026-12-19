@@ -1,0 +1,203 @@
+module syntax.types
+
+# Types, units of measure, type parameter lists and parameter lists. The
+# tree keeps a type as the text `veri ast` prints for it.
+
+use syntax.parse
+
+# A type, written out: `[i64]`, `&mut Point`, `Map[Str, i64]`, `f64[m/s]`.
+pub fn type_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    if p.eat("Punct", "&"):
+        if p.at("Ident", "mut"):
+            p.bump()
+            return "&mut {type_text(&mut p)}"
+        return "&{type_text(&mut p)}"
+    if p.eat("Punct", "("):
+        p.expect(")")
+        return Untrusted("()")
+    if p.eat("Punct", "["):
+        let inner = type_text(&mut p)
+        p.expect("]")
+        return "[{inner}]"
+    if p.kind(0) != "Ident":
+        p.fail("a type")
+        return Untrusted("?")
+    var name = p.name()
+    if parse.is_snake(name) and p.eat("Punct", "."): name = "{name}.{p.name()}"
+    if is_number_type(name) and p.at("Punct", "["):
+        return "{name}[{unit_text(&mut p)}]"
+    if not p.eat("Punct", "["): return name
+    var args: [Untrusted[Str]] = []
+    for:
+        if p.kind(0) == "Int":
+            args.push(number(p.text(0)))
+            p.bump()
+        else: args.push(type_text(&mut p))
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    "{name}[{join(args, ", ")}]"
+
+# Whether a name is one of the number types units can follow.
+pub fn is_number_type(name: Untrusted[Str]) -> bool:
+    examples: is_number_type(Untrusted("f64"))
+    name == "i32" or name == "i64" or name == "f64"
+
+# An integer's value, written out.
+pub fn number(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples: number(Untrusted("007")) == "7"
+    match text.to_i64():
+        Some(n): Untrusted("{n}")
+        None: text
+
+pub fn join(parts: [Untrusted[Str]], sep: Str) -> Untrusted[Str]:
+    examples: join([Untrusted("a"), Untrusted("b")], ", ") == "a, b"
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: out = "{out}{sep}{parts[i]}"
+        else: out = parts[i]
+    out
+
+# `[kg*m/s^2]`: the units, in their canonical form: names in order, each
+# with its total power, those with a negative power after `/`.
+pub fn unit_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    p.expect("[")
+    var names: [Untrusted[Str]] = []
+    var powers: [i64] = []
+    var sign = 1
+    if (
+        p.kind(0) == "Int"
+        and p.text(0) == "1"
+        and p.kind(1) == "Punct"
+        and p.text(1) == "/"
+    ):
+        p.bump()
+        sign = 0
+    for:
+        if sign != 0:
+            names.push(p.name())
+            var power = sign
+            if p.eat("Punct", "^"):
+                match p.text(0).to_i64():
+                    Some(n): power = sign * n
+                    None: p.fail("a power from 2 to 9")
+                p.bump()
+            powers.push(power)
+        if p.eat("Punct", "*"): sign = 1
+        elif p.eat("Punct", "/"): sign = -1
+        else: break
+    p.expect("]")
+    canonical(names, powers)
+
+fn canonical(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+    var sums: [Untrusted[Str]] = []
+    var totals: [i64] = []
+    for i in 0..names.len:
+        var found = false
+        for j in 0..sums.len:
+            if sums[j] == names[i]:
+                totals[j] += powers[i]
+                found = true
+        if not found:
+            sums.push(names[i])
+            totals.push(powers[i])
+    var all_zero = true
+    for t in totals:
+        if t != 0: all_zero = false
+    if all_zero: return powers_text(names, powers)
+    sort(&mut sums, &mut totals)
+    powers_text(sums, totals)
+
+# Sort names, keeping each power with its name.
+fn sort(names: &mut [Untrusted[Str]], powers: &mut [i64]):
+    for i in 0..names.len:
+        for j in i + 1..names.len:
+            if less(names[j], names[i]):
+                let n = names[i]
+                names[i] = names[j]
+                names[j] = n
+                let q = powers[i]
+                powers[i] = powers[j]
+                powers[j] = q
+
+# Whether `a` comes before `b`, byte by byte.
+fn less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
+
+fn powers_text(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+    var up: [Untrusted[Str]] = []
+    var down: [Untrusted[Str]] = []
+    for i in 0..names.len:
+        if powers[i] > 0: up.push(power_text(names[i], powers[i]))
+        elif powers[i] < 0: down.push(power_text(names[i], 0 - powers[i]))
+    var top = Untrusted("1")
+    if up.len > 0: top = join(up, "*")
+    if down.len == 0: return top
+    "{top}/{join(down, "/")}"
+
+fn power_text(name: Untrusted[Str], power: i64) -> Untrusted[Str]:
+    if power == 1: name
+    else: "{name}^{power}"
+
+# `[A, B]` after a type's name, or nothing.
+pub fn params_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    if not p.eat("Punct", "["): return Untrusted("")
+    var names: [Untrusted[Str]] = []
+    for:
+        names.push(p.name())
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    "[{join(names, ", ")}]"
+
+# `[T: Show + Eq, U]` after a function's name (`word` is `+`), or
+# `[S: Open or Closed]` after a type's (`word` is `or`).
+pub fn bounded_text(
+    p: &mut parse.Parser,
+    word: Str,
+) -> Untrusted[Str] ! diverge:
+    if not p.eat("Punct", "["): return Untrusted("")
+    var parts: [Untrusted[Str]] = []
+    for:
+        let name = p.name()
+        var bounds: [Untrusted[Str]] = []
+        if p.eat("Punct", ":"):
+            for:
+                bounds.push(p.name())
+                if not p.eat(kind_of(word), word): break
+        if bounds.len > 0: parts.push("{name}: {join(bounds, " {word} ")}")
+        else: parts.push(name)
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    "[{join(parts, ", ")}]"
+
+fn kind_of(word: Str) -> Str:
+    if word == "or": "Keyword"
+    else: "Punct"
+
+# `(a: T, &mut self)`: the parameters written out.
+pub fn param_list(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    p.expect("(")
+    var parts: [Untrusted[Str]] = []
+    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+        let amp = (
+            p.at("Punct", "&")
+            and p.kind(1) == "Ident"
+            and p.text(1) == "mut"
+            and p.text(2) == "self"
+        )
+        if amp:
+            p.bump()
+            p.bump()
+        if p.at("Ident", "self"):
+            p.bump()
+            if amp: parts.push(Untrusted("&mut self"))
+            else: parts.push(Untrusted("self"))
+        else:
+            let name = p.name()
+            p.expect(":")
+            parts.push("{name}: {type_text(&mut p)}")
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    join(parts, ", ")

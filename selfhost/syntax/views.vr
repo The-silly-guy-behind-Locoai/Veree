@@ -1,0 +1,211 @@
+module syntax.views
+
+# `style`, `theme:` and `view` declarations and the lines of a view.
+
+use syntax.code
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+# `style name:` and its indented `property: value` lines.
+pub fn style_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    p.bump()
+    let n = tree.node("Style", p.name())
+    p.expect(":")
+    prop_lines(&mut p, n)
+
+# `theme:` and its values, printed as a style named `theme`.
+pub fn theme_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    p.bump()
+    p.expect(":")
+    prop_lines(&mut p, tree.node("Style", Untrusted("theme")))
+
+fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
+    var n = top
+    open_lines(&mut p)
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        match p.comment():
+            Some(c): n.kids.push(c)
+            None:
+                let name = p.name()
+                p.expect(":")
+                n.kids.push(tree.one("Prop", name, code.expr(&mut p)))
+        p.end_line()
+    if p.kind(0) == "Dedent": p.bump()
+    n
+
+pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    p.bump()
+    let name = p.name()
+    var n = tree.node("View", "{name}({types.param_list(&mut p)})")
+    p.expect(":")
+    open_lines(&mut p)
+    for p.at("Ident", "state") and p.kind(1) == "Ident":
+        p.bump()
+        let state = p.name()
+        p.expect("=")
+        n.kids.push(tree.one("State", state, code.expr(&mut p)))
+        p.end_line()
+    view_lines(&mut p, &mut n.kids)
+    n
+
+fn open_lines(p: &mut parse.Parser):
+    if not p.eat("Newline", ""): p.fail("end of line")
+    if not p.eat("Indent", ""): p.fail("an indented block")
+
+fn view_lines(p: &mut parse.Parser, out: &mut [tree.Node]):
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        view_line(&mut p, &mut out)
+    if p.kind(0) == "Dedent": p.bump()
+
+# After `:`: one line on the header line, or indented lines.
+fn view_block(p: &mut parse.Parser, out: &mut [tree.Node]):
+    if p.kind(0) != "Newline": view_line(&mut p, &mut out)
+    else:
+        open_lines(&mut p)
+        view_lines(&mut p, &mut out)
+
+# `style: name` at the end of a line, written out as ` style name`.
+fn style_ref(p: &mut parse.Parser) -> Untrusted[Str]:
+    if word_colon(&mut p, "style"): return " style {ui_name(&mut p)}"
+    Untrusted("")
+
+# A view or style name, perhaps from a module: `parts.Card`.
+fn ui_name(p: &mut parse.Parser) -> Untrusted[Str]:
+    let name = p.name()
+    let in_module = parse.is_snake(name) and p.at("Punct", ".")
+    if in_module:
+        p.bump()
+        return "{name}.{p.name()}"
+    name
+
+fn word_colon(p: &mut parse.Parser, word: Str) -> bool:
+    let here = p.at("Ident", word) and p.kind(1) == "Punct" and p.text(1) == ":"
+    if here:
+        p.bump()
+        p.bump()
+    here
+
+fn expect_word(p: &mut parse.Parser, word: Str):
+    if not word_colon(&mut p, word): p.fail("`{word}:`")
+
+# One line of a view, added to `out`.
+fn view_line(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let w = p.text(0)
+    match p.comment():
+        Some(c):
+            p.end_line()
+            out.push(c)
+            return
+        None: ()
+    if p.at("Keyword", "if"):
+        view_if(&mut p, &mut out)
+        return
+    if p.at("Keyword", "for"):
+        p.bump()
+        var n = tree.node("For", p.name())
+        if not p.eat("Keyword", "in"): p.fail("`in`")
+        n.kids.push(code.additive(&mut p))
+        if p.eat("Punct", ".."):
+            n.kids.push(tree.one("To", Untrusted(""), code.additive(&mut p)))
+        p.expect(":")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+        return
+    let upper = parse.is_upper(w)
+    let qualified = (
+        p.kind(1) == "Punct"
+        and p.text(1) == "."
+        and parse.is_upper(p.text(2))
+    )
+    if p.kind(0) == "Ident" and (upper or qualified):
+        out.push(tree.one("Use", Untrusted(""), code.expr(&mut p)))
+        p.end_line()
+        return
+    if p.kind(0) != "Ident":
+        p.fail("a line of a view")
+        return
+    p.bump()
+    if w == "column" or w == "row": out.push(stack(&mut p, w == "row"))
+    elif w == "button": out.push(button(&mut p))
+    else:
+        out.push(simple(&mut p, w))
+        p.end_line()
+
+# `text`, `image`, `input` and `link` lines, after their word.
+fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
+    let value = code.expr(&mut p)
+    if w == "text": return tree.one("Text", trim(style_ref(&mut p)), value)
+    if w == "image":
+        expect_word(&mut p, "alt")
+        return tree.pair(
+            "Image",
+            Untrusted(""),
+            value,
+            tree.one("Alt", Untrusted(""), code.expr(&mut p)),
+        )
+    if w == "input":
+        expect_word(&mut p, "bind")
+        return tree.one("Input", "bind {p.name()}", value)
+    if w != "link": p.fail("a line of a view")
+    expect_word(&mut p, "to")
+    let to = ui_name(&mut p)
+    tree.one("Link", "to {to}{style_ref(&mut p)}", value)
+
+fn button(p: &mut parse.Parser) -> tree.Node:
+    let label = code.expr(&mut p)
+    let style = trim(style_ref(&mut p))
+    if not (p.at("Ident", "on") and p.kind(1) == "Ident" and p.text(1) == "click"):
+        p.fail("`on click:`")
+    p.bump()
+    p.bump()
+    p.expect(":")
+    tree.pair(
+        "Button",
+        style,
+        label,
+        tree.one("OnClick", Untrusted(""), code.block(&mut p)),
+    )
+
+# `column(gap: 8, style: card):` or `row:`, after its word.
+fn stack(p: &mut parse.Parser, row: bool) -> tree.Node:
+    var gap: [tree.Node] = []
+    var style = Untrusted("")
+    if p.eat("Punct", "("):
+        if word_colon(&mut p, "gap"):
+            gap.push(tree.one("Gap", Untrusted(""), code.expr(&mut p)))
+            if not p.at("Punct", ")"): p.expect(",")
+        if word_colon(&mut p, "style"): style = "style {ui_name(&mut p)}"
+        p.expect(")")
+    p.expect(":")
+    var n = tree.node("Column", style)
+    if row: n.kind = "Row"
+    match gap.pop():
+        Some(g): n.kids.push(g)
+        None: ()
+    view_block(&mut p, &mut n.kids)
+    n
+
+# `if`, `elif` and `else` lines of a view, each a node of its own.
+fn view_if(p: &mut parse.Parser, out: &mut [tree.Node]):
+    p.bump()
+    var kind = "If"
+    var more = true
+    for more:
+        var n = tree.bare(kind)
+        n.kids.push(code.expr(&mut p))
+        p.expect(":")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+        kind = "Elif"
+        more = p.eat("Keyword", "elif")
+    if p.eat("Keyword", "else"):
+        p.expect(":")
+        var n = tree.bare("Else")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+
+# ` style s` without its first space.
+fn trim(s: Untrusted[Str]) -> Untrusted[Str]:
+    if s.len > 0: s[1..s.len]
+    else: s

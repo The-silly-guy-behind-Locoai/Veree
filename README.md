@@ -281,7 +281,7 @@ Views and styles can live in modules: `pub view Stat(...)` and `pub style frame`
 
 ### Self-hosting
 
-Phase 7 rewrites the compiler in Veri, one stage at a time, each required to match its Rust stage exactly on every file in the repository. selfhost/lexer.vr is the first: `veri run selfhost/lexer.vr < file.vr` prints the same tokens as `veri tokens file.vr`. It reads its source as `Untrusted[Str]`, so even the compiler cannot misuse the text it reads.
+Phase 7 rewrites the compiler in Veri, one stage at a time, each required to match its Rust stage exactly on every file in the repository. selfhost/lexer.vr was the first: `veri run selfhost/lexer.vr < file.vr` prints the same tokens as `veri tokens file.vr`. selfhost/parser.vr is the second: it prints the same tree as `veri ast file.vr`, on all of the more than 400 files in the repository that the Rust parser accepts. Its parts are modules in selfhost/syntax, each with examples that `veri test selfhost/syntax/parse.vr` runs. It reads its source as `Untrusted[Str]`, so even the compiler cannot misuse the text it reads.
 
 ### Standard library
 

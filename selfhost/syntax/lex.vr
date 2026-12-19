@@ -1,0 +1,401 @@
+module syntax.lex
+
+# The Veri lexer, written in Veri: indentation as Indent and Dedent, line
+# breaks ignored inside brackets, comments kept, and strings split into
+# text and interpolated code. It handles files the Rust lexer accepts.
+#
+# The source comes from outside, so it is `Untrusted[Str]`: it is sliced,
+# compared, measured and printed, and read byte by byte.
+
+# One token. `kind` is Ident, Int, Float, Str, Comment, DocComment,
+# Keyword, Punct, Newline, Indent, Dedent or Eof; the parts of a string
+# are tokens of kind Text (its text as Rust's debug format writes it,
+# without the quotes) and Code (the tokens of `{...}` in `parts`).
+pub type Token:
+    kind: Str
+    text: Untrusted[Str]
+    start: i64
+    end: i64
+    parts: [Token]
+
+type Lexer:
+    src: Untrusted[Str]
+    pos: i64
+    end: i64
+    # Inside `{...}` of a string: no layout, no line breaks.
+    inner: bool
+    # How many `(` and `[` are open; line breaks inside are ignored.
+    depth: i64
+    indents: [i64]
+    at_line_start: bool
+    toks: [Token]
+
+impl Lexer:
+    fn new(src: Untrusted[Str], start: i64, end: i64, inner: bool) -> Lexer:
+        Lexer(
+            src: src,
+            pos: start,
+            end: end,
+            inner: inner,
+            depth: 0,
+            indents: [0],
+            at_line_start: not inner,
+            toks: [],
+        )
+
+    # The byte `ahead` places on, or 0 past the end.
+    fn peek(self, ahead: i64) -> i64:
+        let i = self.pos + ahead
+        if 0 <= i and i < self.end and i < self.src.len: self.src.byte(i)
+        else: 0
+
+    fn emit(&mut self, kind: Str, start: i64, end: i64, text: Untrusted[Str]):
+        self.toks.push(Token(
+            kind: kind,
+            text: text,
+            start: start,
+            end: end,
+            parts: [],
+        ))
+
+    fn top(self) -> i64:
+        if self.indents.len > 0: self.indents[self.indents.len - 1]
+        else: 0
+
+    fn run(&mut self):
+        for:
+            if self.at_line_start and self.depth == 0: self.line_start()
+            if self.pos >= self.end: break
+            self.next_token()
+        if not self.inner:
+            let n = self.toks.len
+            if n > 0 and self.toks[n - 1].kind != "Newline":
+                self.emit("Newline", self.end, self.end, empty())
+            for self.indents.len > 1:
+                decreases self.indents.len
+                drop_last(&mut self.indents)
+                self.emit("Dedent", self.end, self.end, empty())
+            self.emit("Eof", self.end, self.end, empty())
+
+    # Indentation at the start of a line; blank lines are skipped.
+    fn line_start(&mut self):
+        for:
+            let line_begin = self.pos
+            var width = 0
+            for self.pos < self.end and self.peek(0) == 32:
+                decreases self.end - self.pos
+                width += 1
+                self.pos += 1
+            let c = self.peek(0)
+            if self.pos >= self.end: return
+            if c == 10:
+                self.pos += 1
+                continue
+            if c == 13 and self.peek(1) == 10:
+                self.pos += 2
+                continue
+            if c == 35:
+                # A comment line closes the blocks it is dedented out of.
+                self.dedent_to(width, line_begin)
+                self.at_line_start = false
+                return
+            if width > self.top():
+                self.indents.push(width)
+                self.emit("Indent", line_begin, self.pos, empty())
+            else: self.dedent_to(width, line_begin)
+            self.at_line_start = false
+            return
+
+    fn dedent_to(&mut self, width: i64, line_begin: i64):
+        for self.top() > width and self.indents.len > 0:
+            decreases self.indents.len
+            drop_last(&mut self.indents)
+            self.emit("Dedent", line_begin, line_begin, empty())
+
+    fn next_token(&mut self):
+        let start = self.pos
+        let c = self.peek(0)
+        if c == 32: self.pos += 1
+        elif c == 13 and self.peek(1) == 10: self.pos += 1
+        elif c == 10:
+            self.pos += 1
+            if self.depth == 0 and not self.inner:
+                self.emit("Newline", start, start + 1, empty())
+                self.at_line_start = true
+        elif c == 35: self.comment()
+        elif is_digit(c): self.number()
+        elif c == 34: self.string()
+        elif is_alpha(c) or c == 95: self.word()
+        else: self.punct()
+
+    fn comment(&mut self):
+        let start = self.pos
+        let doc = self.peek(1) == 35
+        for self.pos < self.end and self.peek(0) != 10 and self.peek(0) != 13:
+            decreases self.end - self.pos
+            self.pos += 1
+        var lo = start + 1
+        if doc: lo = start + 2
+        var hi = self.pos
+        for hi > lo and is_space(self.src.byte(hi - 1)):
+            decreases hi - lo
+            hi -= 1
+        if lo < hi and self.src.byte(lo) == 32: lo += 1
+        let text = debug(self.src[lo..hi])
+        if doc: self.emit("DocComment", start, self.pos, text)
+        else: self.emit("Comment", start, self.pos, text)
+
+    fn word(&mut self):
+        let start = self.pos
+        for (
+            is_alpha(self.peek(0))
+            or is_digit(self.peek(0))
+            or self.peek(0) == 95
+        ):
+            decreases self.end - self.pos
+            self.pos += 1
+        let text = self.src[start..self.pos]
+        if text == "_": self.emit("Punct", start, self.pos, text)
+        elif is_keyword(text): self.emit("Keyword", start, self.pos, text)
+        else: self.emit("Ident", start, self.pos, text)
+
+    fn number(&mut self):
+        let start = self.pos
+        self.skip_digits()
+        var float = false
+        if self.peek(0) == 46 and is_digit(self.peek(1)):
+            float = true
+            self.pos += 1
+            self.skip_digits()
+        if self.peek(0) == 101 or self.peek(0) == 69:
+            var after = 1
+            if self.peek(1) == 43 or self.peek(1) == 45: after = 2
+            if is_digit(self.peek(after)):
+                float = true
+                self.pos += after
+                self.skip_digits()
+        let text = self.src[start..self.pos]
+        if float: self.emit("Float", start, self.pos, text)
+        else: self.emit("Int", start, self.pos, text)
+
+    fn skip_digits(&mut self):
+        for is_digit(self.peek(0)):
+            decreases self.end - self.pos
+            self.pos += 1
+
+    fn punct(&mut self):
+        let start = self.pos
+        var len = 1
+        if self.pos + 1 < self.end and is_pair(self.peek(0), self.peek(1)):
+            len = 2
+        let c = self.peek(0)
+        if len == 1 and (c == 40 or c == 91): self.depth += 1
+        if len == 1 and (c == 41 or c == 93) and self.depth > 0: self.depth -= 1
+        self.pos += len
+        self.emit("Punct", start, self.pos, self.src[start..self.pos])
+
+    # A string literal and its parts.
+    fn string(&mut self):
+        let start = self.pos
+        let close = string_end(self.src, start + 1, self.end)
+        var parts: [Token] = []
+        var text = empty()
+        var has_text = false
+        var i = start + 1
+        for i < close - 1:
+            decreases close - i
+            let c = self.src.byte(i)
+            if c == 92:
+                let e = self.src.byte(i + 1)
+                if e == 123 or e == 125: text = "{text}{self.src[i + 1..i + 2]}"
+                else: text = "{text}{self.src[i..i + 2]}"
+                has_text = true
+                i += 2
+            elif c == 123:
+                if has_text:
+                    parts.push(Token(
+                        kind: "Text",
+                        text: text,
+                        start: i,
+                        end: i,
+                        parts: [],
+                    ))
+                text = empty()
+                has_text = false
+                let stop = code_end(self.src, i + 1, self.end)
+                var inner = Lexer.new(self.src, i + 1, stop, true)
+                inner.run()
+                parts.push(Token(
+                    kind: "Code",
+                    text: empty(),
+                    start: i + 1,
+                    end: stop,
+                    parts: inner.toks.clone(),
+                ))
+                i = stop + 1
+            else:
+                let n = char_len(c)
+                text = "{text}{escape(self.src[i..i + n])}"
+                has_text = true
+                i += n
+        if has_text or parts.len == 0:
+            parts.push(Token(
+                kind: "Text",
+                text: text,
+                start: i,
+                end: i,
+                parts: [],
+            ))
+        self.toks.push(Token(
+            kind: "Str",
+            text: empty(),
+            start: start,
+            end: close,
+            parts: parts,
+        ))
+        self.pos = close
+
+# The tokens of a source file, ending with Eof.
+pub fn lex(src: Untrusted[Str]) -> [Token] ! diverge:
+    var lexer = Lexer.new(src, 0, src.len, false)
+    lexer.run()
+    lexer.toks.clone()
+
+# Print tokens as `veri tokens` does, `pad` before every line.
+pub fn print_tokens(toks: [Token], pad: Str) ! io:
+    for t in toks:
+        if t.kind == "Str":
+            print("{pad}{t.start}..{t.end} Str")
+            for part in t.parts:
+                if part.kind == "Text": print("{pad}  Text \"{part.text}\"")
+                else:
+                    print("{pad}  Code")
+                    print_tokens(part.parts.clone(), "{pad}    ")
+        elif t.text.len > 0: print("{pad}{t.start}..{t.end} {t.kind} {t.text}")
+        else: print("{pad}{t.start}..{t.end} {t.kind}")
+
+fn empty() -> Untrusted[Str]: Untrusted("")
+
+# Drop the last element of a non-empty array.
+fn drop_last(xs: &mut [i64]):
+    match xs.pop():
+        Some(n): assert n >= 0
+        None: assert false
+
+fn is_digit(c: i64) -> bool: 48 <= c and c <= 57
+
+fn is_alpha(c: i64) -> bool: 65 <= c and c <= 90 or 97 <= c and c <= 122
+
+fn is_space(c: i64) -> bool: c == 32 or c == 9 or c == 11 or c == 12
+
+# The bytes a character starting with byte `c` takes in UTF-8.
+fn char_len(c: i64) -> i64:
+    if c >= 240: 4
+    elif c >= 224: 3
+    elif c >= 192: 2
+    else: 1
+
+# Whether two bytes make one of the two-character punctuation tokens.
+fn is_pair(a: i64, b: i64) -> bool:
+    if a == 45: b == 62 or b == 61 or b == 45
+    elif a == 46: b == 46
+    elif a == 43: b == 61 or b == 43
+    else:
+        (
+            b == 61
+            and (
+                a == 61
+                or a == 33
+                or a == 60
+                or a == 62
+                or a == 42
+                or a == 47
+                or a == 37
+            )
+        )
+
+fn is_keyword(w: Untrusted[Str]) -> bool:
+    let words = [
+        "fn",
+        "type",
+        "trait",
+        "impl",
+        "module",
+        "use",
+        "pub",
+        "let",
+        "var",
+        "if",
+        "elif",
+        "else",
+        "match",
+        "for",
+        "in",
+        "return",
+        "break",
+        "continue",
+        "and",
+        "or",
+        "not",
+        "is",
+        "requires",
+        "ensures",
+        "invariant",
+        "decreases",
+        "lemma",
+        "law",
+        "ghost",
+        "by",
+        "test",
+        "assert",
+        "unsafe",
+        "view",
+    ]
+    for k in words:
+        if w == k: return true
+    false
+
+# One character as Rust's debug format writes it inside quotes.
+fn escape(c: Untrusted[Str]) -> Untrusted[Str]:
+    let b = c.byte(0)
+    if b == 34: Untrusted("\\\"")
+    elif b == 92: Untrusted("\\\\")
+    elif b == 10: Untrusted("\\n")
+    elif b == 9: Untrusted("\\t")
+    elif b == 13: Untrusted("\\r")
+    else: c
+
+# Text in quotes, as Rust's debug format writes it.
+fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
+    var out = empty()
+    var i = 0
+    for i < s.len:
+        decreases s.len - i
+        let n = char_len(s.byte(i))
+        out = "{out}{escape(s[i..i + n])}"
+        i += n
+    "\"{out}\""
+
+# Just past the closing quote of a string literal whose text starts at
+# `start`.
+fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
+    var i = start
+    for i < end:
+        decreases end - i
+        let c = s.byte(i)
+        if c == 34: return i + 1
+        if c == 92: i += 2
+        elif c == 123: i = code_end(s, i + 1, end) + 1
+        else: i += 1
+    end
+
+# The index of the `}` that closes the code starting at `start`.
+fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
+    var i = start
+    for i < end:
+        decreases end - i
+        let c = s.byte(i)
+        if c == 125 or c == 123 or c == 10: return i
+        if c == 34: i = string_end(s, i + 1, end)
+        else: i += 1
+    end

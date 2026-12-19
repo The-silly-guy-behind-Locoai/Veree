@@ -1,0 +1,189 @@
+module syntax.parse
+
+# The parser's reading position over the tokens, and the helpers every
+# part of the parser uses. The first error is kept; after it every token
+# reads as Eof, so every loop of the parser ends.
+
+use syntax.lex
+use syntax.tree
+
+pub type Parser:
+    toks: [lex.Token]
+    pos: i64
+    error: Untrusted[Str]
+
+impl Parser:
+    pub fn new(toks: [lex.Token]) -> Parser:
+        examples: of("x\n").kind(0) == "Ident"
+        Parser(toks: toks, pos: 0, error: Untrusted(""))
+
+    # The kind of the token `n` places ahead.
+    pub fn kind(self, n: i64) -> Str:
+        examples: of("x = 1\n").kind(1) == "Punct"
+        let i = self.pos + n
+        if self.error.len > 0 or i >= self.toks.len: "Eof"
+        else: self.toks[i].kind
+
+    # The text of the token `n` places ahead.
+    pub fn text(self, n: i64) -> Untrusted[Str]:
+        examples: of("x = 1\n").text(2) == "1"
+        let i = self.pos + n
+        if self.error.len > 0 or i >= self.toks.len: Untrusted("")
+        else: self.toks[i].text
+
+    # The kind of the token before this one.
+    pub fn prev_kind(self) -> Str:
+        examples: of("x\n").prev_kind() == "Eof"
+        if self.pos == 0 or self.pos > self.toks.len: "Eof"
+        else: self.toks[self.pos - 1].kind
+
+    # The parts of the string token here.
+    pub fn parts(self) -> [lex.Token]:
+        examples: of("\"a\{b\}\"\n").parts().len == 2
+        if self.pos < self.toks.len: self.toks[self.pos].parts.clone()
+        else: []
+
+    # Whether the next token has this kind and text.
+    pub fn at(self, kind: Str, text: Str) -> bool:
+        examples: of("fn f\n").at("Keyword", "fn")
+        self.kind(0) == kind and self.text(0) == text
+
+    pub fn at_line_end(self) -> bool:
+        examples: of("# note\n").at_line_end()
+        let k = self.kind(0)
+        (
+            k == "Newline"
+            or k == "Comment"
+            or k == "DocComment"
+            or k == "Dedent"
+            or k == "Eof"
+        )
+
+    pub fn bump(&mut self):
+        examples: bumped("x y\n").text(0) == "y"
+        if self.pos < self.toks.len - 1: self.pos += 1
+
+    pub fn eat(&mut self, kind: Str, text: Str) -> bool:
+        examples: eats("( x\n", "(")
+        if self.at(kind, text):
+            self.bump()
+            return true
+        false
+
+    pub fn expect(&mut self, punct: Str):
+        examples: expects(") x\n", ")").error.len == 0
+        if not self.eat("Punct", punct): self.fail("`{punct}`")
+
+    # Record the first error: what was expected, and what was found.
+    pub fn fail(&mut self, what: Str):
+        examples: failed("x\n").error.len > 0
+        if self.error.len == 0:
+            let at = if self.pos < self.toks.len: self.toks[self.pos].start
+            else: 0
+            self.error = "error at {at}: expected {what}, found {self.kind(0)} {self.text(0)}"
+
+    # A name: any identifier.
+    pub fn name(&mut self) -> Untrusted[Str]:
+        examples: first_name("x y\n") == "x"
+        if self.kind(0) != "Ident":
+            self.fail("a name")
+            return Untrusted("?")
+        let t = self.text(0)
+        self.bump()
+        t
+
+    # A comment here, as a node, or nothing.
+    pub fn comment(&mut self) -> Option[tree.Node]:
+        examples: comment_at("# a\n")
+        let k = self.kind(0)
+        if k != "Comment" and k != "DocComment": return None
+        let c = tree.node(k, self.text(0))
+        self.bump()
+        Some(c)
+
+    # The end of a line: a comment, which is dropped, then a line break.
+    pub fn end_line(&mut self):
+        examples: ended("# a\nx\n").text(0) == "x"
+        self.skip_comment()
+        let k = self.kind(0)
+        if k == "Newline": self.bump()
+        elif k != "Eof" and k != "Dedent": self.fail("end of line")
+
+    # Pass over a comment here, if there is one.
+    pub fn skip_comment(&mut self):
+        examples: skipped("# a\nx\n").kind(0) == "Newline"
+        if self.kind(0) == "Comment" or self.kind(0) == "DocComment":
+            self.bump()
+
+    # The comment lines before a block's first indented line, added to
+    # `out`.
+    pub fn leading(&mut self, out: &mut [tree.Node]) ! diverge:
+        examples: comment_lines("# a\n# b\nx\n") == 2
+        for:
+            match self.comment():
+                Some(c): out.push(c)
+                None: break
+            self.end_line()
+
+fn of(src: Str) -> Parser: Parser.new(lex.lex(Untrusted(src)))
+
+fn bumped(src: Str) -> Parser:
+    var p = of(src)
+    p.bump()
+    p
+
+fn eats(src: Str, punct: Str) -> bool:
+    var p = of(src)
+    p.eat("Punct", punct)
+
+fn expects(src: Str, punct: Str) -> Parser:
+    var p = of(src)
+    p.expect(punct)
+    p
+
+fn first_name(src: Str) -> Untrusted[Str]:
+    var p = of(src)
+    p.name()
+
+fn comment_at(src: Str) -> bool:
+    var p = of(src)
+    p.comment() is Some
+
+fn ended(src: Str) -> Parser:
+    var p = of(src)
+    p.end_line()
+    p
+
+fn skipped(src: Str) -> Parser:
+    var p = of(src)
+    p.skip_comment()
+    p
+
+fn comment_lines(src: Str) -> i64:
+    var p = of(src)
+    var out: [tree.Node] = []
+    p.leading(&mut out)
+    out.len
+
+fn failed(src: Str) -> Parser:
+    var p = of(src)
+    p.fail("a test")
+    p
+
+# Whether a name is written in snake_case, like `max_len`.
+pub fn is_snake(s: Untrusted[Str]) -> bool:
+    examples:
+        is_snake(Untrusted("max_len"))
+        not is_snake(Untrusted("Point"))
+    if s.len == 0 or not lower(s.byte(0)): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (lower(c) or 48 <= c and c <= 57 or c == 95): return false
+    true
+
+# Whether a name starts with a capital letter, like a type.
+pub fn is_upper(s: Untrusted[Str]) -> bool:
+    examples: is_upper(Untrusted("Point"))
+    s.len > 0 and 65 <= s.byte(0) and s.byte(0) <= 90
+
+fn lower(c: i64) -> bool: 97 <= c and c <= 122

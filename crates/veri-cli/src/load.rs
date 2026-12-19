@@ -46,11 +46,19 @@ impl Program {
 /// Parse `root` and every module it uses. On failure, returns the files
 /// read so far (to render the errors) and every error found.
 pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
-    let dir = root
+    let parsed = veri_parser::parse_at(&root.text, 0);
+    let mut dir = root
         .path
         .as_ref()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
         .unwrap_or_default();
+    // A module given as the main file (to test or check it alone) finds
+    // the modules it uses from the folder its own path starts in.
+    if let Ok(ast) = &parsed {
+        for _ in 1..module_depth(ast) {
+            dir = dir.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        }
+    }
     let manifests = read_packages(&dir);
     let mut l = Loader {
         dir,
@@ -66,7 +74,7 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
         stack: Vec::new(),
         files: Vec::new(),
     };
-    match veri_parser::parse_at(&root.text, 0) {
+    match parsed {
         Ok(ast) => l.program.asts.push(ast),
         Err(d) => return Err((l.program.sources, d)),
     }
@@ -80,6 +88,17 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
     } else {
         Err((l.program.sources, l.diags))
     }
+}
+
+/// How many names the file's `module` line has (`a.b`: 2), or 0.
+fn module_depth(ast: &veri_ast::Ast) -> usize {
+    ast.items
+        .iter()
+        .find_map(|item| match &item.kind {
+            ItemKind::Module { path, .. } => Some(path.text.split('.').count()),
+            _ => None,
+        })
+        .unwrap_or(0)
 }
 
 struct Loader {

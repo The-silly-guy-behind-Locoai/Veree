@@ -1,0 +1,423 @@
+module syntax.code
+
+# Expressions, statements and blocks. They are one module because they
+# contain each other: an `if` holds blocks, a block holds expressions, and
+# modules cannot use each other in a cycle.
+#
+# Expressions from lowest to highest precedence: `implies`, `or`, `and`,
+# `not`, comparisons and `is`, `+ -`, `* / %`, unary `&` and `-`, postfix.
+
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+pub fn expr(p: &mut parse.Parser) -> tree.Node ! diverge:
+    let left = or_expr(&mut p)
+    if p.at("Ident", "implies"):
+        p.bump()
+        return tree.pair("Binary", Untrusted("implies"), left, expr(&mut p))
+    left
+
+fn or_expr(p: &mut parse.Parser) -> tree.Node:
+    var left = and_expr(&mut p)
+    for p.eat("Keyword", "or"):
+        left = tree.pair("Binary", Untrusted("or"), left, and_expr(&mut p))
+    left
+
+fn and_expr(p: &mut parse.Parser) -> tree.Node:
+    var left = not_expr(&mut p)
+    for p.eat("Keyword", "and"):
+        left = tree.pair("Binary", Untrusted("and"), left, not_expr(&mut p))
+    left
+
+fn not_expr(p: &mut parse.Parser) -> tree.Node:
+    if p.eat("Keyword", "not"):
+        return tree.one("Not", Untrusted(""), not_expr(&mut p))
+    comparison(&mut p)
+
+# `a < b`, a chain `a <= b < c`, or `x is Some`.
+fn comparison(p: &mut parse.Parser) -> tree.Node:
+    let first = additive(&mut p)
+    if p.eat("Keyword", "is"): return tree.one("Is", p.name(), first)
+    var n = tree.node("Chain", Untrusted(""))
+    n.kids.push(first)
+    var ops: [Untrusted[Str]] = []
+    for p.kind(0) == "Punct" and is_comparison(p.text(0)):
+        ops.push(p.text(0))
+        p.bump()
+        n.kids.push(additive(&mut p))
+    if ops.len == 0:
+        match n.kids.pop():
+            Some(only): return only
+            None: ()
+    if ops.len == 1: n.kind = "Binary"
+    n.text = types.join(ops, " ")
+    n
+
+fn is_comparison(t: Untrusted[Str]) -> bool:
+    t == "==" or t == "!=" or t == "<" or t == "<=" or t == ">" or t == ">="
+
+pub fn additive(p: &mut parse.Parser) -> tree.Node ! diverge:
+    var left = multiplicative(&mut p)
+    for p.at("Punct", "+") or p.at("Punct", "-"):
+        let op = p.text(0)
+        p.bump()
+        left = tree.pair("Binary", op, left, multiplicative(&mut p))
+    left
+
+fn multiplicative(p: &mut parse.Parser) -> tree.Node:
+    var left = unary(&mut p)
+    for p.at("Punct", "*") or p.at("Punct", "/") or p.at("Punct", "%"):
+        let op = p.text(0)
+        p.bump()
+        left = tree.pair("Binary", op, left, unary(&mut p))
+    left
+
+fn unary(p: &mut parse.Parser) -> tree.Node:
+    if p.eat("Punct", "&"):
+        if p.at("Ident", "mut"):
+            p.bump()
+            return tree.one("Borrow", Untrusted("mut"), unary(&mut p))
+        return tree.one("Borrow", Untrusted(""), unary(&mut p))
+    if p.eat("Punct", "-"): return tree.one("Neg", Untrusted(""), unary(&mut p))
+    postfix(&mut p)
+
+# Fields, method calls, indexing and slices after a primary expression.
+fn postfix(p: &mut parse.Parser) -> tree.Node:
+    var e = primary(&mut p)
+    for:
+        if p.eat("Punct", "."):
+            let name = p.name()
+            var targs = Untrusted("")
+            if p.at("Punct", "[") and brackets_then_call(&mut p):
+                p.bump()
+                var ts: [Untrusted[Str]] = []
+                for:
+                    ts.push(types.type_text(&mut p))
+                    if not p.eat("Punct", ","): break
+                p.expect("]")
+                targs = "[{types.join(ts, ", ")}]"
+            if p.eat("Punct", "("):
+                var call = tree.node("MethodCall", "{name}{targs}")
+                call.kids.push(e)
+                for not p.at("Punct", ")") and p.kind(0) != "Eof":
+                    call.kids.push(expr(&mut p))
+                    if not p.eat("Punct", ","): break
+                p.expect(")")
+                e = call
+            else: e = tree.one("Field", name, e)
+        elif p.eat("Punct", "["):
+            var n = tree.bare("Index")
+            n.kids.push(e)
+            var lo = "_"
+            if not p.at("Punct", ".."):
+                n.kids.push(expr(&mut p))
+                lo = "lo"
+            if p.eat("Punct", ".."):
+                var hi = "_"
+                if not p.at("Punct", "]"):
+                    n.kids.push(expr(&mut p))
+                    hi = "hi"
+                n.kind = "Slice"
+                n.text = Untrusted("{lo}..{hi}")
+            e = n
+            p.expect("]")
+        else: break
+    e
+
+# At `[`: whether the matching `]` is followed by `(`, which makes the
+# brackets a method's type arguments.
+fn brackets_then_call(p: &mut parse.Parser) -> bool:
+    var depth = 0
+    var i = 0
+    for:
+        let k = p.kind(i)
+        if k == "Eof" or k == "Newline": return false
+        if k == "Punct" and p.text(i) == "[": depth += 1
+        if k == "Punct" and p.text(i) == "]":
+            depth -= 1
+            if depth == 0:
+                return p.kind(i + 1) == "Punct" and p.text(i + 1) == "("
+        i += 1
+
+fn primary(p: &mut parse.Parser) -> tree.Node:
+    let k = p.kind(0)
+    let t = p.text(0)
+    if k == "Int":
+        p.bump()
+        return tree.node("Int", types.number(t))
+    if k == "Float":
+        p.bump()
+        return tree.node("Float", t)
+    if k == "Str": return string(&mut p)
+    if k == "Ident": return name_expr(&mut p)
+    if p.eat("Punct", "("):
+        if p.eat("Punct", ")"): return tree.bare("Unit")
+        let inner = expr(&mut p)
+        p.expect(")")
+        return inner
+    if p.eat("Punct", "["):
+        var n = tree.bare("Array")
+        for not p.at("Punct", "]") and p.kind(0) != "Eof":
+            n.kids.push(expr(&mut p))
+            if not p.eat("Punct", ","): break
+        p.expect("]")
+        return n
+    p.fail("an expression")
+    tree.bare("?")
+
+# A string: its text parts, and each `{...}` parsed as an expression.
+fn string(p: &mut parse.Parser) -> tree.Node:
+    let parts = p.parts()
+    p.bump()
+    var n = tree.bare("Str")
+    for part in parts:
+        if part.kind == "Text":
+            n.kids.push(tree.node("Text", "\"{part.text}\""))
+        else:
+            var toks = part.parts.clone()
+            let eof = lex.Token(
+                kind: "Eof",
+                text: Untrusted(""),
+                start: part.end,
+                end: part.end,
+                parts: [],
+            )
+            toks.push(eof)
+            var inner = parse.Parser.new(toks)
+            n.kids.push(expr(&mut inner))
+            if inner.error.len > 0 and p.error.len == 0: p.error = inner.error
+            elif inner.kind(0) != "Eof":
+                p.fail("`\}` after the interpolated expression")
+    n
+
+# A name, a call with its arguments, a quantifier or a measure.
+fn name_expr(p: &mut parse.Parser) -> tree.Node:
+    let first = p.text(0)
+    let quantifier = first == "forall" or first == "exists"
+    if (
+        quantifier
+        and p.kind(1) == "Ident"
+        and p.kind(2) == "Keyword"
+        and p.text(2) == "in"
+    ):
+        p.bump()
+        var n = tree.node("Exists", p.name())
+        if first == "forall": n = tree.node("Forall", n.text)
+        p.bump()
+        n.kids.push(additive(&mut p))
+        p.expect("..")
+        n.kids.push(additive(&mut p))
+        p.expect(":")
+        n.kids.push(expr(&mut p))
+        return n
+    var name = p.name()
+    if name == "true" or name == "false": return tree.node("Bool", name)
+    let qualified = (
+        p.at("Punct", ".")
+        and p.kind(1) == "Ident"
+        and parse.is_upper(p.text(1))
+    )
+    if parse.is_snake(name) and qualified:
+        p.bump()
+        name = "{name}.{p.name()}"
+    if types.is_number_type(name) and p.at("Punct", "["):
+        let unit = types.unit_text(&mut p)
+        p.expect("(")
+        let arg = expr(&mut p)
+        p.expect(")")
+        return tree.one("Measure", "{name}[{unit}]", arg)
+    if not p.eat("Punct", "("): return tree.node("Name", name)
+    var call = tree.node("Call", name)
+    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+        if p.kind(0) == "Ident" and p.kind(1) == "Punct" and p.text(1) == ":":
+            let field = p.name()
+            p.bump()
+            call.kids.push(tree.one("Arg", field, expr(&mut p)))
+        else: call.kids.push(expr(&mut p))
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    call
+
+# An expression that may also be a block expression, where a statement
+# may end: at its start, after `=`, `return`, `assert` and contracts.
+pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
+    let w = p.text(0)
+    let block = w == "if" or w == "match" or w == "for" or w == "unsafe"
+    if p.kind(0) != "Keyword" or not block: return expr(&mut p)
+    if inline:
+        p.fail("no block expression in a block on its header line")
+        return tree.bare("?")
+    if w == "if": return if_expr(&mut p)
+    if w == "match": return match_expr(&mut p)
+    if w == "for": return for_expr(&mut p)
+    p.bump()
+    p.expect(":")
+    tree.one("Unsafe", Untrusted(""), block(&mut p))
+
+fn if_expr(p: &mut parse.Parser) -> tree.Node:
+    p.bump()
+    var n = tree.bare("If")
+    var more = true
+    for more:
+        n.kids.push(tree.one("Cond", Untrusted(""), expr(&mut p)))
+        p.expect(":")
+        n.kids.push(block(&mut p))
+        more = p.eat("Keyword", "elif")
+    if p.eat("Keyword", "else"):
+        p.expect(":")
+        n.kids.push(tree.one("Else", Untrusted(""), block(&mut p)))
+    n
+
+fn match_expr(p: &mut parse.Parser) -> tree.Node:
+    p.bump()
+    var n = tree.bare("Match")
+    n.kids.push(expr(&mut p))
+    p.expect(":")
+    p.skip_comment()
+    if not p.eat("Newline", ""):
+        p.fail("match arms on the following indented lines")
+    p.leading(&mut n.kids)
+    if not p.eat("Indent", ""):
+        p.fail("match arms on the following indented lines")
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        match p.comment():
+            Some(c):
+                p.end_line()
+                n.kids.push(c)
+            None:
+                let pat = pattern(&mut p)
+                p.expect(":")
+                n.kids.push(tree.one("Arm", pat, block(&mut p)))
+    if p.kind(0) == "Dedent": p.bump()
+    n
+
+# `_`, `None`, `Some(x)`, `Circle(radius: r)`, as written.
+fn pattern(p: &mut parse.Parser) -> Untrusted[Str]:
+    if p.eat("Punct", "_"): return Untrusted("_")
+    let name = p.name()
+    if not p.eat("Punct", "("): return name
+    var parts: [Untrusted[Str]] = []
+    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+        let field = p.name()
+        if p.eat("Punct", ":"): parts.push("{field}: {p.name()}")
+        else: parts.push(field)
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    "{name}({types.join(parts, ", ")})"
+
+fn for_expr(p: &mut parse.Parser) -> tree.Node:
+    p.bump()
+    var n = tree.node("For", Untrusted("while"))
+    if p.at("Punct", ":"): n = tree.node("For", Untrusted("forever"))
+    elif p.kind(0) == "Ident" and p.kind(1) == "Keyword" and p.text(1) == "in":
+        let v = p.name()
+        p.bump()
+        let first = additive(&mut p)
+        if p.eat("Punct", ".."):
+            n = tree.node("For", "range {v}")
+            n.kids.push(first)
+            n.kids.push(additive(&mut p))
+        else: n = tree.one("For", "each {v}", first)
+    else: n.kids.push(expr(&mut p))
+    p.expect(":")
+    n.kids.push(block(&mut p))
+    n
+
+# A block after its header's `:`: indented lines, or one statement on the
+# header line.
+pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
+    var n = tree.bare("Block")
+    let k = p.kind(0)
+    if k == "Comment" or k == "DocComment" or k == "Newline":
+        p.skip_comment()
+        if not p.eat("Newline", ""): p.fail("end of line")
+        p.leading(&mut n.kids)
+        if not p.eat("Indent", ""): p.fail("an indented block")
+        for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+            n.kids.push(stmt(&mut p, false))
+        if p.kind(0) == "Dedent": p.bump()
+        return n
+    if p.at_line_end(): p.fail("a statement or an indented block")
+    n.kids.push(stmt(&mut p, true))
+    n
+
+# One statement and the end of its line.
+fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
+    match p.comment():
+        Some(c):
+            p.end_line()
+            return c
+        None: ()
+    let s = stmt_kind(&mut p, inline)
+    let prev = p.prev_kind()
+    if prev != "Newline" and prev != "Dedent": p.end_line()
+    s
+
+fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
+    let k = p.kind(0)
+    let w = p.text(0)
+    if k == "Keyword" and (w == "let" or w == "var"):
+        p.bump()
+        var text = p.name()
+        if p.eat("Punct", ":"): text = "{text}: {types.type_text(&mut p)}"
+        p.expect("=")
+        if w == "var": return tree.one("Var", text, rhs(&mut p, inline))
+        return tree.one("Let", text, rhs(&mut p, inline))
+    if k == "Keyword" and w == "return":
+        p.bump()
+        if p.at_line_end(): return tree.bare("Return")
+        return tree.one("Return", Untrusted(""), rhs(&mut p, inline))
+    if k == "Keyword" and (w == "break" or w == "continue"):
+        p.bump()
+        if w == "break": return tree.bare("Break")
+        return tree.bare("Continue")
+    let contract = contract_kind(w)
+    if k == "Keyword" and contract.len > 0:
+        p.bump()
+        var text = Untrusted("")
+        if w == "ensures" and p.at("Ident", "alloc") and p.kind(1) == "Int":
+            p.bump()
+            text = Untrusted("alloc")
+        return tree.one(contract, text, rhs(&mut p, inline))
+    let next_is_colon = p.kind(1) == "Punct" and p.text(1) == ":"
+    if (
+        k == "Ident"
+        and w == "trusted"
+        and p.kind(1) == "Keyword"
+        and p.text(1) == "ensures"
+    ):
+        p.bump()
+        p.bump()
+        return tree.one("Trusted", Untrusted("ensures"), rhs(&mut p, inline))
+    let section = section_kind(w)
+    if k == "Ident" and next_is_colon and section.len > 0:
+        p.bump()
+        p.bump()
+        return tree.one(section, Untrusted(""), block(&mut p))
+    let target = rhs(&mut p, inline)
+    let op = p.text(0)
+    if (
+        p.kind(0) == "Punct"
+        and (op == "=" or op == "+=" or op == "-=" or op == "*=")
+    ):
+        p.bump()
+        return tree.pair("Assign", op, target, rhs(&mut p, inline))
+    target
+
+# `Requires` for the keyword `requires`, and so on; empty for other words.
+fn contract_kind(w: Untrusted[Str]) -> Str:
+    if w == "assert": "Assert"
+    elif w == "requires": "Requires"
+    elif w == "ensures": "Ensures"
+    elif w == "invariant": "Invariant"
+    elif w == "decreases": "Decreases"
+    else: ""
+
+# The statements that hold a block: `examples:`, `scope:`, `spawn:`.
+fn section_kind(w: Untrusted[Str]) -> Str:
+    if w == "examples": "Examples"
+    elif w == "scope": "Scope"
+    elif w == "spawn": "Spawn"
+    else: ""

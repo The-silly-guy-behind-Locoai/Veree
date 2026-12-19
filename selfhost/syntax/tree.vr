@@ -1,0 +1,41 @@
+module syntax.tree
+
+# The syntax tree the parser builds: every node is what it is (`kind`),
+# its text (a name, an operator, a written-out type) and the nodes inside
+# it. It prints as `veri ast` does, one line per node.
+
+pub type Node:
+    kind: Str
+    text: Untrusted[Str]
+    kids: [Node]
+
+pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
+    examples: node("Name", Untrusted("x")).kids.len == 0
+    Node(kind: kind, text: text, kids: [])
+
+# A node with no text, such as `Block`.
+pub fn bare(kind: Str) -> Node:
+    examples: bare("Block").text.len == 0
+    Node(kind: kind, text: Untrusted(""), kids: [])
+
+# A node with one child.
+pub fn one(kind: Str, text: Untrusted[Str], kid: Node) -> Node:
+    examples: one("Neg", Untrusted(""), bare("Unit")).kids.len == 1
+    var n = node(kind, text)
+    n.kids.push(kid)
+    n
+
+# A node with two children.
+pub fn pair(kind: Str, text: Untrusted[Str], a: Node, b: Node) -> Node:
+    examples:
+        pair("Binary", Untrusted("+"), bare("Unit"), bare("Unit")).kids.len == 2
+    var n = node(kind, text)
+    n.kids.push(a)
+    n.kids.push(b)
+    n
+
+# Print a node and, indented below it, its children.
+pub fn print_tree(n: &Node, pad: Str) ! io:
+    if n.text.len > 0: print("{pad}{n.kind} {n.text}")
+    else: print("{pad}{n.kind}")
+    for k in n.kids: print_tree(&k, "{pad}  ")
