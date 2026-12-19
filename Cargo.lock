@@ -465,7 +465,10 @@ name = "veri-macro"
 version = "0.1.0"
 dependencies = [
  "veri-ast",
+ "veri-check",
  "veri-diagnostics",
+ "veri-fmt",
+ "veri-interp",
  "veri-parser",
 ]
 

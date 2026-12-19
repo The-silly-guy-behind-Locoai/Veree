@@ -9,7 +9,8 @@ workspace = true
 
 [dependencies]
 veri-ast.workspace = true
+veri-check.workspace = true
 veri-diagnostics.workspace = true
-
-[dev-dependencies]
+veri-fmt.workspace = true
+veri-interp.workspace = true
 veri-parser.workspace = true

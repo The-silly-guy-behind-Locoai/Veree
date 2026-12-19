@@ -1,0 +1,4 @@
+# The text a code macro gives must parse.
+macro fn open(e: Str) -> Str: "({e}"
+
+fn main(): print(open!(1))

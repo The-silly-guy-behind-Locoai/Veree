@@ -35,6 +35,13 @@ impl Printer<'_> {
             ItemKind::Style { name, lines } => self.style_decl(name, lines),
             ItemKind::Theme { lines } => self.theme_decl(lines),
             ItemKind::View(v) => self.view_decl(v),
+            ItemKind::Macro(veri_ast::MacroDecl {
+                body: veri_ast::MacroBody::Code(f),
+                ..
+            }) => {
+                self.out.push_str("macro ");
+                self.fn_decl(f);
+            }
             ItemKind::Macro(m) => {
                 let params: Vec<&str> = m.params.iter().map(|p| p.text.as_str()).collect();
                 self.out
@@ -47,6 +54,7 @@ impl Printer<'_> {
                         self.out.push('\n');
                     }
                     veri_ast::MacroBody::Block(b) => self.block(b, false),
+                    veri_ast::MacroBody::Code(_) => unreachable!("printed above"),
                 }
             }
             ItemKind::Test { name, body, .. } => {

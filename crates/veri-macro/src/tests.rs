@@ -2,7 +2,8 @@ use super::*;
 
 fn expanded(src: &str) -> Result<String, Vec<&'static str>> {
     let ast = veri_parser::parse(src).expect("parses");
-    match expand(&[ast], &[vec![]]) {
+    let file = veri_diagnostics::SourceFile::new("t.vr", src);
+    match expand(&[ast], &[vec![]], &[String::new()], &Sources::one(file)) {
         Ok(out) => Ok(veri_ast::dump_ast(&out[0])),
         Err(d) => Err(d.iter().map(|d| d.code.id).collect()),
     }
@@ -39,4 +40,28 @@ fn errors() {
     );
     let block_as_value = "macro m(x):\n    print(x)\n\nfn f():\n    let y = m!(1)\n";
     assert_eq!(expanded(block_as_value).unwrap_err(), ["V0160"]);
+}
+
+#[test]
+fn code_macro_runs_on_the_argument_text() {
+    let src =
+        "macro fn twice(e: Str) -> Str: \"{e} + {e}\"\n\nfn f(n: i64) -> i64: twice!(n * 2)\n";
+    let out = expanded(src).unwrap();
+    assert!(out.contains("Binary +\n      Binary *"), "{out}");
+    let lines =
+        "macro fn show(e: Str) -> Str: \"let v = {e}\\nprint(v)\"\n\nfn f():\n    show!(1)\n";
+    let out = expanded(lines).unwrap();
+    assert!(out.contains("Let v__1"), "{out}");
+}
+
+#[test]
+fn code_macro_errors() {
+    let not_str = "macro fn m(e: i64) -> Str: \"1\"\n\nfn f() -> i64: m!(1)\n";
+    assert_eq!(expanded(not_str).unwrap_err(), ["V0160"]);
+    let bad_text = "macro fn m(e: Str) -> Str: \"(\"\n\nfn f() -> i64: m!(1)\n";
+    assert_eq!(expanded(bad_text).unwrap_err(), ["V0160"]);
+    let traps = "macro fn m(e: Str) -> Str:\n    assert e.len > 5\n    e\n\nfn f() -> i64: m!(1)\n";
+    assert_eq!(expanded(traps).unwrap_err(), ["V0160"]);
+    let wrong_type = "macro fn m(e: Str) -> Str: 1\n\nfn f() -> i64: m!(1)\n";
+    assert_eq!(expanded(wrong_type).unwrap_err(), ["V0103"]);
 }

@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_parse.vr
+---
+--- stderr ---
+[V0160] Error: `open!` gave `(1`, which does not parse: expected `)`, found end of line
+   ╭─[ err_code_macro_parse.vr:4:18 ]
+   │
+ 4 │ fn main(): print(open!(1))
+   │                  ────┬───  
+   │                      ╰───── bad_macro
+───╯
+--- exit code 1 ---

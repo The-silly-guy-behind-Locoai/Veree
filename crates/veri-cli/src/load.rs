@@ -99,7 +99,12 @@ pub fn load(root: &SourceFile) -> Result<Program, (Sources, Vec<Diagnostic>)> {
     let manifest_errors = l.program.manifests.add_files(&mut l.program.sources);
     l.diags.extend(manifest_errors);
     if l.diags.is_empty() {
-        match veri_macro::expand(&l.program.asts, &l.program.uses) {
+        match veri_macro::expand(
+            &l.program.asts,
+            &l.program.uses,
+            &l.program.names,
+            &l.program.sources,
+        ) {
             Ok(expanded) => l.program.expanded = expanded,
             Err(d) => l.diags.extend(d),
         }

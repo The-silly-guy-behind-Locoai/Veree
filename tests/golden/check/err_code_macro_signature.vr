@@ -1,0 +1,4 @@
+# A code macro called with `!` takes and gives source text.
+macro fn count(e: Str) -> i64: e.len
+
+fn main(): print(count!(1 + 2))

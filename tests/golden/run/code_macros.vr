@@ -1,0 +1,27 @@
+# Code macros: functions from the source text of the arguments to code.
+
+use std.text
+
+# `show!(e)` prints the expression as written, then its value.
+macro fn show(e: Str) -> Str:
+    let quoted = text.replace(e, "\"", "\\\"")
+    "print(\"{quoted} = \{{e}\}\")"
+
+# `fields!(p, "x y")` prints each named field of `p`. Arguments arrive
+# as written, so the string literal still has its quotes.
+macro fn fields(value: Str, names: Str) -> Str:
+    var lines: [Str] = []
+    for name in text.split(names[1..names.len - 1], " "):
+        lines.push("print(\"{name}: \{{value}.{name}\}\")")
+    Str.join(lines, "\n")
+
+type Point:
+    x: i64
+    y: i64
+
+fn main():
+    let n = 6
+    show!(n * 7)
+    show!("a" == "b")
+    let p = Point(x: 3, y: 4)
+    fields!(p, "x y")

@@ -215,7 +215,7 @@ impl Parser {
 
     /// A function. Inside an `impl` block its first parameter may be
     /// `self`, written without a type.
-    fn fn_decl(&mut self, in_impl: bool) -> PResult<FnDecl> {
+    pub(crate) fn fn_decl(&mut self, in_impl: bool) -> PResult<FnDecl> {
         let public = in_impl && self.eat_kw(Keyword::Pub);
         self.bump();
         let name = self.value_name("a function name")?;

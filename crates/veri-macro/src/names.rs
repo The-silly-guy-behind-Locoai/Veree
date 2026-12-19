@@ -7,7 +7,7 @@ use veri_ast::*;
 pub(crate) fn declared(ast: &Ast, body: &MacroBody, out: &mut Vec<String>) {
     match body {
         MacroBody::Expr(e) => expr_names(ast, *e, out),
-        MacroBody::Block(b) => block_names(ast, *b, out),
+        MacroBody::Block(b) | MacroBody::Code(FnDecl { body: b, .. }) => block_names(ast, *b, out),
     }
 }
 

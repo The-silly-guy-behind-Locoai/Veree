@@ -5,18 +5,30 @@
 use crate::{BlockCtx, PResult, Parser};
 use veri_ast::{ExprId, ExprKind, ItemKind, MacroBody, MacroDecl, Name};
 use veri_diagnostics::Span;
-use veri_lexer::TokenKind;
+use veri_lexer::{Keyword, TokenKind};
 
 impl Parser {
-    /// Whether the next tokens start `macro name(`.
+    /// Whether the next tokens start `macro name(` or `macro fn`.
     pub(crate) fn at_macro_decl(&self) -> bool {
-        matches!(self.peek(), TokenKind::Ident(w) if w == "macro")
-            && matches!(self.peek_at(1), TokenKind::Ident(_))
-            && *self.peek_at(2) == TokenKind::LParen
+        let template =
+            matches!(self.peek_at(1), TokenKind::Ident(_)) && *self.peek_at(2) == TokenKind::LParen;
+        let code = *self.peek_at(1) == TokenKind::Keyword(Keyword::Fn);
+        matches!(self.peek(), TokenKind::Ident(w) if w == "macro") && (template || code)
     }
 
     pub(crate) fn macro_decl(&mut self) -> PResult<ItemKind> {
         self.bump();
+        if self.at(&TokenKind::Keyword(Keyword::Fn)) {
+            // `macro fn name(x: Str) -> Str:` and a body.
+            let decl = self.fn_decl(false)?;
+            let params = decl.params.iter().map(|p| p.name.clone()).collect();
+            return Ok(ItemKind::Macro(MacroDecl {
+                name: decl.name.clone(),
+                params,
+                body: MacroBody::Code(decl),
+                comment: None,
+            }));
+        }
         let name = self.value_name("a macro name")?;
         self.expect(&TokenKind::LParen)?;
         let mut params = Vec::new();

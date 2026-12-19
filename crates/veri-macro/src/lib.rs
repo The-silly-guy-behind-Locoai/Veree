@@ -11,13 +11,20 @@
 //! where the macro is called. Copied code has the call's span, so the
 //! checker's errors in it point at the call. Expansion happens before
 //! checking, so expanded code is checked, run and proved like any other.
+//!
+//! `macro fn name(a: Str) -> Str:` is a code macro: a function run at
+//! compile time on the source text of the arguments, whose result is
+//! parsed and put in place of the call (see code.rs).
 
+mod code;
 mod copy;
+mod lookup;
 mod names;
 
-use std::collections::HashMap;
+pub use code::STEPS;
+use std::collections::{HashMap, HashSet};
 use veri_ast::*;
-use veri_diagnostics::{Diagnostic, Span, codes};
+use veri_diagnostics::{Diagnostic, Sources, Span, codes};
 
 /// How deeply macros may expand inside each other.
 pub const MAX_DEPTH: usize = 32;
@@ -31,10 +38,22 @@ struct Macro {
 }
 
 /// Expand every macro call in each file of a program. `uses[m]` lists the
-/// modules file `m` names: alias and index. Returns the files without
-/// macros or macro calls, or every error.
-pub fn expand(asts: &[Ast], uses: &[Vec<(String, usize)>]) -> Result<Vec<Ast>, Vec<Diagnostic>> {
-    let mut diags = Vec::new();
+/// modules file `m` names: alias and index; `names` are the files' module
+/// paths and `sources` their text, for checking and running code macros.
+/// Returns the files without macros or macro calls, or every error.
+pub fn expand(
+    asts: &[Ast],
+    uses: &[Vec<(String, usize)>],
+    names: &[String],
+    sources: &Sources,
+) -> Result<Vec<Ast>, Vec<Diagnostic>> {
+    let files = code::Files {
+        asts,
+        uses,
+        names,
+        sources,
+    };
+    let (programs, mut diags) = code::check_all(&files);
     let mut macros: Vec<HashMap<String, Macro>> = Vec::new();
     for (m, ast) in asts.iter().enumerate() {
         let mut own: HashMap<String, Macro> = HashMap::new();
@@ -62,8 +81,12 @@ pub fn expand(asts: &[Ast], uses: &[Vec<(String, usize)>]) -> Result<Vec<Ast>, V
             macros: &macros,
             uses: uses.get(m).map_or(&[][..], |u| &u[..]),
             module: m,
+            programs: &programs,
+            sources,
             out: ast.clone(),
             depth: HashMap::new(),
+            lines: HashSet::new(),
+            fresh: 0,
             diags: Vec::new(),
             copies: 0,
         };
@@ -87,9 +110,16 @@ struct Expander<'a> {
     macros: &'a [HashMap<String, Macro>],
     uses: &'a [(String, usize)],
     module: usize,
+    programs: &'a code::Programs,
+    sources: &'a Sources,
     out: Ast,
     /// How many expansions deep each expression made by one is.
     depth: HashMap<u32, usize>,
+    /// The expressions that are statements of a block, and the arena's
+    /// length, when the current pass over expressions started: a code
+    /// macro called on a line, or in code made during the pass, waits.
+    lines: HashSet<u32>,
+    fresh: usize,
     diags: Vec<Diagnostic>,
     copies: usize,
 }
@@ -106,6 +136,17 @@ impl Expander<'_> {
                 changed |= self.splice(BlockId(b as u32));
                 b += 1;
             }
+            self.lines = self
+                .out
+                .blocks
+                .iter()
+                .flat_map(|b| b.stmts.iter())
+                .filter_map(|s| match s.kind {
+                    StmtKind::Expr(e) => Some(e.0),
+                    _ => None,
+                })
+                .collect();
+            self.fresh = self.out.exprs.len();
             let mut i = 0;
             while i < self.out.exprs.len() {
                 changed |= self.replace(ExprId(i as u32));
@@ -131,101 +172,52 @@ impl Expander<'_> {
         }
     }
 
-    /// The macro a call names, or the error is reported.
-    fn find(&mut self, name: &Name) -> Option<Macro> {
-        let (table, key) = match name.text.split_once('.') {
-            Some((alias, rest)) => match self.uses.iter().find(|(a, _)| a == alias) {
-                Some((_, m)) => (*m, rest),
-                None => {
-                    let msg = format!("unknown module `{alias}`");
-                    self.diags
-                        .push(Diagnostic::new(codes::UNKNOWN_MACRO, name.span, msg));
-                    return None;
-                }
-            },
-            None => (self.module, name.text.as_str()),
-        };
-        match self.macros[table].get(key) {
-            Some(m) if m.home != self.module && !m.public => {
-                let msg = format!("the macro `{key}` is not `pub`");
-                self.diags.push(
-                    Diagnostic::new(codes::PRIVATE, name.span, msg)
-                        .with_hint("write `pub macro` to use it from other modules"),
-                );
-                None
-            }
-            Some(m) => Some(m.clone()),
-            None => {
-                let msg = format!("unknown macro `{}!`", name.text);
-                self.diags.push(
-                    Diagnostic::new(codes::UNKNOWN_MACRO, name.span, msg)
-                        .with_hint("declare it with `macro name(params) = expr`"),
-                );
-                None
-            }
-        }
-    }
-
-    /// The macro a call at `id` names, its arguments, and the expansion
-    /// depth its copy would have; `None` (with the error reported, and
-    /// the call made `()`) if it cannot be expanded.
-    fn prepare(&mut self, id: ExprId) -> Option<(Macro, Vec<ExprId>, usize)> {
-        let ExprKind::MacroCall { name, args } = self.out.expr(id).kind.clone() else {
-            return None;
-        };
-        let span = self.out.expr(id).span;
-        let found = self.find(&name);
-        let depth = self.depth.get(&id.0).copied().unwrap_or(0) + 1;
-        let fail = match &found {
-            None => true,
-            Some(m) if m.decl.params.len() != args.len() => {
-                let msg = format!(
-                    "`{}!` takes {} argument(s), found {}",
-                    name.text,
-                    m.decl.params.len(),
-                    args.len()
-                );
-                self.diags
-                    .push(Diagnostic::new(codes::BAD_MACRO, span, msg));
-                true
-            }
-            Some(_) if depth > MAX_DEPTH => {
-                let msg = format!("macros expand more than {MAX_DEPTH} deep here");
-                self.diags.push(
-                    Diagnostic::new(codes::BAD_MACRO, span, msg)
-                        .with_hint("a macro probably calls itself"),
-                );
-                true
-            }
-            Some(_) => false,
-        };
-        if fail {
-            self.out.exprs[id.0 as usize].kind = ExprKind::Unit;
-            return None;
-        }
-        found.map(|m| (m, args, depth))
-    }
-
     /// Expand an expression macro called at `id` in place.
     fn replace(&mut self, id: ExprId) -> bool {
         let ExprKind::MacroCall { name, .. } = &self.out.expr(id).kind else {
             return false;
         };
         // Block macros wait for their statement to be spliced.
-        if let Some(m) = self.peek(name)
-            && matches!(m.decl.body, MacroBody::Block(_))
-        {
+        let waits = match self.peek(name).map(|m| &m.decl.body) {
+            Some(MacroBody::Block(_)) => true,
+            Some(MacroBody::Code(_)) => self.lines.contains(&id.0) || id.0 as usize >= self.fresh,
+            _ => false,
+        };
+        if waits {
             return false;
         }
         let Some((m, args, depth)) = self.prepare(id) else {
             return true;
         };
         let span = self.out.expr(id).span;
-        let MacroBody::Expr(body) = m.decl.body else {
-            return false;
-        };
         let start = self.out.exprs.len();
-        let root = self.copier(&m, &args, span, |c, to| c.expr(to, body));
+        let root = match m.decl.body {
+            MacroBody::Expr(body) => self.copier(&m, &args, span, |c, to| c.expr(to, body)),
+            MacroBody::Code(_) => {
+                let made = self.generated(&m, &args, span);
+                let one = made.and_then(|(ast, b)| match code::single(&ast, b) {
+                    Some(e) => Some((ast, b, e)),
+                    None => {
+                        let msg = format!(
+                            "`{}!` gave statements where a value is wanted",
+                            m.decl.name.text
+                        );
+                        self.diags.push(
+                            Diagnostic::new(codes::BAD_MACRO, span, msg)
+                                .with_hint("call it on a line of its own"),
+                        );
+                        None
+                    }
+                });
+                let Some((ast, b, e)) = one else {
+                    self.out.exprs[id.0 as usize].kind = ExprKind::Unit;
+                    return true;
+                };
+                let body = MacroBody::Block(b);
+                self.copy_with(&ast, &body, HashMap::new(), span, |c, to| c.expr(to, e))
+            }
+            MacroBody::Block(_) => return false,
+        };
         self.mark(start, depth);
         let mut node = self.out.exprs[root.0 as usize].clone();
         // The call's node now holds the copy's root (or, for a body that
@@ -257,7 +249,7 @@ impl Expander<'_> {
             let is_block = match &self.out.expr(id).kind {
                 ExprKind::MacroCall { name, .. } => self
                     .peek(name)
-                    .is_some_and(|m| matches!(m.decl.body, MacroBody::Block(_))),
+                    .is_some_and(|m| !matches!(m.decl.body, MacroBody::Expr(_))),
                 _ => false,
             };
             if !is_block {
@@ -268,12 +260,19 @@ impl Expander<'_> {
             let Some((m, args, depth)) = self.prepare(id) else {
                 continue;
             };
-            let MacroBody::Block(body) = m.decl.body else {
-                continue;
-            };
             let span = self.out.expr(id).span;
             let start = self.out.exprs.len();
-            let copied = self.copier(&m, &args, span, |c, to| c.stmts(to, body));
+            let copied = match m.decl.body {
+                MacroBody::Block(body) => self.copier(&m, &args, span, |c, to| c.stmts(to, body)),
+                MacroBody::Code(_) => match self.generated(&m, &args, span) {
+                    Some((ast, b)) => {
+                        let body = MacroBody::Block(b);
+                        self.copy_with(&ast, &body, HashMap::new(), span, |c, to| c.stmts(to, b))
+                    }
+                    None => Vec::new(),
+                },
+                MacroBody::Expr(_) => continue,
+            };
             self.mark(start, depth);
             // The call is gone; its node stays in the arena, unused.
             self.out.exprs[id.0 as usize].kind = ExprKind::Unit;
@@ -285,14 +284,21 @@ impl Expander<'_> {
         changed
     }
 
-    /// The macro a name means, without reporting anything.
-    fn peek(&self, name: &Name) -> Option<&Macro> {
-        match name.text.split_once('.') {
-            Some((alias, rest)) => {
-                let (_, m) = self.uses.iter().find(|(a, _)| a == alias)?;
-                self.macros[*m].get(rest)
+    /// Run code macro `m` on the text of `args` and parse what it gives;
+    /// `None` when it cannot (with the error reported, unless its own
+    /// check failed, which was reported already).
+    fn generated(&mut self, m: &Macro, args: &[ExprId], span: Span) -> Option<(Ast, BlockId)> {
+        let texts: Vec<String> = args
+            .iter()
+            .map(|a| veri_fmt::expr_text(&self.out, *a))
+            .collect();
+        let prog = self.programs.get(&m.home)?;
+        match code::generate(prog, self.sources, &m.decl.name.text, &texts, span) {
+            Ok(made) => Some(made),
+            Err(d) => {
+                self.diags.push(d);
+                None
             }
-            None => self.macros[self.module].get(&name.text),
         }
     }
 
@@ -304,9 +310,6 @@ impl Expander<'_> {
         span: Span,
         f: impl FnOnce(&copy::Copier, &mut Ast) -> T,
     ) -> T {
-        self.copies += 1;
-        let mut declared = Vec::new();
-        names::declared(&self.asts[m.home], &m.decl.body, &mut declared);
         let params: HashMap<String, ExprId> = m
             .decl
             .params
@@ -314,6 +317,23 @@ impl Expander<'_> {
             .map(|p| p.text.clone())
             .zip(args.iter().copied())
             .collect();
+        let asts = self.asts;
+        self.copy_with(&asts[m.home], &m.decl.body, params, span, f)
+    }
+
+    /// Run `f` with a copier from `from`, whose code is `body`: names the
+    /// body declares (other than parameters) get a fresh suffix.
+    fn copy_with<T>(
+        &mut self,
+        from: &Ast,
+        body: &MacroBody,
+        params: HashMap<String, ExprId>,
+        span: Span,
+        f: impl FnOnce(&copy::Copier, &mut Ast) -> T,
+    ) -> T {
+        self.copies += 1;
+        let mut declared = Vec::new();
+        names::declared(from, body, &mut declared);
         let renames: HashMap<String, String> = declared
             .into_iter()
             .filter(|n| !params.contains_key(n))
@@ -323,7 +343,7 @@ impl Expander<'_> {
             })
             .collect();
         let c = copy::Copier {
-            from: &self.asts[m.home],
+            from,
             span,
             params: &params,
             renames: &renames,

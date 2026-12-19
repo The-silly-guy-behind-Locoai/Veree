@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/code_macros.vr
+---
+n * 7 = 42
+"a" == "b" = false
+x: 3
+y: 4

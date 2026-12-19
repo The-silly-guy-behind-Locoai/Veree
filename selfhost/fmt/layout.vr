@@ -110,6 +110,9 @@ fn decl(pr: &mut out.Printer, n: &tree.Node):
     elif k == "Test":
         pr.add("test \"{exprs.unquote(n.text)}\"")
         blocks.block(&mut pr, &n.kids[0], false)
+    elif k == "Macro" and n.text == "fn":
+        pr.add(Untrusted("macro "))
+        fn_decl(&mut pr, &n.kids[0])
     elif k == "Macro" and is_expr_macro(n.text):
         pr.add("macro {n.text} {exprs.expr(&n.kids[0])}")
         pr.trailing(n.note)

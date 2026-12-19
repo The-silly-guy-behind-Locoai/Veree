@@ -1647,6 +1647,18 @@ expression: "veri_grammar::json_schema()"
                         "Block"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "Code": {
+                          "$ref": "#/$defs/FnDecl"
+                        }
+                      },
+                      "required": [
+                        "Code"
+                      ],
+                      "type": "object"
                     }
                   ]
                 },

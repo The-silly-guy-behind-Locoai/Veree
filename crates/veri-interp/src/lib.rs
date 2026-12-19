@@ -52,7 +52,7 @@ pub fn run(
     outside: &mut Outside,
 ) -> Result<(), Trap> {
     let main = prog.main.expect("run requires a main function");
-    match run_fn(prog, file, input, out, outside, main, None) {
+    match run_fn(prog, file, input, out, outside, main, Vec::new(), None) {
         Ok(_) => Ok(()),
         Err(Stop::Trap(t)) => Err(t),
         Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
@@ -78,7 +78,17 @@ pub fn run_limited(
 ) -> Result<(), Stop> {
     let main = prog.main.expect("run requires a main function");
     let mut outside = Outside::test();
-    run_fn(prog, file, input, out, &mut outside, main, Some(steps)).map(|_| ())
+    run_fn(
+        prog,
+        file,
+        input,
+        out,
+        &mut outside,
+        main,
+        Vec::new(),
+        Some(steps),
+    )
+    .map(|_| ())
 }
 
 /// Run `f`, a function without parameters (an example or a test), with at
@@ -93,12 +103,54 @@ pub fn run_nullary(
 ) -> Result<Option<bool>, Stop> {
     let mut input: &[u8] = b"";
     let mut outside = Outside::test();
-    match run_fn(prog, file, &mut input, out, &mut outside, f, Some(steps))? {
+    match run_fn(
+        prog,
+        file,
+        &mut input,
+        out,
+        &mut outside,
+        f,
+        Vec::new(),
+        Some(steps),
+    )? {
         value::Value::Bool(b) => Ok(Some(b)),
         _ => Ok(None),
     }
 }
 
+/// Run `f`, a function from `Str` values to a `Str` (a code macro), on
+/// `args` with at most `steps` calls and loop iterations. It reads no
+/// input and its output is dropped.
+pub fn run_text(
+    prog: &TProgram,
+    file: &Sources,
+    f: FnId,
+    args: &[String],
+    steps: u64,
+) -> Result<String, Stop> {
+    let mut input: &[u8] = b"";
+    let mut out = std::io::sink();
+    let mut outside = Outside::test();
+    let args = args
+        .iter()
+        .map(|a| value::Value::Str(a.as_str().into()))
+        .collect();
+    match run_fn(
+        prog,
+        file,
+        &mut input,
+        &mut out,
+        &mut outside,
+        f,
+        args,
+        Some(steps),
+    )? {
+        value::Value::Str(s) => Ok(s.to_string()),
+        _ => unreachable!("a code macro gives a Str"),
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn run_fn(
     prog: &TProgram,
     file: &Sources,
@@ -106,11 +158,12 @@ fn run_fn(
     out: &mut dyn Write,
     outside: &mut Outside,
     main: FnId,
+    args: Vec<value::Value>,
     steps: Option<u64>,
 ) -> Result<value::Value, Stop> {
     let mut interp = eval::Interp::new(prog, file, input, out, outside, steps);
     let span = prog.func(main).span;
-    let result = interp.call(main, Vec::new(), span);
+    let result = interp.call(main, args, span);
     let _ = interp.out.flush();
     match result {
         Ok(v) => Ok(v),

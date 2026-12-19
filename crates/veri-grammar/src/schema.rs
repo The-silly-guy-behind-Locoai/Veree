@@ -237,6 +237,7 @@ fn items(def: &mut impl FnMut(&str, Value)) {
                         one_of(vec![
                             variant("Expr", r("Expr")),
                             variant("Block", r("Block")),
+                            variant("Code", r("FnDecl")),
                         ]),
                     ),
                     comment(),

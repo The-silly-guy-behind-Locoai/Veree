@@ -24,6 +24,11 @@ pub fn format_ast(ast: &Ast) -> String {
     printer::Printer::new(ast).file()
 }
 
+/// One expression of a parsed file, as `veri fmt` prints it.
+pub fn expr_text(ast: &Ast, id: veri_ast::ExprId) -> String {
+    printer::Printer::new(ast).expr(id)
+}
+
 /// Parse and format source text.
 pub fn format_source(src: &str) -> Result<String, Vec<Diagnostic>> {
     let ast = veri_parser::parse(src)?;

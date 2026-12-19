@@ -146,6 +146,10 @@ impl Dumper<'_> {
                         self.line(0, &head);
                         self.block(1, b);
                     }
+                    crate::MacroBody::Code(ref f) => {
+                        self.line(0, "Macro fn");
+                        self.fn_decl(1, f);
+                    }
                 }
             }
             ItemKind::Comment(c) => self.comment(0, c),

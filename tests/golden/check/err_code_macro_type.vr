@@ -1,0 +1,4 @@
+# A code macro is checked like any function.
+macro fn quote(e: Str) -> Str: e.len
+
+fn main(): print(quote!(1))

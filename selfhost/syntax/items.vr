@@ -55,15 +55,23 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     elif p.at("Ident", "theme"):
         let n = views.theme_decl(&mut p)
         out.push(p.spanned(n, start))
-    elif p.at("Ident", "macro") and p.kind(1) == "Ident" and p.text(2) == "(":
+    elif p.at("Ident", "macro") and is_macro(&p):
         let n = macro_decl(&mut p)
         out.push(p.spanned(n, start))
     else: p.fail("`fn` or `type`")
 
+# Whether `macro` starts a macro: `macro name(` or `macro fn`.
+fn is_macro(p: &parse.Parser) -> bool:
+    let template = p.kind(1) == "Ident" and p.text(2) == "("
+    template or p.kind(1) == "Keyword" and p.text(1) == "fn"
+
 # `macro name(a, b) = expr`, with the expression as its child (and a
-# trailing comment as its note), or `macro name(a, b):` and a block.
+# trailing comment as its note), `macro name(a, b):` and a block, or a
+# code macro `macro fn`, with the function as its child.
 fn macro_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
+    if p.at("Keyword", "fn"):
+        return tree.one("Macro", Untrusted("fn"), fn_decl(&mut p, false))
     let name = p.name()
     p.expect("(")
     var params: [Untrusted[Str]] = []

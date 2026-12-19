@@ -1,0 +1,6 @@
+# The examples of a code macro run when it is checked.
+macro fn twice(e: Str) -> Str:
+    examples: twice("1") == "2"
+    "{e} + {e}"
+
+fn main(): print(twice!(2))

@@ -197,12 +197,15 @@ pub struct MacroDecl {
     pub comment: Option<Comment>,
 }
 
-/// An expression (`= expr`), used anywhere an expression is; or a block
-/// of statements (`:`), used as a statement.
+/// An expression (`= expr`), used anywhere an expression is; a block of
+/// statements (`:`), used as a statement; or `macro fn`: a function from
+/// the source text of the arguments to the source text of the code, run
+/// at compile time.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub enum MacroBody {
     Expr(ExprId),
     Block(BlockId),
+    Code(FnDecl),
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]

@@ -1,0 +1,6 @@
+# A runtime error in a code macro is an error at the call.
+macro fn short(e: Str) -> Str:
+    assert e.len < 4
+    e
+
+fn main(): print(short!(123456))
