@@ -5,6 +5,7 @@ module emit.gen
 
 use check.state
 use emit.text
+use emit.types
 
 pub type Gen:
     src: Untrusted[Str]
@@ -18,6 +19,8 @@ pub type Gen:
     # which C passes as a pointer.
     locals: [state.Local]
     lent: [bool]
+    # The program's types, for field names and distinct bases.
+    types: [state.TypeDef]
 
 impl Gen:
     pub fn new(
@@ -36,6 +39,7 @@ impl Gen:
             temps: 0,
             locals: [],
             lent: [],
+            types: [],
         )
 
     # Write a line at the current depth.
@@ -71,7 +75,7 @@ impl Gen:
     ) -> Untrusted[Str]:
         examples: bound() == "    int64_t t1 = 5;"
         let name = self.temp()
-        self.line("{text.ctype(t)} {name} = {value};")
+        self.line("{types.cname(t)} {name} = {value};")
         name
 
     # The C name of a local; a `&mut` parameter is read through its
@@ -106,6 +110,51 @@ impl Gen:
         let f = self.fns[k].clone()
         if f.owner.len > 0: return "{k}_{f.owner}_{f.name}"
         "{k}_{f.name}"
+
+    # The base of a distinct type; any other type itself.
+    pub fn base(self, t: Untrusted[Str]) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).base(Untrusted("i64")) == "i64"
+        for d in self.types:
+            if d.name == t and d.kind == "distinct": return d.base
+        t
+
+    # The C name of field `i` of struct type `t`.
+    pub fn field_name(self, t: Untrusted[Str], i: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).field_name(Untrusted("P"), 0) == "f_?"
+        for d in self.types:
+            if d.name == t and i < d.fields.len: return "f_{d.fields[i].name}"
+        Untrusted("f_?")
+
+    # Field `place` of variant `tag` of `s`, a value of type `t`.
+    pub fn variant_field(
+        self,
+        t: Untrusted[Str],
+        s: Untrusted[Str],
+        tag: i64,
+        place: i64,
+    ) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).variant_field(Untrusted("Option[i64]"), Untrusted("t1"), 1, 0) == "t1.value"
+        if t.len > 7 and t[0..7] == "Option[": return "{s}.value"
+        if t.len > 7 and t[0..7] == "Result[":
+            if tag == 0: return "{s}.ok"
+            return "{s}.err"
+        "{s}.u.v{tag}.{self.variant_field_name(t, tag, place)}"
+
+    # The C name of field `place` of variant `tag` of sum type `t`.
+    pub fn variant_field_name(
+        self,
+        t: Untrusted[Str],
+        tag: i64,
+        place: i64,
+    ) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).variant_field_name(Untrusted("S"), 0, 0) == "f_?"
+        for d in self.types:
+            if d.name == t: return "f_{d.variants[tag].fields[place].name}"
+        Untrusted("f_?")
 
     # The name of function `k` in messages: `f`, or `Type.f`.
     pub fn shown(self, k: i64) -> Untrusted[Str]:

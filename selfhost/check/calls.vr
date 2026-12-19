@@ -87,7 +87,10 @@ fn wrap(
         let v = exprs.expr(&mut c, &e.kids[0], inner)
         if inner.len > 0: rules.require(&mut c, &v, inner)
         else: inner = v.ty
-        return state.made("Variant", "Option[{inner}]", &e, [v])
+        return exprs.tagged(
+            state.made("Variant", "Option[{inner}]", &e, [v]),
+            1,
+        )
     var ok = Untrusted("")
     var err = Untrusted("")
     if ty.wraps(hint, "Result"):
@@ -102,7 +105,9 @@ fn wrap(
     if ok.len == 0 or err.len == 0:
         c.error("V0116", e.start, e.end)
         return state.error_node(e.start, e.end)
-    state.made("Variant", "Result[{ok}, {err}]", &e, [v])
+    var tag = 0
+    if e.text == "Err": tag = 1
+    exprs.tagged(state.made("Variant", "Result[{ok}, {err}]", &e, [v]), tag)
 
 fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
     let def = c.types[t].clone()
@@ -127,7 +132,11 @@ fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
         c.error("V0115", e.start, e.end)
         return state.error_node(e.start, e.end)
     match named_fields(&mut c, &e, fields):
-        Some(values): state.made("Variant", c.types[owner].name, &e, values)
+        Some(values):
+            var n = state.made("Variant", c.types[owner].name, &e, values)
+            for i in 0..c.types[owner].variants.len:
+                if c.types[owner].variants[i].name == e.text: n.local = i
+            n
         None: state.error_node(e.start, e.end)
 
 # The values of every field, named in declaration order.

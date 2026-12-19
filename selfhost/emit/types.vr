@@ -1,0 +1,275 @@
+module emit.types
+
+# Veri types in C, as the Rust backend lays them out: a struct is a C
+# struct with fields `f_<name>`; a sum type is `{ tag; union { struct
+# {...} v0; ... } u; }`; `Option[T]` is `{ tag; value; }` and
+# `Result[T, E]` is `{ tag; ok; err; }`; `[T]` is a pointer to a header
+# `{ ptr; len; cap; }`; a distinct type is a `typedef` of its base.
+# Every type also gets an equality function `veq_` and a copy `vclone_`.
+
+use check.decls
+use check.state
+use check.ty
+use emit.gen
+use emit.text
+
+# The C name of a type.
+pub fn cname(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: cname(Untrusted("[Option[i64]]")) == "vt_arr_opt_i64__"
+    if compound(t) and not user(t): return "vt_{mangle(t)}"
+    if user(t): return "V_{t}"
+    Untrusted(text.ctype(t))
+
+# An identifier fragment that names a type without ambiguity.
+pub fn mangle(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: mangle(Untrusted("Result[i64, Str]")) == "res_i64_str_"
+    if t == "i32" or t == "i64" or t == "f64" or t == "bool": return t
+    if t == "Str": return Untrusted("str")
+    if ty.is_array(t): return "arr_{mangle(ty.elem(t))}_"
+    if ty.wraps(t, "Option"): return "opt_{mangle(ty.first(t))}_"
+    if ty.wraps(t, "Result"):
+        return "res_{mangle(ty.first(t))}_{mangle(ty.second(t))}_"
+    if user(t): return t
+    Untrusted("unit")
+
+# A user type: a name that starts with a capital, other than `Str`.
+fn user(t: Untrusted[Str]) -> bool:
+    if (
+        t.len == 0
+        or t == "Str"
+        or ty.wraps(t, "Option")
+        or ty.wraps(t, "Result")
+    ): return false
+    t.byte(0) >= 65 and t.byte(0) <= 90
+
+fn compound(t: Untrusted[Str]) -> bool:
+    ty.is_array(t) or ty.wraps(t, "Option") or ty.wraps(t, "Result") or user(t)
+
+# Every type the program uses, the parts of each before it.
+pub fn used(c: &state.Checker) -> [Untrusted[Str]]:
+    examples: used(&state.Checker.new()).len == 5
+    var set: [Untrusted[Str]] = []
+    for t in ["i64", "bool", "Str", "()", "f64"]:
+        add(&mut set, &c, Untrusted(t))
+    for d in c.types: add(&mut set, &c, d.name)
+    for f in c.fns:
+        for p in f.params: add(&mut set, &c, p)
+        add(&mut set, &c, f.ret)
+    for b in c.bodies:
+        if b.sig >= 0:
+            for l in b.locals: add(&mut set, &c, l.ty)
+            walk(&mut set, &c, &b.body)
+            for k in b.contracts: walk(&mut set, &c, &k)
+    set
+
+fn walk(set: &mut [Untrusted[Str]], c: &state.Checker, n: &state.TNode):
+    add(&mut set, &c, n.ty)
+    for k in n.kids: walk(&mut set, &c, &k)
+
+fn add(set: &mut [Untrusted[Str]], c: &state.Checker, t: Untrusted[Str]):
+    if t == "!" or t == "?": return
+    for s in set:
+        if s == t: return
+    set.push(t)
+    if ty.is_array(t): add(&mut set, &c, ty.elem(t))
+    if ty.wraps(t, "Option"): add(&mut set, &c, ty.first(t))
+    if ty.wraps(t, "Result"):
+        add(&mut set, &c, ty.first(t))
+        add(&mut set, &c, ty.second(t))
+    for m in members(&c, t): add(&mut set, &c, m)
+
+# The types stored in a user type.
+fn members(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    let i = c.find_type(t)
+    if i < 0: return out
+    let d = c.types[i].clone()
+    for f in d.fields: out.push(f.ty)
+    for v in d.variants:
+        for f in v.fields: out.push(f.ty)
+    if d.kind == "distinct": out.push(d.base)
+    out
+
+# The types whose whole definition must come first: those stored by
+# value. An array holds a pointer.
+fn value_deps(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    if ty.wraps(t, "Option"): return [ty.first(t)]
+    if ty.wraps(t, "Result"): return [ty.first(t), ty.second(t)]
+    if ty.is_array(t): return []
+    members(&c, t)
+
+# The C declarations of every type in `set`.
+pub fn define(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
+    examples: defined("type P:\n    x: i64\n") > 0
+    for t in set:
+        if ty.is_array(t): g.line("typedef struct vs_{mangle(t)} *{cname(t)};")
+        elif compound(t) and not distinct(&c, t):
+            g.line("typedef struct {cname(t)} {cname(t)};")
+    for t in set:
+        if distinct(&c, t):
+            g.line("typedef {cname(c.types[c.find_type(t)].base)} {cname(t)};")
+    var done: [Untrusted[Str]] = []
+    for t in set: definition(&mut g, &c, t, &mut done)
+
+fn distinct(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    let i = c.find_type(t)
+    i >= 0 and c.types[i].kind == "distinct"
+
+fn definition(
+    g: &mut gen.Gen,
+    c: &state.Checker,
+    t: Untrusted[Str],
+    done: &mut [Untrusted[Str]],
+):
+    if not compound(t) or distinct(&c, t): return
+    for d in done:
+        if d == t: return
+    done.push(t)
+    for dep in value_deps(&c, t): definition(&mut g, &c, dep, &mut done)
+    if ty.is_array(t):
+        g.open("struct vs_{mangle(t)}")
+        g.line("{cname(ty.elem(t))} *ptr;")
+        g.line(Untrusted("int64_t len;"))
+        g.line(Untrusted("int64_t cap;"))
+    elif ty.wraps(t, "Option"):
+        g.open("struct {cname(t)}")
+        g.line(Untrusted("uint32_t tag;"))
+        g.line("{cname(ty.first(t))} value;")
+    elif ty.wraps(t, "Result"):
+        g.open("struct {cname(t)}")
+        g.line(Untrusted("uint32_t tag;"))
+        g.line("{cname(ty.first(t))} ok;")
+        g.line("{cname(ty.second(t))} err;")
+    else:
+        let d = c.types[c.find_type(t)].clone()
+        g.open("struct {cname(t)}")
+        for f in d.fields: g.line("{cname(f.ty)} f_{f.name};")
+        if d.kind == "sum":
+            g.line(Untrusted("uint32_t tag;"))
+            var any = false
+            for v in d.variants:
+                if v.fields.len > 0: any = true
+            if any:
+                g.open(Untrusted("union"))
+                for i in 0..d.variants.len:
+                    let v = d.variants[i].clone()
+                    if v.fields.len > 0:
+                        g.open(Untrusted("struct"))
+                        for f in v.fields: g.line("{cname(f.ty)} f_{f.name};")
+                        g.depth -= 1
+                        g.line(Untrusted("\} v{i};"))
+                g.depth -= 1
+                g.line(Untrusted("\} u;"))
+    g.depth -= 1
+    g.line(Untrusted("\};"))
+
+# `veq_T(a, b)` for every type: the prototypes, then the bodies (a type
+# may hold itself through an array).
+pub fn equalities(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
+    examples: defined("type P:\n    x: i64\n") > 0
+    for t in set:
+        g.line("VERI_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b);")
+    for t in set:
+        g.open("VERI_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b)")
+        equal_body(&mut g, &c, t)
+        g.close()
+
+fn equal_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
+    let simple = t == "i32" or t == "i64" or t == "f64" or t == "bool"
+    if simple: return g.line(Untrusted("return a == b;"))
+    if t == "Str": return g.line(Untrusted("return veri_str_eq(a, b);"))
+    if ty.is_array(t):
+        g.line(Untrusted("if (a->len != b->len) return false;"))
+        let e = mangle(ty.elem(t))
+        g.line(
+            "for (int64_t i = 0; i < a->len; i++) if (!veq_{e}(a->ptr[i], b->ptr[i])) return false;",
+        )
+        return g.line(Untrusted("return true;"))
+    if ty.wraps(t, "Option"):
+        let e = mangle(ty.first(t))
+        return g.line(
+            "return a.tag == b.tag && (a.tag == 0 || veq_{e}(a.value, b.value));",
+        )
+    if ty.wraps(t, "Result"):
+        g.line(Untrusted("if (a.tag != b.tag) return false;"))
+        let ok = mangle(ty.first(t))
+        let err = mangle(ty.second(t))
+        return g.line(
+            "return a.tag == 0 ? veq_{ok}(a.ok, b.ok) : veq_{err}(a.err, b.err);",
+        )
+    let i = c.find_type(t)
+    if i < 0:
+        g.line(Untrusted("(void)a;"))
+        g.line(Untrusted("(void)b;"))
+        return g.line(Untrusted("return true;"))
+    let d = c.types[i].clone()
+    if d.kind == "distinct": return g.line("return veq_{mangle(d.base)}(a, b);")
+    g.line(Untrusted("(void)a;"))
+    g.line(Untrusted("(void)b;"))
+    for f in d.fields:
+        g.line(
+            "if (!veq_{mangle(f.ty)}(a.f_{f.name}, b.f_{f.name})) return false;",
+        )
+    if d.kind == "sum": g.line(Untrusted("if (a.tag != b.tag) return false;"))
+    for k in 0..d.variants.len:
+        for f in d.variants[k].fields:
+            let place = "u.v{k}.f_{f.name}"
+            g.line(
+                "if (a.tag == {k} && !veq_{mangle(f.ty)}(a.{place}, b.{place})) return false;",
+            )
+    g.line(Untrusted("return true;"))
+
+# `vclone_T(a)` for every type: a copy that shares no array with `a`.
+pub fn copies(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
+    examples: defined("type P:\n    x: i64\n") > 0
+    for t in set: g.line("VERI_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a);")
+    for t in set:
+        g.open("VERI_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a)")
+        copy_body(&mut g, &c, t)
+        g.close()
+
+fn copy_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
+    if ty.is_array(t):
+        let e = ty.elem(t)
+        g.line(
+            "{cname(t)} r = veri_alloc((int64_t)sizeof(struct vs_{mangle(t)}));",
+        )
+        g.line(Untrusted("r->len = a->len;"))
+        g.line(Untrusted("r->cap = a->len;"))
+        g.line("r->ptr = veri_alloc(a->len * (int64_t)sizeof({cname(e)}));")
+        g.line(
+            "for (int64_t i = 0; i < a->len; i++) r->ptr[i] = vclone_{mangle(e)}(a->ptr[i]);",
+        )
+        return g.line(Untrusted("return r;"))
+    if ty.wraps(t, "Option"):
+        g.line(
+            "if (a.tag == 1) a.value = vclone_{mangle(ty.first(t))}(a.value);",
+        )
+    if ty.wraps(t, "Result"):
+        g.line("if (a.tag == 0) a.ok = vclone_{mangle(ty.first(t))}(a.ok);")
+        g.line("if (a.tag == 1) a.err = vclone_{mangle(ty.second(t))}(a.err);")
+    let i = c.find_type(t)
+    if i >= 0:
+        let d = c.types[i].clone()
+        if d.kind == "distinct":
+            return g.line("return vclone_{mangle(d.base)}(a);")
+        for f in d.fields:
+            g.line("a.f_{f.name} = vclone_{mangle(f.ty)}(a.f_{f.name});")
+        for k in 0..d.variants.len:
+            for f in d.variants[k].fields:
+                let place = "a.u.v{k}.f_{f.name}"
+                g.line(
+                    "if (a.tag == {k}) {place} = vclone_{mangle(f.ty)}({place});",
+                )
+    g.line(Untrusted("return a;"))
+
+fn defined(src: Str) -> i64:
+    var c = state.Checker.new()
+    let file = state.parsed(src)
+    decls.declare_types(&mut c, &file)
+    var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), [])
+    let set = used(&c)
+    define(&mut g, &c, &set)
+    equalities(&mut g, &c, &set)
+    copies(&mut g, &c, &set)
+    g.out.len

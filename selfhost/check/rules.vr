@@ -231,9 +231,10 @@ pub fn pattern(
     covered: &mut [bool],
     wildcard: &mut bool,
     own_sum: bool,
-) -> [i64]:
+) -> state.TNode:
     examples: unchanged() == 1
-    var out: [i64] = []
+    var out = state.node("Pattern", Untrusted("()"), pat.start, pat.end)
+    out.local = -1
     if pat.kind == "Wild":
         var every = true
         for k in covered:
@@ -251,6 +252,7 @@ pub fn pattern(
         return out
     if covered[tag]: c.error("V0123", pat.start, pat.end)
     covered[tag] = true
+    out.local = tag
     let fields = all[tag].fields.clone()
     var taken: [i64] = []
     for b in pat.info:
@@ -258,7 +260,14 @@ pub fn pattern(
             if fields.len == 0 or pat.info.len != 1 or b.info.len > 0:
                 c.error("V0125", b.start, b.end)
                 break
-            out.push(c.declare(b.text, fields[0].ty, false, b.start, b.end))
+            out.locals.push(c.declare(
+                b.text,
+                fields[0].ty,
+                false,
+                b.start,
+                b.end,
+            ))
+            out.places.push(0)
             continue
         var index = -1
         for i in 0..fields.len:
@@ -273,13 +282,14 @@ pub fn pattern(
             c.declare(bound.text, Untrusted("?"), false, b.start, b.end)
         elif twice: c.error("V0125", b.start, b.end)
         else:
-            out.push(c.declare(
+            out.locals.push(c.declare(
                 bound.text,
                 fields[index].ty,
                 false,
                 bound.start,
                 bound.end,
             ))
+            out.places.push(index)
             taken.push(index)
     out
 

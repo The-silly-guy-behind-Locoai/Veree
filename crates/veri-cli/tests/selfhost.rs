@@ -252,6 +252,7 @@ fn compiled_compiler_runs_like_the_interpreter() {
         if c.starts_with("outside: ") || c.starts_with("error: ") {
             continue;
         }
+        assert!(c.contains("int main(void)"), "{name}: the compiler failed");
         compiled += 1;
         let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
         let ours = run_c(&work, &name, &c, &input);
@@ -266,7 +267,7 @@ fn compiled_compiler_runs_like_the_interpreter() {
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(compiled >= 10, "only {compiled} programs compiled");
+    assert!(compiled >= 50, "only {compiled} programs compiled");
 }
 
 /// Build C written by the compiler in Veri, after the runtime, and run

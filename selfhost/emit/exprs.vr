@@ -10,6 +10,7 @@ use emit.gen
 use emit.program
 use emit.stmts
 use emit.text
+use emit.types
 
 pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     examples: program.emitted("fn f() -> i64:\n    1 + 2\n").len > 0
@@ -24,13 +25,62 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Print": return print_value(&mut g, &n)
     if k == "Not": return "(!{expr(&mut g, &n.kids[0])})"
     if k == "Neg": return neg(&mut g, &n)
-    if k == "Convert": return "(({text.ctype(n.ty)}){expr(&mut g, &n.kids[0])})"
+    if k == "Convert":
+        return "(({types.cname(n.ty)}){expr(&mut g, &n.kids[0])})"
     if k == "Arith": return arith(&mut g, &n)
     if k == "Compare":
         let l = expr(&mut g, &n.kids[0])
         let r = expr(&mut g, &n.kids[1])
-        return compare(n.text, n.kids[0].ty, l, r)
+        return compare(n.text, g.base(n.kids[0].ty), l, r)
     if k == "Chain": return chain(&mut g, &n)
+    if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
+    if k == "Forall" or k == "Exists": return quantified(&mut g, &n)
+    if k == "Struct": return construct(&mut g, &n)
+    if k == "Variant": return variant(&mut g, &n)
+    if k == "Field":
+        let b = expr(&mut g, &n.kids[0])
+        return "{b}.{g.field_name(n.kids[0].ty, n.local)}"
+    if k == "Is": return "({expr(&mut g, &n.kids[0])}.tag == {n.local})"
+    if k == "Len":
+        let b = expr(&mut g, &n.kids[0])
+        if g.base(n.kids[0].ty) == "Str": return "{b}.len"
+        return "{b}->len"
+    if k == "Index":
+        let b = expr(&mut g, &n.kids[0])
+        let i = expr(&mut g, &n.kids[1])
+        return g.bind(
+            n.ty,
+            "{b}->ptr[veri_index({i}, {b}->len, {g.loc(n.start)})]",
+        )
+    if k == "Slice": return slice(&mut g, &n)
+    if k == "Array": return array(&mut g, &n)
+    if k == "Push": return push(&mut g, &n)
+    if k == "Pop": return pop(&mut g, &n)
+    if k == "Join":
+        let p = expr(&mut g, &n.kids[0])
+        let s = expr(&mut g, &n.kids[1])
+        return g.bind(Untrusted("Str"), "veri_join({p}->ptr, {p}->len, {s})")
+    if k == "Clone":
+        let v = expr(&mut g, &n.kids[0])
+        return g.bind(n.ty, "vclone_{types.mangle(n.ty)}({v})")
+    if k == "TryInto": return try_into(&mut g, &n)
+    if k == "ParseInt":
+        let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
+        let v = g.temp()
+        g.line("int64_t {v} = 0;")
+        let o = types.cname(n.ty)
+        return g.bind(
+            n.ty,
+            "veri_parse_i64({s}, &{v}) ? ({o})\{.tag = 1, .value = {v}\} : ({o})\{.tag = 0\}",
+        )
+    if k == "Near":
+        let a = g.bind(Untrusted("f64"), expr(&mut g, &n.kids[0]))
+        let b = g.bind(Untrusted("f64"), expr(&mut g, &n.kids[1]))
+        return "(fabs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
+    if k == "Byte":
+        let s = expr(&mut g, &n.kids[0])
+        let i = expr(&mut g, &n.kids[1])
+        return g.bind(Untrusted("i64"), "veri_byte({s}, {i}, {g.loc(n.start)})")
     if k == "Logic": return logic(&mut g, &n)
     if k == "Call": return call(&mut g, &n)
     # The rest hold statements: give them a temporary to put their
@@ -39,7 +89,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         stmts.into(&mut g, &n, Untrusted(""))
         return Untrusted("0")
     let t = g.temp()
-    g.line("{text.ctype(n.ty)} {t};")
+    g.line("{types.cname(n.ty)} {t};")
     stmts.into(&mut g, &n, t)
     t
 
@@ -64,8 +114,143 @@ fn interp(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             g.line("veri_sb_push(&{sb}, {lit}, sizeof({lit}) - 1);")
         else:
             let v = expr(&mut g, &part)
-            g.line("veri_sb_{piece(part.ty)}(&{sb}, {v});")
+            g.line("veri_sb_{piece(g.base(part.ty))}(&{sb}, {v});")
     g.bind(Untrusted("Str"), "veri_sb_done(&{sb})")
+
+# `forall v in lo..hi: body` (or `exists`): a loop that stops at the
+# first value that decides the answer.
+fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let all = n.kind == "Forall"
+    let result = g.temp()
+    g.line("bool {result} = {all};")
+    let t = n.kids[0].ty
+    let lo = g.bind(t, expr(&mut g, &n.kids[0]))
+    let hi = g.bind(t, expr(&mut g, &n.kids[1]))
+    let v = g.raw_local(n.locals[0])
+    g.open("for ({types.cname(t)} {v} = {lo}; {v} < {hi}; {v}++)")
+    let b = expr(&mut g, &n.kids[2])
+    var stop = b
+    if all: stop = "!{b}"
+    g.open("if ({stop})")
+    g.line("{result} = {not all};")
+    g.line(Untrusted("break;"))
+    g.close()
+    g.close()
+    result
+
+# A struct value, its fields named in order.
+fn construct(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    var inits = Untrusted("")
+    for i in 0..n.kids.len:
+        let v = expr(&mut g, &n.kids[i])
+        let one = ".{g.field_name(n.ty, i)} = {v}"
+        if i == 0: inits = one
+        else: inits = "{inits}, {one}"
+    g.bind(n.ty, "\{{inits}\}")
+
+# A variant of a sum type, `Option` or `Result`.
+fn variant(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids: values.push(expr(&mut g, &kid))
+    let tag = n.local
+    let t = n.ty
+    if t.len > 7 and t[0..7] == "Option[" and tag == 1:
+        return g.bind(t, "\{.tag = 1, .value = {values[0]}\}")
+    if t.len > 7 and t[0..7] == "Result[":
+        if tag == 0: return g.bind(t, "\{.tag = 0, .ok = {values[0]}\}")
+        return g.bind(t, "\{.tag = 1, .err = {values[0]}\}")
+    if values.len == 0: return g.bind(t, Untrusted("\{.tag = {tag}\}"))
+    var inits = Untrusted("")
+    for i in 0..values.len:
+        let one = ".{g.variant_field_name(t, tag, i)} = {values[i]}"
+        if i == 0: inits = one
+        else: inits = "{inits}, {one}"
+    g.bind(t, "\{.tag = {tag}, .u.v{tag} = \{{inits}\}\}")
+
+# A new array of `count` elements, not yet set.
+fn new_array(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    count: Untrusted[Str],
+) -> Untrusted[Str]:
+    let a = g.temp()
+    g.line(
+        "{types.cname(t)} {a} = veri_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
+    )
+    g.line("{a}->len = {count};")
+    g.line("{a}->cap = {count};")
+    let e = types.cname(elem_of(t))
+    g.line("{a}->ptr = veri_alloc({count} * (int64_t)sizeof({e}));")
+    a
+
+fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
+
+fn array(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids: values.push(expr(&mut g, &kid))
+    let a = new_array(&mut g, n.ty, Untrusted("{values.len}"))
+    for i in 0..values.len: g.line("{a}->ptr[{i}] = {values[i]};")
+    a
+
+# `xs[lo..hi]`: a copy of part of an array, or a view of a string.
+fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let b = expr(&mut g, &n.kids[0])
+    let str = g.base(n.ty) == "Str"
+    var len = "{b}->len"
+    if str: len = "{b}.len"
+    var next = 1
+    var lo = Untrusted("INT64_C(0)")
+    if n.text[0..2] == "lo":
+        lo = expr(&mut g, &n.kids[next])
+        next += 1
+    lo = g.bind(Untrusted("i64"), lo)
+    var hi = len
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        hi = expr(&mut g, &n.kids[next])
+    hi = g.bind(Untrusted("i64"), hi)
+    let at = g.loc(n.start)
+    if str: return g.bind(n.ty, "veri_str_slice({b}, {lo}, {hi}, {at})")
+    g.line("veri_slice_check({lo}, {hi}, {len}, \"an array\", {at});")
+    let count = "({hi} - {lo})"
+    let a = new_array(&mut g, n.ty, count)
+    let e = elem_of(n.ty)
+    g.line(
+        "for (int64_t k = 0; k < {count}; k++) {a}->ptr[k] = vclone_{types.mangle(e)}({b}->ptr[{lo} + k]);",
+    )
+    a
+
+# `xs.push(v)`: grow the buffer when it is full, then append.
+fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let a = expr(&mut g, &n.kids[0])
+    let v = expr(&mut g, &n.kids[1])
+    let e = types.cname(elem_of(n.kids[0].ty))
+    g.open("if ({a}->len == {a}->cap)")
+    g.line("{a}->cap = {a}->cap * 2 + 4;")
+    g.line(
+        "{a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
+    )
+    g.close()
+    g.line("{a}->ptr[{a}->len++] = {v};")
+    Untrusted("0")
+
+fn pop(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let a = expr(&mut g, &n.kids[0])
+    let t = g.temp()
+    g.line("{types.cname(n.ty)} {t} = \{0\};")
+    g.open("if ({a}->len > 0)")
+    g.line("{t}.tag = 1;")
+    g.line("{t}.value = {a}->ptr[--{a}->len];")
+    g.close()
+    t
+
+fn try_into(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let s = expr(&mut g, &n.kids[0])
+    let inner = n.ty[7..n.ty.len - 1]
+    var fits = Untrusted("true")
+    if inner == "i32": fits = "{s} >= INT32_MIN && {s} <= INT32_MAX"
+    let o = types.cname(n.ty)
+    let value = "({fits}) ? ({o})\{.tag = 1, .value = ({types.cname(inner)}){s}\} : ({o})\{.tag = 0\}"
+    g.bind(n.ty, value)
 
 # How a printable type is printed: `veri_print_X`, `veri_sb_X`.
 fn piece(t: Untrusted[Str]) -> Str:
@@ -76,7 +261,7 @@ fn piece(t: Untrusted[Str]) -> Str:
 
 fn print_value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let v = expr(&mut g, &n.kids[0])
-    g.line("veri_print_{piece(n.kids[0].ty)}({v});")
+    g.line("veri_print_{piece(g.base(n.kids[0].ty))}({v});")
     Untrusted("0")
 
 # The runtime's suffix for an integer type.
@@ -118,7 +303,10 @@ fn compare(
 ) -> Untrusted[Str]:
     if t == "Str" and op == "==": return "veri_str_eq({l}, {r})"
     if t == "Str": return "(!veri_str_eq({l}, {r}))"
-    "({l} {op} {r})"
+    let plain = t == "i64" or t == "i32" or t == "f64" or t == "bool"
+    if plain: return "({l} {op} {r})"
+    if op == "==": return "veq_{types.mangle(t)}({l}, {r})"
+    "(!veq_{types.mangle(t)}({l}, {r}))"
 
 # `a < b <= c`: each operand once, the next only while the comparisons
 # hold.
@@ -169,6 +357,8 @@ fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let f = g.fns[n.local].clone()
     var args = g.loc(n.start)
     for i in 0..n.kids.len:
-        if f.modes[i] == "mut": args = "{args}, &{g.local(n.kids[i].local)}"
+        if f.modes[i] == "mut":
+            var unused: [Untrusted[Str]] = []
+            args = "{args}, &{stmts.place_of(&mut g, &n.kids[i], &mut unused)}"
         else: args = "{args}, {expr(&mut g, &n.kids[i])}"
     g.bind(f.ret, "v_{g.fn_name(n.local)}({args})")

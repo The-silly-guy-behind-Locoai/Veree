@@ -16,11 +16,17 @@ use emit.exprs
 use emit.gen
 use emit.stmts
 use emit.text
+use emit.types
 use syntax.tree
 
 # The C program, after checking a source file the checker covers.
 pub fn generate(c: &state.Checker, file: &[tree.Node], g: &mut gen.Gen):
     examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
+    g.types = c.types.clone()
+    let set = types.used(&c)
+    types.define(&mut g, &c, &set)
+    types.equalities(&mut g, &c, &set)
+    types.copies(&mut g, &c, &set)
     for k in 0..c.fns.len:
         let head = heads(&mut g, &c.bodies[k], k)
         g.line("{head[0]};")
@@ -45,14 +51,14 @@ fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
     for i in 0..f.params.len:
         var star = ""
         if g.lent[i]: star = "*"
-        let p = "{text.ctype(f.params[i])} {star}{g.raw_local(i)}"
+        let p = "{types.cname(f.params[i])} {star}{g.raw_local(i)}"
         if i == 0: params = p
         else: params = "{params}, {p}"
     var inner = params
     if params.len == 0: inner = Untrusted("void")
     var outer = Untrusted("const char *site")
     if params.len > 0: outer = "{outer}, {params}"
-    let ret = text.ctype(f.ret)
+    let ret = types.cname(f.ret)
     let name = g.fn_name(k)
     ["static {ret} vb_{name}({inner})", "static {ret} v_{name}({outer})"]
 
@@ -73,7 +79,7 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
         stmts.into(&mut g, &b.body, Untrusted(""))
         g.line(Untrusted("return 0;"))
     else:
-        g.line(Untrusted("{text.ctype(ret)} t0;"))
+        g.line("{types.cname(ret)} t0;")
         stmts.into(&mut g, &b.body, Untrusted("t0"))
         g.line(Untrusted("return t0;"))
     g.close()
@@ -94,14 +100,14 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     for line in b.contracts:
         if line.kind == "Old":
             let v = exprs.expr(&mut g, &line.kids[0])
-            let t = text.ctype(line.ty)
+            let t = types.cname(line.ty)
             g.line("{t} {g.raw_local(line.local)} = {v};")
     var args = Untrusted("")
     for i in 0..f.params.len:
         if i == 0: args = g.raw_local(i)
         else: args = "{args}, {g.raw_local(i)}"
     let result = g.raw_local(result_local(&b, f.params.len))
-    g.line("{text.ctype(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
+    g.line("{types.cname(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
     for line in b.contracts:
         if line.kind == "Ensures":
             let cond = line.kids[0].clone()

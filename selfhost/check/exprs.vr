@@ -96,7 +96,8 @@ fn name_expr(
         n.local = id
         return n
     if e.text == "None":
-        if ty.wraps(hint, "Option"): return state.made("Variant", hint, &e, [])
+        if ty.wraps(hint, "Option"):
+            return tagged(state.made("Variant", hint, &e, []), 0)
         c.error("V0116", e.start, e.end)
         return state.error_node(e.start, e.end)
     let owner = c.variant_owner(e.text)
@@ -107,7 +108,17 @@ fn name_expr(
         if v.name == e.text and v.fields.len > 0:
             c.error("V0115", e.start, e.end)
             return state.error_node(e.start, e.end)
-    state.made("Variant", c.types[owner].name, &e, [])
+    var n = state.made("Variant", c.types[owner].name, &e, [])
+    for i in 0..c.types[owner].variants.len:
+        if c.types[owner].variants[i].name == e.text: n.local = i
+    n
+
+# A variant with its tag: its place among its type's variants.
+pub fn tagged(n: state.TNode, tag: i64) -> state.TNode:
+    examples: tagged(state.node("Variant", Untrusted("T"), 0, 0), 2).local == 2
+    var out = n
+    out.local = tag
+    out
 
 fn unary(
     c: &mut state.Checker,
@@ -186,7 +197,9 @@ fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         if i == anchor: ids.push(a.clone())
         else: ids.push(expr(&mut c, &e.kids[i], h))
     for i in 0..ops.len: rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
-    state.made("Chain", Untrusted("bool"), &e, ids)
+    var n = state.made("Chain", Untrusted("bool"), &e, ids)
+    n.text = e.text
+    n
 
 # Check each argument for its errors only.
 pub fn check_args(c: &mut state.Checker, args: [tree.Node]):
@@ -216,6 +229,7 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
 fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let b = expr(&mut c, &e.kids[0], Untrusted(""))
     var n = state.made(e.kind, b.ty, &e, [b.clone()])
+    n.text = e.text
     for k in 1..e.kids.len:
         let i = expr(&mut c, &e.kids[k], Untrusted("i64"))
         if e.kind == "Slice": rules.require(&mut c, &i, Untrusted("i64"))
@@ -237,9 +251,9 @@ fn is_variant(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     if all.len == 0:
         c.error("V0122", e.kids[0].start, e.kids[0].end)
         return state.error_node(e.start, e.end)
-    for cs in all:
-        if cs.name == e.text:
-            return state.made("Is", Untrusted("bool"), &e, [v])
+    for i in 0..all.len:
+        if all[i].name == e.text:
+            return tagged(state.made("Is", Untrusted("bool"), &e, [v]), i)
     c.error("V0125", e.info[0].start, e.info[0].end)
     state.error_node(e.start, e.end)
 
