@@ -30,6 +30,11 @@ use veri_diagnostics::{Sources, Span};
 /// The C runtime: checked arithmetic, traps, strings, float formatting and
 /// printing. The native backend's host uses it too.
 pub const RUNTIME: &str = include_str!("runtime.c");
+
+/// The line that, put before the runtime, lets calls nest `n` deep.
+pub fn depth_line(n: u32) -> String {
+    format!("#define VERI_MAX_DEPTH {n}\n")
+}
 /// Input, and the functions on text from outside.
 pub const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
 /// Random numbers and the clock; files, programs and the command line.
@@ -96,7 +101,7 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
         let site = c_string(&file.location(prog.func(main).span.start));
         let _ = writeln!(
             out,
-            "int main(int argc, char **argv) {{\n    veri_argc = argc;\n    veri_argv = argv;\n    v_main({site});\n    return 0;\n}}"
+            "static void veri_main(void) {{\n    v_main({site});\n}}\n\nint main(int argc, char **argv) {{\n    return veri_run_main(argc, argv, veri_main);\n}}"
         );
     }
     out

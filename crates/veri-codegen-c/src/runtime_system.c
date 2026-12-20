@@ -5,6 +5,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <sys/wait.h>
@@ -12,6 +13,33 @@
 extern char **environ;
 static int veri_argc;
 static char **veri_argv;
+
+/* Runs the program's `main` on a thread with a 1 GiB stack (reserved,
+   used as needed), so that deep recursion meets the call-depth trap, as
+   in the interpreter, before the system's stack ends. Without a thread,
+   `main` runs on the first one. */
+static void (*veri_main_fn)(void);
+
+static void *veri_main_thread(void *arg) {
+    (void)arg;
+    veri_main_fn();
+    return NULL;
+}
+
+VERI_RT int veri_run_main(int argc, char **argv, void (*run)(void)) {
+    veri_argc = argc;
+    veri_argv = argv;
+    veri_main_fn = run;
+    pthread_attr_t attr;
+    pthread_t thread;
+    if (pthread_attr_init(&attr) == 0 && pthread_attr_setstacksize(&attr, (size_t)1 << 30) == 0 &&
+        pthread_create(&thread, &attr, veri_main_thread, NULL) == 0) {
+        pthread_join(thread, NULL);
+        return 0;
+    }
+    run();
+    return 0;
+}
 
 /* A copy of `s` ending in NUL, for the system's functions. */
 VERI_RT char *veri_cstr(veri_str s) {

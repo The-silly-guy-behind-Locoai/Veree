@@ -2,6 +2,10 @@ use std::process::ExitCode;
 use veri_cli::{EXIT_ERRORS, EXIT_USAGE, Outcome};
 use veri_diagnostics::SourceFile;
 
+/// The most `build --depth` allows: the C runtime's 1 GiB stack holds a
+/// million frames of a wrapper and a body.
+const MAX_DEPTH: u32 = 1_000_000;
+
 const USAGE: &str = "usage: veri <command> <file.vr>
 
 commands:
@@ -48,13 +52,14 @@ commands:
   publish <folder>            release the package in <folder>: compare its
                               specs with the last release (.veri/release)
                               and pick or check the version bump
-  build --target c|wasm|js|native|web [--proved] <file>
+  build --target c|wasm|js|native|web [--proved] [--depth N] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to
                               JavaScript (`node NAME.mjs`), to native
                               arm64 code, or to a web page (NAME.html, from
                               the views); --proved leaves out the checks Z3
-                              proves
+                              proves; --depth N lets calls nest N deep in C
+                              (default 10000)
 ";
 
 fn main() -> ExitCode {
@@ -128,7 +133,7 @@ fn dispatch(args: &[String]) -> Outcome {
     while let Some(a) = rest.next() {
         if command == "run" && !paths.is_empty() {
             program_args.push(a.clone());
-        } else if a == "--target" || a == "--record" || a == "--tasks" || a == "--steps" {
+        } else if ["--target", "--record", "--tasks", "--steps", "--depth"].contains(&a.as_str()) {
             match rest.next() {
                 Some(t) => flags.push(format!("{a}={t}")),
                 None => return usage(&format!("{a} needs a value")),
@@ -223,6 +228,21 @@ fn dispatch(args: &[String]) -> Outcome {
             }
         }
     }
+    // `build --target c --depth N`: calls may nest N deep instead of 10000.
+    let mut depth = None;
+    if let Some(n) = flags.iter().find_map(|f| f.strip_prefix("--depth=")) {
+        match n.parse::<u32>() {
+            Ok(n) if command == "build" && has("--target=c") && (1..=MAX_DEPTH).contains(&n) => {
+                depth = Some(n);
+                numbers.push(format!("--depth={n}"));
+            }
+            _ => {
+                return usage(&format!(
+                    "`--depth N` needs `build --target c` and a number from 1 to {MAX_DEPTH}"
+                ));
+            }
+        }
+    }
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "run" | "test" | "explain" | "context" | "diff" | "expand" => &[],
         "ast" => &["--json", "--spans"],
@@ -295,7 +315,7 @@ fn dispatch(args: &[String]) -> Outcome {
                     "build needs a target: `--target c`, `--target wasm`, `--target js`, `--target native` or `--target web`",
                 );
             }
-            veri_cli::build_c(path, &file, has("--proved"))
+            veri_cli::build_c(path, &file, has("--proved"), depth)
         }
         _ => unreachable!("commands are validated above"),
     }

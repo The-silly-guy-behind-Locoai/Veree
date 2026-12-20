@@ -10,12 +10,16 @@ use veri_diagnostics::{SourceFile, Sources};
 
 /// `veri build --target c [--proved]`: write `NAME.c` next to the source
 /// file and compile it into the executable `NAME`. With `--proved`, the
-/// runtime checks `veri prove` proves are left out.
-pub fn build_c(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+/// runtime checks `veri prove` proves are left out. With `depth`, calls
+/// may nest that deep instead of 10000.
+pub fn build_c(path: &str, file: &SourceFile, proved: bool, depth: Option<u32>) -> Outcome {
     let source = Path::new(path);
     let c_path = source.with_extension("c");
     let exe_path = source.with_extension("");
-    built(&exe_path, compile_c(file, &c_path, &exe_path, proved))
+    built(
+        &exe_path,
+        compile_c_deep(file, &c_path, &exe_path, proved, depth),
+    )
 }
 
 /// `veri build --target wasm [--proved]`: write `NAME.wasm` and its runner
@@ -108,12 +112,28 @@ pub fn compile_c(
     exe_path: &Path,
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
+    compile_c_deep(file, c_path, exe_path, proved, None)
+}
+
+/// [`compile_c`], with calls allowed to nest `depth` deep (default 10000):
+/// a program that runs other programs' calls in its own, as the
+/// interpreter in Veri does, needs more than it allows them.
+pub fn compile_c_deep(
+    file: &SourceFile,
+    c_path: &Path,
+    exe_path: &Path,
+    proved: bool,
+    depth: Option<u32>,
+) -> Result<Option<(usize, usize)>, Outcome> {
     let (prog, sources) = program(file)?;
     let erase = erasure(&prog, &sources, proved)?;
-    let code = match &erase {
+    let mut code = match &erase {
         Some((checks, _)) => veri_codegen_c::generate_proved(&prog, &sources, checks),
         None => veri_codegen_c::generate(&prog, &sources),
     };
+    if let Some(n) = depth {
+        code.insert_str(0, &veri_codegen_c::depth_line(n));
+    }
     write(c_path, code.as_bytes())?;
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
     let result = std::process::Command::new(&cc)

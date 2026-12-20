@@ -45,11 +45,12 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
         let f = c.fns[k].clone()
         if f.owner.len == 0 and f.name == "main":
             let at = g.loc(state.fn_node(&c, &files, k).start)
-            g.open(Untrusted("int main(int argc, char **argv)"))
-            g.line(Untrusted("veri_argc = argc;"))
-            g.line(Untrusted("veri_argv = argv;"))
+            g.open(Untrusted("static void veri_main(void)"))
             g.line("v_{g.fn_name(k)}({at});")
-            g.line(Untrusted("return 0;"))
+            g.close()
+            g.out.push(Untrusted(""))
+            g.open(Untrusted("int main(int argc, char **argv)"))
+            g.line(Untrusted("return veri_run_main(argc, argv, veri_main);"))
             g.close()
 
 # The heads of a function's body and wrapper.

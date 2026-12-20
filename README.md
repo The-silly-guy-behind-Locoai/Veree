@@ -286,12 +286,13 @@ Views and styles can live in modules: `pub view Stat(...)` and `pub style frame`
 
 Phase 7 rewrites the compiler in Veri, one stage at a time, each required to match its Rust stage exactly on every file in the repository. selfhost/lexer.vr was the first: `veri run selfhost/lexer.vr < file.vr` prints the same tokens as `veri tokens file.vr`. selfhost/parser.vr is the second: it prints the same tree as `veri ast --spans file.vr`, spans included, on all of the more than 400 files in the repository that the Rust parser accepts. Its parts are modules in selfhost/syntax, each with examples that `veri test selfhost/syntax/parse.vr` runs. selfhost/formatter.vr is the third: it writes what `veri fmt` writes, on every file and on each file with its blank lines removed or doubled. selfhost/checker.vr is the fourth: it prints the first error the Rust checker reports, its code and position, or `ok`, on every program in the repository that stays within what it covers (everything but code macros), more than 300 programs, its own source included. selfhost/compiler.vr is the fifth, a backend: it writes C for everything the checker covers, and each program it compiles runs exactly as the interpreter runs it. The stages read whole programs on standard input, as the Rust loader finds them. The compiler in Veri compiles itself: built once by the Rust compiler, it writes C for its own source, and the compiler built from that C writes exactly the same C again (crates/veri-cli/tests/bootstrap.rs), so the Rust compiler is now only needed to start. The stages read their source as `Untrusted[Str]`, so even the compiler cannot misuse the text it reads.
 
-selfhost/veri.vr puts the stages together as a command, the start of a `veri` written entirely in Veri. It reads its files and modules itself (and the standard library, which it carries), and runs `tokens`, `ast`, `fmt`, `check` and `build`; `build` writes the C and runs `cc`:
+selfhost/veri.vr puts the stages together as a command, the start of a `veri` written entirely in Veri. It reads its files and modules itself (and the standard library, which it carries), and runs `tokens`, `ast`, `fmt`, `check`, `run` and `build`; `build` writes the C and runs `cc`, and `run` interprets the program with an interpreter written in Veri (selfhost/run), which gives the same output, errors and exit code as `veri run` on every program it covers (all but tasks, step counts, files and programs, and code macros). Its interpreter makes several calls of its own for each call of the program it runs, so the driver is built with `--depth`, which lets its calls nest deeper than the 10000 the programs it runs are allowed:
 
 ```
-veri build --target c selfhost/veri.vr     # once, with the Rust compiler
-selfhost/veri build examples/gcd.vr        # from then on, Veri only
-selfhost/veri build selfhost/veri.vr       # it builds itself, to the same C
+veri build --target c --depth 1000000 selfhost/veri.vr   # once, with Rust
+selfhost/veri build examples/gcd.vr                      # from then on, Veri only
+selfhost/veri run examples/fib.vr
+selfhost/veri build --depth 1000000 selfhost/veri.vr     # it builds itself, to the same C
 ```
 
 ### Standard library

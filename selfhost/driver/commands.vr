@@ -16,26 +16,39 @@ use emit.gen
 use emit.program
 use emit.text
 use fmt.layout
+use run.outside
+use run.start
 use syntax.items
 use syntax.lex
 use syntax.parse
 use syntax.tree
 
-pub fn run(args: [Str]) ! diverge, fs, io, proc:
+pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     let check_only = args.len == 3 and args[0] == "fmt" and args[1] == "--check"
-    if args.len != 2 and not check_only:
+    let running = args.len >= 2 and args[0] == "run"
+    let deep = args.len == 4 and args[0] == "build" and args[1] == "--depth"
+    if args.len != 2 and not check_only and not running and not deep:
         usage()
         return
+    var depth = 0
+    if deep:
+        match args[2].to_i64():
+            Some(n): depth = n
+            None: ()
+        if depth < 1 or depth > 1000000:
+            fail(Untrusted("`--depth N` needs a number from 1 to 1000000"))
     let command = args[0]
-    let path = args[args.len - 1]
+    var path = args[args.len - 1]
+    if running: path = args[1]
     match read_file(path):
         Ok(src):
             if command == "tokens": lex.print_tokens(lex.lex(src), "")
             elif command == "ast": ast(src)
             elif command == "fmt": format(path, src, check_only)
             elif command == "check": check(path, src)
-            elif command == "build": build(path, src)
+            elif command == "build": build(path, src, depth)
             elif command == "bundle": bundle(path, src)
+            elif command == "run": interpret(path, src, args[2..args.len])
             else: usage()
         Err(e): fail(Untrusted(e))
 
@@ -57,11 +70,23 @@ fn bundle(path: Str, src: Untrusted[Str]):
         print(head)
         print(f.text[0..f.text.len - 1])
 
+# `veri run FILE ARGS...`: check, then run in the interpreter in Veri,
+# with the words after the file as the program's command line.
+fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
+    let k = checked(path, src)
+    if k.failed.len > 0: fail(k.failed)
+    if k.c.diags.len > 0: report(&k)
+    let more = outside.missing(&k.c)
+    if more.len > 0: fail("the interpreter in Veri does not run {more}")
+    start.run(&k.c, &k.files, &k.parsed, args)
+
 fn usage():
     eprint(
-        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, build or bundle",
+        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, run, build or bundle",
     )
     eprint("       veri fmt --check FILE")
+    eprint("       veri build --depth N FILE")
+    eprint("       veri run FILE WORDS...")
     exit(2)
 
 # An error that ends the command: on the error output, exit code 1.
@@ -193,7 +218,9 @@ fn place(files: &[front.Given], at: i64) -> Untrusted[Str]:
     "{files[f].file.file}:{line}:{column}"
 
 # `veri build`: check, write the C next to the file and compile it.
-fn build(path: Str, src: Untrusted[Str]):
+# `veri build [--depth N] FILE`: with `--depth`, calls may nest N deep
+# instead of 10000 (0 here).
+fn build(path: Str, src: Untrusted[Str], depth: i64):
     let k = checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     if k.c.diags.len > 0: report(&k)
@@ -211,7 +238,8 @@ fn build(path: Str, src: Untrusted[Str]):
     program.generate(&k.c, &k.parsed, &mut g)
     let stem = path[0..path.len - 3]
     let c_path = "{stem}.c"
-    let runtime = Str.join(home.runtime(), "\n")
+    var runtime = Str.join(home.runtime(), "\n")
+    if depth > 0: runtime = "#define VERI_MAX_DEPTH {depth}\n{runtime}"
     let code = Str.join(g.out, "\n")
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):

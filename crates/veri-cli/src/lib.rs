@@ -17,8 +17,8 @@ mod testing;
 mod trust;
 
 pub use build::{
-    build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_js, compile_native,
-    compile_wasm, compile_web,
+    build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_c_deep, compile_js,
+    compile_native, compile_wasm, compile_web,
 };
 pub use bundle::program_bundle;
 pub use context::{context, grammar_check};

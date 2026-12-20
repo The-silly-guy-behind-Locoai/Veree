@@ -1,0 +1,37 @@
+module run.start
+
+# Run a checked program in the interpreter in Veri: `main`, with the
+# words after the file as its command line.
+
+use check.front
+use check.state
+use emit.gen
+use emit.text
+use run.calls
+use run.value
+use syntax.tree
+
+pub fn run(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+    args: [Str],
+) ! clock, diverge, io, rand:
+    var g = gen.Gen.new(files[0].text, files[0].file.file, c.fns.clone())
+    for f in files:
+        g.files.push(gen.Placed(
+            base: f.base,
+            file: f.file.file,
+            src: f.text,
+            starts: text.line_starts(f.text),
+        ))
+    g.types = c.types.clone()
+    let w = value.World(c: c.clone(), g: g)
+    var m = value.Machine.new(args)
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0:
+            let at = state.fn_node(&c, &parsed, k).start
+            let done = calls.invoke(&w, &mut m, k, [], at)
+            if done.frame.len < 0: print("")
+            return

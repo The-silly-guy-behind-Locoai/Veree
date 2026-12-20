@@ -1,0 +1,140 @@
+module run.calls
+
+# Calls in the interpreter in Veri, as veri-interp makes them: the depth
+# is counted (more than 10000 nested calls is a trap at the call),
+# `requires` is checked against the caller's location, `old(...)` values
+# are saved, the body runs, `ensures` is checked, and each `&mut`
+# argument is written back to its place.
+
+use check.state
+use run.arith
+use run.eval
+use run.stmts
+use run.value
+
+# A finished call: its result, and its locals at the end (for `&mut`
+# parameters).
+pub type Done:
+    result: value.Value
+    frame: [value.Value]
+
+pub fn call(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, rand:
+    let k = n.local
+    let modes = w.c.fns[k].modes.clone()
+    var args: [value.Value] = []
+    var places: [Place] = []
+    for i in 0..n.kids.len:
+        if i < modes.len and modes[i] == "mut":
+            var steps: [stmts.Step] = []
+            let root = stmts.path(&w, &mut m, &mut fr, &n.kids[i], &mut steps)
+            args.push(stmts.read(&w, &m, fr[root].clone(), &steps))
+            places.push(Place(param: i, root: root, steps: steps))
+        else: args.push(eval.eval(&w, &mut m, &mut fr, &n.kids[i]))
+        if m.flow > 0: return value.unit()
+    let done = invoke(&w, &mut m, k, args, n.start)
+    for p in places:
+        let back = done.frame[p.param].clone()
+        fr[p.root] = stmts.store(&mut m, fr[p.root].clone(), &p.steps, 0, back)
+    done.result.clone()
+
+# Where a `&mut` argument came from.
+type Place:
+    param: i64
+    root: i64
+    steps: [stmts.Step]
+
+# Call function `k` on `args`; `site` is the call's place in the source.
+pub fn invoke(
+    w: &value.World,
+    m: &mut value.Machine,
+    k: i64,
+    args: [value.Value],
+    site: i64,
+) -> Done ! clock, diverge, io, rand:
+    if m.depth >= 10000:
+        arith.trap(
+            &w,
+            site,
+            Untrusted("stack overflow: more than 10000 nested calls"),
+        )
+    m.depth += 1
+    let name = w.g.shown(k)
+    var fr: [value.Value] = []
+    for i in 0..w.c.bodies[k].locals.len:
+        if i < args.len: fr.push(args[i].clone())
+        else: fr.push(value.unit())
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Requires":
+            if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
+                let said = w.g.text(line.kids[0].start, line.kids[0].end)
+                arith.trap(&w, site, "requires of `{name}` failed: {said}")
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Old":
+            fr[line.local] = eval.eval(&w, &mut m, &mut fr, &line.kids[0])
+    var result = eval.eval(&w, &mut m, &mut fr, &w.c.bodies[k].body)
+    if m.flow == 1: result = m.ret.clone()
+    m.flow = 0
+    for i in args.len..w.c.bodies[k].locals.len:
+        if w.c.bodies[k].locals[i].name == "result":
+            fr[i] = result.clone()
+            break
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Ensures":
+            if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
+                let said = w.g.text(line.kids[0].start, line.kids[0].end)
+                arith.trap(&w, line.start, "ensures of `{name}` failed: {said}")
+    m.depth -= 1
+    Done(result: result, frame: fr)
+
+# Check `v` against the predicate of refinement type `t`, if it is one.
+pub fn refine_check(
+    w: &value.World,
+    m: &mut value.Machine,
+    t: Untrusted[Str],
+    v: &value.Value,
+    at: i64,
+) ! clock, diverge, io, rand:
+    var k = -1
+    for d in w.c.types:
+        if d.name == t: k = d.pred
+    if k < 0: return
+    let done = invoke(&w, &mut m, k, [v.clone()], at)
+    if not value.flag_of(&done.result):
+        let said = w.g.text(w.c.fns[k].start, w.c.fns[k].end)
+        arith.trap(&w, at, "refinement of `{t}` failed: {said}")
+
+# The command line, the error output and `exit`. Files and programs are
+# outside the interpreter in Veri (run/covers.vr): to it every text of
+# the program is text from outside, which cannot name a file or a
+# program unchecked.
+pub fn system(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, rand:
+    var values: [value.Value] = []
+    for kid in n.kids:
+        values.push(eval.eval(&w, &mut m, &mut fr, &kid))
+        if m.flow > 0: return value.unit()
+    let op = n.text
+    if op == "eprint":
+        eprint(value.text_of(&values[0]))
+        return value.unit()
+    if op == "exit":
+        let code = value.int_of(&values[0])
+        if code < 0 or code > 255:
+            arith.trap(
+                &w,
+                n.start,
+                Untrusted("exit code {code} is not between 0 and 255"),
+            )
+        exit(code)
+    var words: [value.Value] = []
+    for a in m.args: words.push(value.Text(s: Untrusted(a)))
+    m.list(words)

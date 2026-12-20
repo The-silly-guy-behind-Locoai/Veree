@@ -7,12 +7,15 @@
 //! Veri values; it is generated here (`VERI_UPDATE=1 cargo test -p veri-cli
 //! --test driver` rewrites it).
 
+#[path = "driver/home.rs"]
+mod home;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
 use veri_diagnostics::SourceFile;
 
-fn repo_root() -> PathBuf {
+pub(crate) fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
@@ -30,6 +33,11 @@ fn load(path: &Path) -> SourceFile {
     SourceFile::new(name, text).at(path)
 }
 
+/// How deep the driver's calls may nest: its interpreter makes several
+/// calls of its own for each call of the program it runs, which may nest
+/// 10000 deep.
+const DEPTH: u32 = 1_000_000;
+
 /// selfhost/veri.vr built by the Rust compiler, once for all tests.
 fn driver() -> &'static Path {
     static EXE: OnceLock<PathBuf> = OnceLock::new();
@@ -37,7 +45,7 @@ fn driver() -> &'static Path {
         let dir = work("rust");
         let (c, exe) = (dir.join("veri.c"), dir.join("veri"));
         let source = load(&repo_root().join("selfhost/veri.vr"));
-        if let Err(o) = veri_cli::compile_c(&source, &c, &exe, false) {
+        if let Err(o) = veri_cli::compile_c_deep(&source, &c, &exe, false, Some(DEPTH)) {
             panic!("selfhost/veri.vr does not build:\n{}", o.stderr);
         }
         exe
@@ -192,10 +200,16 @@ fn copy_tree(from: &Path, to: &Path) {
 
 /// What a built program does with its input: output, error output, code.
 fn run_built(exe: &Path, input: &[u8]) -> (String, String, i32) {
+    run_with(exe, &[], input)
+}
+
+/// What `exe ARGS` does with its input, with the test seed and clock.
+fn run_with(exe: &Path, args: &[&str], input: &[u8]) -> (String, String, i32) {
     use std::io::Write;
     use std::process::Stdio;
     use veri_ast::tast::outside::{CLOCK_VAR, SEED_VAR, TEST_CLOCK, TEST_SEED};
     let mut child = Command::new(exe)
+        .args(args)
         .env(SEED_VAR, TEST_SEED.to_string())
         .env(CLOCK_VAR, TEST_CLOCK.to_string())
         .stdin(Stdio::piped())
@@ -258,6 +272,44 @@ fn driver_builds_programs() {
     assert!(built >= 50, "only {built} programs built");
 }
 
+/// `veri run` runs the programs of tests/golden/run and examples that the
+/// interpreter in Veri covers as the Rust interpreter runs them: the same
+/// output, error output and exit code.
+#[test]
+fn driver_runs_programs() {
+    let exe = driver();
+    let mut ran = 0;
+    let mut wrong = Vec::new();
+    for folder in ["tests/golden/run", "examples"] {
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(repo_root().join(folder))
+            .expect("folder is readable")
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "vr"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+            let ours = run_with(exe, &["run", path.to_str().unwrap()], &input);
+            if ours.1.contains("does not run") || ours.1.starts_with("error: outside") {
+                continue;
+            }
+            ran += 1;
+            let theirs = veri_cli::run_input(&load(&path), &input);
+            if (ours.0.as_str(), ours.1.as_str(), ours.2)
+                != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+            {
+                wrong.push(format!(
+                    "{}: code {}, stdout {:?}, stderr {:?}; Rust: code {}, stdout {:?}, stderr {:?}",
+                    path.display(), ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(ran >= 90, "only {ran} programs ran");
+}
+
 /// The driver built by Rust builds itself; that driver builds itself to
 /// the same C (a fixed point), and the result builds and runs a program.
 #[test]
@@ -267,7 +319,8 @@ fn driver_builds_itself() {
     copy_tree(&repo_root().join("selfhost"), &dir);
     let source = dir.join("veri.vr");
     let source = source.to_str().unwrap();
-    let said = run(exe, &["build", source]);
+    let depth = DEPTH.to_string();
+    let said = run(exe, &["build", "--depth", &depth, source]);
     assert!(
         said.starts_with("built "),
         "the driver does not build itself: {said}"
@@ -275,7 +328,7 @@ fn driver_builds_itself() {
     let first = std::fs::read_to_string(dir.join("veri.c")).expect("the C is written");
     let second_exe = dir.join("veri2");
     std::fs::rename(dir.join("veri"), &second_exe).expect("keep the first build");
-    let said = run(&second_exe, &["build", source]);
+    let said = run(&second_exe, &["build", "--depth", &depth, source]);
     assert!(
         said.starts_with("built "),
         "the second driver fails: {said}"
@@ -292,95 +345,4 @@ fn driver_builds_itself() {
     let ours = run_built(&dir.join("gcd"), b"");
     let theirs = veri_cli::run_input(&load(&gcd), b"");
     assert_eq!(ours.0, theirs.stdout);
-}
-
-/// A Veri string literal for `line`.
-fn literal(line: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in line.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '{' => out.push_str("\\{"),
-            '}' => out.push_str("\\}"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            c => out.push(c),
-        }
-    }
-    out.push('"');
-    out
-}
-
-/// A function giving the lines of `text`.
-fn lines_fn(out: &mut String, doc: &str, head: &str, example: Option<&str>, text: &str) {
-    out.push_str(doc);
-    out.push_str(head);
-    if let Some(e) = example {
-        out.push_str(&format!("    examples: {e}\n"));
-    }
-    out.push_str("    [\n");
-    for line in text.lines() {
-        out.push_str(&format!("        {},\n", literal(line)));
-    }
-    out.push_str("    ]\n\n");
-}
-
-/// selfhost/driver/home.vr as it must be.
-fn home_text() -> String {
-    let mut out = String::from(
-        "module driver.home\n\n\
-         # The standard library and the C runtime, as the driver in Veri needs\n\
-         # them: generated by crates/veri-cli/tests/driver.rs from crates/veri-std\n\
-         # and crates/veri-codegen-c; do not edit.\n\n",
-    );
-    let runtime = format!(
-        "{}{}{}",
-        veri_codegen_c::RUNTIME,
-        veri_codegen_c::RUNTIME_TEXT,
-        veri_codegen_c::RUNTIME_OUTSIDE
-    );
-    lines_fn(
-        &mut out,
-        "# The C runtime a program built to C starts with, line by line.\n",
-        "pub fn runtime() -> [Str]:\n",
-        Some("runtime().len > 100"),
-        &runtime,
-    );
-    let mut dispatch = String::from(
-        "# The lines of module `path` of the standard library, or none.\n\
-         pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \
-         examples: std_module(Untrusted(\"std.math\")).len > 0\n",
-    );
-    for (path, source) in veri_std::MODULES {
-        let name = path.replace('.', "_");
-        lines_fn(
-            &mut out,
-            &format!("# The source of `{path}`, line by line.\n"),
-            &format!("fn {name}() -> [Str]:\n"),
-            None,
-            source,
-        );
-        dispatch.push_str(&format!("    if path == \"{path}\": return {name}()\n"));
-    }
-    dispatch.push_str("    []\n");
-    out.push_str(&dispatch);
-    veri_fmt::format_source(&out).expect("the generated module is Veri")
-}
-
-#[test]
-fn home_module_is_up_to_date() {
-    let want = home_text();
-    let path = repo_root().join("selfhost/driver/home.vr");
-    let have = std::fs::read_to_string(&path).unwrap_or_default();
-    if have == want {
-        return;
-    }
-    if std::env::var_os("VERI_UPDATE").is_some() {
-        std::fs::write(&path, want).expect("write selfhost/driver/home.vr");
-        return;
-    }
-    panic!(
-        "selfhost/driver/home.vr is out of date; run `VERI_UPDATE=1 cargo test -p veri-cli --test driver`"
-    );
 }

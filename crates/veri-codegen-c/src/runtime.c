@@ -39,7 +39,11 @@ static int veri_spec = 0;
 static int64_t veri_held = 0;
 VERI_RT int64_t *veri_held_count(void) { return &veri_held; }
 
+/* How deep calls may nest: 10000 unless the build sets it first
+   (`veri build --target c --depth N`). */
+#ifndef VERI_MAX_DEPTH
 #define VERI_MAX_DEPTH 10000
+#endif
 static int64_t veri_depth = 0;
 
 VERI_RT _Noreturn void veri_trap(const char *loc, const char *msg) {
@@ -50,7 +54,9 @@ VERI_RT _Noreturn void veri_trap(const char *loc, const char *msg) {
 
 VERI_RT void veri_enter(const char *site) {
     if (veri_depth >= VERI_MAX_DEPTH) {
-        veri_trap(site, "stack overflow: more than 10000 nested calls");
+        char msg[64];
+        snprintf(msg, sizeof msg, "stack overflow: more than %d nested calls", VERI_MAX_DEPTH);
+        veri_trap(site, msg);
     }
     veri_depth++;
 }
