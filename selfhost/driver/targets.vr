@@ -10,6 +10,7 @@ use emit.covers
 use emit.gen
 use emit.text
 use js.script
+use wasm.program
 use web.page
 
 # `veri build --target js FILE`: the JavaScript module FILE.mjs, run with
@@ -30,6 +31,60 @@ pub fn build_js(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
     for line in home.js_runtime(): lines.push(Untrusted(line))
     for line in g.out: lines.push(line)
     write("{path[0..path.len - 3]}.mjs", &lines)
+
+# `veri build --target wasm FILE`: the module FILE.wasm and its runner
+# FILE.wasm.mjs, run with `node FILE.wasm.mjs`. The module comes as hex
+# text, which `xxd -r -p` writes out as bytes.
+pub fn build_wasm(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, proc, rand:
+    let k = ready(path, src)
+    let hex = program.generate(&k.c, &k.parsed, emitter(&k))
+    let stem = path[0..path.len - 3]
+    let wasm = "{stem}.wasm"
+    match run_program("xxd", ["-r", "-p", "-", wasm], "{Str.join(hex, "\n")}\n"):
+        Ok(exit):
+            if exit.code != 0:
+                commands.fail("xxd failed on {wasm}:\n{exit.err}")
+        Err(e): commands.fail(Untrusted(e))
+    let runner = "{stem}.wasm.mjs"
+    var lines: [Untrusted[Str]] = []
+    for line in home.wasm_runner():
+        if line == "__HOST__":
+            for h in home.js_host(): lines.push(Untrusted(h))
+        else:
+            lines.push(Untrusted(fill(
+                fill(line, "__WASM__", base_name(wasm)),
+                "__RUNNER__",
+                base_name(runner),
+            )))
+    write(runner, &lines)
+
+# `line` with each `word` replaced by `with`.
+fn fill(line: Str, word: Str, with: Str) -> Str:
+    examples: fill("a __W__ b", "__W__", "x.wasm") == "a x.wasm b"
+    var out: [Str] = []
+    var from = 0
+    var i = 0
+    for i + word.len <= line.len:
+        decreases line.len - i
+        if line[i..i + word.len] == word:
+            out.push(line[from..i])
+            out.push(with)
+            i += word.len
+            from = i
+        else: i += 1
+    out.push(line[from..line.len])
+    Str.join(out, "")
+
+# The last part of a path.
+fn base_name(path: Str) -> Str:
+    examples: base_name("a/b/c.wasm") == "c.wasm"
+    var start = 0
+    for i in 0..path.len:
+        if path.byte(i) == 47: start = i + 1
+    path[start..path.len]
 
 # `veri build --target web FILE`: the page FILE.html, from the program's
 # views (one of them `App`).

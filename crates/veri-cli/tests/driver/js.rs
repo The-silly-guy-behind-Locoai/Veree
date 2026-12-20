@@ -1,12 +1,23 @@
-//! `veri build --target js` in the driver: the programs of
-//! tests/golden/run and examples it builds run under Node.js as the
-//! interpreter runs them (skipped without `node`).
+//! `veri build --target js` and `--target wasm` in the driver: the
+//! programs of tests/golden/run and examples it builds run under Node.js
+//! as the interpreter runs them (skipped without `node`).
 
 use super::{copy_tree, driver, load, repo_root, run, run_with, work};
 use std::path::{Path, PathBuf};
 
 #[test]
 fn driver_builds_javascript() {
+    runs_under_node("js", "mjs");
+}
+
+#[test]
+fn driver_builds_webassembly() {
+    runs_under_node("wasm", "wasm.mjs");
+}
+
+/// Build every program for `target` and run the file with extension
+/// `runner` under Node.js.
+fn runs_under_node(target: &str, runner: &str) {
     if std::process::Command::new("node")
         .arg("--version")
         .output()
@@ -15,7 +26,7 @@ fn driver_builds_javascript() {
         return;
     }
     let exe = driver();
-    let dir = work("javascript");
+    let dir = work(&format!("node-{target}"));
     let mut built = 0;
     let mut wrong = Vec::new();
     for folder in ["tests/golden/run", "examples"] {
@@ -29,13 +40,13 @@ fn driver_builds_javascript() {
             .collect();
         paths.sort();
         for path in paths {
-            let said = run(exe, &["build", "--target", "js", path.to_str().unwrap()]);
+            let said = run(exe, &["build", "--target", target, path.to_str().unwrap()]);
             if !said.starts_with("built ") {
                 continue;
             }
             built += 1;
             let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
-            let module = path.with_extension("mjs");
+            let module = path.with_extension(runner);
             let ours = run_with(Path::new("node"), &[module.to_str().unwrap()], &input);
             let theirs = veri_cli::run_input(&load(&path), &input);
             if (ours.0.as_str(), ours.1.as_str(), ours.2)

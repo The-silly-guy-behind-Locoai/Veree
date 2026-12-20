@@ -72,10 +72,11 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             Ok(src):
                 if target == "js": targets.build_js(args[3], src)
                 elif target == "web": targets.build_web(args[3], src)
+                elif target == "wasm": targets.build_wasm(args[3], src)
                 elif target == "c": build(args[3], src, 0)
                 else:
                     fail(Untrusted(
-                        "the driver in Veri builds for `c`, `js` and `web`, not `{target}`",
+                        "the driver in Veri builds for `c`, `js`, `wasm` and `web`, not `{target}`",
                     ))
             Err(e): fail(Untrusted(e))
         return

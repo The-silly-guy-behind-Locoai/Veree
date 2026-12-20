@@ -1,0 +1,96 @@
+module wasm.layout
+
+# Where values of each type are in memory, as
+# crates/veri-codegen-wasm/src/layout.rs puts them: a struct box has field
+# i at 8 * i; a variant box has its tag at 0 and its fields from 8; an
+# array header is `{len, cap, data}` with 8-byte slots.
+
+use emit.gen
+
+# The types of the fields of struct type `t`.
+pub fn struct_fields(g: &gen.Gen, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: struct_fields(&blank(), Untrusted("P")).len == 0
+    let b = g.base(t)
+    var out: [Untrusted[Str]] = []
+    for d in g.types:
+        if d.name == b and d.kind == "struct":
+            for f in d.fields: out.push(f.ty)
+    out
+
+# The size in bytes of a struct box.
+pub fn struct_size(g: &gen.Gen, t: Untrusted[Str]) -> i64:
+    examples: struct_size(&blank(), Untrusted("P")) == 8
+    var n = struct_fields(&g, t).len
+    if n < 1: n = 1
+    8 * n
+
+# The types of the fields of variant `tag` of a sum type, Option or
+# Result.
+pub fn variant_fields(
+    g: &gen.Gen,
+    t: Untrusted[Str],
+    tag: i64,
+) -> [Untrusted[Str]]:
+    examples: variant_fields(&blank(), Untrusted("Option[i64]"), 1)[0] == "i64"
+    let b = g.base(t)
+    let args = type_args(b)
+    if starts(b, "Option["):
+        if tag == 1: return [args[0]]
+        return []
+    if starts(b, "Result["):
+        if tag == 0: return [args[0]]
+        return [args[1]]
+    var out: [Untrusted[Str]] = []
+    for d in g.types:
+        if d.name == b and d.kind == "sum" and tag < d.variants.len:
+            for f in d.variants[tag].fields: out.push(f.ty)
+    out
+
+# The number of variants of a sum type, Option or Result.
+pub fn variant_count(g: &gen.Gen, t: Untrusted[Str]) -> i64:
+    examples: variant_count(&blank(), Untrusted("Result[i64, Str]")) == 2
+    let b = g.base(t)
+    if starts(b, "Option[") or starts(b, "Result["): return 2
+    for d in g.types:
+        if d.name == b and d.kind == "sum": return d.variants.len
+    0
+
+# The element type of an array type.
+pub fn elem(g: &gen.Gen, t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: elem(&blank(), Untrusted("[Str]")) == "Str"
+    let b = g.base(t)
+    b[1..b.len - 1]
+
+pub fn starts(t: Untrusted[Str], prefix: Str) -> bool:
+    examples: starts(Untrusted("Option[i64]"), "Option[")
+    t.len >= prefix.len and t[0..prefix.len] == prefix
+
+# The type arguments of `Name[A, B]`, split at top-level commas.
+pub fn type_args(t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples:
+        type_args(Untrusted("Result[[i64], Option[Str]]"))[1] == "Option[Str]"
+    var out: [Untrusted[Str]] = []
+    var open = -1
+    for i in 0..t.len:
+        if open < 0 and t.byte(i) == 91: open = i
+    if open < 0: return out
+    var depth = 0
+    var from = open + 1
+    for i in open + 1..t.len - 1:
+        let b = t.byte(i)
+        if b == 91: depth += 1
+        elif b == 93: depth -= 1
+        elif b == 44 and depth == 0:
+            out.push(trim(t[from..i]))
+            from = i + 1
+    out.push(trim(t[from..t.len - 1]))
+    out
+
+fn trim(s: Untrusted[Str]) -> Untrusted[Str]:
+    var lo = 0
+    for lo < s.len and s.byte(lo) == 32:
+        decreases s.len - lo
+        lo += 1
+    s[lo..s.len]
+
+fn blank() -> gen.Gen: gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])

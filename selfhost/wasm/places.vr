@@ -1,0 +1,241 @@
+module wasm.places
+
+# Places, assignment and calls as WebAssembly, as
+# crates/veri-codegen-wasm's places.rs and calls.rs write them. A place
+# is a local followed by field and index steps. Struct boxes are values,
+# so before a field changes, the box holding it is copied and the copy
+# put back where the box was (copy on write), on every struct of the
+# path. Arrays change in place. A `&mut` argument is the address of its
+# place, or of a cell holding a local's value, read back after the call.
+
+use check.state
+use wasm.binary
+use wasm.exprs
+use wasm.instr
+use wasm.layout
+use wasm.program
+use wasm.values
+use wasm.writer
+
+# One step from a local: field `field` of a struct of type `ty`, or
+# (field -1) an element of an array of type `ty` at the i64 local
+# `temp`, checked at `at`.
+type Step:
+    field: i64
+    temp: i64
+    at: i64
+    ty: Untrusted[Str]
+
+type Path:
+    root: i64
+    steps: [Step]
+
+fn ptr() -> i64: instr.i32_ty()
+
+# The local and steps of place `n`, evaluating index expressions in order
+# into locals.
+fn path(c: &state.Checker, w: &mut writer.W, n: &state.TNode) -> Path:
+    if n.kind == "Wrap" or n.kind == "Unwrap":
+        return path(&c, &mut w, &n.kids[0])
+    if n.kind == "Field":
+        var p = path(&c, &mut w, &n.kids[0])
+        p.steps.push(Step(field: n.local, temp: -1, at: -1, ty: n.kids[0].ty))
+        return p
+    if n.kind == "Index":
+        var p = path(&c, &mut w, &n.kids[0])
+        values.index_value(&c, &mut w, &n.kids[1])
+        let t = w.stash(instr.i64_ty())
+        p.steps.push(Step(field: -1, temp: t, at: n.start, ty: n.kids[0].ty))
+        return p
+    Path(root: n.local, steps: [])
+
+# The type of the value at the end of the first `count` steps.
+fn place_ty(w: &writer.W, p: &Path, count: i64) -> Untrusted[Str]:
+    if count == 0: return w.local_ty(p.root)
+    let s = p.steps[count - 1]
+    if s.field >= 0: return layout.struct_fields(&w.g, s.ty)[s.field]
+    layout.elem(&w.g, s.ty)
+
+# Push the value of the place the first `count` steps reach.
+fn place_value(w: &mut writer.W, p: &Path, count: i64):
+    w.get(p.root)
+    for k in 0..count:
+        let v = w.slot(place_ty(&w, &p, k + 1))
+        let s = p.steps[k]
+        if s.field >= 0: w.code.load(v, 8 * s.field)
+        else:
+            element_addr(&mut w, s.temp)
+            w.code.load(v, 0)
+
+# With an array on the stack, push the address of element `t`.
+fn element_addr(w: &mut writer.W, t: i64):
+    w.code.load(ptr(), 8)
+    w.code.local_get(t)
+    w.code.op("i32.wrap_i64")
+    w.code.i32_const(3)
+    w.code.op("i32.shl")
+    w.code.op("i32.add")
+
+# Push the address of the place the first `count` steps reach and give
+# the offset to add, or give -1 for a plain local (which has no
+# address). Struct boxes on the way are made the place's own.
+fn addr_of(w: &mut writer.W, p: &Path, count: i64) -> i64:
+    if count == 0:
+        if w.g.lent[p.root]:
+            w.code.local_get(w.slots[p.root])
+            return 0
+        return -1
+    let last = p.steps[count - 1]
+    if last.field >= 0:
+        own_box(&mut w, &p, count - 1, last.ty)
+        return 8 * last.field
+    place_value(&mut w, &p, count - 1)
+    element_addr(&mut w, last.temp)
+    0
+
+# Replace the struct box the first `count` steps reach with a copy and
+# push the copy.
+fn own_box(w: &mut writer.W, p: &Path, count: i64, ty: Untrusted[Str]):
+    let size = layout.struct_size(&w.g, ty)
+    # Lending fields of one struct to one call: copy its box once.
+    var key = Untrusted("{p.root}")
+    var by_fields = true
+    for i in 0..count:
+        if p.steps[i].field < 0: by_fields = false
+        key = "{key}.{p.steps[i].field}"
+    if w.lending and by_fields:
+        for o in w.owned:
+            if o == key:
+                place_value(&mut w, &p, count)
+                return
+        w.owned.push(key)
+    let offset = addr_of(&mut w, &p, count)
+    if offset < 0:
+        let slot = w.slots[p.root]
+        w.code.local_get(slot)
+        w.code.i32_const(size)
+        w.code.call(binary.helper("copy"))
+        w.code.local_tee(slot)
+    else:
+        let at = w.stash(ptr())
+        w.code.local_get(at)
+        w.code.load(ptr(), offset)
+        w.code.i32_const(size)
+        w.code.call(binary.helper("copy"))
+        let fresh = w.stash(ptr())
+        w.code.local_get(at)
+        w.code.local_get(fresh)
+        w.code.store(ptr(), offset)
+        w.code.local_get(fresh)
+
+# Store the value in local `v` at the place.
+fn place_store(w: &mut writer.W, p: &Path, v: i64):
+    let t = place_ty(&w, &p, p.steps.len)
+    let offset = addr_of(&mut w, &p, p.steps.len)
+    if offset < 0: w.set_from(p.root, v)
+    else:
+        w.code.local_get(v)
+        w.code.store(w.slot(t), offset)
+
+# `target op= value`: the target's indexes, then the value, then the
+# bounds checks, then the store (and a refinement's check).
+pub fn assign(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn f(x: &mut i64):\n    x += 1\n\nfn main():\n    var n = 1\n    f(&mut n)\n    print(n)\n").len > 0
+    let target = n.kids[0].clone()
+    let p = path(&c, &mut w, &target)
+    let full = target.ty
+    exprs.expr(&c, &mut w, &n.kids[1])
+    let v = w.val(full)
+    if v == 0: return
+    var fresh = w.stash(v)
+    for k in 0..p.steps.len:
+        let s = p.steps[k]
+        if s.field < 0:
+            let l = w.loc(s.at)
+            w.code.local_get(s.temp)
+            place_value(&mut w, &p, k)
+            w.code.load(ptr(), 0)
+            w.code.op("i64.extend_i32_u")
+            w.code.i32_const(l)
+            w.code.call(binary.helper("index"))
+            w.code.op("drop")
+    let op = n.text
+    if op != "=":
+        place_value(&mut w, &p, p.steps.len)
+        w.code.local_get(fresh)
+        exprs.arith_op(&mut w, op[0..1], w.g.base(full), target.start)
+        fresh = w.stash(v)
+    place_store(&mut w, &p, fresh)
+    if op != "=":
+        place_value(&mut w, &p, p.steps.len)
+        let t = w.stash(v)
+        exprs.refine_check(&mut w, full, t, n.start)
+    w.code.i32_const(0)
+
+# A call: the site, the arguments left to right, then the wrapper. A
+# `&mut` local is lent through a cell and read back afterwards.
+pub fn call(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn f(x: &mut i64):\n    x += 1\n\nfn main():\n    var n = 1\n    f(&mut n)\n    print(n)\n").len > 0
+    let f = w.g.fns[n.local].clone()
+    let l = w.loc(n.start)
+    w.code.i32_const(l)
+    var back_locals: [i64] = []
+    var back_cells: [i64] = []
+    let outer_lending = w.lending
+    let outer_owned = w.owned.clone()
+    var lends = false
+    var lent_owned: [Untrusted[Str]] = []
+    for i in 0..n.kids.len:
+        if i < f.modes.len and f.modes[i] == "mut":
+            w.lending = true
+            if lends: w.owned = lent_owned.clone()
+            else: w.owned = []
+            lends = true
+            lend(&c, &mut w, &n.kids[i], &mut back_locals, &mut back_cells)
+            lent_owned = w.owned.clone()
+        else:
+            w.lending = false
+            w.owned = []
+            exprs.expr(&c, &mut w, &n.kids[i])
+    w.lending = outer_lending
+    w.owned = outer_owned
+    w.code.call(w.wrappers[n.local])
+    let v = w.val(f.ret)
+    if v == 0:
+        w.code.op("unreachable")
+        return
+    if back_locals.len == 0: return
+    let result = w.stash(v)
+    for j in 0..back_locals.len:
+        w.code.local_get(back_cells[j])
+        w.code.load(w.slot(w.local_ty(back_locals[j])), 0)
+        w.set(back_locals[j])
+    w.code.local_get(result)
+
+# Push the address of the place a `&mut` argument names: a local or a
+# field of one.
+fn lend(
+    c: &state.Checker,
+    w: &mut writer.W,
+    a: &state.TNode,
+    back_locals: &mut [i64],
+    back_cells: &mut [i64],
+):
+    var place = a.clone()
+    if a.kind == "Unwrap": place = a.kids[0].clone()
+    let p = path(&c, &mut w, &place)
+    let offset = addr_of(&mut w, &p, p.steps.len)
+    if offset > 0:
+        w.code.i32_const(offset)
+        w.code.op("i32.add")
+    elif offset < 0:
+        # A plain local: copy it into a cell, and back after the call.
+        let cell = w.alloc(8)
+        w.code.local_get(cell)
+        w.get(p.root)
+        w.code.store(w.slot(w.local_ty(p.root)), 0)
+        back_locals.push(p.root)
+        back_cells.push(cell)
+        w.code.local_get(cell)

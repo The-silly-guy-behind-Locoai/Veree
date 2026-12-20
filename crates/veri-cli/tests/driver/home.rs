@@ -93,6 +93,71 @@ fn home_text() -> String {
         Some("base_css().len > 5"),
         veri_codegen_web::BASE_CSS,
     );
+    lines_fn(
+        &mut out,
+        "# The runner of a program built to WebAssembly, with `__HOST__`,\n\
+         # `__WASM__` and `__RUNNER__` to fill in.\n",
+        "pub fn wasm_runner() -> [Str]:\n",
+        Some("wasm_runner().len > 10"),
+        veri_codegen_wasm::RUNNER,
+    );
+    let prefix = veri_codegen_wasm::runtime_prefix();
+    let vals = |vs: &[veri_codegen_wasm::encode::Val]| -> String {
+        use veri_codegen_wasm::encode::Val;
+        let s: String = vs
+            .iter()
+            .map(|v| match v {
+                Val::I32 => 'i',
+                Val::I64 => 'l',
+                Val::F64 => 'f',
+            })
+            .collect();
+        if s.is_empty() { "-".into() } else { s }
+    };
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
+    let funcs: Vec<String> = prefix
+        .funcs
+        .iter()
+        .map(|f| {
+            format!(
+                "{} {} {} {}",
+                vals(&f.sig.params),
+                vals(&f.sig.results),
+                vals(&f.locals),
+                hex(&f.code.bytes)
+            )
+        })
+        .collect();
+    lines_fn(
+        &mut out,
+        "# The runtime's functions, which every WebAssembly module has right\n\
+         # after its imports, one a line: the parameters, results and locals\n\
+         # (`i` for i32, `l` for i64, `f` for f64, `-` for none), then the code\n\
+         # in hex. From crates/veri-codegen-wasm `runtime_prefix`.\n",
+        "pub fn wasm_runtime() -> [Str]:\n",
+        Some("wasm_runtime().len > 20"),
+        &funcs.join("\n"),
+    );
+    let data: Vec<String> = prefix.data.chunks(48).map(hex).collect();
+    lines_fn(
+        &mut out,
+        "# The data segment the runtime needs, in hex.\n",
+        "pub fn wasm_data() -> [Str]:\n",
+        Some("wasm_data().len > 2"),
+        &data.join("\n"),
+    );
+    let helpers: Vec<String> = prefix
+        .helpers
+        .iter()
+        .map(|(n, i)| format!("{n} {i}"))
+        .collect();
+    lines_fn(
+        &mut out,
+        "# The index of each runtime helper, by name.\n",
+        "pub fn wasm_helpers() -> [Str]:\n",
+        Some("wasm_helpers().len > 20"),
+        &helpers.join("\n"),
+    );
     let mut dispatch = String::from(
         "# The lines of module `path` of the standard library, or none.\n\
          pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \

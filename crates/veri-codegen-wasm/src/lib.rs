@@ -31,7 +31,9 @@ use std::collections::{BTreeSet, HashMap};
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
 
-const RUNNER: &str = include_str!("runner.mjs");
+/// The runner script, with `__HOST__`, `__WASM__` and `__RUNNER__` to
+/// fill in (see [`runner`]).
+pub const RUNNER: &str = include_str!("runner.mjs");
 
 /// Functions the module imports from the runner, by index.
 pub(crate) mod host {
@@ -160,6 +162,78 @@ pub fn module(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> Modu
         index
     });
     cx.finish(entry)
+}
+
+/// What every module starts with, for a code generator that writes the
+/// rest itself (selfhost/wasm): the runtime's functions, which come right
+/// after the host imports, the data segment they need (from
+/// `data::BASE`), and the index of each helper by name, in the order they
+/// are defined. None of it depends on the program.
+pub struct Prefix {
+    pub funcs: Vec<Func>,
+    pub data: Vec<u8>,
+    pub helpers: Vec<(&'static str, u32)>,
+}
+
+pub fn runtime_prefix() -> Prefix {
+    let prog = TProgram::default();
+    let sources = Sources::default();
+    let erased = BTreeSet::new();
+    let mut cx = Ctx {
+        prog: &prog,
+        file: &sources,
+        erased: &erased,
+        steps: false,
+        data: Data::default(),
+        rt: Rt::default(),
+        user: Vec::new(),
+        funcs: Vec::new(),
+        derived: HashMap::new(),
+        queue: Vec::new(),
+    };
+    runtime::build(&mut cx);
+    let rt = &cx.rt;
+    let mut helpers = vec![
+        ("alloc", rt.alloc),
+        ("copy", rt.copy),
+        ("cat", rt.cat),
+        ("i64_text", rt.i64_text),
+        ("str_eq", rt.str_eq),
+        ("ct_eq", rt.ct_eq),
+        ("enter", rt.enter),
+    ];
+    let names = ["add", "sub", "mul", "div", "rem"];
+    for (i, n) in names.iter().enumerate() {
+        helpers.push((n, rt.arith_i64[i]));
+    }
+    let names32 = ["add32", "sub32", "mul32", "div32", "rem32"];
+    for (i, n) in names32.iter().enumerate() {
+        helpers.push((n, rt.arith_i32[i]));
+    }
+    helpers.extend([
+        ("neg", rt.neg_i64),
+        ("neg32", rt.neg_i32),
+        ("index", rt.index),
+        ("slice_check", rt.slice_check),
+        ("boundary", rt.boundary),
+        ("str_slice", rt.str_slice),
+        ("join", rt.join),
+        ("new_array", rt.new_array),
+        ("push_slot", rt.push_slot),
+        ("pop_slot", rt.pop_slot),
+        ("shift_slot", rt.shift_slot),
+        ("byte_index", rt.byte_index),
+        ("decreases", rt.decreases),
+    ]);
+    Prefix {
+        funcs: cx
+            .funcs
+            .into_iter()
+            .map(|f| f.expect("every helper is defined"))
+            .collect(),
+        data: cx.data.bytes,
+        helpers,
+    }
 }
 
 /// The runner script for a module saved as `wasm_name`, itself saved as
