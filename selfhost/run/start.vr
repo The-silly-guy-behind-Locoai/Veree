@@ -28,6 +28,32 @@ pub fn run(
             if done.frame.len < 0: print("")
             return
 
+# Run `main` of a program made to replay a saved call, as veri-cli's
+# replay does: quietly, with at most a million calls and loop iterations.
+# Gives "ok" (it returned or called `exit`), the trap's message, or
+# "did not finish"; with `trapped` telling which.
+pub type Replayed:
+    trapped: bool
+    said: Untrusted[Str]
+
+pub fn replay(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Replayed ! clock, diverge, io, rand:
+    let w = world(&c, &files)
+    var m = value.Machine.testing(1000000)
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0:
+            let at = state.fn_node(&c, &parsed, k).start
+            let done = calls.invoke(&w, &mut m, k, [], at)
+            if done.frame.len < 0: print("")
+    if m.stop == 1: return Replayed(trapped: true, said: m.said)
+    if m.stop == 2:
+        return Replayed(trapped: false, said: Untrusted("did not finish"))
+    Replayed(trapped: false, said: Untrusted("ok"))
+
 # What a run reads: the checked program, and its files for locations and
 # quoted source.
 pub fn world(c: &state.Checker, files: &[front.Given]) -> value.World:

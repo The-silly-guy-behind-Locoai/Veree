@@ -14,6 +14,7 @@ use driver.explain
 use driver.home
 use driver.load
 use driver.manifest
+use driver.saved
 use driver.tools
 use emit.covers
 use emit.gen
@@ -151,8 +152,15 @@ fn run_tests(path: Str, src: Untrusted[Str]):
     let more = outside.missing(&k.c)
     if more.len > 0: fail("the interpreter in Veri does not run {more}")
     let tally = start.tests(&k.c, &k.files)
-    print("{tally.ran - tally.failed} passed, {tally.failed} failed")
-    if tally.failed > 0: exit(1)
+    var failed = tally.failed
+    let calls = saved.found_calls(path)
+    for call in calls:
+        let verdict = saved.replay_found(path, src, call.text)
+        if verdict != "ok": failed += 1
+        print("{call.name}: `{saved.one_line(call.text)}` {verdict}")
+    let ran = tally.ran + calls.len
+    print("{ran - failed} passed, {failed} failed")
+    if failed > 0: exit(1)
 
 fn usage():
     let commands = "tokens, ast, fmt, expand, check, explain, trust, context, run, test, build or bundle"
@@ -203,7 +211,7 @@ fn format(path: Str, src: Untrusted[Str], check_only: bool):
 
 # The program checked: the checker with its diagnostics, or what went
 # wrong before checking.
-type Checked:
+pub type Checked:
     c: state.Checker
     files: [front.Given]
     # The packages' manifests, after the files: errors may be in them.
@@ -212,6 +220,14 @@ type Checked:
     failed: Untrusted[Str]
 
 fn checked(path: Str, src: Untrusted[Str]) -> Checked:
+    checked_with(path, src, true)
+
+# The program checked, with the anti-slop rules or not.
+pub fn checked_with(
+    path: Str,
+    src: Untrusted[Str],
+    with_slop: bool,
+) -> Checked ! clock, diverge, fs, io, rand:
     let loaded = load.load(path, src)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
@@ -234,7 +250,7 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
         for f in loaded.files: unformatted(&mut c, &f)
         if checked_well: permissions(&mut c, &loaded)
         # The anti-slop rules apply only to a program with no other error.
-        if c.diags.len == 0: slop(&mut c, &loaded.files)
+        if with_slop and c.diags.len == 0: slop(&mut c, &loaded.files)
     Checked(
         c: c,
         files: loaded.files.clone(),

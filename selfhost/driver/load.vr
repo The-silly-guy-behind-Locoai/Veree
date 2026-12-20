@@ -235,7 +235,7 @@ fn folder(path: Str, depth: i64) -> Str:
     dir
 
 # The folder a file is in: `.` for a name without one.
-fn parent(path: Str) -> Str:
+pub fn parent(path: Str) -> Str ! diverge:
     examples: parent("a/b.vr") == "a"
     var cut = -1
     for i in 0..path.len:

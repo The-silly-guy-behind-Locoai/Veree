@@ -1,0 +1,156 @@
+module driver.saved
+
+# The calls `veri prove --save` kept in tests/found/NAME/, which `veri
+# test` runs again after the examples and tests: each in the program
+# with its `main` replaced by the call, quietly, with a step budget, as
+# veri-cli's replay does.
+
+use check.front
+use driver.commands
+use driver.load
+use fmt.layout
+use run.outside
+use run.start
+use syntax.items
+use syntax.lex
+use syntax.parse
+
+# A call `veri prove --save` kept: its file's name and its lines.
+pub type Found:
+    name: Untrusted[Str]
+    text: Untrusted[Str]
+
+# The calls saved for the file at `path`, in tests/found/NAME/*.found
+# next to it, sorted by file name (comment and blank lines left out).
+pub fn found_calls(path: Str) -> [Found] ! diverge, fs, proc:
+    var out: [Found] = []
+    var stem = load.base_name(path)
+    if stem.len > 3 and stem[stem.len - 3..stem.len] == ".vr":
+        stem = stem[0..stem.len - 3]
+    let dir = "{load.parent(path)}/tests/found/{stem}"
+    var listed = Untrusted("")
+    match run_program("ls", [dir], ""):
+        Ok(done):
+            if done.code != 0: return out
+            listed = done.out
+        Err(e):
+            if e.len >= 0: return out
+    var names: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..listed.len:
+        if listed.byte(i) == 10:
+            let name = listed[from..i]
+            from = i + 1
+            if name.len > 6 and name[name.len - 6..name.len] == ".found":
+                names.push(name)
+    for name in names:
+        var text = Untrusted("")
+        match SafePath.check(name):
+            Some(safe):
+                match read_file("{dir}/{safe.raw}"):
+                    Ok(t): text = t
+                    Err(e):
+                        if e.len >= 0: text = Untrusted("")
+            None: text = Untrusted("")
+        if text.len > 0:
+            var lines: [Untrusted[Str]] = []
+            var first = 0
+            for i in 0..text.len + 1:
+                if i == text.len or text.byte(i) == 10:
+                    let line = trimmed(text[first..i])
+                    let comment = i > first and text.byte(first) == 35
+                    if line.len > 0 and not comment: lines.push(line)
+                    first = i + 1
+            if lines.len > 0:
+                out.push(Found(name: name, text: Str.join(lines, "\n")))
+    out
+
+fn trimmed(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: trimmed(Untrusted("  a b \r")) == "a b"
+    var from = 0
+    var to = s.len
+    for from < to and (s.byte(from) == 32 or s.byte(from) == 9): from += 1
+    for (
+        to > from
+        and (
+            s.byte(to - 1) == 32
+            or s.byte(to - 1) == 9
+            or s.byte(to - 1) == 13
+        )
+    ): to -= 1
+    s[from..to]
+
+# `var n = 5; bump(&mut n)`: a call's lines on one line.
+pub fn one_line(call: Untrusted[Str]) -> Untrusted[Str]:
+    examples: one_line(Untrusted("a\nb")) == "a; b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..call.len + 1:
+        if i == call.len or call.byte(i) == 10:
+            if from > 0: out = "{out}; "
+            out = "{out}{call[from..i]}"
+            from = i + 1
+    out
+
+# Run a saved call in the program: its last line is the call, the lines
+# before it set up variables to lend with `&mut`.
+pub fn replay_found(
+    path: Str,
+    src: Untrusted[Str],
+    call: Untrusted[Str],
+) -> Untrusted[Str] ! clock, diverge, fs, io, rand:
+    let stale = Untrusted(
+        "FAILED: the call no longer checks; update or delete the file",
+    )
+    var lines: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..call.len + 1:
+        if i == call.len or call.byte(i) == 10:
+            lines.push(call[from..i])
+            from = i + 1
+    var body = Untrusted("")
+    for i in 0..lines.len - 1: body = "{body}{lines[i]}\n    "
+    body = "{body}let found = {lines[lines.len - 1]}"
+    let made = with_main(src, body)
+    if made.len == 0: return stale
+    let lexed = lex.lexed(made)
+    var p = parse.Parser.new(lexed.toks.clone())
+    let nodes = items.file(&mut p)
+    if front.first_error(&lexed, &p, made).code.len > 0: return stale
+    let k = commands.checked_with(path, layout.file(nodes), false)
+    if k.failed.len > 0 or k.c.diags.len > 0: return stale
+    if outside.missing(&k.c).len > 0: return stale
+    let done = start.replay(&k.c, &k.files, &k.parsed)
+    if done.trapped: return "FAILED: {done.said}"
+    if done.said == "ok": return done.said
+    "FAILED: {done.said}"
+
+# The source with its top-level `fn main` replaced by one whose body is
+# `body`; empty if it has none. The file is formatted, so `main` starts
+# a line and ends where the next unindented line begins.
+pub fn with_main(text: Untrusted[Str], body: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        with_main(Untrusted("fn f(): x\n\nfn main():\n    a\n\nfn g(): y\n"), Untrusted("b")) == "fn f(): x\n\nfn main():\n    b\n\nfn g(): y\n"
+    var lines: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..text.len:
+        if text.byte(i) == 10:
+            lines.push(text[from..i])
+            from = i + 1
+    if from < text.len: lines.push(text[from..text.len])
+    var first = -1
+    for i in 0..lines.len:
+        if first < 0 and lines[i].len >= 8 and lines[i][0..8] == "fn main(":
+            first = i
+    if first < 0: return Untrusted("")
+    var end = lines.len
+    for i in first + 1..lines.len:
+        if end == lines.len and lines[i].len > 0 and lines[i].byte(0) != 32:
+            end = i
+    var out = Untrusted("")
+    for i in 0..first: out = "{out}{lines[i]}\n"
+    out = "{out}fn main():\n    {body}\n"
+    if end < lines.len:
+        out = "{out}\n"
+        for i in end..lines.len: out = "{out}{lines[i]}\n"
+    out
