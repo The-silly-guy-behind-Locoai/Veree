@@ -13,6 +13,10 @@
 //!   an [`EXIT_TYPE`] value with its exit code and what it wrote, `Err` a
 //!   message when it could not start (effect `proc`). A program ended by
 //!   signal `n` has exit code `128 + n`, as shells report it.
+//! - `eprint(x)`: prints a value and a line break on the error output, as
+//!   `print` does on the output (effect `io`).
+//! - `exit(code)`: ends the program with exit code `code`, which must be
+//!   between 0 and 255 (effect `io`). Output printed before is kept.
 //!
 //! A failure is reported as `cannot VERB `WHAT`: REASON`, where the
 //! reason is one of [`Reason`]'s texts, never the system's own words,
@@ -24,6 +28,8 @@ pub enum SysOp {
     ReadFile,
     WriteFile,
     RunProgram,
+    Eprint,
+    Exit,
 }
 
 impl SysOp {
@@ -34,13 +40,15 @@ impl SysOp {
             SysOp::ReadFile => "read_file",
             SysOp::WriteFile => "write_file",
             SysOp::RunProgram => "run_program",
+            SysOp::Eprint => "eprint",
+            SysOp::Exit => "exit",
         }
     }
 
     /// The effect a call has.
     pub fn effect(self) -> &'static str {
         match self {
-            SysOp::Args => "io",
+            SysOp::Args | SysOp::Eprint | SysOp::Exit => "io",
             SysOp::ReadFile | SysOp::WriteFile => "fs",
             SysOp::RunProgram => "proc",
         }
@@ -53,6 +61,8 @@ impl SysOp {
             SysOp::ReadFile,
             SysOp::WriteFile,
             SysOp::RunProgram,
+            SysOp::Eprint,
+            SysOp::Exit,
         ]
         .into_iter()
         .find(|op| op.as_str() == name)
@@ -83,6 +93,11 @@ impl Reason {
     }
 }
 
+/// The trap of `exit(code)` with a code outside 0..=255.
+pub fn exit_out_of_range(code: i64) -> String {
+    format!("exit code {code} is not between 0 and 255")
+}
+
 /// The message of a failure: `verb` is `read`, `write` or `run`.
 pub fn failure(verb: &str, what: &str, reason: Reason) -> String {
     format!("cannot {verb} `{what}`: {}", reason.as_str())
@@ -94,7 +109,14 @@ mod tests {
 
     #[test]
     fn names_round_trip() {
-        for name in ["program_args", "read_file", "write_file", "run_program"] {
+        for name in [
+            "program_args",
+            "read_file",
+            "write_file",
+            "run_program",
+            "eprint",
+            "exit",
+        ] {
             assert_eq!(SysOp::from_name(name).map(SysOp::as_str), Some(name));
         }
         assert_eq!(

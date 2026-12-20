@@ -24,6 +24,11 @@ pub struct Outside {
     pub read: Vec<i64>,
     /// The words after the program on the command line (`program_args`).
     pub args: Vec<String>,
+    /// What the program printed on its error output (`eprint`).
+    pub errors: Vec<u8>,
+    /// Also write the error output to the process's own as it is printed
+    /// (`veri run`).
+    pub echo_errors: bool,
 }
 
 impl Outside {
@@ -36,6 +41,8 @@ impl Outside {
             taped: VecDeque::new(),
             read: Vec::new(),
             args: Vec::new(),
+            errors: Vec::new(),
+            echo_errors: false,
         }
     }
 

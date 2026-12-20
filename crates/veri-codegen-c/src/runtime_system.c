@@ -163,3 +163,23 @@ VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, v
     *err = veri_sb_done(&se);
     return true;
 }
+
+/* `eprint(x)`: the text and a line break on the error output. */
+VERI_RT veri_unit veri_eprint(veri_str s) {
+    fflush(stdout);
+    fwrite(s.ptr, 1, (size_t)s.len, stderr);
+    fputc('\n', stderr);
+    return 0;
+}
+
+/* `exit(code)`: end the program, keeping what it printed. */
+VERI_RT veri_unit veri_exit(int64_t code, const char *loc) {
+    if (code < 0 || code > 255) {
+        char msg[64];
+        snprintf(msg, sizeof msg, "exit code %lld is not between 0 and 255", (long long)code);
+        veri_trap(loc, msg);
+    }
+    fflush(stdout);
+    fflush(stderr);
+    exit((int)code);
+}

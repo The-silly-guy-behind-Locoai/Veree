@@ -49,6 +49,10 @@ void veri_host_print(uint32_t s) { veri_print_str(veri_mem_str(s)); }
 
 void veri_host_trap(uint32_t loc, uint32_t msg) { veri_trap(veri_mem_cstr(loc), veri_mem_cstr(msg)); }
 
+void veri_host_eprint(uint32_t s) { veri_eprint(veri_mem_str(s)); }
+
+void veri_host_exit(int64_t code, uint32_t loc) { veri_exit(code, veri_mem_cstr(loc)); }
+
 void veri_host_oom(void) {
     fflush(stdout);
     fprintf(stderr, "runtime error: out of memory\n");

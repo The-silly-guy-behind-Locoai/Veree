@@ -1,0 +1,6 @@
+# `eprint` takes what `print` takes: a struct is printed field by field.
+type Point:
+    x: i64
+    y: i64
+
+fn main(): eprint(Point(x: 1, y: 2))

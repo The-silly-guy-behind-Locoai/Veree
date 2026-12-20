@@ -170,6 +170,8 @@ A toolchain written in Veri reads and writes files and runs other programs (`cc`
 | `read_file(path)` | `Result[Untrusted[Str], Str]`: the file's text, or a message | `fs` |
 | `write_file(path, text)` | `Result[(), Str]` | `fs` |
 | `run_program(name, args, input)` | `Result[Exit, Str]`: `Exit { code, out, err }` once the program has finished (a program ended by signal `n` has code `128 + n`), or a message when it cannot start | `proc` |
+| `eprint(x)` | `()`: prints what `print` prints, on the error output | `io` |
+| `exit(code)` | never returns: ends the program with `code`, which must be between 0 and 255 (a runtime check, proved by `veri prove`) | `io` |
 
 A path is a `Str` or a `SafePath`: text from outside, including what a file or program gave, is checked with `SafePath.check` first. Messages are `cannot read `PATH`: not found` (or `permission denied`, or `failed`), the same from every backend.
 

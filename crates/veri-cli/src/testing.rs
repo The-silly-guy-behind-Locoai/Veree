@@ -44,6 +44,7 @@ pub fn run_tests(prog: &TProgram, sources: &Sources) -> (String, usize, usize) {
             Ok(_) => "ok".to_string(),
             Err(Stop::Trap(t)) => format!("FAILED: {}", t.message),
             Err(Stop::OutOfSteps) => "FAILED: did not finish".to_string(),
+            Err(Stop::Exit(code)) => format!("FAILED: ended the program with exit code {code}"),
         };
         if verdict != "ok" {
             failed += 1;

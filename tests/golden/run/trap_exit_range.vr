@@ -1,0 +1,4 @@
+# An exit code is between 0 and 255.
+fn main():
+    print("leaving")
+    exit(256)

@@ -1,5 +1,6 @@
 # Count the lines of each file named on the command line, and their
-# total: `veri run examples/count_lines.vr a.txt b.txt`.
+# total: `veri run examples/count_lines.vr a.txt b.txt`. Problems go to
+# the error output, and the exit code is 1 if a file could not be read.
 
 # The lines of `text`: one per line break, and a last line without one.
 fn lines(text: Untrusted[Str]) -> i64:
@@ -11,13 +12,19 @@ fn lines(text: Untrusted[Str]) -> i64:
 
 fn main():
     let paths = program_args()
-    if paths.len == 0: print("usage: count_lines FILE...")
+    if paths.len == 0:
+        eprint("usage: count_lines FILE...")
+        exit(2)
     var total = 0
+    var failed = false
     for path in paths:
         match read_file(path):
             Ok(text):
                 let n = lines(text)
                 total += n
                 print("{n} {path}")
-            Err(e): print(e)
+            Err(e):
+                eprint(e)
+                failed = true
     if paths.len > 1: print("{total} in all")
+    if failed: exit(1)

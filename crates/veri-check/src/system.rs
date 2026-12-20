@@ -1,6 +1,6 @@
 //! Files, programs and the command line (tast/system.rs):
-//! `program_args()`, `read_file(path)`, `write_file(path, text)` and
-//! `run_program(name, args, input)`. A path is a `Str` or a `SafePath`
+//! `program_args()`, `read_file(path)`, `write_file(path, text)`,
+//! `run_program(name, args, input)`, `eprint(x)` and `exit(code)`. A path is a `Str` or a `SafePath`
 //! (text from outside must be checked first); the text written and the
 //! input given may be text from outside. `Exit`, the struct
 //! `run_program` gives, is made on first use, like the safe types.
@@ -56,6 +56,13 @@ impl Checker<'_> {
                 self.require(list, &words, "the program's arguments");
                 vec![program, list, self.outside_text(i, "the program's input")]
             }),
+            SysOp::Eprint => self
+                .positional::<1>(args, name, span)
+                .map(|[v]| vec![self.printed(v)]),
+            SysOp::Exit => self.positional::<1>(args, name, span).map(|[c]| {
+                let code = self.expr(c, Some(&Ty::I64));
+                vec![self.coerce(code, &Ty::I64, "the exit code")]
+            }),
         };
         let Some(args) = checked else {
             return Some(self.error_expr(span));
@@ -66,6 +73,8 @@ impl Checker<'_> {
             SysOp::ReadFile => Ty::Result(Box::new(Ty::Untrusted(Box::new(Ty::Str))), message()),
             SysOp::WriteFile => Ty::Result(Box::new(Ty::Unit), message()),
             SysOp::RunProgram => Ty::Result(Box::new(Ty::Struct(self.exit_type())), message()),
+            SysOp::Eprint => Ty::Unit,
+            SysOp::Exit => Ty::Never,
         };
         Some(self.add(TExprKind::System(op, args), ty, span))
     }
@@ -81,6 +90,26 @@ impl Checker<'_> {
         }
         self.require(v, &Ty::Str, "the path");
         v
+    }
+
+    /// What `eprint` prints, as a plain Str: any value `print` takes,
+    /// written out as interpolation would (a measure with its unit).
+    fn printed(&mut self, e: veri_ast::ExprId) -> TExprId {
+        let v = self.expr(e, None);
+        self.require_printable(v, "eprint");
+        match self.ty_of(v).clone() {
+            Ty::Str => v,
+            Ty::Untrusted(_) => self.plain_text(v),
+            ty if ty.is_bottom() => v,
+            ty => {
+                let span = self.prog.expr(v).span;
+                let mut parts = vec![TInterp::Value(v)];
+                if let Ty::Measure(_, units) = ty {
+                    parts.push(TInterp::Text(format!(" {}", veri_ast::unit_text(units))));
+                }
+                self.add(TExprKind::Interp(parts), Ty::Str, span)
+            }
+        }
     }
 
     /// Text that may come from outside, read as a plain Str.

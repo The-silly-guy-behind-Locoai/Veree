@@ -133,6 +133,18 @@ impl FnGen<'_, '_> {
                 self.c().call(host::RANDOM);
             }
             TExprKind::Now => self.c().call(host::NOW),
+            TExprKind::System(SysOp::Eprint, args) => {
+                self.expr(args[0]);
+                self.c().call(host::EPRINT);
+                self.c().i32_const(0);
+            }
+            TExprKind::System(SysOp::Exit, args) => {
+                self.expr(args[0]);
+                let loc = self.cx.loc(span);
+                self.c().i32_const(loc);
+                self.c().call(host::EXIT);
+                self.c().op(UNREACHABLE);
+            }
             TExprKind::System(op, args) => {
                 for a in args {
                     self.expr(*a);
@@ -142,6 +154,7 @@ impl FnGen<'_, '_> {
                     SysOp::ReadFile => host::READ_FILE,
                     SysOp::WriteFile => host::WRITE_FILE,
                     SysOp::RunProgram => host::RUN_PROGRAM,
+                    SysOp::Eprint | SysOp::Exit => unreachable!("handled above"),
                 });
             }
             TExprKind::Byte(s, i) => {

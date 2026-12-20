@@ -1,0 +1,2 @@
+# Ending the program is an effect: a `pub fn` that may exit says `! io`.
+pub fn stop(code: i64): exit(code)

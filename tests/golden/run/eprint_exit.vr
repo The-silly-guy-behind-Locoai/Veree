@@ -1,0 +1,27 @@
+# `eprint` writes to the error output and `exit` ends the program with a
+# code; what was printed before stays printed.
+
+type Reading:
+    sensor: Str
+    value: i64
+
+fn report(r: Reading) -> bool:
+    if r.value < 0:
+        eprint("{r.sensor}: bad reading {r.value}")
+        return false
+    print("{r.sensor}: {r.value}")
+    true
+
+fn main():
+    let readings = [
+        Reading(sensor: "north", value: 12),
+        Reading(sensor: "east", value: -4),
+        Reading(sensor: "south", value: 7),
+    ]
+    var bad = 0
+    for r in readings:
+        if not report(r): bad += 1
+    eprint(bad)
+    eprint(2.5)
+    if bad > 0: exit(3)
+    print("all good")

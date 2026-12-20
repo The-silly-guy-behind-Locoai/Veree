@@ -117,6 +117,7 @@ fn examples(prog: &TProgram, sources: &Sources, start: u32, end: u32) -> Vec<Dia
             Ok(_) => continue,
             Err(veri_interp::Stop::Trap(t)) => t.message,
             Err(veri_interp::Stop::OutOfSteps) => format!("it runs for more than {STEPS} steps"),
+            Err(veri_interp::Stop::Exit(code)) => format!("it exits with code {code}"),
         };
         let msg = format!("an example of the code macro `{}` fails: {why}", e.function);
         diags.push(Diagnostic::new(codes::BAD_MACRO, span, msg));
@@ -158,6 +159,9 @@ pub(crate) fn generate(
         Err(veri_interp::Stop::OutOfSteps) => {
             return Err(fail(format!("`{name}!` ran for more than {STEPS} steps"))
                 .with_hint("a code macro must finish quickly"));
+        }
+        Err(veri_interp::Stop::Exit(code)) => {
+            return Err(fail(format!("`{name}!` exited with code {code}")));
         }
     };
     let mut src = String::from("fn veri_macro():\n");

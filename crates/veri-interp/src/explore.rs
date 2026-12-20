@@ -270,6 +270,7 @@ impl Explorer<'_> {
             }
             Err(Flow::Trap(message)) => Err(message),
             Err(Flow::OutOfSteps) => Err("a task did not finish within its step budget".into()),
+            Err(Flow::Exit(code)) => Err(format!("the program ended with exit code {code}")),
             Err(_) => unreachable!("break, continue and return never leave a task"),
         }
     }

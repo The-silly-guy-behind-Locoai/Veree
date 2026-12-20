@@ -184,6 +184,7 @@ fn dispatch(args: &[String]) -> Outcome {
                 &mut std::io::stdout(),
                 veri_interp::Outside {
                     args: program_args,
+                    echo_errors: true,
                     ..veri_cli::outside_from_env()
                 },
             ),
@@ -272,6 +273,7 @@ fn dispatch(args: &[String]) -> Outcome {
             &mut std::io::stdout(),
             &mut veri_interp::Outside {
                 args: program_args,
+                echo_errors: true,
                 ..veri_cli::outside_from_env()
             },
         ),

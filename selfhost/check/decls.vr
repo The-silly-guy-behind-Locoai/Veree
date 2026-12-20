@@ -498,6 +498,8 @@ fn declare_fn(
         "read_file",
         "write_file",
         "run_program",
+        "eprint",
+        "exit",
     ]
     var is_builtin = false
     for b in builtin:

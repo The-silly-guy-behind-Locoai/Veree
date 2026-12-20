@@ -44,17 +44,19 @@ pub struct Trap {
 
 /// Run `main` of a checked program, reading lines from `input`, writing
 /// its output to `out`, and taking random numbers and the time from
-/// `outside` (which keeps the clock readings the run took).
+/// `outside` (which keeps the clock readings the run took). Gives the
+/// exit code: 0, or what the program passed to `exit`.
 pub fn run(
     prog: &TProgram,
     file: &Sources,
     input: &mut dyn BufRead,
     out: &mut dyn Write,
     outside: &mut Outside,
-) -> Result<(), Trap> {
+) -> Result<i32, Trap> {
     let main = prog.main.expect("run requires a main function");
     match run_fn(prog, file, input, out, outside, main, Vec::new(), None) {
-        Ok(_) => Ok(()),
+        Ok(_) => Ok(0),
+        Err(Stop::Exit(code)) => Ok(code),
         Err(Stop::Trap(t)) => Err(t),
         Err(Stop::OutOfSteps) => unreachable!("an unlimited run has steps left"),
     }
@@ -66,6 +68,8 @@ pub enum Stop {
     Trap(Trap),
     /// More than the allowed calls and loop iterations.
     OutOfSteps,
+    /// The program called `exit` with this code.
+    Exit(i32),
 }
 
 /// Run `main` with at most `steps` calls and loop iterations, for running
@@ -170,6 +174,7 @@ fn run_fn(
         Ok(v) => Ok(v),
         Err(eval::Flow::Trap(message)) => Err(Stop::Trap(Trap { message })),
         Err(eval::Flow::OutOfSteps) => Err(Stop::OutOfSteps),
+        Err(eval::Flow::Exit(code)) => Err(Stop::Exit(code)),
         Err(eval::Flow::Yield) => unreachable!("only the explorer stops tasks"),
         Err(_) => unreachable!("break, continue and return never leave a function"),
     }

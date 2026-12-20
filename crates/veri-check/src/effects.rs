@@ -122,7 +122,7 @@ impl Checker<'_> {
                     "a contract must say the same thing every time it is checked; read the time in the body and pass it in",
                 ),
                 "fs" | "proc" | "io" => (
-                    "a contract cannot read files, write them, run programs or read the command line",
+                    "a contract cannot read files, write them, run programs, read the command line, print errors or exit",
                     "a contract must say the same thing every time it is checked; do it in the body and pass the result in",
                 ),
                 _ => (

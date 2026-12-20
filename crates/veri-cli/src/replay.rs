@@ -61,7 +61,7 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
             .join()
     });
     match result {
-        Ok(Ok(())) => Replay::Runs,
+        Ok(Ok(())) | Ok(Err(veri_interp::Stop::Exit(_))) => Replay::Runs,
         Ok(Err(veri_interp::Stop::Trap(t))) => Replay::Traps(without_location(&t.message)),
         Ok(Err(veri_interp::Stop::OutOfSteps)) | Err(_) => Replay::TooLong,
     }

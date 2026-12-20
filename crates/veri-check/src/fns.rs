@@ -20,6 +20,8 @@ const BUILTIN_FNS: &[&str] = &[
     "read_file",
     "write_file",
     "run_program",
+    "eprint",
+    "exit",
 ];
 
 /// What checking a function body produces.

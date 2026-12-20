@@ -92,6 +92,8 @@ const imports = {
       const [tag, v] = veriWriteFile(bytes(path).slice(), bytes(text).slice());
       return newResult(tag, tag === 0 ? 0 : newStr(v));
     },
+    eprint: (s) => veriEprint(bytes(s)),
+    exit: (code, loc) => veriExit(code, bytes(loc)),
     run_program(name, words, input) {
       const [tag, v] = veriRunProgram(bytes(name).slice(), strings(words), bytes(input).slice());
       return newResult(tag, tag === 0 ? newExit(v) : newStr(v));

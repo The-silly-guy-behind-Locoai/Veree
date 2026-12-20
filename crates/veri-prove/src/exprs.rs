@@ -153,6 +153,19 @@ impl Exec<'_> {
                 Some(r)
             }
             TExprKind::Now => Some(self.fresh_ty(ty, "now")),
+            // `exit(code)`: the code is in range, and the path ends there,
+            // owing nothing (the function never returns).
+            TExprKind::System(SysOp::Exit, args) => {
+                let code = self.exec(args[0])?;
+                let msg = "the exit code is between 0 and 255".to_string();
+                self.goal(
+                    Check::Op(id),
+                    &format!("(and (<= 0 {code}) (<= {code} 255))"),
+                    span,
+                    msg,
+                );
+                None
+            }
             // Files, programs and the command line: unknown values too.
             TExprKind::System(op, args) => {
                 for a in args {

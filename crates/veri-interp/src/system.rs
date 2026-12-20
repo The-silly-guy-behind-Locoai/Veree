@@ -8,10 +8,11 @@ use std::io::{ErrorKind, Write};
 use std::process::{Command, Stdio};
 use std::rc::Rc;
 use veri_ast::tast::SysOp;
-use veri_ast::tast::system::{Reason, failure};
+use veri_ast::tast::system::{Reason, exit_out_of_range, failure};
+use veri_diagnostics::Span;
 
 impl Interp<'_> {
-    pub(crate) fn system(&mut self, op: SysOp, args: Vec<Value>) -> R {
+    pub(crate) fn system(&mut self, op: SysOp, args: Vec<Value>, span: Span) -> R {
         Ok(match op {
             SysOp::Args => {
                 let words = self.outside.args.iter().map(|a| str_value(a)).collect();
@@ -42,6 +43,22 @@ impl Interp<'_> {
                     _ => unreachable!("checked: an array"),
                 };
                 run(&name, &words, args[2].text().as_bytes())
+            }
+            SysOp::Eprint => {
+                let line = format!("{}\n", args[0].text());
+                if self.outside.echo_errors {
+                    let _ = self.out.flush();
+                    eprint!("{line}");
+                }
+                self.outside.errors.extend_from_slice(line.as_bytes());
+                Value::Unit
+            }
+            SysOp::Exit => {
+                let code = args[0].int();
+                if !(0..=255).contains(&code) {
+                    return Err(self.trap(span, exit_out_of_range(code)));
+                }
+                return Err(crate::eval::Flow::Exit(code as i32));
             }
         })
     }

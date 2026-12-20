@@ -8,6 +8,7 @@ impl FnGen<'_> {
     pub fn system(&mut self, id: TExprId) -> String {
         let e = self.prog.expr(id);
         let ty = e.ty.clone();
+        let span = e.span;
         let TExprKind::System(op, args) = &e.kind else {
             unreachable!("a system call")
         };
@@ -61,6 +62,15 @@ impl FnGen<'_> {
                     "{call} ? ({oty}){{.tag = 0, .ok = {exit}}} : ({oty}){{.tag = 1, .err = {err}}}"
                 );
                 self.bind(&ty, &value)
+            }
+            SysOp::Eprint => {
+                self.line(&format!("veri_eprint({});", values[0]));
+                "0".into()
+            }
+            SysOp::Exit => {
+                let loc = self.loc(span);
+                self.line(&format!("veri_exit({}, {loc});", values[0]));
+                "0".into()
             }
         }
     }

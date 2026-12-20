@@ -51,7 +51,9 @@ pub(crate) mod host {
     pub const READ_FILE: u32 = 13;
     pub const WRITE_FILE: u32 = 14;
     pub const RUN_PROGRAM: u32 = 15;
-    pub const COUNT: u32 = 16;
+    pub const EPRINT: u32 = 16;
+    pub const EXIT: u32 = 17;
+    pub const COUNT: u32 = 18;
 }
 
 /// Mutable globals, by index.
@@ -94,6 +96,10 @@ fn host_imports() -> Vec<Import> {
         f("read_file", &[I32], &[I32]),
         f("write_file", &[I32, I32], &[I32]),
         f("run_program", &[I32, I32, I32], &[I32]),
+        // `eprint(text)`; `exit(code, location)` checks the code and ends
+        // the program.
+        f("eprint", &[I32], &[]),
+        f("exit", &[I64, I32], &[]),
     ]
 }
 

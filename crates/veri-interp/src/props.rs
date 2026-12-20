@@ -71,6 +71,10 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
                 let message = "did not finish within its step budget".to_string();
                 return Property::Failed { call, message };
             }
+            Err(Flow::Exit(code)) => {
+                let message = format!("ended the program with exit code {code}");
+                return Property::Failed { call, message };
+            }
             Err(_) => unreachable!("break, continue and return never leave a function"),
         }
     }

@@ -303,10 +303,21 @@ pub(crate) fn interpret(
             .expect("can start the interpreter thread")
             .join()
     });
+    // Error output the program printed itself comes first, unless it was
+    // written out as it was printed.
+    let printed = if outside.echo_errors {
+        String::new()
+    } else {
+        String::from_utf8_lossy(&outside.errors).into_owned()
+    };
     match result {
-        Ok(Ok(())) => Outcome::default(),
+        Ok(Ok(code)) => Outcome {
+            stderr: printed,
+            code,
+            ..Outcome::default()
+        },
         Ok(Err(trap)) => Outcome {
-            stderr: format!("{}\n", trap.message),
+            stderr: format!("{printed}{}\n", trap.message),
             code: veri_interp::TRAP_EXIT_CODE,
             ..Outcome::default()
         },

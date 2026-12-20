@@ -145,7 +145,15 @@ pub fn run_recording(
         input: String::from_utf8_lossy(&run.read).into_owned(),
         input_ended: run.ended,
         stdout: String::from_utf8_lossy(&run.printed).into_owned(),
-        stderr: run.outcome.stderr.clone(),
+        stderr: if run.outside.echo_errors {
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&run.outside.errors),
+                run.outcome.stderr
+            )
+        } else {
+            run.outcome.stderr.clone()
+        },
         exit_code: run.outcome.code,
         seed: run.outside.seed,
         clock: run.outside.read.clone(),

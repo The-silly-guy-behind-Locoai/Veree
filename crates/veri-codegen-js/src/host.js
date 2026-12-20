@@ -52,6 +52,20 @@ function trap(loc, msg) {
   ]));
 }
 
+// `eprint(x)`: the text and a newline on the error output, after the
+// output printed so far.
+function veriEprint(b) {
+  flush();
+  writeAll(2, Buffer.concat([Buffer.from(b), Buffer.from([10])]));
+  return 0;
+}
+
+// `exit(code)`: end the program, keeping what it printed.
+function veriExit(code, loc) {
+  if (code < 0n || code > 255n) trap(loc, `exit code ${code} is not between 0 and 255`);
+  exit(Number(code));
+}
+
 function outOfMemory() {
   exit(101, Buffer.from('runtime error: out of memory\n'));
 }

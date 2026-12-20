@@ -19,6 +19,8 @@ pub enum Flow {
     OutOfSteps,
     /// The explorer stops a task at its next event (sched.rs).
     Yield,
+    /// `exit(code)` ends the program.
+    Exit(i32),
 }
 
 pub type R = Result<Value, Flow>;
@@ -232,7 +234,7 @@ impl<'a> Interp<'a> {
                 for a in args {
                     values.push(self.eval(frame, *a)?);
                 }
-                self.system(*op, values)?
+                self.system(*op, values, span)?
             }
             TExprKind::Byte(s, i) => {
                 let s = self.eval(frame, *s)?;
