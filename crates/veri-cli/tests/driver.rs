@@ -11,6 +11,8 @@
 mod home;
 #[path = "driver/js.rs"]
 mod js;
+#[path = "driver/proofs.rs"]
+mod proofs;
 #[path = "driver/tooling.rs"]
 mod tooling;
 #[path = "driver/tools.rs"]

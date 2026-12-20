@@ -1,0 +1,67 @@
+module prove.smt
+
+# The conversation with the Z3 solver. Rust keeps one `z3 -in` running
+# and talks to it; a program in Veri can only run a program to its end,
+# so each question runs Z3 once on everything said so far (declarations
+# and assertions; questions already answered are left out) and the
+# question, after a `(push 1)` as in Rust's conversation.
+
+# The resource units and milliseconds Z3 may spend on one question, as
+# in crates/veri-prove.
+fn rlimit() -> i64:
+    examples: rlimit() == 15000000
+    15000000
+
+fn timeout_ms() -> i64:
+    examples: timeout_ms() == 60000
+    60000
+
+pub type Session:
+    said: [Untrusted[Str]]
+    # Whether Z3 could not be run (every answer is then `unknown`).
+    broken: Untrusted[Str]
+    asked: i64
+
+impl Session:
+    pub fn new() -> Session:
+        examples: Session.new().said.len == 2
+        Session(
+            said: [
+                Untrusted("(set-option :produce-models true)"),
+                Untrusted("(set-option :rlimit {rlimit()})"),
+            ],
+            broken: Untrusted(""),
+            asked: 0,
+        )
+
+    # A command that prints nothing.
+    pub fn send(&mut self, cmd: Untrusted[Str]):
+        examples: sent() == 3
+        self.said.push(cmd)
+
+    # `sat`, `unsat` or `unknown`: whether `formula` can hold together
+    # with everything said.
+    pub fn check(&mut self, formula: Untrusted[Str]) -> Str ! proc:
+        self.asked += 1
+        if self.broken.len > 0: return "unknown"
+        let script = "{Str.join(self.said.clone(), "\n")}\n(push 1)\n(assert {formula})\n(check-sat)\n"
+        let args = ["-in", "-smt2", "-t:{timeout_ms()}"]
+        match run_program("z3", args, script):
+            Ok(done):
+                let out = done.out
+                var end = out.len
+                for end > 0 and out.byte(end - 1) <= 32:
+                    decreases end
+                    end -= 1
+                let answer = out[0..end]
+                if answer == "unsat": return "unsat"
+                if answer == "sat": return "sat"
+                "unknown"
+            Err(e):
+                self.broken = Untrusted(e)
+                "unknown"
+
+fn sent() -> i64:
+    var s = Session.new()
+    s.send(Untrusted("(declare-const x Int)"))
+    s.said.len

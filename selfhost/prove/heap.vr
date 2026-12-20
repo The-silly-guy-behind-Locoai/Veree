@@ -1,0 +1,319 @@
+module prove.heap
+
+# Arrays, as crates/veri-prove/src/heap.rs models them: an array value is
+# a reference into the heap; `lens` maps it to its length and one heap
+# per element type to its contents, so every alias sees a `push`. A new
+# array gets a reference `alloc` does not yet mark as in use.
+
+use check.state
+use check.ty
+use prove.calls
+use prove.exec
+use prove.exprs
+use prove.smt
+use prove.sorts
+
+# The SMT sort of a heap whose elements have sort `elem`.
+pub fn heap_sort(elem: Untrusted[Str]) -> Untrusted[Str]:
+    examples: heap_sort(Untrusted("Int")) == "(Array Int (Array Int Int))"
+    "(Array Int (Array Int {elem}))"
+
+# A new reference with length `len` and contents `contents`.
+fn allocate(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    elem: Untrusted[Str],
+    len: Untrusted[Str],
+    contents: Untrusted[Str],
+) -> Untrusted[Str]:
+    let r = exec.fresh(&mut x, Untrusted("Int"), Untrusted("arr"))
+    exec.assume(&mut x, "(not (select {x.state.alloc} {r}))")
+    x.state.alloc = "(store {x.state.alloc} {r} true)"
+    x.state.lens = "(store {x.state.lens} {r} {len})"
+    let h = exec.heap_index(&x, sorts.heap_name(&c, elem))
+    if h >= 0:
+        let heap = x.state.heap[h]
+        x.state.heap[h] = "(store {heap} {r} {contents})"
+    r
+
+pub fn array_literal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let elem = ty.elem(sorts.resolve(&c, n.ty))
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids:
+        let v = exprs.run(&c, &mut x, &kid)
+        if v.len == 0: return v
+        values.push(v)
+    var contents = exec.fresh(
+        &mut x,
+        "(Array Int {sorts.sort(&c, elem)})",
+        Untrusted("items"),
+    )
+    for k in 0..values.len: contents = "(store {contents} {k} {values[k]})"
+    allocate(&c, &mut x, elem, Untrusted("{values.len}"), contents)
+
+# The contents of array `r` with elements of type `elem`.
+fn contents(
+    c: &state.Checker,
+    x: &exec.Exec,
+    elem: Untrusted[Str],
+    r: Untrusted[Str],
+) -> Untrusted[Str]: "(select {exec.heap_of(&c, &x, elem)} {r})"
+
+pub fn array_len(x: &exec.Exec, r: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        array_len(&exec.new_exec(smt.Session.new()), Untrusted("a")) == "(select  a)"
+    "(select {x.state.lens} {r})"
+
+pub fn index(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let r = exprs.run(&c, &mut x, &n.kids[0])
+    if r.len == 0: return r
+    let i = exprs.run(&c, &mut x, &n.kids[1])
+    if i.len == 0: return i
+    let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
+    let len = array_len(&x, r)
+    let key = Untrusted("index {n.kids[1].start} {n.kids[0].start}")
+    exec.goal(&mut x, "(and (<= 0 {i}) (< {i} {len}))", n.start, n.end, key)
+    let v = "(select {contents(&c, &x, elem, r)} {i})"
+    calls.typed(&c, &mut x, v, elem)
+    v
+
+# Element `k` of array `r` (of type `t`) read by a for-each loop over
+# `array`: in bounds of the array's current length.
+pub fn element(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    array: &state.TNode,
+    r: Untrusted[Str],
+    t: Untrusted[Str],
+    k: Untrusted[Str],
+) -> Untrusted[Str] ! proc:
+    let elem = ty.elem(sorts.resolve(&c, t))
+    let len = array_len(&x, r)
+    exec.goal(
+        &mut x,
+        "(and (<= 0 {k}) (< {k} {len}))",
+        array.start,
+        array.end,
+        Untrusted("each"),
+    )
+    let v = "(select {contents(&c, &x, elem, r)} {k})"
+    calls.typed(&c, &mut x, v, elem)
+    v
+
+# `xs[i] = v`: store into the heap.
+pub fn store_index(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    t: Untrusted[Str],
+    r: Untrusted[Str],
+    i: Untrusted[Str],
+    v: Untrusted[Str],
+):
+    examples: true
+    let h = exec.heap_index(
+        &x,
+        sorts.heap_name(&c, ty.elem(sorts.resolve(&c, t))),
+    )
+    if h < 0: return
+    let heap = x.state.heap[h]
+    x.state.heap[h] = "(store {heap} {r} (store (select {heap} {r}) {i} {v}))"
+
+pub fn slice(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let b = exprs.run(&c, &mut x, &n.kids[0])
+    if b.len == 0: return b
+    var next = 1
+    var lo = Untrusted("0")
+    if n.text[0..2] == "lo":
+        lo = exprs.run(&c, &mut x, &n.kids[next])
+        if lo.len == 0: return lo
+        next += 1
+    let is_str = sorts.resolve(&c, n.kids[0].ty) == "Str"
+    var len = array_len(&x, b)
+    if is_str: len = "(str_len {b})"
+    var hi = len
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        hi = exprs.run(&c, &mut x, &n.kids[next])
+        if hi.len == 0: return hi
+    let goal = "(and (<= 0 {lo}) (<= {lo} {hi}) (<= {hi} {len}))"
+    exec.goal(&mut x, goal, n.start, n.end, Untrusted("slice"))
+    let count = "(- {hi} {lo})"
+    if is_str:
+        let why = "the prover does not model the characters of strings"
+        exec.unsupported(
+            &mut x,
+            n.start,
+            n.end,
+            Untrusted("slice characters"),
+            why,
+        )
+        let s = exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+        exec.assume(&mut x, "(= (str_len {s}) {count})")
+        return s
+    let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
+    if not c.is_copy(elem):
+        # Deep copies are not followed: the contents are unknown.
+        let items = exec.fresh(
+            &mut x,
+            "(Array Int {sorts.sort(&c, elem)})",
+            Untrusted("items"),
+        )
+        return allocate(&c, &mut x, elem, count, items)
+    let shifted = "(lambda ((k Int)) (select {contents(&c, &x, elem, b)} (+ k {lo})))"
+    allocate(&c, &mut x, elem, count, shifted)
+
+# `x.clone()`: an array of copied elements gets a new reference with the
+# same length and contents; a deeper copy is known only by its type.
+pub fn clone_value(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+    t: Untrusted[Str],
+) -> Untrusted[Str] ! proc:
+    if c.is_copy(t): return v
+    let r = sorts.resolve(&c, t)
+    if ty.is_array(r) and c.is_copy(ty.elem(r)):
+        let elem = ty.elem(r)
+        return allocate(
+            &c,
+            &mut x,
+            elem,
+            array_len(&x, v),
+            contents(&c, &x, elem, v),
+        )
+    calls.fresh_ty(&c, &mut x, t, Untrusted("copy"))
+
+pub fn push(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let r = exprs.run(&c, &mut x, &n.kids[0])
+    if r.len == 0: return r
+    let v = exprs.run(&c, &mut x, &n.kids[1])
+    if v.len == 0: return v
+    let len = array_len(&x, r)
+    store_index(&c, &mut x, n.kids[0].ty, r, len, v)
+    x.state.lens = "(store {x.state.lens} {r} (+ {len} 1))"
+    Untrusted("0")
+
+pub fn pop(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let r = exprs.run(&c, &mut x, &n.kids[0])
+    if r.len == 0: return r
+    let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
+    let len = array_len(&x, r)
+    let some = sorts.ctor(&c, n.ty, 1)
+    let nothing = sorts.ctor(&c, n.ty, 0)
+    let value = "(ite (> {len} 0) ({some} (select {contents(&c, &x, elem, r)} (- {len} 1))) {nothing})"
+    let lens = x.state.lens
+    x.state.lens = "(ite (> {len} 0) (store {lens} {r} (- {len} 1)) {lens})"
+    value
+
+# Forget what can have changed in the arrays: those in `changed`, or any
+# array when `listed` is false. Every other array in use keeps its
+# length and contents; references in use stay in use.
+pub fn havoc_arrays(
+    x: &mut exec.Exec,
+    changed: &[Untrusted[Str]],
+    listed: bool,
+):
+    examples: true
+    let old = x.state.clone()
+    for i in 0..x.heaps.len:
+        let v = exec.fresh(&mut x, heap_sort(x.heap_sorts[i]), x.heaps[i])
+        x.state.heap[i] = v
+    x.state.lens = exec.fresh(
+        &mut x,
+        Untrusted("(Array Int Int)"),
+        Untrusted("lens"),
+    )
+    length_facts(&mut x)
+    let alloc = exec.fresh(
+        &mut x,
+        Untrusted("(Array Int Bool)"),
+        Untrusted("alloc"),
+    )
+    exec.assume(
+        &mut x,
+        "(forall ((r Int)) (=> (select {old.alloc} r) (select {alloc} r)))",
+    )
+    x.state.alloc = alloc
+    if not listed: return
+    var same = ["(= (select {old.lens} r) (select {x.state.lens} r))"]
+    for i in 0..old.heap.len:
+        same.push("(= (select {old.heap[i]} r) (select {x.state.heap[i]} r))")
+    var kept = ["(select {old.alloc} r)"]
+    for r in changed: kept.push("(not (= r {r}))")
+    exec.assume(
+        &mut x,
+        "(forall ((r Int)) (=> (and {Str.join(kept, " ")}) (and {Str.join(same, " ")})))",
+    )
+
+# Every array length is between 0 and `sorts.max_len()`.
+pub fn length_facts(x: &mut exec.Exec):
+    examples: true
+    let lens = x.state.lens
+    exec.assume(
+        &mut x,
+        "(forall ((r Int)) (and (<= 0 (select {lens} r)) (<= (select {lens} r) {sorts.max_len()})))",
+    )
+
+# The arrays a value holds directly (not those inside arrays or sum
+# types).
+pub fn direct_refs(
+    c: &state.Checker,
+    v: Untrusted[Str],
+    t: Untrusted[Str],
+) -> [Untrusted[Str]]:
+    examples:
+        direct_refs(&state.Checker.new(), Untrusted("a"), Untrusted("[i64]")).len == 1
+    let r = sorts.resolve(&c, t)
+    if ty.is_array(r): return [v]
+    var out: [Untrusted[Str]] = []
+    if sorts.is_struct(&c, r) and sorts.reaches_array(&c, r):
+        let names = sorts.accessors(&c, r, 0)
+        let types = sorts.field_types(&c, r, 0)
+        for i in 0..names.len:
+            for more in direct_refs(&c, "({names[i]} {v})", types[i]):
+                out.push(more)
+    out
+
+# The arrays a value of type `t` can reach, or `["?"]` if they cannot be
+# listed (arrays of arrays, or arrays inside a sum type).
+pub fn roots_of(
+    c: &state.Checker,
+    v: Untrusted[Str],
+    t: Untrusted[Str],
+) -> [Untrusted[Str]]:
+    examples:
+        roots_of(&state.Checker.new(), Untrusted("a"), Untrusted("i64")).len == 0
+    let r = sorts.resolve(&c, t)
+    if not sorts.reaches_array(&c, r): return []
+    if ty.is_array(r):
+        if not sorts.reaches_array(&c, ty.elem(r)): return [v]
+        return [Untrusted("?")]
+    if sorts.is_struct(&c, r):
+        var out: [Untrusted[Str]] = []
+        let names = sorts.accessors(&c, r, 0)
+        let types = sorts.field_types(&c, r, 0)
+        for i in 0..names.len:
+            let more = roots_of(&c, "({names[i]} {v})", types[i])
+            if more.len == 1 and more[0] == "?": return more
+            for m in more: out.push(m)
+        return out
+    [Untrusted("?")]

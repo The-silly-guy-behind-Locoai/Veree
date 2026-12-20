@@ -15,6 +15,7 @@ use driver.home
 use driver.load
 use driver.manifest
 use driver.orders
+use driver.proofs
 use driver.record
 use driver.saved
 use driver.targets
@@ -80,12 +81,14 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             Err(e): fail(Untrusted(e))
         return
     let check_only = args.len == 3 and args[0] == "fmt" and args[1] == "--check"
+    let spans = args.len == 3 and args[0] == "ast" and args[1] == "--spans"
     let running = args.len >= 2 and args[0] == "run"
     let deep = args.len == 4 and args[0] == "build" and args[1] == "--depth"
     let symbol = args.len == 3 and args[0] == "context"
     if (
         args.len != 2
         and not check_only
+        and not spans
         and not running
         and not deep
         and not symbol
@@ -105,9 +108,10 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     match read_file(path):
         Ok(src):
             if command == "tokens": lex.print_tokens(lex.lex(src), "")
-            elif command == "ast": ast(path, src)
+            elif command == "ast": ast(path, src, spans)
             elif command == "fmt": format(path, src, check_only)
             elif command == "check": check(path, src)
+            elif command == "prove": proofs.prove(path, src)
             elif command == "build": build(path, src, depth)
             elif command == "bundle": bundle(path, src)
             elif command == "run": interpret(path, src, args[2..args.len])
@@ -207,9 +211,10 @@ fn run_tests(path: Str, src: Untrusted[Str]):
     if failed > 0: exit(1)
 
 fn usage():
-    let commands = "tokens, ast, fmt, expand, check, explain, trust, context, run, test, build or bundle"
+    let commands = "tokens, ast, fmt, expand, check, prove, explain, trust, context, run, test, build or bundle"
     eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
     eprint("       veri fmt --check FILE")
+    eprint("       veri ast --spans FILE")
     eprint("       veri build --depth N FILE")
     eprint("       veri build --target c|js|web FILE")
     eprint("       veri run [--record TRACE] FILE WORDS...")
@@ -228,8 +233,8 @@ pub fn fail(message: Untrusted[Str]) ! io:
     eprint("error: {message}")
     exit(1)
 
-fn ast(path: Str, src: Untrusted[Str]):
-    for n in parsed(path, src): tree.print_tree(&n, "", true)
+fn ast(path: Str, src: Untrusted[Str], spans: bool):
+    for n in parsed(path, src): tree.print_tree(&n, "", spans)
 
 # The items of the file at `path`; on a syntax error, it is reported
 # (`FILE:LINE:COLUMN: CODE`) and the command ends.

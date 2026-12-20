@@ -1,0 +1,393 @@
+module prove.exec
+
+# The symbolic executor's state, as crates/veri-prove/src/exec.rs keeps
+# it: each local's value as an SMT term, the heap, and the facts known on
+# the current path as a stack of scopes (assumptions, and the variables
+# of `forall`s). Every runtime check becomes a goal, proved under all of
+# them. A term is never empty: an empty term stands for "no path gets
+# here" (a `return`, `break` or `continue` ran).
+
+use check.state
+use prove.smt
+use prove.sorts
+
+# The values on one path: the locals of the function being read, and
+# the heap (one array of contents per element type, in `Exec.heaps`
+# order), the arrays' lengths, which references are in use, and the
+# steps taken since the function being proved began.
+pub type State:
+    locals: [Untrusted[Str]]
+    heap: [Untrusted[Str]]
+    lens: Untrusted[Str]
+    alloc: Untrusted[Str]
+    steps: Untrusted[Str]
+
+# An assumption (`bind` false), or a bound variable with its range.
+pub type Scope:
+    bind: bool
+    fact: Untrusted[Str]
+    lo: Untrusted[Str]
+    hi: Untrusted[Str]
+
+# A path with the condition that reaches it.
+pub type Path:
+    cond: Untrusted[Str]
+    state: State
+
+# What `break` and `continue` leave behind in their loop, and the scope
+# depth where its body began.
+pub type LoopCtx:
+    next: [Path]
+    breaks: [Path]
+    depth: i64
+
+# A goal and what became of it: `proved`, `failed` or `unknown` (with
+# the reason when the prover does not model what it is about). `key`
+# tells goals at one place apart, as Rust's messages do.
+pub type Goal:
+    function: i64
+    key: Untrusted[Str]
+    start: i64
+    end: i64
+    status: Str
+    why: Str
+
+pub type Exec:
+    smt: smt.Session
+    goals: [Goal]
+    # The function being proved, and the one whose locals `state` holds.
+    top: i64
+    f: i64
+    state: State
+    scopes: [Scope]
+    loops: [LoopCtx]
+    # Off while reading facts that are assumed, not checked.
+    goals_on: bool
+    # How deeply callee contracts are being read.
+    depth: i64
+    counter: i64
+    # String literals declared so far, and their constants.
+    strings: [Untrusted[Str]]
+    string_names: [Untrusted[Str]]
+    # For each function: whether it leaves existing arrays alone, and
+    # whether a call can run its body in place.
+    keeps: [bool]
+    inlinable: [bool]
+    # The heaps' names and their elements' sorts.
+    heaps: [Untrusted[Str]]
+    heap_sorts: [Untrusted[Str]]
+    # `steps` when the function whose contracts are read started.
+    steps_base: Untrusted[Str]
+    # Above zero while contracts are read.
+    spec: i64
+    # The program's files: each one's text and where its spans start.
+    srcs: [Untrusted[Str]]
+    bases: [i64]
+
+pub fn new_state() -> State:
+    examples: new_state().steps == "0"
+    State(
+        locals: [],
+        heap: [],
+        lens: Untrusted(""),
+        alloc: Untrusted(""),
+        steps: Untrusted("0"),
+    )
+
+pub fn new_exec(s: smt.Session) -> Exec:
+    examples: new_exec(smt.Session.new()).goals_on
+    Exec(
+        smt: s,
+        goals: [],
+        top: 0,
+        f: 0,
+        state: new_state(),
+        scopes: [],
+        loops: [],
+        goals_on: true,
+        depth: 0,
+        counter: 0,
+        strings: [],
+        string_names: [],
+        keeps: [],
+        inlinable: [],
+        heaps: [],
+        heap_sorts: [],
+        steps_base: Untrusted("0"),
+        spec: 0,
+        srcs: [],
+        bases: [],
+    )
+
+# The source text of a span.
+pub fn text(x: &Exec, start: i64, end: i64) -> Untrusted[Str]:
+    examples: text(&new_exec(smt.Session.new()), 0, 1) == ""
+    var f = -1
+    for i in 0..x.bases.len:
+        if x.bases[i] <= start: f = i
+    if f < 0: return Untrusted("")
+    let a = start - x.bases[f]
+    let b = end - x.bases[f]
+    if a < 0 or b > x.srcs[f].len or a > b: return Untrusted("")
+    x.srcs[f][a..b]
+
+# A new constant of `sort`. Inside a `forall` it is a function of the
+# bound variables, since it may differ for each of them.
+pub fn fresh(
+    x: &mut Exec,
+    sort: Untrusted[Str],
+    hint: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: fresh_name() == "n_1"
+    x.counter += 1
+    var clean = Untrusted("")
+    var from = 0
+    for i in 0..hint.len:
+        let b = hint.byte(i)
+        let ok = (
+            b >= 48 and b <= 57
+            or b >= 65 and b <= 90
+            or b >= 97 and b <= 122
+            or b == 95
+        )
+        if not ok:
+            clean = "{clean}{hint[from..i]}"
+            from = i + 1
+    let name = "{clean}{hint[from..hint.len]}_{x.counter}"
+    var bound: [Untrusted[Str]] = []
+    for s in x.scopes:
+        if s.bind: bound.push(s.fact)
+    if bound.len == 0:
+        x.smt.send("(declare-const {name} {sort})")
+        return name
+    var ints: [Str] = []
+    for b in bound: ints.push("Int")
+    x.smt.send("(declare-fun {name} ({Str.join(ints, " ")}) {sort})")
+    "({name} {Str.join(bound, " ")})"
+
+fn fresh_name() -> Untrusted[Str]:
+    var x = new_exec(smt.Session.new())
+    fresh(&mut x, Untrusted("Int"), Untrusted("n"))
+
+pub fn assume(x: &mut Exec, fact: Untrusted[Str]):
+    examples: assumed() == 1
+    if fact != "true" and fact.len > 0:
+        x.scopes.push(Scope(
+            bind: false,
+            fact: fact,
+            lo: Untrusted(""),
+            hi: Untrusted(""),
+        ))
+
+fn assumed() -> i64:
+    var x = new_exec(smt.Session.new())
+    assume(&mut x, Untrusted("true"))
+    assume(&mut x, Untrusted("(< a b)"))
+    x.scopes.len
+
+# `term` under every scope: assumptions as implications, binders as
+# `forall`.
+pub fn wrap(x: &Exec, term: Untrusted[Str]) -> Untrusted[Str]:
+    examples: wrap(&new_exec(smt.Session.new()), Untrusted("p")) == "p"
+    var out = term
+    var i = x.scopes.len
+    for i > 0:
+        decreases i
+        i -= 1
+        let s = x.scopes[i]
+        if s.bind:
+            out = "(forall (({s.fact} Int)) (=> (and (<= {s.lo} {s.fact}) (< {s.fact} {s.hi})) {out}))"
+        else: out = "(=> {s.fact} {out})"
+    out
+
+# Whether `term` holds on the current path; nothing is reported.
+pub fn holds(x: &mut Exec, term: Untrusted[Str]) -> bool ! proc:
+    let wrapped = wrap(&x, term)
+    x.smt.check("(not {wrapped})") == "unsat"
+
+# The conjunction of the assumptions made since scope `depth`.
+pub fn facts_since(x: &Exec, depth: i64) -> Untrusted[Str]:
+    examples: facts_since(&new_exec(smt.Session.new()), 0) == "true"
+    var facts: [Untrusted[Str]] = []
+    var from = depth
+    if from > x.scopes.len: from = x.scopes.len
+    for s in x.scopes[from..x.scopes.len]:
+        if not s.bind: facts.push(s.fact)
+    if facts.len == 0: return Untrusted("true")
+    if facts.len == 1: return facts[0]
+    "(and {Str.join(facts, " ")})"
+
+# Drop the scopes from `depth` on.
+pub fn truncate(x: &mut Exec, depth: i64):
+    examples: truncated() == 0
+    if depth < x.scopes.len: x.scopes = x.scopes[0..depth]
+
+fn truncated() -> i64:
+    var x = new_exec(smt.Session.new())
+    assume(&mut x, Untrusted("p"))
+    truncate(&mut x, 0)
+    x.scopes.len
+
+# A goal: `term` must hold whenever the program gets here. Afterwards it
+# is assumed, since past this point the program would have trapped.
+pub fn goal(
+    x: &mut Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+) ! proc: goal_then(&mut x, term, start, end, key, true)
+
+# A goal not assumed afterwards: one of several contract lines checked
+# side by side.
+pub fn clause(
+    x: &mut Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+) ! proc: goal_then(&mut x, term, start, end, key, false)
+
+fn goal_then(
+    x: &mut Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    then_assume: bool,
+):
+    if not x.goals_on:
+        assume(&mut x, term)
+        return
+    let wrapped = wrap(&x, term)
+    let answer = x.smt.check("(not {wrapped})")
+    var status = "unknown"
+    if answer == "unsat": status = "proved"
+    elif answer == "sat": status = "failed"
+    x.goals.push(Goal(
+        function: x.top,
+        key: key,
+        start: start,
+        end: end,
+        status: status,
+        why: "",
+    ))
+    if then_assume: assume(&mut x, term)
+
+# A goal about something the prover does not model.
+pub fn unsupported(
+    x: &mut Exec,
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    why: Str,
+):
+    examples: unsupported_count() == 1
+    if x.goals_on:
+        x.goals.push(Goal(
+            function: x.top,
+            key: key,
+            start: start,
+            end: end,
+            status: "unknown",
+            why: why,
+        ))
+
+fn unsupported_count() -> i64:
+    var x = new_exec(smt.Session.new())
+    unsupported(&mut x, 0, 1, Untrusted("k"), "why")
+    x.goals.len
+
+pub fn local(x: &Exec, l: i64) -> Untrusted[Str]:
+    examples: local(&new_exec(smt.Session.new()), 0) == "0"
+    if l < 0 or l >= x.state.locals.len or x.state.locals[l].len == 0:
+        return Untrusted("0")
+    x.state.locals[l]
+
+pub fn set_local(x: &mut Exec, l: i64, v: Untrusted[Str]):
+    examples: set_then_get() == "v"
+    if l < 0: return
+    for x.state.locals.len <= l:
+        decreases l - x.state.locals.len
+        x.state.locals.push(Untrusted(""))
+    x.state.locals[l] = v
+
+fn set_then_get() -> Untrusted[Str]:
+    var x = new_exec(smt.Session.new())
+    set_local(&mut x, 2, Untrusted("v"))
+    local(&x, 2)
+
+# The index of heap `h`, or -1.
+pub fn heap_index(x: &Exec, h: Untrusted[Str]) -> i64:
+    examples:
+        heap_index(&new_exec(smt.Session.new()), Untrusted("heap_Int")) == -1
+    for i in 0..x.heaps.len:
+        if x.heaps[i] == h: return i
+    -1
+
+# The contents of the heap of arrays of `elem`.
+pub fn heap_of(
+    c: &state.Checker,
+    x: &Exec,
+    elem: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        heap_of(&state.Checker.new(), &new_exec(smt.Session.new()), Untrusted("i64")) == "0"
+    let i = heap_index(&x, sorts.heap_name(&c, elem))
+    if i < 0 or i >= x.state.heap.len: return Untrusted("0")
+    x.state.heap[i]
+
+# The state where `cond` picks `a` and otherwise `b`.
+pub fn merge(cond: Untrusted[Str], a: &State, b: &State) -> State:
+    examples: merge(Untrusted("c"), &new_state(), &new_state()).steps == "0"
+    var locals: [Untrusted[Str]] = []
+    var n = a.locals.len
+    if b.locals.len > n: n = b.locals.len
+    for i in 0..n:
+        var x = Untrusted("")
+        var y = Untrusted("")
+        if i < a.locals.len: x = a.locals[i]
+        if i < b.locals.len: y = b.locals[i]
+        if x.len == 0: locals.push(y)
+        elif y.len == 0: locals.push(x)
+        else: locals.push(pick(cond, x, y))
+    var heap: [Untrusted[Str]] = []
+    for i in 0..a.heap.len:
+        if i < b.heap.len: heap.push(pick(cond, a.heap[i], b.heap[i]))
+        else: heap.push(a.heap[i])
+    State(
+        locals: locals,
+        heap: heap,
+        lens: pick(cond, a.lens, b.lens),
+        alloc: pick(cond, a.alloc, b.alloc),
+        steps: pick(cond, a.steps, b.steps),
+    )
+
+fn pick(
+    cond: Untrusted[Str],
+    x: Untrusted[Str],
+    y: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: pick(Untrusted("c"), Untrusted("a"), Untrusted("a")) == "a"
+    if x == y: return x
+    "(ite {cond} {x} {y})"
+
+# The live paths merged into one state; the first path's state when
+# there is one, and `none` false when there is none.
+pub fn merge_all(paths: &[Path]) -> State:
+    examples: merge_all(&[]).steps == "0"
+    if paths.len == 0: return new_state()
+    var s = paths[paths.len - 1].state.clone()
+    var i = paths.len - 1
+    for i > 0:
+        decreases i
+        i -= 1
+        s = merge(paths[i].cond, &paths[i].state, &s)
+    s
+
+# `(or c1 c2 ...)` of path conditions.
+pub fn any(conds: &[Untrusted[Str]]) -> Untrusted[Str]:
+    examples: any(&[]) == "false"
+    if conds.len == 0: return Untrusted("false")
+    if conds.len == 1: return conds[0]
+    "(or {Str.join(conds.clone(), " ")})"

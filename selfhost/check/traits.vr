@@ -294,3 +294,14 @@ fn check_law(
     c.in_contract = false
     c.env = []
     c.bounds = []
+    # A law for a type that implements the trait is proved for it.
+    if self_ty != "$Self":
+        let name = member.info[0].clone()
+        c.laws.push(state.Law(
+            name: name.text,
+            start: name.start,
+            end: name.end,
+            params: member.info.len - 1,
+            locals: c.locals.clone(),
+            body: v,
+        ))

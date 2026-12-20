@@ -1,0 +1,35 @@
+module driver.proofs
+
+# `veri prove FILE` in the driver: the prover in Veri (selfhost/prove)
+# on the checked program. It prints what Rust prints on its standard
+# output (`proved N of M checks`) and each goal it could not prove as
+# `FILE:LINE:COLUMN: CODE`: V0300 when the solver found values that
+# break it, V0301 when it could not decide.
+
+use driver.commands
+use driver.tools
+use prove.prover
+
+pub fn prove(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, proc, rand:
+    let k = commands.checked_with(path, src, true)
+    if k.failed.len > 0: commands.fail(k.failed)
+    if k.c.diags.len > 0: commands.report(&k)
+    var srcs: [Untrusted[Str]] = []
+    var bases: [i64] = []
+    for f in k.files:
+        srcs.push(f.text)
+        bases.push(f.base)
+    let goals = prover.prove(&k.c, srcs, bases)
+    var proved = 0
+    for g in goals:
+        if g.status == "proved": proved += 1
+    print("proved {proved} of {goals.len} checks")
+    for g in goals:
+        if g.status == "failed":
+            eprint("{tools.place(&k.files, g.start)}: V0300")
+        elif g.status == "unknown":
+            eprint("{tools.place(&k.files, g.start)}: V0301")
+    if proved < goals.len: exit(1)

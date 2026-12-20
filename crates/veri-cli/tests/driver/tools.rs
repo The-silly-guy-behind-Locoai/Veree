@@ -1,7 +1,35 @@
-//! The driver's tools beside the compiler stages: `expand`, `trust`,
-//! `explain`, `context`, `grammar` and `check --explore`.
+//! The driver's tools beside the compiler stages: `ast`, `expand`,
+//! `trust`, `explain`, `context`, `grammar` and `check --explore`.
 
 use super::{driver, load, programs, run_all};
+
+/// `veri ast` and `veri ast --spans` print Rust's trees for every file
+/// that parses.
+#[test]
+fn driver_prints_trees_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in programs() {
+        let text = load(&path).text;
+        let Ok(ast) = veri_parser::parse(&text) else {
+            continue;
+        };
+        compared += 1;
+        let at = path.to_str().unwrap();
+        for (args, theirs) in [
+            (vec!["ast", at], veri_ast::dump_ast(&ast)),
+            (vec!["ast", "--spans", at], veri_ast::dump_ast_spans(&ast)),
+        ] {
+            let (out, err, _) = run_all(exe, &args);
+            if out != theirs {
+                wrong.push(format!("{}: {args:?}: {err}", path.display()));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 400, "only {compared} files compared");
+}
 
 /// `veri expand` on every program with a macro prints what Rust prints,
 /// or fails as Rust does.

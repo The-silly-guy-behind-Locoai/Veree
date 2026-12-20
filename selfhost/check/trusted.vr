@@ -55,7 +55,9 @@ pub fn unsafe_block(
         a.kids.push(code.contract(&mut c, &line.kids[0], true))
         asserts.push(a)
     c.result = saved
+    # The prover knows the block by its text.
     var out = state.node("Block", t, e.start, e.end)
+    out.text = Untrusted("unsafe")
     if t == "()" or t == "!":
         out.kids.push(inner)
         for a in asserts: out.kids.push(a.clone())

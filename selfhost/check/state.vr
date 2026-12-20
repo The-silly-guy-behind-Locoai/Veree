@@ -253,6 +253,19 @@ pub type Checker:
     # web target draws them.
     css: [[Untrusted[Str]]]
     ui: [ui.View]
+    # Each trait law checked for a type that implements the trait.
+    laws: [Law]
+
+# A trait law for one implementing type, as `veri prove` proves it: the
+# span of its name, its parameter count, its locals (the parameters
+# first) and its body, a `bool`.
+pub type Law:
+    name: Untrusted[Str]
+    start: i64
+    end: i64
+    params: i64
+    locals: [Local]
+    body: TNode
 
 # A function made from a view's code: its parameters' types and modes,
 # and its span.
@@ -309,6 +322,7 @@ impl Checker:
             views: [],
             css: [],
             ui: [],
+            laws: [],
         )
 
     # The predicate function of refinement type `t`, or -1.

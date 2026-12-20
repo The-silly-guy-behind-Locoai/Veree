@@ -1,0 +1,211 @@
+module prove.prover
+
+# `veri prove` in Veri: every runtime check of every function becomes a
+# goal for the Z3 solver, as crates/veri-prove proves them. Each
+# function is proved on its own, assuming its `requires` and the
+# contracts of the functions it calls.
+
+use check.state
+use check.ty
+use prove.calls
+use prove.exec
+use prove.exprs
+use prove.heap
+use prove.smt
+use prove.sorts
+use prove.walk
+
+# The goals of every function, one per check and place (a check reached
+# on several paths keeps its worst result), in source order. `srcs` and
+# `bases` are the program's files and where their spans start.
+pub fn prove(
+    c: &state.Checker,
+    srcs: [Untrusted[Str]],
+    bases: [i64],
+) -> [exec.Goal] ! proc:
+    var x = exec.new_exec(smt.Session.new())
+    x.srcs = srcs
+    x.bases = bases
+    let types = used_types(&c)
+    for d in sorts.declarations(&c, &types): x.smt.send(d)
+    x.smt.send(Untrusted(
+        "(assert (forall ((s Str)) (and (>= (str_len s) 0) (<= (str_len s) {sorts.max_len()}))))",
+    ))
+    x.smt.send(Untrusted(
+        "(assert (forall ((s Str) (i Int)) (and (<= 0 (str_byte s i)) (<= (str_byte s i) 255))))",
+    ))
+    for t in types:
+        if ty.is_array(t):
+            let h = sorts.heap_name(&c, ty.elem(t))
+            if exec.heap_index(&x, h) < 0:
+                x.heaps.push(h)
+                x.heap_sorts.push(sorts.sort(&c, ty.elem(t)))
+    x.keeps = walk.keeps_arrays(&c)
+    x.inlinable = walk.inlinable(&c)
+    for k in 0..c.fns.len:
+        # Generic functions are proved as their copies.
+        if (
+            c.fns[k].generics.len == 0
+            and k < c.bodies.len
+            and c.bodies[k].sig == k
+        ): prove_fn(&c, &mut x, k)
+    for i in 0..c.laws.len: prove_law(&c, &mut x, i)
+    dedupe(&x.goals)
+
+fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
+    let f = c.fns[k].clone()
+    let b = c.bodies[k].clone()
+    begin(&c, &mut x, k, &b.locals, f.params.len, &f.modes)
+    x.goals_on = false
+    for line in b.contracts:
+        if line.kind == "Requires":
+            let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            exec.assume(&mut x, v)
+    x.goals_on = true
+    for line in b.contracts:
+        if line.kind == "Old":
+            let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            if v.len > 0: exec.set_local(&mut x, line.local, v)
+    var v = exprs.run(&c, &mut x, &b.body)
+    if v.len > 0:
+        if f.ret == "()": v = Untrusted("0")
+        calls.check_ensures(&c, &mut x, v)
+
+# A law must hold whenever evaluating it does not trap: the checks
+# inside it belong to the functions it calls. Its goals count as those
+# of a function of its own (`function` -2 - i).
+fn prove_law(c: &state.Checker, x: &mut exec.Exec, i: i64):
+    let rule = c.laws[i].clone()
+    var modes: [Str] = []
+    for j in 0..rule.params: modes.push("owned")
+    begin(&c, &mut x, -2 - i, &rule.locals, rule.params, &modes)
+    x.f = -1
+    x.goals_on = false
+    let v = exprs.run(&c, &mut x, &rule.body)
+    x.goals_on = true
+    if v.len > 0: exec.goal(&mut x, v, rule.start, rule.end, "law {rule.name}")
+
+# Start proving function `k` (or a law): a fresh heap, and each of the
+# first `count` locals a fresh value of its type.
+fn begin(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    k: i64,
+    locals: &[state.Local],
+    count: i64,
+    modes: &[Str],
+):
+    x.top = k
+    x.f = k
+    x.state = exec.new_state()
+    x.scopes = []
+    x.loops = []
+    x.goals_on = true
+    x.depth = 0
+    x.steps_base = Untrusted("0")
+    x.spec = 0
+    for i in 0..x.heaps.len:
+        let v = exec.fresh(&mut x, heap.heap_sort(x.heap_sorts[i]), x.heaps[i])
+        x.state.heap.push(v)
+    x.state.lens = exec.fresh(
+        &mut x,
+        Untrusted("(Array Int Int)"),
+        Untrusted("lens"),
+    )
+    heap.length_facts(&mut x)
+    x.state.alloc = exec.fresh(
+        &mut x,
+        Untrusted("(Array Int Bool)"),
+        Untrusted("alloc"),
+    )
+    # The arrays each parameter holds directly, and whether it is lent
+    # read-only.
+    var held: [[Untrusted[Str]]] = []
+    var shared: [bool] = []
+    for i in 0..count:
+        let local = locals[i]
+        let v = calls.fresh_ty(&c, &mut x, local.ty, local.name)
+        let refs = heap.direct_refs(&c, v, local.ty)
+        for r in refs: exec.assume(&mut x, "(select {x.state.alloc} {r})")
+        # Each array has one owner: two places never hold the same array,
+        # except two read-only borrows of one value.
+        let mine = i < modes.len and modes[i] == "shared"
+        for j in 0..held.len:
+            if not (shared[j] and mine):
+                for a in refs:
+                    for o in held[j]: exec.assume(&mut x, "(not (= {a} {o}))")
+        for j in 0..refs.len:
+            for o in refs[0..j]: exec.assume(&mut x, "(not (= {refs[j]} {o}))")
+        held.push(refs)
+        shared.push(mine)
+        exec.set_local(&mut x, i, v)
+
+# Every type the functions use, with the types inside them.
+fn used_types(c: &state.Checker) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    for k in 0..c.fns.len:
+        if c.fns[k].generics.len == 0 and k < c.bodies.len:
+            let b = c.bodies[k].clone()
+            for l in b.locals: add_type(&c, l.ty, &mut out)
+            add_type(&c, c.fns[k].ret, &mut out)
+            node_types(&c, &b.body, &mut out)
+            for line in b.contracts: node_types(&c, &line, &mut out)
+    for rule in c.laws:
+        for l in rule.locals: add_type(&c, l.ty, &mut out)
+        node_types(&c, &rule.body, &mut out)
+    out
+
+fn node_types(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
+    add_type(&c, n.ty, &mut out)
+    for k in n.kids: node_types(&c, &k, &mut out)
+
+fn add_type(c: &state.Checker, t: Untrusted[Str], out: &mut [Untrusted[Str]]):
+    let r = sorts.resolve(&c, t)
+    for i in 0..r.len:
+        if r.byte(i) == 36 or r.byte(i) == 63: return
+    for o in out:
+        if o == r: return
+    out.push(r)
+    if ty.is_array(r): add_type(&c, ty.elem(r), &mut out)
+    elif sorts.is_datatype(&c, r):
+        for tag in 0..sorts.tags(&c, r):
+            for f in sorts.field_types(&c, r, tag): add_type(&c, f, &mut out)
+
+# One goal per function, place and key, with its worst result; in source
+# order.
+fn dedupe(goals: &[exec.Goal]) -> [exec.Goal]:
+    examples: dedupe(&[]).len == 0
+    var out: [exec.Goal] = []
+    for g in goals:
+        var found = -1
+        for i in 0..out.len:
+            let o = out[i]
+            if (
+                o.start == g.start
+                and o.end == g.end
+                and o.key == g.key
+                and o.function == g.function
+            ): found = i
+        if found < 0: out.push(g)
+        elif rank(g.status) > rank(out[found].status):
+            out[found].status = g.status
+            out[found].why = g.why
+    # Sort by span, keeping the order of equal ones.
+    for i in 1..out.len:
+        var j = i
+        for j > 0 and later(&out[j - 1], &out[j]):
+            decreases j
+            let t = out[j - 1]
+            out[j - 1] = out[j]
+            out[j] = t
+            j -= 1
+    out
+
+fn later(a: &exec.Goal, b: &exec.Goal) -> bool:
+    a.start > b.start or a.start == b.start and a.end > b.end
+
+fn rank(s: Str) -> i64:
+    examples: rank("failed") == 2
+    if s == "proved": return 0
+    if s == "unknown": return 1
+    2
