@@ -131,6 +131,7 @@ impl FnGen<'_, '_> {
             | TExprKind::Random(..)
             | TExprKind::Byte(..)
             | TExprKind::Now
+            | TExprKind::System(..)
             | TExprKind::Text(..) => self.value(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, span),
             _ => {

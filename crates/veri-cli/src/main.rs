@@ -36,8 +36,9 @@ commands:
   diff <old> <new>            spec changes apart from code changes; marks a
                               weaker ensures or stronger requires (decided by
                               Z3) and names the version bump they need
-  run [--record <trace>] <file>
-                              check, then run with the interpreter;
+  run [--record <trace>] <file> [words...]
+                              check, then run with the interpreter, the words
+                              after the file as its `program_args()`;
                               --record saves the input and output to a trace
   replay <trace>              rerun a recorded program on its recorded input
                               and report the first difference
@@ -121,9 +122,13 @@ fn dispatch(args: &[String]) -> Outcome {
     };
     let mut flags = Vec::new();
     let mut paths = Vec::new();
+    // `veri run file.vr a b`: the words after the file are the program's.
+    let mut program_args = Vec::new();
     let mut rest = args[1..].iter();
     while let Some(a) = rest.next() {
-        if a == "--target" || a == "--record" || a == "--tasks" || a == "--steps" {
+        if command == "run" && !paths.is_empty() {
+            program_args.push(a.clone());
+        } else if a == "--target" || a == "--record" || a == "--tasks" || a == "--steps" {
             match rest.next() {
                 Some(t) => flags.push(format!("{a}={t}")),
                 None => return usage(&format!("{a} needs a value")),
@@ -177,7 +182,10 @@ fn dispatch(args: &[String]) -> Outcome {
                 std::path::Path::new(trace),
                 &mut std::io::BufReader::new(std::io::stdin()),
                 &mut std::io::stdout(),
-                veri_cli::outside_from_env(),
+                veri_interp::Outside {
+                    args: program_args,
+                    ..veri_cli::outside_from_env()
+                },
             ),
             Err(o) => o,
         };
@@ -262,7 +270,10 @@ fn dispatch(args: &[String]) -> Outcome {
             &file,
             &mut std::io::BufReader::new(std::io::stdin()),
             &mut std::io::stdout(),
-            &mut veri_cli::outside_from_env(),
+            &mut veri_interp::Outside {
+                args: program_args,
+                ..veri_cli::outside_from_env()
+            },
         ),
         "build" => {
             if has("--target=wasm") {

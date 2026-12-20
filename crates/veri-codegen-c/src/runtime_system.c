@@ -1,0 +1,165 @@
+
+/* ---- Files, programs and the command line (veri-ast tast/system.rs):
+   the same values and messages as the interpreter. A failure is
+   `cannot VERB `WHAT`: REASON`, the reason one of three fixed texts. */
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <signal.h>
+#include <spawn.h>
+#include <sys/wait.h>
+
+extern char **environ;
+static int veri_argc;
+static char **veri_argv;
+
+/* A copy of `s` ending in NUL, for the system's functions. */
+VERI_RT char *veri_cstr(veri_str s) {
+    char *p = veri_alloc(s.len + 1);
+    if (s.len > 0) memcpy(p, s.ptr, (size_t)s.len);
+    p[s.len] = 0;
+    return p;
+}
+
+VERI_RT veri_str veri_from_c(const char *p) {
+    veri_str s = {p, (int64_t)strlen(p)};
+    return s;
+}
+
+VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
+    const char *reason = err == ENOENT                   ? "not found"
+                         : err == EACCES || err == EPERM ? "permission denied"
+                                                         : "failed";
+    veri_sb sb = {0};
+    veri_sb_push(&sb, "cannot ", 7);
+    veri_sb_push(&sb, verb, (int64_t)strlen(verb));
+    veri_sb_push(&sb, " `", 2);
+    veri_sb_str(&sb, what);
+    veri_sb_push(&sb, "`: ", 3);
+    veri_sb_push(&sb, reason, (int64_t)strlen(reason));
+    return veri_sb_done(&sb);
+}
+
+VERI_RT bool veri_read_file(veri_str path, veri_str *out) {
+    FILE *f = fopen(veri_cstr(path), "rb");
+    if (!f) {
+        *out = veri_failure("read", path, errno);
+        return false;
+    }
+    veri_sb sb = {0};
+    char buf[4096];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) veri_sb_push(&sb, buf, (int64_t)n);
+    int bad = ferror(f), err = errno;
+    fclose(f);
+    if (bad) {
+        *out = veri_failure("read", path, err);
+        return false;
+    }
+    *out = veri_sb_done(&sb);
+    return true;
+}
+
+VERI_RT bool veri_write_file(veri_str path, veri_str text, veri_str *err) {
+    FILE *f = fopen(veri_cstr(path), "wb");
+    if (!f) {
+        *err = veri_failure("write", path, errno);
+        return false;
+    }
+    bool ok = text.len == 0 || fwrite(text.ptr, 1, (size_t)text.len, f) == (size_t)text.len;
+    int e = errno;
+    if (fclose(f) != 0 && ok) {
+        ok = false;
+        e = errno;
+    }
+    if (!ok) *err = veri_failure("write", path, e);
+    return ok;
+}
+
+/* Run `name` with `n` words, give it `input`, and take what it writes. */
+VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, veri_str input,
+                              int64_t *code, veri_str *out, veri_str *err) {
+    char **argv = veri_alloc((n + 2) * (int64_t)sizeof(char *));
+    argv[0] = veri_cstr(name);
+    for (int64_t i = 0; i < n; i++) argv[i + 1] = veri_cstr(words[i]);
+    argv[n + 1] = NULL;
+    int in[2], o[2], e[2];
+    if (pipe(in) != 0 || pipe(o) != 0 || pipe(e) != 0) {
+        *err = veri_failure("run", name, errno);
+        return false;
+    }
+    posix_spawn_file_actions_t fa;
+    posix_spawn_file_actions_init(&fa);
+    posix_spawn_file_actions_adddup2(&fa, in[0], 0);
+    posix_spawn_file_actions_adddup2(&fa, o[1], 1);
+    posix_spawn_file_actions_adddup2(&fa, e[1], 2);
+    int ends[6] = {in[0], in[1], o[0], o[1], e[0], e[1]};
+    for (int i = 0; i < 6; i++) posix_spawn_file_actions_addclose(&fa, ends[i]);
+    pid_t pid;
+    int rc = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
+    posix_spawn_file_actions_destroy(&fa);
+    close(in[0]);
+    close(o[1]);
+    close(e[1]);
+    if (rc != 0) {
+        close(in[1]);
+        close(o[0]);
+        close(e[0]);
+        *err = veri_failure("run", name, rc);
+        return false;
+    }
+    /* A program that stops reading must not stop this one. */
+    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
+    fcntl(in[1], F_SETFL, fcntl(in[1], F_GETFL) | O_NONBLOCK);
+    veri_sb so = {0}, se = {0};
+    int64_t sent = 0;
+    int fin = in[1], fo = o[0], fe = e[0];
+    if (input.len == 0) {
+        close(fin);
+        fin = -1;
+    }
+    while (fo >= 0 || fe >= 0) {
+        struct pollfd p[3];
+        int k = 0;
+        if (fin >= 0) p[k++] = (struct pollfd){fin, POLLOUT, 0};
+        if (fo >= 0) p[k++] = (struct pollfd){fo, POLLIN, 0};
+        if (fe >= 0) p[k++] = (struct pollfd){fe, POLLIN, 0};
+        if (poll(p, (nfds_t)k, -1) < 0) {
+            if (errno == EINTR) continue;
+            break;
+        }
+        for (int j = 0; j < k; j++) {
+            if (!p[j].revents) continue;
+            int fd = p[j].fd;
+            if (fd == fin) {
+                ssize_t w = write(fin, input.ptr + sent, (size_t)(input.len - sent));
+                if (w > 0) sent += w;
+                if ((w < 0 && errno != EAGAIN && errno != EINTR) || sent == input.len) {
+                    close(fin);
+                    fin = -1;
+                }
+                continue;
+            }
+            char buf[4096];
+            ssize_t r = read(fd, buf, sizeof buf);
+            if (r > 0) {
+                veri_sb_push(fd == fo ? &so : &se, buf, r);
+            } else if (r == 0 || (errno != EINTR && errno != EAGAIN)) {
+                close(fd);
+                if (fd == fo) fo = -1;
+                else fe = -1;
+            }
+        }
+    }
+    if (fin >= 0) close(fin);
+    if (fo >= 0) close(fo);
+    if (fe >= 0) close(fe);
+    int status = 0;
+    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {
+    }
+    signal(SIGPIPE, old);
+    *code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
+    *out = veri_sb_done(&so);
+    *err = veri_sb_done(&se);
+    return true;
+}

@@ -1,0 +1,23 @@
+# Count the lines of each file named on the command line, and their
+# total: `veri run examples/count_lines.vr a.txt b.txt`.
+
+# The lines of `text`: one per line break, and a last line without one.
+fn lines(text: Untrusted[Str]) -> i64:
+    var n = 0
+    for i in 0..text.len:
+        if text.byte(i) == 10: n += 1
+    if text.len > 0 and text.byte(text.len - 1) != 10: n += 1
+    n
+
+fn main():
+    let paths = program_args()
+    if paths.len == 0: print("usage: count_lines FILE...")
+    var total = 0
+    for path in paths:
+        match read_file(path):
+            Ok(text):
+                let n = lines(text)
+                total += n
+                print("{n} {path}")
+            Err(e): print(e)
+    if paths.len > 1: print("{total} in all")

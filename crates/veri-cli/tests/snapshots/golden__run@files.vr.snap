@@ -1,0 +1,19 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/files.vr
+---
+0 words on the command line
+written
+read 8 bytes: one
+two
+
+exit 0, output 0 bytes, errors 0 bytes
+removed
+exit 0, output 0 bytes, errors 0 bytes
+cannot write `/no/such/folder/x.txt`: not found
+3: QUIET
+done
+
+exit 137, output 0 bytes, errors 0 bytes
+cannot run `veri-no-such-program`: not found

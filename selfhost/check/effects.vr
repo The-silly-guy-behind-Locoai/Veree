@@ -7,6 +7,7 @@ module check.effects
 # without effects, and draw no number and read no clock, except `assert`.
 
 use check.state
+use check.system
 use syntax.tree
 
 # What one body does and calls.
@@ -78,6 +79,7 @@ fn code(f: &mut Found, n: &state.TNode):
     if n.kind == "Random": add(&mut f, "rand")
     if n.kind == "Now": add(&mut f, "clock")
     if n.kind == "Task" and n.text != "new": add(&mut f, "task")
+    if n.kind == "System": add(&mut f, system.effect_of(n.text))
     if n.kind == "Call": f.calls.push(n.local)
     if n.kind == "Assert":
         contract(&mut f, &n.kids[0], true)
@@ -107,6 +109,9 @@ fn contract(f: &mut Found, n: &state.TNode, asserted: bool):
     # A contract reads no cell; an `assert` may, as code of the function.
     if n.kind == "Task" and asserted and n.text != "new": add(&mut f, "task")
     elif n.kind == "Task": f.cells.push(n.clone())
+    # Nor files, programs or the command line.
+    if n.kind == "System" and asserted: add(&mut f, system.effect_of(n.text))
+    elif n.kind == "System": f.cells.push(n.clone())
     for k in n.kids: contract(&mut f, &k, asserted)
 
 # A function's `!` clause against the effects it has.
@@ -125,7 +130,9 @@ fn signature(
             let known = (
                 e.text == "clock"
                 or e.text == "diverge"
+                or e.text == "fs"
                 or e.text == "io"
+                or e.text == "proc"
                 or e.text == "rand"
                 or e.text == "task"
             )

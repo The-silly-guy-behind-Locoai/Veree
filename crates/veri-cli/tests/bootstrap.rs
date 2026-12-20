@@ -97,7 +97,7 @@ fn compiler_in_veri_compiles_itself() {
     let compiler = bundle("compiler");
     let own = run(&first, &compiler);
     assert!(
-        own.contains("int main(void)"),
+        own.contains("int main("),
         "the compiler does not compile itself: {}",
         own.lines().next().unwrap_or("")
     );

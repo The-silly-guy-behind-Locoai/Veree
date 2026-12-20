@@ -47,7 +47,11 @@ pub(crate) mod host {
     pub const PARSE_I64: u32 = 9;
     pub const RANDOM: u32 = 10;
     pub const NOW: u32 = 11;
-    pub const COUNT: u32 = 12;
+    pub const PROGRAM_ARGS: u32 = 12;
+    pub const READ_FILE: u32 = 13;
+    pub const WRITE_FILE: u32 = 14;
+    pub const RUN_PROGRAM: u32 = 15;
+    pub const COUNT: u32 = 16;
 }
 
 /// Mutable globals, by index.
@@ -84,6 +88,12 @@ fn host_imports() -> Vec<Import> {
         f("parse_i64", &[I32, I32], &[I32]),
         f("random", &[I64, I64], &[I64]),
         f("now", &[], &[I64]),
+        // Files, programs and the command line: each gives the whole
+        // value (an array, or a Result), built in memory by the host.
+        f("program_args", &[], &[I32]),
+        f("read_file", &[I32], &[I32]),
+        f("write_file", &[I32, I32], &[I32]),
+        f("run_program", &[I32, I32, I32], &[I32]),
     ]
 }
 

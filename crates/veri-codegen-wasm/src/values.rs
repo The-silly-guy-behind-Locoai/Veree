@@ -133,6 +133,17 @@ impl FnGen<'_, '_> {
                 self.c().call(host::RANDOM);
             }
             TExprKind::Now => self.c().call(host::NOW),
+            TExprKind::System(op, args) => {
+                for a in args {
+                    self.expr(*a);
+                }
+                self.c().call(match op {
+                    SysOp::Args => host::PROGRAM_ARGS,
+                    SysOp::ReadFile => host::READ_FILE,
+                    SysOp::WriteFile => host::WRITE_FILE,
+                    SysOp::RunProgram => host::RUN_PROGRAM,
+                });
+            }
             TExprKind::Byte(s, i) => {
                 // A string is a 4-byte length, then its bytes.
                 self.expr(*s);

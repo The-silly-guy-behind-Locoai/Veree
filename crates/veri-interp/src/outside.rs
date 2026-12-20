@@ -22,6 +22,8 @@ pub struct Outside {
     pub taped: VecDeque<i64>,
     /// Every reading the run took (for a recording).
     pub read: Vec<i64>,
+    /// The words after the program on the command line (`program_args`).
+    pub args: Vec<String>,
 }
 
 impl Outside {
@@ -33,6 +35,7 @@ impl Outside {
             clock,
             taped: VecDeque::new(),
             read: Vec::new(),
+            args: Vec::new(),
         }
     }
 

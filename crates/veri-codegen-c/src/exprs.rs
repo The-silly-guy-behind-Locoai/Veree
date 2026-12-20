@@ -196,6 +196,7 @@ impl FnGen<'_> {
                 self.bind(&Ty::I64, &value)
             }
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
+            TExprKind::System(..) => self.system(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),
             TExprKind::Refine(v) => {

@@ -2,6 +2,11 @@
  * Every operation here has defined behavior in C11. Runtime errors print
  * the same message as the Veri interpreter and exit with code 101. */
 
+/* The POSIX functions runtime_system.c uses, under -std=c11 on Linux. */
+#if defined(__linux__) && !defined(_GNU_SOURCE)
+#define _GNU_SOURCE
+#endif
+
 #include <inttypes.h>
 #include <math.h>
 #include <stdbool.h>

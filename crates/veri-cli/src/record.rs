@@ -31,6 +31,9 @@ struct Trace {
     /// Every clock reading the run took, in order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     clock: Vec<i64>,
+    /// The words after the program on the command line.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    args: Vec<String>,
 }
 
 /// Input that remembers what was read from it.
@@ -146,6 +149,7 @@ pub fn run_recording(
         exit_code: run.outcome.code,
         seed: run.outside.seed,
         clock: run.outside.read.clone(),
+        args: run.outside.args.clone(),
     };
     let json = serde_json::to_string_pretty(&saved).expect("a trace serializes") + "\n";
     if let Err(e) = std::fs::write(trace, json) {
@@ -179,6 +183,7 @@ pub fn replay_trace(trace_path: &Path) -> Outcome {
     let after = trace.clock.last().map_or(TEST_CLOCK, |t| t.wrapping_add(1));
     let mut outside = veri_interp::Outside::new(trace.seed, Some(after));
     outside.taped = trace.clock.iter().copied().collect();
+    outside.args = trace.args.clone();
     let run = match taped_run(&file, &mut input, &mut std::io::sink(), outside) {
         Ok(run) => run,
         Err(outcome) => return outcome,

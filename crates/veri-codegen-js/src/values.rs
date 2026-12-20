@@ -96,6 +96,19 @@ impl FnGen<'_, '_> {
                 self.bind(&format!("veriDraw({lo}, {hi})"))
             }
             TExprKind::Now => self.bind("veriNow()"),
+            TExprKind::System(op, args) => {
+                let values = self.exprs(args);
+                let call = match op {
+                    SysOp::Args => "veriArgs()".to_string(),
+                    SysOp::ReadFile => format!("veriReadFile({})", values[0]),
+                    SysOp::WriteFile => format!("veriWriteFile({}, {})", values[0], values[1]),
+                    SysOp::RunProgram => format!(
+                        "veriRunProgram({}, {}, {})",
+                        values[0], values[1], values[2]
+                    ),
+                };
+                self.bind(&call)
+            }
             TExprKind::Byte(s, i) => {
                 let (s, i) = (self.expr(*s), self.expr(*i));
                 let value = if self.keeps(Check::Op(id)) {

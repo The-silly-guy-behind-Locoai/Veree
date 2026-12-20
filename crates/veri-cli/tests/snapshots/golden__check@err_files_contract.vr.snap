@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_files_contract.vr
+---
+--- stderr ---
+[V0133] Error: a contract cannot read files, write them, run programs or read the command line
+   ╭─[ err_files_contract.vr:3:14 ]
+   │
+ 3 │     requires read_file(path) is Ok
+   │              ───────┬───────  
+   │                     ╰───────── impure_contract
+   │ 
+   │ Help: a contract must say the same thing every time it is checked; do it in the body and pass the result in
+───╯
+--- exit code 1 ---

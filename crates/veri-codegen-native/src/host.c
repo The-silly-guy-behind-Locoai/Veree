@@ -102,13 +102,78 @@ void veri_host_memory_copy(uint32_t dst, uint32_t src, uint32_t n) {
     memmove(veri_mem + dst, veri_mem + src, n);
 }
 
+/* Files, programs and the command line, giving whole values in the
+   module's layout (veri-codegen-wasm src/layout.rs). */
+static uint32_t veri_box(uint32_t n) {
+    uint32_t p = veri_enter_alloc(veri_mem, veri_globals, n);
+    memset(veri_mem + p, 0, n);
+    return p;
+}
+
+static uint32_t veri_new_result(uint32_t tag, uint32_t value) {
+    uint32_t p = veri_box(16);
+    memcpy(veri_mem + p, &tag, 4);
+    memcpy(veri_mem + p + 8, &value, 4);
+    return p;
+}
+
+uint32_t veri_host_program_args(void) {
+    int32_t n = veri_argc > 0 ? veri_argc - 1 : 0;
+    uint32_t data = veri_box(8 * (uint32_t)(n > 0 ? n : 1));
+    for (int32_t i = 0; i < n; i++) {
+        uint32_t s = veri_new_str(veri_from_c(veri_argv[i + 1]));
+        memcpy(veri_mem + data + 8 * (uint32_t)i, &s, 4);
+    }
+    uint32_t a = veri_box(16);
+    memcpy(veri_mem + a, &n, 4);
+    memcpy(veri_mem + a + 4, &n, 4);
+    memcpy(veri_mem + a + 8, &data, 4);
+    return a;
+}
+
+uint32_t veri_host_read_file(uint32_t path) {
+    veri_str t;
+    bool ok = veri_read_file(veri_mem_str(path), &t);
+    return veri_new_result(ok ? 0 : 1, veri_new_str(t));
+}
+
+uint32_t veri_host_write_file(uint32_t path, uint32_t text) {
+    veri_str e;
+    if (veri_write_file(veri_mem_str(path), veri_mem_str(text), &e)) return veri_new_result(0, 0);
+    return veri_new_result(1, veri_new_str(e));
+}
+
+uint32_t veri_host_run_program(uint32_t name, uint32_t list, uint32_t input) {
+    int32_t n, data;
+    memcpy(&n, veri_mem + list, 4);
+    memcpy(&data, veri_mem + list + 8, 4);
+    veri_str *words = veri_alloc(((int64_t)n + 1) * (int64_t)sizeof(veri_str));
+    for (int32_t i = 0; i < n; i++) {
+        uint32_t s;
+        memcpy(&s, veri_mem + (uint32_t)data + 8 * (uint32_t)i, 4);
+        words[i] = veri_mem_str(s);
+    }
+    int64_t code = 0;
+    veri_str out, err;
+    if (!veri_run_program(veri_mem_str(name), words, n, veri_mem_str(input), &code, &out, &err))
+        return veri_new_result(1, veri_new_str(err));
+    uint32_t o = veri_new_str(out), e = veri_new_str(err);
+    uint32_t exit = veri_box(24);
+    memcpy(veri_mem + exit, &code, 8);
+    memcpy(veri_mem + exit + 8, &o, 4);
+    memcpy(veri_mem + exit + 16, &e, 4);
+    return veri_new_result(0, exit);
+}
+
 static void *veri_run(void *arg) {
     (void)arg;
     veri_enter_main(veri_mem, veri_globals);
     return NULL;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    veri_argc = argc;
+    veri_argv = argv;
     veri_mem = mmap(NULL, VERI_RESERVE, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON | MAP_NORESERVE, -1, 0);
     if (veri_mem == MAP_FAILED) veri_host_oom();
     memcpy(veri_mem + veri_data_base, veri_data, veri_data_len);

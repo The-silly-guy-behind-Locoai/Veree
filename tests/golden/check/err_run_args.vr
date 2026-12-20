@@ -1,0 +1,5 @@
+# A program's arguments are a list of words.
+fn main():
+    match run_program("echo", "hello", ""):
+        Ok(exit): print(exit.out)
+        Err(e): print(e)

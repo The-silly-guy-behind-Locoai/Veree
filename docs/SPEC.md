@@ -162,6 +162,17 @@ A function with no `!` clause is pure. Effects are inferred inside a module and 
 
 Two more effects keep runs repeatable: `rand` for random numbers and `clock` for the current time. Tests get a fixed seed and a fake clock by default.
 
+A toolchain written in Veri reads and writes files and runs other programs (`cc`, `z3`, `node`), each through a built-in function with its own effect:
+
+| Function | Gives | Effect |
+| --- | --- | --- |
+| `program_args()` | `[Str]`, the words after the program on its command line | `io` |
+| `read_file(path)` | `Result[Untrusted[Str], Str]`: the file's text, or a message | `fs` |
+| `write_file(path, text)` | `Result[(), Str]` | `fs` |
+| `run_program(name, args, input)` | `Result[Exit, Str]`: `Exit { code, out, err }` once the program has finished (a program ended by signal `n` has code `128 + n`), or a message when it cannot start | `proc` |
+
+A path is a `Str` or a `SafePath`: text from outside, including what a file or program gave, is checked with `SafePath.check` first. Messages are `cannot read `PATH`: not found` (or `permission denied`, or `failed`), the same from every backend.
+
 ### Traits with laws
 
 Traits can state laws. At `proved` level every `impl` must prove them.

@@ -1,0 +1,14 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_program_args.vr
+---
+--- stderr ---
+[V0102] Error: `program_args` is a built-in function
+   ╭─[ err_program_args.vr:2:4 ]
+   │
+ 2 │ fn program_args() -> [Str]: []
+   │    ──────┬─────  
+   │          ╰─────── duplicate_definition
+───╯
+--- exit code 1 ---

@@ -18,6 +18,7 @@ mod collections;
 mod erase;
 mod exprs;
 mod stmts;
+mod system;
 mod tasks;
 mod types;
 
@@ -31,8 +32,11 @@ use veri_diagnostics::{Sources, Span};
 pub const RUNTIME: &str = include_str!("runtime.c");
 /// Input, and the functions on text from outside.
 pub const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
-/// Random numbers and the clock.
-pub const RUNTIME_OUTSIDE: &str = include_str!("runtime_outside.c");
+/// Random numbers and the clock; files, programs and the command line.
+pub const RUNTIME_OUTSIDE: &str = concat!(
+    include_str!("runtime_outside.c"),
+    include_str!("runtime_system.c")
+);
 
 /// Generate a C program from a checked program that has a `main`.
 pub fn generate(prog: &TProgram, file: &Sources) -> String {
@@ -92,7 +96,7 @@ fn generate_erasing(prog: &TProgram, file: &Sources, erased: &BTreeSet<Check>) -
         let site = c_string(&file.location(prog.func(main).span.start));
         let _ = writeln!(
             out,
-            "int main(void) {{\n    v_main({site});\n    return 0;\n}}"
+            "int main(int argc, char **argv) {{\n    veri_argc = argc;\n    veri_argv = argv;\n    v_main({site});\n    return 0;\n}}"
         );
     }
     out

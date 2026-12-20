@@ -227,6 +227,13 @@ impl<'a> Interp<'a> {
                 self.random(lo, hi, span)?
             }
             TExprKind::Now => self.now()?,
+            TExprKind::System(op, args) => {
+                let mut values = Vec::new();
+                for a in args {
+                    values.push(self.eval(frame, *a)?);
+                }
+                self.system(*op, values)?
+            }
             TExprKind::Byte(s, i) => {
                 let s = self.eval(frame, *s)?;
                 let i = self.eval(frame, *i)?.int();

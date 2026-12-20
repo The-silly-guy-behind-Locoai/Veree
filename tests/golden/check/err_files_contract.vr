@@ -1,0 +1,8 @@
+# A contract cannot read files: what it says must not change.
+fn size(path: Str) -> i64:
+    requires read_file(path) is Ok
+    match read_file(path):
+        Ok(text): text.len
+        Err(e): e.len
+
+fn main(): print(size("a.txt"))

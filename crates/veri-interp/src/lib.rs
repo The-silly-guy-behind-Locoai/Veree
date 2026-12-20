@@ -15,6 +15,7 @@ mod ops;
 mod outside;
 mod props;
 mod sched;
+mod system;
 mod tasks;
 mod text;
 mod value;

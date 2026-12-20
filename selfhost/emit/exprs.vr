@@ -10,6 +10,7 @@ use check.ty
 use emit.gen
 use emit.program
 use emit.stmts
+use emit.system
 use emit.text
 use emit.types
 
@@ -86,6 +87,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let p = expr(&mut g, &n.kids[0])
         let s = expr(&mut g, &n.kids[1])
         return g.bind(Untrusted("Str"), "veri_join({p}->ptr, {p}->len, {s})")
+    if k == "System": return system.system(&mut g, &n)
     if k == "Clone":
         let v = expr(&mut g, &n.kids[0])
         return g.bind(n.ty, "vclone_{types.mangle(n.ty)}({v})")
@@ -194,11 +196,12 @@ fn variant(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     g.bind(t, "\{.tag = {tag}, .u.v{tag} = \{{inits}\}\}")
 
 # A new array of `count` elements, not yet set.
-fn new_array(
+pub fn new_array(
     g: &mut gen.Gen,
     t: Untrusted[Str],
     count: Untrusted[Str],
 ) -> Untrusted[Str]:
+    examples: made_array() > 0
     let a = g.temp()
     g.line(
         "{types.cname(t)} {a} = veri_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
@@ -217,6 +220,10 @@ fn array(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let a = new_array(&mut g, n.ty, Untrusted("{values.len}"))
     for i in 0..values.len: g.line("{a}->ptr[{i}] = {values[i]};")
     a
+
+fn made_array() -> i64:
+    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    new_array(&mut g, Untrusted("[i64]"), Untrusted("2")).len
 
 # `xs[lo..hi]`: a copy of part of an array, or a view of a string.
 fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:

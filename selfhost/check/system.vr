@@ -1,0 +1,114 @@
+module check.system
+
+# Files, programs and the command line, checked as veri-check does:
+# `program_args()` gives `[Str]` (effect `io`), `read_file(path)` gives
+# `Result[Untrusted[Str], Str]` and `write_file(path, text)`
+# `Result[(), Str]` (effect `fs`), and `run_program(name, args, input)`
+# gives `Result[Exit, Str]` (effect `proc`). A path is a `Str` or a
+# `SafePath`; the text written and the input given may come from
+# outside. `Exit` is a struct made on first use. A call is a `System`
+# node whose text is the function's name.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use syntax.tree
+
+# Whether `name` is one of the functions.
+pub fn is_system(name: Untrusted[Str]) -> bool:
+    examples: is_system(Untrusted("read_file"))
+    let names = ["program_args", "read_file", "write_file", "run_program"]
+    for n in names:
+        if name == n: return true
+    false
+
+# The effect a call of the function has.
+pub fn effect_of(name: Untrusted[Str]) -> Str:
+    examples: effect_of(Untrusted("run_program")) == "proc"
+    if name == "program_args": return "io"
+    if name == "run_program": return "proc"
+    "fs"
+
+# The struct `Exit { code: i64, out: Untrusted[Str], err: Untrusted[Str] }`.
+pub fn exit_type(c: &mut state.Checker) -> Untrusted[Str]:
+    examples: exit_made() == 1
+    let name = Untrusted("Exit")
+    if c.find_type(name) >= 0: return name
+    let text = Untrusted("Untrusted[Str]")
+    c.types.push(state.TypeDef(
+        kind: "struct",
+        name: name,
+        fields: [
+            state.Field(name: Untrusted("code"), ty: Untrusted("i64")),
+            state.Field(name: Untrusted("out"), ty: text),
+            state.Field(name: Untrusted("err"), ty: text),
+        ],
+        variants: [],
+        base: Untrusted(""),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+fn exit_made() -> i64:
+    var c = state.Checker.new()
+    exit_type(&mut c)
+    exit_type(&mut c)
+    c.types.len
+
+pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f() -> i64:\n    program_args().len\n") == "ok"
+    let name = e.text
+    var count = 1
+    if name == "program_args": count = 0
+    if name == "write_file": count = 2
+    if name == "run_program": count = 3
+    if not rules.positional(&mut c, &e, count):
+        return state.error_node(e.start, e.end)
+    var kids: [state.TNode] = []
+    var t = Untrusted("[Str]")
+    if name == "read_file":
+        kids.push(path(&mut c, &e.kids[0]))
+        t = Untrusted("Result[Untrusted[Str], Str]")
+    elif name == "write_file":
+        kids.push(path(&mut c, &e.kids[0]))
+        kids.push(outside_text(&mut c, &e.kids[1]))
+        t = Untrusted("Result[(), Str]")
+    elif name == "run_program":
+        let program = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
+        rules.require(&mut c, &program, Untrusted("Str"))
+        let list = exprs.expr(&mut c, &e.kids[1], Untrusted("[Str]"))
+        rules.require(&mut c, &list, Untrusted("[Str]"))
+        kids.push(program)
+        kids.push(list)
+        kids.push(outside_text(&mut c, &e.kids[2]))
+        t = "Result[{exit_type(&mut c)}, Str]"
+    var n = state.made("System", t, &e, kids)
+    n.text = name
+    n
+
+# A path: a `Str`, or a `SafePath` read as one.
+fn path(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
+    let v = exprs.expr(&mut c, &a, Untrusted("Str"))
+    if v.ty == "SafePath":
+        var n = state.node("Unwrap", Untrusted("Str"), v.start, v.end)
+        n.kids.push(v)
+        return n
+    rules.require(&mut c, &v, Untrusted("Str"))
+    v
+
+# Text that may come from outside, read as a plain Str.
+fn outside_text(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
+    let v = rules.plain_text(exprs.expr(&mut c, &a, Untrusted("Str")))
+    rules.require(&mut c, &v, Untrusted("Str"))
+    v

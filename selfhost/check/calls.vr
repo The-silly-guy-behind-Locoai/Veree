@@ -12,6 +12,7 @@ use check.rules
 use check.safe
 use check.secrets
 use check.state
+use check.system
 use check.tasks
 use check.traits
 use check.ty
@@ -58,6 +59,7 @@ pub fn call(
         rules.require(&mut c, &v, Untrusted("Str"))
         return state.made("Wrap", Untrusted("Untrusted[Str]"), &e, [v])
     if name == "Secret": return secrets.wrap(&mut c, &e, hint)
+    if system.is_system(name): return system.call(&mut c, &e)
     if safe.is_safe(&c, name): return safe.safe_new(&mut c, &e)
     if name == "random":
         if not rules.positional(&mut c, &e, 2):

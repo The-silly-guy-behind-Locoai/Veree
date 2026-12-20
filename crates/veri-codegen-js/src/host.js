@@ -1,8 +1,9 @@
 // The Veri host: output, input, traps, float formatting and the functions
 // on text from outside, shared by the JavaScript backend and the
 // WebAssembly runner. Byte strings are Uint8Arrays. The module that
-// includes this imports readSync and writeSync (node:fs) and isMainThread
-// and Worker (node:worker_threads).
+// includes this imports readFileSync, readSync, writeFileSync and
+// writeSync (node:fs), spawnSync (node:child_process), constants
+// (node:os), and isMainThread and Worker (node:worker_threads).
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -294,6 +295,55 @@ function veriDraw(lo, hi) {
   return BigInt.asIntN(64, lo + (z % ((hi - lo) & M64)));
 }
 
+// ---- Files, programs and the command line (veri-ast tast/system.rs):
+// results are [0, value] or [1, message], as Result values are here.
+function veriFailure(verb, what, e) {
+  const reason =
+    e.code === 'ENOENT'
+      ? 'not found'
+      : e.code === 'EACCES' || e.code === 'EPERM'
+        ? 'permission denied'
+        : 'failed';
+  return Buffer.concat([enc.encode(`cannot ${verb} \``), what, enc.encode(`\`: ${reason}`)]);
+}
+
+// Invalid UTF-8 becomes U+FFFD, as in the interpreter.
+function lossy(b) {
+  return enc.encode(dec.decode(b));
+}
+
+function veriArgs() {
+  return process.argv.slice(2).map((a) => enc.encode(a));
+}
+
+function veriReadFile(path) {
+  try {
+    return [0, lossy(readFileSync(Buffer.from(path)))];
+  } catch (e) {
+    return [1, veriFailure('read', path, e)];
+  }
+}
+
+function veriWriteFile(path, text) {
+  try {
+    writeFileSync(Buffer.from(path), text);
+    return [0, 0];
+  } catch (e) {
+    return [1, veriFailure('write', path, e)];
+  }
+}
+
+// A program's exit code (128 + n for signal n), output and error output.
+function veriRunProgram(name, words, input) {
+  const r = spawnSync(dec.decode(name), words.map((w) => dec.decode(w)), {
+    input,
+    maxBuffer: 1 << 30,
+  });
+  if (r.error) return [1, veriFailure('run', name, r.error)];
+  const code = r.status !== null ? r.status : 128 + (constants.signals[r.signal] ?? 0);
+  return [0, [BigInt(code), lossy(r.stdout), lossy(r.stderr)]];
+}
+
 let fakeClock;
 
 function veriNow() {
@@ -312,6 +362,7 @@ function veriNow() {
 function start(run) {
   if (isMainThread) {
     const worker = new Worker(new URL(import.meta.url), {
+      argv: process.argv.slice(2),
       resourceLimits: { stackSizeMb: 256 },
     });
     let failed = false;

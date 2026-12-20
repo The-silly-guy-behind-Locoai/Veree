@@ -7,6 +7,7 @@
 mod level;
 pub mod outside;
 mod program;
+pub mod system;
 pub mod task;
 mod text;
 mod typedef;
@@ -16,6 +17,7 @@ pub mod view;
 pub const TODO_REACHED: &str = "todo() reached: this code is not written yet";
 
 pub use level::Level;
+pub use system::SysOp;
 pub use task::TaskOp;
 pub use text::TextOp;
 pub use typedef::{FieldDef, Refinement, TypeDef, VariantDef};
@@ -379,6 +381,9 @@ pub enum TExprKind {
     Byte(TExprId, TExprId),
     /// A function on text: escaping, validating or parsing.
     Text(TextOp, TExprId),
+    /// Files, programs and the command line (tast/system.rs), with the
+    /// arguments of the call.
+    System(SysOp, Vec<TExprId>),
     /// An operation on a shared cell or lock, with its operands (the cell
     /// first).
     Task(TaskOp, Vec<TExprId>),

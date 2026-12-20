@@ -18,7 +18,7 @@ use veri_ast::walk::children;
 use veri_diagnostics::codes;
 
 /// The effects there are, in the order they are listed.
-pub const EFFECTS: [&str; 5] = ["clock", "diverge", "io", "rand", "task"];
+pub const EFFECTS: [&str; 7] = ["clock", "diverge", "fs", "io", "proc", "rand", "task"];
 
 impl Checker<'_> {
     pub(crate) fn check_effects(&mut self) {
@@ -121,6 +121,10 @@ impl Checker<'_> {
                     "a contract cannot read the clock",
                     "a contract must say the same thing every time it is checked; read the time in the body and pass it in",
                 ),
+                "fs" | "proc" | "io" => (
+                    "a contract cannot read files, write them, run programs or read the command line",
+                    "a contract must say the same thing every time it is checked; do it in the body and pass the result in",
+                ),
                 _ => (
                     "a contract cannot read or change a shared cell or lock",
                     "another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead",
@@ -217,6 +221,10 @@ impl Checker<'_> {
                     );
                     let hint = match e.text.as_str() {
                         "io" => "nothing in it or in what it calls prints; remove `io`",
+                        "fs" => {
+                            "nothing in it or in what it calls reads or writes a file; remove `fs`"
+                        }
+                        "proc" => "nothing in it or in what it calls runs a program; remove `proc`",
                         "task" => {
                             "nothing in it or in what it calls reads or changes a shared cell or lock; remove `task`"
                         }
@@ -258,6 +266,7 @@ impl Walk<'_> {
             TExprKind::Print(_) | TExprKind::ReadLine => self.add("io"),
             TExprKind::Random(..) => self.add("rand"),
             TExprKind::Now => self.add("clock"),
+            TExprKind::System(op, _) => self.add(op.effect()),
             TExprKind::Call(f, _) => self.calls.push(*f),
             TExprKind::Task(op, _) if *op != TaskOp::New => self.add("task"),
             TExprKind::Assert(c) => {
@@ -308,6 +317,8 @@ impl Walk<'_> {
             TExprKind::Now if self.in_assert => self.add("clock"),
             TExprKind::Random(..) => self.contract_cells.push((e.span, "rand")),
             TExprKind::Now => self.contract_cells.push((e.span, "clock")),
+            TExprKind::System(op, _) if self.in_assert => self.add(op.effect()),
+            TExprKind::System(op, _) => self.contract_cells.push((e.span, op.effect())),
             _ => {}
         }
         for c in children(self.prog, id) {

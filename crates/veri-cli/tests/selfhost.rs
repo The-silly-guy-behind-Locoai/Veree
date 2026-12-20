@@ -267,7 +267,7 @@ fn compiled_compiler_runs_like_the_interpreter() {
         if c.starts_with("outside: ") || c.starts_with("error: ") {
             continue;
         }
-        assert!(c.contains("int main(void)"), "{name}: the compiler failed");
+        assert!(c.contains("int main("), "{name}: the compiler failed");
         compiled += 1;
         let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
         let ours = run_c(&work, &name, &c, &input);

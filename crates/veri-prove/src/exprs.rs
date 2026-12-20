@@ -153,6 +153,13 @@ impl Exec<'_> {
                 Some(r)
             }
             TExprKind::Now => Some(self.fresh_ty(ty, "now")),
+            // Files, programs and the command line: unknown values too.
+            TExprKind::System(op, args) => {
+                for a in args {
+                    self.exec(*a)?;
+                }
+                Some(self.fresh_ty(ty, op.as_str()))
+            }
             TExprKind::Byte(s, i) => {
                 let (sv, iv) = (self.exec(*s)?, self.exec(*i)?);
                 let msg = format!(

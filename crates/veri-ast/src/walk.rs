@@ -26,7 +26,10 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
                 TInterp::Text(_) => None,
             })
             .collect(),
-        TExprKind::Call(_, args) | TExprKind::Array(args) | TExprKind::Block(args) => args.clone(),
+        TExprKind::Call(_, args)
+        | TExprKind::Array(args)
+        | TExprKind::Block(args)
+        | TExprKind::System(_, args) => args.clone(),
         TExprKind::Struct(fields) | TExprKind::Variant(_, fields) => fields.clone(),
         TExprKind::Chain(items, _) => items.clone(),
         TExprKind::Print(a)

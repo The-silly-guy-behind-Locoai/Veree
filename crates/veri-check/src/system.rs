@@ -1,0 +1,93 @@
+//! Files, programs and the command line (tast/system.rs):
+//! `program_args()`, `read_file(path)`, `write_file(path, text)` and
+//! `run_program(name, args, input)`. A path is a `Str` or a `SafePath`
+//! (text from outside must be checked first); the text written and the
+//! input given may be text from outside. `Exit`, the struct
+//! `run_program` gives, is made on first use, like the safe types.
+
+use crate::Checker;
+use veri_ast::Arg;
+use veri_ast::tast::system::{EXIT_FIELDS, EXIT_TYPE};
+use veri_ast::tast::*;
+use veri_diagnostics::Span;
+
+impl Checker<'_> {
+    /// The built-in struct `Exit { code: i64, out: Untrusted[Str],
+    /// err: Untrusted[Str] }`, made the first time it is used.
+    pub(crate) fn exit_type(&mut self) -> TypeId {
+        if let Some(&id) = self.type_names.get(EXIT_TYPE) {
+            return id;
+        }
+        let text = || Ty::Untrusted(Box::new(Ty::Str));
+        let types = [Ty::I64, text(), text()];
+        let fields = EXIT_FIELDS
+            .iter()
+            .zip(types)
+            .map(|(name, ty)| FieldDef {
+                name: name.to_string(),
+                ty,
+            })
+            .collect();
+        let id = TypeId(self.prog.types.len() as u32);
+        self.prog.types.push(TypeDef::Struct {
+            name: EXIT_TYPE.to_string(),
+            fields,
+        });
+        self.type_names.insert(EXIT_TYPE.to_string(), id);
+        id
+    }
+
+    /// A call of one of the functions; `None` if `name` is not one.
+    pub(crate) fn system_call(&mut self, name: &str, args: &[Arg], span: Span) -> Option<TExprId> {
+        let op = SysOp::from_name(name)?;
+        let checked = match op {
+            SysOp::Args => self.positional::<0>(args, name, span).map(|_| vec![]),
+            SysOp::ReadFile => self
+                .positional::<1>(args, name, span)
+                .map(|[p]| vec![self.path(p)]),
+            SysOp::WriteFile => self
+                .positional::<2>(args, name, span)
+                .map(|[p, t]| vec![self.path(p), self.outside_text(t, "the text written")]),
+            SysOp::RunProgram => self.positional::<3>(args, name, span).map(|[p, a, i]| {
+                let program = self.expr(p, Some(&Ty::Str));
+                self.require(program, &Ty::Str, "the program's name");
+                let words = Ty::Array(Box::new(Ty::Str));
+                let list = self.expr(a, Some(&words));
+                self.require(list, &words, "the program's arguments");
+                vec![program, list, self.outside_text(i, "the program's input")]
+            }),
+        };
+        let Some(args) = checked else {
+            return Some(self.error_expr(span));
+        };
+        let message = || Box::new(Ty::Str);
+        let ty = match op {
+            SysOp::Args => Ty::Array(Box::new(Ty::Str)),
+            SysOp::ReadFile => Ty::Result(Box::new(Ty::Untrusted(Box::new(Ty::Str))), message()),
+            SysOp::WriteFile => Ty::Result(Box::new(Ty::Unit), message()),
+            SysOp::RunProgram => Ty::Result(Box::new(Ty::Struct(self.exit_type())), message()),
+        };
+        Some(self.add(TExprKind::System(op, args), ty, span))
+    }
+
+    /// A path: a `Str`, or a `SafePath` read as one.
+    fn path(&mut self, e: veri_ast::ExprId) -> TExprId {
+        let v = self.expr(e, Some(&Ty::Str));
+        if let Ty::Distinct(id) = self.ty_of(v)
+            && self.prog.type_def(*id).name() == "SafePath"
+        {
+            let span = self.prog.expr(v).span;
+            return self.add(TExprKind::Unwrap(v), Ty::Str, span);
+        }
+        self.require(v, &Ty::Str, "the path");
+        v
+    }
+
+    /// Text that may come from outside, read as a plain Str.
+    fn outside_text(&mut self, e: veri_ast::ExprId, what: &str) -> TExprId {
+        let v = self.expr(e, Some(&Ty::Str));
+        let v = self.plain_text(v);
+        self.require(v, &Ty::Str, what);
+        v
+    }
+}

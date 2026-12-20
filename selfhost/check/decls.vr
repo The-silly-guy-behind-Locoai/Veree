@@ -9,6 +9,7 @@ use check.safe
 use check.secrets
 use check.state
 use check.states
+use check.system
 use check.tasks
 use check.traits
 use check.ty
@@ -278,6 +279,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         or name == "Shared"
         or name == "Channel"
         or name == "Lock"
+        or name == "Exit"
         or safe.is_safe(&c, name)
     )
     var key = name
@@ -319,6 +321,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if name == "Result": return "Result[{args[0]}, {args[1]}]"
     if name == "Lock": return tasks.lock_type(&mut c)
     if safe.is_safe(&c, name): return safe.safe_type(&mut c, name)
+    if name == "Exit" and t.kids.len == 0: return system.exit_type(&mut c)
     if name == "Shared":
         return tasks.shared_type(&mut c, args[0], t.start, t.end)
     if name == "Channel":
@@ -482,7 +485,20 @@ fn declare_fn(
     var full = name.text
     if owner.len == 0: full = c.key(name.text)
     let known = c.find_method(owner, full) < 0
-    let builtin = ["print", "old", "i32", "i64", "f64", "todo", "random", "now"]
+    let builtin = [
+        "print",
+        "old",
+        "i32",
+        "i64",
+        "f64",
+        "todo",
+        "random",
+        "now",
+        "program_args",
+        "read_file",
+        "write_file",
+        "run_program",
+    ]
     var is_builtin = false
     for b in builtin:
         if name.text == b and owner.len == 0: is_builtin = true

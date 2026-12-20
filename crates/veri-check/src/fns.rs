@@ -7,7 +7,20 @@ use veri_ast::{FnDecl, ItemKind, Member, Name};
 use veri_diagnostics::{Span, codes};
 
 /// Function names that are built in and cannot be redefined.
-const BUILTIN_FNS: &[&str] = &["print", "old", "i32", "i64", "f64", "todo", "random", "now"];
+const BUILTIN_FNS: &[&str] = &[
+    "print",
+    "old",
+    "i32",
+    "i64",
+    "f64",
+    "todo",
+    "random",
+    "now",
+    "program_args",
+    "read_file",
+    "write_file",
+    "run_program",
+];
 
 /// What checking a function body produces.
 pub(crate) struct Checked {

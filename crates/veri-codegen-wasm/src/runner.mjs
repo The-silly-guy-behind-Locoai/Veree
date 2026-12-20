@@ -2,7 +2,9 @@
 // The module imports a few functions from here (the Veri host, below):
 // output, input, traps, float formatting and the functions on text from
 // outside. They follow the interpreter's rules byte for byte.
-import { readFileSync, readSync, writeSync } from 'node:fs';
+import { readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { constants } from 'node:os';
 import { isMainThread, Worker } from 'node:worker_threads';
 
 __HOST__
@@ -22,6 +24,49 @@ function newStr(b) {
   return p;
 }
 
+// Values built for the module, in the layout of veri-codegen-wasm
+// src/layout.rs: an array is a header {len, cap, data} with 8-byte slots
+// at data; a Result has its tag at 0 and its value in the slot at 8; a
+// struct has field i in the slot at 8 * i.
+function newArray(ptrs) {
+  const data = exports.alloc(8 * Math.max(ptrs.length, 1));
+  const a = exports.alloc(16);
+  const view = new DataView(memory.buffer);
+  view.setInt32(a, ptrs.length, true);
+  view.setInt32(a + 4, ptrs.length, true);
+  view.setInt32(a + 8, data, true);
+  ptrs.forEach((p, i) => view.setInt32(data + 8 * i, p, true));
+  return a;
+}
+
+function strings(a) {
+  const view = new DataView(memory.buffer);
+  const len = view.getInt32(a, true);
+  const data = view.getInt32(a + 8, true);
+  const out = [];
+  for (let i = 0; i < len; i++) out.push(bytes(view.getInt32(data + 8 * i, true)).slice());
+  return out;
+}
+
+function newResult(tag, value) {
+  const p = exports.alloc(16);
+  const view = new DataView(memory.buffer);
+  view.setInt32(p, tag, true);
+  view.setInt32(p + 8, value, true);
+  return p;
+}
+
+function newExit([code, out, err]) {
+  const o = newStr(out);
+  const e = newStr(err);
+  const p = exports.alloc(24);
+  const view = new DataView(memory.buffer);
+  view.setBigInt64(p, code, true);
+  view.setInt32(p + 8, o, true);
+  view.setInt32(p + 16, e, true);
+  return p;
+}
+
 const imports = {
   veri: {
     print: (s) => printBytes(bytes(s)),
@@ -38,6 +83,19 @@ const imports = {
     check_path: (s) => (checkPath(bytes(s)) ? 1 : 0),
     random: (lo, hi) => veriDraw(lo, hi),
     now: () => veriNow(),
+    program_args: () => newArray(veriArgs().map(newStr)),
+    read_file(path) {
+      const [tag, v] = veriReadFile(bytes(path).slice());
+      return newResult(tag, newStr(v));
+    },
+    write_file(path, text) {
+      const [tag, v] = veriWriteFile(bytes(path).slice(), bytes(text).slice());
+      return newResult(tag, tag === 0 ? 0 : newStr(v));
+    },
+    run_program(name, words, input) {
+      const [tag, v] = veriRunProgram(bytes(name).slice(), strings(words), bytes(input).slice());
+      return newResult(tag, tag === 0 ? newExit(v) : newStr(v));
+    },
     parse_i64(s, out) {
       const v = parseI64(bytes(s));
       if (v === null) return 0;

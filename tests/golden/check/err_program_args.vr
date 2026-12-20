@@ -1,0 +1,4 @@
+# `program_args` is a built-in function.
+fn program_args() -> [Str]: []
+
+fn main(): print(program_args().len)

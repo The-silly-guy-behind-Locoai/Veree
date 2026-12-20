@@ -65,6 +65,9 @@ impl Checker<'_> {
             "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
                 self.safe_new(name, args, span)
             }
+            "program_args" | "read_file" | "write_file" | "run_program" => self
+                .system_call(name, args, span)
+                .unwrap_or_else(|| self.error_expr(span)),
             _ => {
                 let Some(key) = self.resolve_key(name, callee.span) else {
                     for a in args {
