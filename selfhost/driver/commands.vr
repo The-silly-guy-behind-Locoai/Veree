@@ -73,10 +73,11 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
                 if target == "js": targets.build_js(args[3], src)
                 elif target == "web": targets.build_web(args[3], src)
                 elif target == "wasm": targets.build_wasm(args[3], src)
+                elif target == "native": targets.build_native(args[3], src)
                 elif target == "c": build(args[3], src, 0)
                 else:
                     fail(Untrusted(
-                        "the driver in Veri builds for `c`, `js`, `wasm` and `web`, not `{target}`",
+                        "the driver in Veri builds for `c`, `js`, `native`, `wasm` and `web`, not `{target}`",
                     ))
             Err(e): fail(Untrusted(e))
         return
@@ -230,7 +231,7 @@ fn usage():
     eprint("       veri fmt --check FILE")
     eprint("       veri ast --spans FILE")
     eprint("       veri build --depth N FILE")
-    eprint("       veri build --target c|js|web FILE")
+    eprint("       veri build --target c|js|wasm|native|web FILE")
     eprint("       veri run [--record TRACE] FILE WORDS...")
     eprint("       veri replay TRACE")
     eprint("       veri diff OLD NEW")

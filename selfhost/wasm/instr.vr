@@ -296,7 +296,24 @@ fn whole(x: f64) -> i64:
 # The byte of an instruction, by its name in the text format.
 pub fn opcode(name: Str) -> i64:
     examples: opcode("f64.convert_i64_s") == 185
-    let names = [
+    let names = names()
+    let codes = codes()
+    for i in 0..names.len:
+        if names[i] == name: return codes[i]
+    0
+
+# The name of an instruction in the text format, by its byte.
+pub fn name_of(op: i64) -> Str:
+    examples: name_of(106) == "i32.add"
+    let names = names()
+    let codes = codes()
+    for i in 0..codes.len:
+        if codes[i] == op: return names[i]
+    ""
+
+# The instructions the backend uses without immediates, by name.
+fn names() -> [Str]:
+    [
         "unreachable",
         "return",
         "drop",
@@ -352,7 +369,10 @@ pub fn opcode(name: Str) -> i64:
         "f64.convert_i32_s",
         "f64.convert_i64_s",
     ]
-    let codes = [
+
+# Their bytes, in the same order.
+fn codes() -> [i64]:
+    [
         0,
         15,
         26,
@@ -408,6 +428,3 @@ pub fn opcode(name: Str) -> i64:
         183,
         185,
     ]
-    for i in 0..names.len:
-        if names[i] == name: return codes[i]
-    0

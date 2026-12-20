@@ -1,6 +1,7 @@
-//! `veri build --target js` and `--target wasm` in the driver: the
-//! programs of tests/golden/run and examples it builds run under Node.js
-//! as the interpreter runs them (skipped without `node`).
+//! `veri build --target js`, `--target wasm` and `--target native` in
+//! the driver: the programs of tests/golden/run and examples it builds
+//! run as the interpreter runs them (under Node.js, skipped without
+//! `node`; natively, only on arm64 macOS and Linux).
 
 use super::{copy_tree, driver, load, repo_root, run, run_with, work};
 use std::path::{Path, PathBuf};
@@ -15,8 +16,13 @@ fn driver_builds_webassembly() {
     runs_under_node("wasm", "wasm.mjs");
 }
 
-/// Build every program for `target` and run the file with extension
-/// `runner` under Node.js.
+#[test]
+fn driver_builds_native_code() {
+    if veri_codegen_native::Os::host().is_some() {
+        runs_like_the_interpreter("native", "");
+    }
+}
+
 fn runs_under_node(target: &str, runner: &str) {
     if std::process::Command::new("node")
         .arg("--version")
@@ -25,6 +31,12 @@ fn runs_under_node(target: &str, runner: &str) {
     {
         return;
     }
+    runs_like_the_interpreter(target, runner);
+}
+
+/// Build every program for `target` and run the file with extension
+/// `runner` under Node.js, or the program itself when `runner` is empty.
+fn runs_like_the_interpreter(target: &str, runner: &str) {
     let exe = driver();
     let dir = work(&format!("node-{target}"));
     let mut built = 0;
@@ -47,7 +59,11 @@ fn runs_under_node(target: &str, runner: &str) {
             built += 1;
             let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
             let module = path.with_extension(runner);
-            let ours = run_with(Path::new("node"), &[module.to_str().unwrap()], &input);
+            let ours = if runner.is_empty() {
+                run_with(&module, &[], &input)
+            } else {
+                run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
+            };
             let theirs = veri_cli::run_input(&load(&path), &input);
             if (ours.0.as_str(), ours.1.as_str(), ours.2)
                 != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)

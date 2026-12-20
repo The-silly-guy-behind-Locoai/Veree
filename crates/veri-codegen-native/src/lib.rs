@@ -21,7 +21,8 @@ use std::collections::BTreeSet;
 use veri_ast::tast::{Check, TProgram};
 use veri_diagnostics::Sources;
 
-const HOST: &str = include_str!("host.c");
+/// The C host proper (host.c), which [`host`] puts after the C runtime.
+pub const HOST: &str = include_str!("host.c");
 
 /// The C host for a program's assembly: the C runtime, then host.c.
 pub fn host() -> String {

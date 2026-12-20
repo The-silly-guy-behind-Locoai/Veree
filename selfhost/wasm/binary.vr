@@ -31,7 +31,8 @@ pub type Module:
 
 # The functions the module imports from its runner, in the order of
 # veri-codegen-wasm's `host_imports`: name, parameters, results.
-fn imports() -> [Str]:
+pub fn imports() -> [Str]:
+    examples: imports()[0] == "print i -"
     [
         "print i -",
         "trap ii -",
@@ -70,7 +71,8 @@ pub fn vals(letters: Str) -> [i64]:
     out
 
 # The words of a line, split at spaces.
-fn words(line: Str) -> [Str]:
+pub fn words(line: Str) -> [Str]:
+    examples: words("a  b") == ["a", "b"]
     var out: [Str] = []
     var from = 0
     for i in 0..line.len + 1:

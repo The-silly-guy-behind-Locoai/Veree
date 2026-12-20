@@ -158,6 +158,13 @@ fn home_text() -> String {
         Some("wasm_helpers().len > 20"),
         &helpers.join("\n"),
     );
+    lines_fn(
+        &mut out,
+        "# The C host of a native program, after the C runtime, line by line.\n",
+        "pub fn native_host() -> [Str]:\n",
+        Some("native_host().len > 50"),
+        veri_codegen_native::HOST,
+    );
     let mut dispatch = String::from(
         "# The lines of module `path` of the standard library, or none.\n\
          pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \

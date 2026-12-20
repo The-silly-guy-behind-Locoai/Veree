@@ -1,0 +1,398 @@
+module native.func
+
+# One WebAssembly function as AArch64 code, as
+# crates/veri-codegen-native/src/func.rs translates it. The operand stack
+# lives in the frame: its height at every instruction is known (the
+# module is valid), so stack slot k is the fixed place
+# `sp + 8 * (locals + k)`, and local i is `sp + 8 * i`. Each instruction
+# loads its operands into scratch registers, computes and stores its
+# result, so no register allocation is needed and every value survives
+# calls. An i32 is kept in the low 4 bytes of its slot.
+#
+# Between generated functions, x0 points at the arguments in the caller's
+# stack slots, which the callee copies into its locals; the result comes
+# back in x0 or d0. Imports are C functions called with the platform's
+# convention. x28 holds the base of linear memory and x27 the address of
+# the globals.
+
+use native.asm
+use native.decode
+use native.num
+use wasm.instr
+
+# The types of every function of the module: imports (with their C
+# names) first, then the defined ones.
+pub type Info:
+    names: [Str]
+    params: [[i64]]
+    results: [i64]
+    imports: i64
+
+type Frame:
+    # The stack height when the construct started.
+    entry: i64
+    result: i64
+    # A loop's branch target is its start; others branch to their end.
+    start: Str
+    end: Str
+    # An `if`'s label for its `else` part, while it has none yet.
+    else_label: Str
+    # The construct began in reachable code.
+    live: bool
+
+pub type Trans:
+    a: asm.Asm
+    index: i64
+    locals: i64
+    depth: i64
+    max_depth: i64
+    live: bool
+    frames: [Frame]
+    labels: i64
+
+# The label of defined function `index`.
+pub fn fn_label(a: &asm.Asm, index: i64) -> Str:
+    examples: fn_label(&asm.Asm.new(true), 20) == "Lf20"
+    a.local("f{index}")
+
+# Translate function `index` with these types and body onto `a`.
+pub fn translate(
+    a: &mut asm.Asm,
+    info: &Info,
+    index: i64,
+    locals: &[i64],
+    code: &[decode.Instr],
+):
+    examples: translated() > 5
+    let params = info.params[index].clone()
+    let total = params.len + locals.len
+    var t = Trans(
+        a: asm.Asm.new(a.mac),
+        index: index,
+        locals: total,
+        depth: 0,
+        max_depth: 0,
+        live: true,
+        frames: [],
+        labels: 0,
+    )
+    for ins in code: t.instr(&info, &ins)
+    if t.live: t.load_result(info.results[index])
+    let frame = (8 * (total + t.max_depth + 1) + 15) / 16 * 16
+    a.ins(".p2align 2")
+    a.label(fn_label(&a, index))
+    a.ins("stp x29, x30, [sp, #-16]!")
+    a.ins("mov x29, sp")
+    if frame < 4096: a.ins("sub sp, sp, #{frame}")
+    else:
+        a.mov_num("x16", frame)
+        a.ins("sub sp, sp, x16")
+    for i in 0..params.len:
+        a.mem("ldr", "x10", "x0", 8 * i, 8)
+        a.mem("str", "x10", "sp", 8 * i, 8)
+    for i in params.len..total: a.mem("str", "xzr", "sp", 8 * i, 8)
+    for line in t.a.lines: a.lines.push(line)
+    a.label(a.local("f{index}_ret"))
+    a.ins("mov sp, x29")
+    a.ins("ldp x29, x30, [sp], #16")
+    a.ins("ret")
+
+fn i32v() -> i64: instr.i32_ty()
+
+fn i64v() -> i64: instr.i64_ty()
+
+fn f64v() -> i64: instr.f64_ty()
+
+impl Trans:
+    fn new_label(&mut self) -> Str:
+        self.labels += 1
+        self.a.local("f{self.index}_{self.labels}")
+
+    pub fn slot(self, k: i64) -> i64:
+        examples: translated() > 5
+        8 * (self.locals + k)
+
+    pub fn push(&mut self) -> i64:
+        examples: translated() > 5
+        self.depth += 1
+        if self.depth > self.max_depth: self.max_depth = self.depth
+        self.depth - 1
+
+    pub fn pop(&mut self) -> i64:
+        examples: translated() > 5
+        self.depth -= 1
+        self.depth
+
+    # Load stack slot `k` as a value of type `v` into scratch register n
+    # (w/x n, or d n-9 for floats).
+    pub fn load(&mut self, v: i64, k: i64, n: i64):
+        examples: translated() > 5
+        let off = self.slot(k)
+        if v == i32v(): self.a.mem("ldr", "w{n}", "sp", off, 4)
+        elif v == i64v(): self.a.mem("ldr", "x{n}", "sp", off, 8)
+        else: self.a.mem("ldr", "d{n - 9}", "sp", off, 8)
+
+    pub fn store(&mut self, v: i64, k: i64, n: i64):
+        examples: translated() > 5
+        let off = self.slot(k)
+        if v == i32v(): self.a.mem("str", "w{n}", "sp", off, 4)
+        elif v == i64v(): self.a.mem("str", "x{n}", "sp", off, 8)
+        else: self.a.mem("str", "d{n - 9}", "sp", off, 8)
+
+    # Copy 8 bytes between frame places (byte offsets from sp).
+    fn copy(&mut self, from: i64, to: i64):
+        if from != to:
+            self.a.mem("ldr", "x9", "sp", from, 8)
+            self.a.mem("str", "x9", "sp", to, 8)
+
+    # Put the value on top of the stack in x0 or d0, for returning.
+    fn load_result(&mut self, result: i64):
+        if result == f64v():
+            self.a.mem("ldr", "d0", "sp", self.slot(self.depth - 1), 8)
+        elif result != 0:
+            self.a.mem("ldr", "x0", "sp", self.slot(self.depth - 1), 8)
+
+    fn open(&mut self, result: i64, start: Str, else_label: Str):
+        let end = self.new_label()
+        self.frames.push(Frame(
+            entry: self.depth,
+            result: result,
+            start: start,
+            end: end,
+            else_label: else_label,
+            live: self.live,
+        ))
+
+    fn ret(&mut self, info: &Info):
+        self.load_result(info.results[self.index])
+        self.a.ins("b {self.a.local("f{self.index}_ret")}")
+
+    # Branch to the target `n` frames out: move a block's result into
+    # place, then jump.
+    fn branch(&mut self, info: &Info, n: i64):
+        let i = self.frames.len - n - 1
+        if i < 0:
+            self.ret(&info)
+            return
+        let f = self.frames[i]
+        if f.start.len > 0:
+            self.a.ins("b {f.start}")
+            return
+        if f.result != 0:
+            self.copy(self.slot(self.depth - 1), self.slot(f.entry))
+        self.a.ins("b {f.end}")
+
+    fn instr(&mut self, info: &Info, ins: &decode.Instr):
+        if not self.live:
+            self.dead(&ins)
+            return
+        let op = ins.op
+        if op == 0:
+            self.a.ins("brk #1")
+            self.live = false
+        elif op == 15:
+            self.ret(&info)
+            self.live = false
+        elif op == 26: self.pop()
+        elif op == 2: self.open(ins.imm, "", "")
+        elif op == 3:
+            let start = self.new_label()
+            self.a.label(start)
+            self.open(ins.imm, start, "")
+        elif op == 4:
+            let k = self.pop()
+            self.load(i32v(), k, 9)
+            let else_label = self.new_label()
+            self.a.ins("cbz w9, {else_label}")
+            self.open(ins.imm, "", else_label)
+        elif op == 5: self.else_()
+        elif op == 11: self.end()
+        elif op == 12:
+            self.branch(&info, ins.imm)
+            self.live = false
+        elif op == 13:
+            let k = self.pop()
+            self.load(i32v(), k, 9)
+            let skip = self.new_label()
+            self.a.ins("cbz w9, {skip}")
+            self.branch(&info, ins.imm)
+            self.a.label(skip)
+        elif op == 16: self.call(&info, ins.imm)
+        elif op == 32:
+            let k = self.push()
+            self.copy(8 * ins.imm, self.slot(k))
+        elif op == 33:
+            let k = self.pop()
+            self.copy(self.slot(k), 8 * ins.imm)
+        elif op == 34: self.copy(self.slot(self.depth - 1), 8 * ins.imm)
+        elif op == 35:
+            let k = self.push()
+            self.a.mem("ldr", "x9", "x27", 8 * ins.imm, 8)
+            self.a.mem("str", "x9", "sp", self.slot(k), 8)
+        elif op == 36:
+            let k = self.pop()
+            self.a.mem("ldr", "x9", "sp", self.slot(k), 8)
+            self.a.mem("str", "x9", "x27", 8 * ins.imm, 8)
+        elif op >= 40 and op <= 58: self.memory(op, ins.imm)
+        elif op == 63: self.host("veri_host_memory_size", &[], i32v())
+        elif op == 64: self.host("veri_host_memory_grow", &[i32v()], i32v())
+        elif op == 252:
+            self.host("veri_host_memory_copy", &[i32v(), i32v(), i32v()], 0)
+        elif op == 65:
+            let k = self.push()
+            self.a.mov_imm("w9", &ins.parts)
+            self.store(i32v(), k, 9)
+        elif op == 66 or op == 68:
+            let k = self.push()
+            self.a.mov_imm("x9", &ins.parts)
+            self.store(i64v(), k, 9)
+        else: num.num(&mut self, op)
+
+    # Loads and stores: 40 i32, 41 i64, 43 f64, 45 a byte; 54 i32, 55
+    # i64, 57 f64, 58 a byte.
+    fn memory(&mut self, op: i64, off: i64):
+        var reg = "x10"
+        var size = 8
+        if op == 40 or op == 54:
+            reg = "w10"
+            size = 4
+        if op == 45 or op == 58:
+            reg = "w10"
+            size = 1
+        var mop = "ldr"
+        if op == 45: mop = "ldrb"
+        if op < 54:
+            let k = self.depth - 1
+            self.address(k)
+            self.a.mem(mop, reg, "x9", off, size)
+            var keep = size
+            if size == 1: keep = 4
+            self.a.mem("str", reg, "sp", self.slot(k), keep)
+            return
+        let value = self.pop()
+        let at = self.pop()
+        self.address(at)
+        var load_size = size
+        if size == 1: load_size = 4
+        self.a.mem("ldr", reg, "sp", self.slot(value), load_size)
+        var sop = "str"
+        if op == 58: sop = "strb"
+        self.a.mem(sop, reg, "x9", off, size)
+
+    # Put the memory address in stack slot `k` (an i32) in x9.
+    fn address(&mut self, k: i64):
+        self.load(i32v(), k, 9)
+        self.a.ins("add x9, x28, x9")
+
+    # In unreachable code only the nesting matters.
+    fn dead(&mut self, ins: &decode.Instr):
+        let op = ins.op
+        if op == 2 or op == 3 or op == 4:
+            self.frames.push(Frame(
+                entry: self.depth,
+                result: ins.imm,
+                start: "",
+                end: "",
+                else_label: "",
+                live: false,
+            ))
+        elif op == 5:
+            if self.frames.len > 0 and self.frames[self.frames.len - 1].live:
+                self.else_()
+        elif op == 11:
+            if self.frames.len > 0 and self.frames[self.frames.len - 1].live:
+                self.end()
+            else: self.frames = self.frames[0..self.frames.len - 1]
+
+    fn else_(&mut self):
+        let last = self.frames.len - 1
+        let f = self.frames[last]
+        self.frames[last].else_label = ""
+        if self.live: self.a.ins("b {f.end}")
+        self.a.label(f.else_label)
+        self.depth = f.entry
+        self.live = true
+
+    fn end(&mut self):
+        let f = self.frames[self.frames.len - 1]
+        self.frames = self.frames[0..self.frames.len - 1]
+        if f.else_label.len > 0: self.a.label(f.else_label)
+        self.a.label(f.end)
+        self.depth = f.entry
+        if f.result != 0: self.push()
+        self.live = true
+
+    # A call to a defined function or an import.
+    fn call(&mut self, info: &Info, f: i64):
+        let params = info.params[f].clone()
+        if f < info.imports:
+            self.host(info.names[f], &params, info.results[f])
+            return
+        self.depth -= params.len
+        self.a.sp_addr("x0", self.slot(self.depth))
+        self.a.ins("bl {fn_label(&self.a, f)}")
+        self.store_result(info.results[f])
+
+    # A call to C function `name` with the platform's convention.
+    pub fn host(&mut self, name: Str, params: &[i64], result: i64):
+        examples: translated() > 5
+        self.depth -= params.len
+        var ints = 0
+        var floats = 0
+        for i in 0..params.len:
+            let off = self.slot(self.depth + i)
+            let v = params[i]
+            if v == f64v():
+                self.a.mem("ldr", "d{floats}", "sp", off, 8)
+                floats += 1
+            elif v == i32v():
+                self.a.mem("ldr", "w{ints}", "sp", off, 4)
+                ints += 1
+            else:
+                self.a.mem("ldr", "x{ints}", "sp", off, 8)
+                ints += 1
+        self.a.ins("bl {self.a.sym(name)}")
+        self.store_result(result)
+
+    fn store_result(&mut self, result: i64):
+        if result == 0: return
+        let k = self.push()
+        let off = self.slot(k)
+        if result == f64v(): self.a.mem("str", "d0", "sp", off, 8)
+        elif result == i32v(): self.a.mem("str", "w0", "sp", off, 4)
+        else: self.a.mem("str", "x0", "sp", off, 8)
+
+    # Pop two values of type `v`, run `ops` on the scratch registers
+    # (operands in 9 and 10, result in 9), push the result of type `out`.
+    pub fn binary(&mut self, v: i64, out: i64, ops: &[Str]):
+        examples: translated() > 5
+        let b = self.pop()
+        let a = self.pop()
+        self.load(v, a, 9)
+        self.load(v, b, 10)
+        for o in ops: self.a.ins(o)
+        let k = self.push()
+        self.store(out, k, 9)
+
+    # An operation on the top of the stack (operand and result in 9).
+    pub fn unary(&mut self, v: i64, out: i64, ops: &[Str]):
+        examples: translated() > 5
+        let k = self.depth - 1
+        self.load(v, k, 9)
+        for o in ops: self.a.ins(o)
+        self.store(out, k, 9)
+
+fn translated() -> i64: lines_of(&[65, 2, 65, 3, 106]).len
+
+# The assembly of a function from nothing to an i32 with body `code`.
+pub fn lines_of(code: &[i64]) -> [Str]:
+    examples: lines_of(&[65, 7]).len > 5
+    var a = asm.Asm.new(false)
+    let info = Info(
+        names: [],
+        params: [[]],
+        results: [instr.i32_ty()],
+        imports: 0,
+    )
+    translate(&mut a, &info, 0, &[], &decode.decode(&code))
+    a.lines.clone()

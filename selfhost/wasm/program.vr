@@ -30,6 +30,15 @@ pub fn generate(
     g: gen.Gen,
 ) -> [Str] ! diverge:
     examples: built("fn main():\n    print(\"hi\")\n").len > 0
+    binary.encode(&module_of(&c, &files, g))
+
+# The module, before it is encoded.
+pub fn module_of(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+) -> binary.Module ! diverge:
+    examples: built("fn main():\n    print(1.5)\n").len > 0
     var w = writer.new(g)
     w.g.types = c.types.clone()
     for b in c.bodies:
@@ -75,7 +84,7 @@ pub fn generate(
     if entry >= 0:
         names.push("main")
         funcs.push(entry)
-    let m = binary.Module(
+    binary.Module(
         funcs: w.funcs.clone(),
         global_types: [
             instr.i32_ty(),
@@ -91,7 +100,6 @@ pub fn generate(
         data_base: writer.data_base(),
         pages: heap / 65536 + 1,
     )
-    binary.encode(&m)
 
 # Start writing function `k`'s body or (with `wrapper`) its wrapper: the
 # parameters (a `&mut` one is the address of its value), the result,

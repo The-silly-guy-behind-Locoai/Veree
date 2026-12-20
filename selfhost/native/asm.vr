@@ -1,0 +1,134 @@
+module native.asm
+
+# AArch64 assembly text, as crates/veri-codegen-native/src/asm.rs writes
+# it, in the syntax both Apple's and the GNU assembler accept. They differ
+# only in names: on macOS, C symbols start with `_` and local labels with
+# `L`; elsewhere, C symbols are bare and local labels start with `.L`.
+
+pub type Asm:
+    mac: bool
+    lines: [Str]
+
+impl Asm:
+    pub fn new(mac: bool) -> Asm:
+        examples: Asm.new(true).lines.len == 0
+        Asm(mac: mac, lines: [])
+
+    # The assembly name of a C symbol.
+    pub fn sym(self, name: Str) -> Str:
+        examples: Asm.new(true).sym("f") == "_f"
+        if self.mac: return "_{name}"
+        name
+
+    # The assembly name of a label local to this file.
+    pub fn local(self, name: Str) -> Str:
+        examples: Asm.new(false).local("f1") == ".Lf1"
+        if self.mac: return "L{name}"
+        ".L{name}"
+
+    # One instruction or directive, indented.
+    pub fn ins(&mut self, text: Str):
+        examples: moved(5) == ["    movz x9, #5, lsl #0"]
+        self.lines.push("    {text}")
+
+    pub fn label(&mut self, name: Str):
+        examples: labeled() == ["a:"]
+        self.lines.push("{name}:")
+
+    # Put the value with 16-bit parts `parts` (low first) in register
+    # `reg`, with the fewest moves.
+    pub fn mov_imm(&mut self, reg: Str, parts: &[i64]):
+        examples:
+            moved(0) == ["    movz x9, #0"]
+            moved(4294967301) == ["    movz x9, #5, lsl #0", "    movk x9, #1, lsl #32"]
+        var first = true
+        for k in 0..parts.len:
+            if parts[k] != 0:
+                var op = "movk"
+                if first: op = "movz"
+                self.ins("{op} {reg}, #{parts[k]}, lsl #{16 * k}")
+                first = false
+        if first: self.ins("movz {reg}, #0")
+
+    # Put a whole number at least 0 in register `reg`.
+    pub fn mov_num(&mut self, reg: Str, n: i64):
+        examples: moved(65536) == ["    movz x9, #1, lsl #16"]
+        var count = 4
+        if reg.byte(0) == 119: count = 2
+        self.mov_imm(reg, &parts(n, count))
+
+    # A load or store (`op` is `ldr`, `str`, `ldrb` or `strb`) of `reg`
+    # at `base + off`, where an access is `size` bytes. Large or unaligned
+    # offsets go through x16.
+    pub fn mem(&mut self, op: Str, reg: Str, base: Str, off: i64, size: i64):
+        examples:
+            stored(4100) == ["    movz x16, #4100, lsl #0", "    add x16, sp, x16", "    str x9, [x16]"]
+        if off % size == 0 and off / size < 4096:
+            self.ins("{op} {reg}, [{base}, #{off}]")
+        elif off < 256:
+            self.ins(
+                "{op[0..1]}{op[1..2]}u{op[2..op.len]} {reg}, [{base}, #{off}]",
+            )
+        else:
+            self.mov_num("x16", off)
+            self.ins("add x16, {base}, x16")
+            self.ins("{op} {reg}, [x16]")
+
+    # Put `sp + off` in register `reg`.
+    pub fn sp_addr(&mut self, reg: Str, off: i64):
+        examples: addressed() == ["    add x0, sp, #16"]
+        if off < 4096: self.ins("add {reg}, sp, #{off}")
+        else:
+            self.mov_num("x16", off)
+            self.ins("add {reg}, sp, x16")
+
+    # Bytes as `.byte` lines of 16.
+    pub fn bytes(&mut self, data: &[i64]):
+        examples: listed() == ["    .byte 1, 2"]
+        var at = 0
+        for at < data.len:
+            decreases data.len - at
+            var list: [Str] = []
+            for i in at..at + 16:
+                if i < data.len: list.push("{data[i]}")
+            self.ins(".byte {Str.join(list, ", ")}")
+            at += 16
+
+# The `count` 16-bit parts of `v` in two's complement, low first.
+pub fn parts(v: i64, count: i64) -> [i64]:
+    examples:
+        parts(-1, 2) == [65535, 65535]
+        parts(-9223372036854775807 - 1, 4) == [0, 0, 0, 32768]
+    var out: [i64] = []
+    var x = v
+    for k in 0..count:
+        var r = x % 65536
+        if r < 0: r += 65536
+        out.push(r)
+        x = (x - r) / 65536
+    out
+
+fn moved(n: i64) -> [Str]:
+    var a = Asm.new(false)
+    a.mov_num("x9", n)
+    a.lines.clone()
+
+fn labeled() -> [Str]:
+    var a = Asm.new(false)
+    a.label("a")
+    a.lines.clone()
+
+fn stored(off: i64) -> [Str]:
+    var a = Asm.new(false)
+    a.mem("str", "x9", "sp", off, 8)
+    a.lines.clone()
+
+fn addressed() -> [Str]:
+    var a = Asm.new(false)
+    a.sp_addr("x0", 16)
+    a.lines.clone()
+
+fn listed() -> [Str]:
+    var a = Asm.new(false)
+    a.bytes(&[1, 2])
+    a.lines.clone()

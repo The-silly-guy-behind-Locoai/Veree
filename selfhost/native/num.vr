@@ -1,0 +1,95 @@
+module native.num
+
+# Numeric instructions, as crates/veri-codegen-native/src/num.rs writes
+# them. Comparisons of floats use conditions that are false when either
+# operand is NaN, as WebAssembly requires (`mi` for less than, `ls` for
+# at most). Division never traps here: the code generator checks for
+# zero and overflow before it divides.
+
+use native.func
+use wasm.instr
+
+# The code for the numeric instruction with opcode `op`.
+pub fn num(t: &mut func.Trans, op: i64):
+    examples: func.lines_of(&[65, 2, 65, 3, 106]).len > 5
+    let i32 = instr.i32_ty()
+    let i64 = instr.i64_ty()
+    let f64 = instr.f64_ty()
+    let name = instr.name_of(op)
+    if name == "i32.eqz": t.unary(i32, i32, &["cmp w9, #0", "cset w9, eq"])
+    elif name == "i64.eqz": t.unary(i64, i32, &["cmp x9, #0", "cset w9, eq"])
+    elif condition(name).len > 0:
+        let cond = condition(name)
+        if name[0..3] == "i32":
+            t.binary(i32, i32, &["cmp w9, w10", "cset w9, {cond}"])
+        elif name[0..3] == "i64":
+            t.binary(i64, i32, &["cmp x9, x10", "cset w9, {cond}"])
+        else: t.binary(f64, i32, &["fcmp d0, d1", "cset w9, {cond}"])
+    elif name == "i32.add": t.binary(i32, i32, &["add w9, w9, w10"])
+    elif name == "i32.sub": t.binary(i32, i32, &["sub w9, w9, w10"])
+    elif name == "i32.mul": t.binary(i32, i32, &["mul w9, w9, w10"])
+    elif name == "i32.div_s": t.binary(i32, i32, &["sdiv w9, w9, w10"])
+    elif name == "i32.rem_s":
+        t.binary(i32, i32, &["sdiv w11, w9, w10", "msub w9, w11, w10, w9"])
+    elif name == "i32.and": t.binary(i32, i32, &["and w9, w9, w10"])
+    elif name == "i32.or": t.binary(i32, i32, &["orr w9, w9, w10"])
+    elif name == "i32.xor": t.binary(i32, i32, &["eor w9, w9, w10"])
+    elif name == "i32.shl": t.binary(i32, i32, &["lsl w9, w9, w10"])
+    elif name == "i32.shr_u": t.binary(i32, i32, &["lsr w9, w9, w10"])
+    elif name == "i64.add": t.binary(i64, i64, &["add x9, x9, x10"])
+    elif name == "i64.sub": t.binary(i64, i64, &["sub x9, x9, x10"])
+    elif name == "i64.mul": t.binary(i64, i64, &["mul x9, x9, x10"])
+    elif name == "i64.div_s": t.binary(i64, i64, &["sdiv x9, x9, x10"])
+    elif name == "i64.div_u": t.binary(i64, i64, &["udiv x9, x9, x10"])
+    elif name == "i64.rem_s":
+        t.binary(i64, i64, &["sdiv x11, x9, x10", "msub x9, x11, x10, x9"])
+    elif name == "i64.rem_u":
+        t.binary(i64, i64, &["udiv x11, x9, x10", "msub x9, x11, x10, x9"])
+    elif name == "i64.and": t.binary(i64, i64, &["and x9, x9, x10"])
+    elif name == "i64.xor": t.binary(i64, i64, &["eor x9, x9, x10"])
+    elif name == "f64.abs": t.unary(f64, f64, &["fabs d0, d0"])
+    elif name == "f64.neg": t.unary(f64, f64, &["fneg d0, d0"])
+    elif name == "f64.add": t.binary(f64, f64, &["fadd d0, d0, d1"])
+    elif name == "f64.sub": t.binary(f64, f64, &["fsub d0, d0, d1"])
+    elif name == "f64.mul": t.binary(f64, f64, &["fmul d0, d0, d1"])
+    elif name == "f64.div": t.binary(f64, f64, &["fdiv d0, d0, d1"])
+    elif name == "i64.extend_i32_s": t.unary(i32, i64, &["sxtw x9, w9"])
+    elif name == "i64.extend_i32_u": t.unary(i32, i64, &[])
+    elif name == "f64.convert_i32_s": t.unary(i32, f64, &["scvtf d0, w9"])
+    elif name == "f64.convert_i64_s": t.unary(i64, f64, &["scvtf d0, x9"])
+    # i32.wrap_i64: the low 4 bytes of an i64 slot are already the i32.
+
+# The condition `cset` tests after a comparison, or "".
+fn condition(name: Str) -> Str:
+    examples: condition("f64.lt") == "mi"
+    let ops = [
+        "eq",
+        "ne",
+        "lt_s",
+        "gt_s",
+        "gt_u",
+        "le_s",
+        "ge_s",
+        "lt",
+        "gt",
+        "le",
+        "ge",
+    ]
+    let conds = [
+        "eq",
+        "ne",
+        "lt",
+        "gt",
+        "hi",
+        "le",
+        "ge",
+        "mi",
+        "gt",
+        "ls",
+        "ge",
+    ]
+    if name.len < 5: return ""
+    let rest = name[4..name.len]
+    for i in 0..ops.len:
+        if ops[i] == rest: return conds[i]
+    ""

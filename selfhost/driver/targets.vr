@@ -10,6 +10,7 @@ use emit.covers
 use emit.gen
 use emit.text
 use js.script
+use native.assembly
 use wasm.program
 use web.page
 
@@ -60,6 +61,74 @@ pub fn build_wasm(
                 base_name(runner),
             )))
     write(runner, &lines)
+
+# `veri build --target native FILE`: the assembly FILE.s, linked with the
+# C host (given to `cc` on its input) into the program FILE.
+pub fn build_native(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, proc, rand:
+    let mac = machine()
+    let k = ready(path, src)
+    var has_main = false
+    for f in k.c.fns:
+        if f.owner.len == 0 and f.name == "main": has_main = true
+    if not has_main:
+        commands.fail(Untrusted(
+            "a program built for native code needs a `main`",
+        ))
+    let m = program.module_of(&k.c, &k.parsed, emitter(&k))
+    let stem = path[0..path.len - 3]
+    let asm_path = "{stem}.s"
+    var lines: [Untrusted[Str]] = []
+    for line in assembly.generate(&m, mac): lines.push(Untrusted(line))
+    save(asm_path, &lines)
+    var host: [Str] = []
+    for line in home.runtime(): host.push(line)
+    for line in home.native_host(): host.push(line)
+    let args = [
+        "-O2",
+        "-w",
+        "-o",
+        stem,
+        "-x",
+        "c",
+        "-",
+        "-x",
+        "none",
+        asm_path,
+        "-lm",
+        "-lpthread",
+    ]
+    match run_program("cc", args, "{Str.join(host, "\n")}\n"):
+        Ok(exit):
+            if exit.code == 0: print("built {stem}")
+            else: commands.fail("linking {asm_path} failed:\n{exit.err}")
+        Err(e): commands.fail(Untrusted(e))
+
+# Whether this machine is an arm64 Mac (true) or arm64 Linux (false);
+# the command ends on any other machine.
+fn machine() -> bool:
+    let arch = word_of("-m")
+    let os = word_of("-s")
+    if (
+        (arch == "arm64" or arch == "aarch64")
+        and (os == "Darwin" or os == "Linux")
+    ): return os == "Darwin"
+    commands.fail(Untrusted(
+        "native code is made only for arm64 macOS and Linux; use `--target c`",
+    ))
+    false
+
+# What `uname FLAG` prints, without the line break.
+fn word_of(flag: Str) -> Untrusted[Str]:
+    match run_program("uname", [flag], ""):
+        Ok(exit):
+            var out = exit.out
+            if out.len > 0 and out.byte(out.len - 1) == 10:
+                out = out[0..out.len - 1]
+            out
+        Err(e): Untrusted(e)
 
 # `line` with each `word` replaced by `with`.
 fn fill(line: Str, word: Str, with: Str) -> Str:
@@ -128,7 +197,11 @@ fn emitter(k: &commands.Checked) -> gen.Gen:
     g
 
 fn write(out: Str, lines: &[Untrusted[Str]]):
+    save(out, &lines)
+    print("built {out}")
+
+fn save(out: Str, lines: &[Untrusted[Str]]):
     match write_file(out, "{Str.join(lines.clone(), "\n")}\n"):
         Ok(done):
-            if done == (): print("built {out}")
+            if done != (): ()
         Err(e): commands.fail(Untrusted(e))
