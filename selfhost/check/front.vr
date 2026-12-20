@@ -16,7 +16,6 @@ use check.resources
 use check.state
 use check.states
 use check.styles
-use check.subset
 use check.traits
 use check.units
 use check.views
@@ -26,25 +25,23 @@ use syntax.parse
 use syntax.tree
 
 # Parse every file, with its spans moved to its offset, record the
-# modules in `c`, and expand macros (their errors go to `c.diags`).
-# Gives "syntax" or `outside: ` and a feature on failure.
+# modules in `c`, and expand macros (their errors go to `c.diags`; code
+# macros run in the interpreter in Veri). Gives "syntax" on failure.
 pub fn parse_all(
     c: &mut state.Checker,
     files: &[Given],
     parsed: &mut [[tree.Node]],
-) -> Untrusted[Str] ! diverge:
+) -> Untrusted[Str] ! clock, diverge, io, rand:
     examples: parsed_count("fn main(): ()\n") == 1
     for f in files:
         var p = parse.Parser.new(lex.lex(f.text))
         let found = items.file(&mut p)
         if p.error.len > 0: return Untrusted("syntax")
-        let beyond = subset.outside(&found)
-        if beyond.len > 0: return "outside: {beyond}"
         var shifted: [tree.Node] = []
         for item in found: shifted.push(tree.shift(item.clone(), f.base))
         parsed.push(shifted)
         c.modules.push(f.file.clone())
-    expand.expand_all(&mut c, &mut parsed)
+    expand.expand_all(&mut c, &mut parsed, &files)
     Untrusted("")
 
 # Every check, in the order veri-check runs them; the diagnostics are in

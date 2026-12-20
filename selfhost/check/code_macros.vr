@@ -1,0 +1,249 @@
+module check.code_macros
+
+# Code macros, as crates/veri-macro runs them: `macro fn name(a: Str) ->
+# Str:` is a function run at expansion time, in the interpreter in Veri,
+# on the source text of a call's arguments; the text it gives is parsed
+# and put in place of the call (check/expand.vr). The code macros of each
+# file make one program of plain functions with the standard library
+# modules the file uses; it is checked, and its examples run, before any
+# call is expanded.
+
+use check.front
+use check.state
+use fmt.exprs
+use run.calls
+use run.start
+use run.value
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# How many calls and loop iterations one run of a code macro may take.
+fn steps() -> i64: 1000000
+
+# The checked code macros of each module that has any (`homes[i]` is the
+# module of `worlds[i]`), and the errors of the others.
+pub type Programs:
+    worlds: [value.World]
+    homes: [i64]
+    diags: [state.Diag]
+
+# Check the code macros of every module of `parsed`.
+pub fn check_programs(
+    c: &state.Checker,
+    parsed: &[[tree.Node]],
+    files: &[front.Given],
+) -> Programs ! clock, diverge, io, rand:
+    examples: check_programs(&state.Checker.new(), &[], &[]).worlds.len == 0
+    var out = Programs(worlds: [], homes: [], diags: [])
+    for m in 0..parsed.len:
+        var only: [tree.Node] = []
+        var public = false
+        for n in parsed[m]:
+            if n.kind == "Macro" and n.text == "fn":
+                var f = n.kids[0].clone()
+                f.start = n.start + 6
+                if public: f.start += 4
+                f.end = n.end
+                only.push(f)
+            public = n.kind == "Pub"
+        if only.len > 0 and m < files.len:
+            let library = std_modules(&c, m)
+            var trees = [only]
+            var given = [files[m].clone()]
+            var mc = state.Checker.new()
+            mc.modules.push(module_of(&c, m, Untrusted(""), &library))
+            given[0].file = mc.modules[0].clone()
+            for l in library:
+                trees.push(parsed[l].clone())
+                given.push(files[l].clone())
+                mc.modules.push(module_of(&c, l, c.modules[l].name, &library))
+            front.check_all(&mut mc, &trees)
+            if mc.diags.len > 0:
+                for d in mc.diags: out.diags.push(d)
+            else:
+                let w = start.world(&mc, &given)
+                if examples_hold(&w, &mut out.diags):
+                    out.worlds.push(w)
+                    out.homes.push(m)
+    out
+
+# Module `i` in a program of code macros: named `name`, using only the
+# library modules, renumbered after the file of macros.
+fn module_of(
+    c: &state.Checker,
+    i: i64,
+    name: Untrusted[Str],
+    library: &[i64],
+) -> state.Module:
+    var uses: [state.Use] = []
+    for u in c.modules[i].uses:
+        for p in 0..library.len:
+            if library[p] == u.home:
+                uses.push(state.Use(alias: u.alias, home: p + 1))
+    state.Module(
+        name: name,
+        base: c.modules[i].base,
+        file: c.modules[i].file,
+        level: Untrusted("checked"),
+        uses: uses,
+    )
+
+# The standard library modules module `m` uses, directly or through each
+# other, in order.
+fn std_modules(c: &state.Checker, m: i64) -> [i64]:
+    var found: [i64] = []
+    var todo = [m]
+    for todo.len > 0:
+        match todo.pop():
+            Some(i):
+                for u in c.modules[i].uses:
+                    let name = c.modules[u.home].name
+                    let is_std = name.len > 4 and name[0..4] == "std."
+                    if is_std and not has(&found, u.home):
+                        found.push(u.home)
+                        todo.push(u.home)
+            None: ()
+    var sorted: [i64] = []
+    for f in found:
+        var at = sorted.len
+        for j in 0..sorted.len:
+            if at == sorted.len and f < sorted[j]: at = j
+        var next: [i64] = []
+        for j in 0..sorted.len:
+            if j == at: next.push(f)
+            next.push(sorted[j])
+        if at == sorted.len: next.push(f)
+        sorted = next
+    sorted
+
+fn has(xs: &[i64], x: i64) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+# Run the examples of the code macros (the labeled bodies of the
+# program's first module); each that fails is an error at its line.
+fn examples_hold(w: &value.World, diags: &mut [state.Diag]) -> bool:
+    var held = true
+    for i in 0..w.c.bodies.len:
+        if w.c.bodies[i].label.len > 0:
+            var m = value.Machine.testing(steps())
+            let at = w.c.bodies[i].body.start
+            let done = calls.invoke(&w, &mut m, i, [], at)
+            if m.flow == 4 or not value.flag_of(&done.result):
+                let end = w.c.bodies[i].body.end
+                diags.push(state.Diag(code: "V0160", start: at, end: end))
+                held = false
+    held
+
+# What a code macro gave: the block of its code, or an error at the call
+# (none when the macro's own check failed, which was reported already).
+pub type Generated:
+    ok: bool
+    block: tree.Node
+    diags: [state.Diag]
+
+# Run code macro `name` of module `home` on the text of `args`, for the
+# call from `from` to `to`, and parse what it gives as the body of a
+# function.
+pub fn generate(
+    p: &Programs,
+    home: i64,
+    name: Untrusted[Str],
+    args: &[tree.Node],
+    from: i64,
+    to: i64,
+) -> Generated ! clock, diverge, io, rand:
+    examples:
+        not generate(&Programs(worlds: [], homes: [], diags: []), 0, Untrusted("m"), &[], 0, 1).ok
+    let bad = Generated(
+        ok: false,
+        block: tree.bare("Block"),
+        diags: [state.Diag(code: "V0160", start: from, end: to)],
+    )
+    var wi = -1
+    for i in 0..p.homes.len:
+        if p.homes[i] == home: wi = i
+    if wi < 0: return Generated(ok: false, block: tree.bare("Block"), diags: [])
+    var k = -1
+    for j in 0..p.worlds[wi].c.fns.len:
+        let same = (
+            p.worlds[wi].c.fns[j].name == name
+            and p.worlds[wi].c.fns[j].owner.len == 0
+        )
+        if k < 0 and same and p.worlds[wi].c.fns[j].home == 0: k = j
+    if k < 0: return bad
+    for t in p.worlds[wi].c.fns[k].params:
+        if t != "Str": return bad
+    if p.worlds[wi].c.fns[k].ret != "Str": return bad
+    var values: [value.Value] = []
+    for a in args: values.push(value.Text(s: exprs.expr(&a)))
+    var m = value.Machine.testing(steps())
+    let done = calls.invoke(&p.worlds[wi], &mut m, k, values, from)
+    if m.flow == 4: return bad
+    let text = value.text_of(&done.result)
+    var src = Untrusted("fn veri_macro():\n")
+    for line in lines(text):
+        if line.len > 0: src = "{src}    {line}\n"
+        else: src = "{src}\n"
+    if blank(text): src = "{src}    ()\n"
+    var parser = parse.Parser.new(lex.lex(src))
+    let found = items.file(&mut parser)
+    if parser.error.len > 0 or found.len != 1 or found[0].kind != "Fn":
+        return bad
+    Generated(ok: true, block: found[0].kids[0].clone(), diags: [])
+
+# The lines of `text` as Rust's `str::lines` gives them: split at line
+# breaks, without a `\r` before one, and no empty line after the last.
+fn lines(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: lines(Untrusted("a\r\nb\n")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..text.len:
+        if text.byte(i) == 10:
+            var to = i
+            if to > from and text.byte(to - 1) == 13: to -= 1
+            out.push(text[from..to])
+            from = i + 1
+    if from < text.len: out.push(text[from..text.len])
+    out
+
+# Whether `text` is only spaces, tabs and line breaks.
+fn blank(text: Untrusted[Str]) -> bool:
+    examples: blank(Untrusted(" \n\t"))
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b != 32 and b != 10 and b != 13 and b != 9: return false
+    true
+
+# Whether a node of a generated block is a statement rather than an
+# expression: a code macro called where a value is wanted must give one
+# expression.
+pub fn statement(kind: Str) -> bool:
+    examples:
+        statement("Let")
+        not statement("For")
+    let kinds = [
+        "Comment",
+        "DocComment",
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+        "Examples",
+        "Scope",
+        "Spawn",
+    ]
+    for k in kinds:
+        if kind == k: return true
+    false
