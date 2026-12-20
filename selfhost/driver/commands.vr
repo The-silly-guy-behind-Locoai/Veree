@@ -62,7 +62,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
 # `PATH BASE LINES NAME ALIAS:INDEX...` and its lines.
 fn bundle(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
-    if loaded.error.len > 0: fail(loaded.error)
+    stop_on(&loaded)
     print("FILES {loaded.files.len}")
     for f in loaded.files:
         var name = f.file.name
@@ -89,7 +89,7 @@ fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
 # canonical layout.
 fn expanded(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
-    if loaded.error.len > 0: fail(loaded.error)
+    stop_on(&loaded)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
     let failed = front.parse_all(&mut c, &loaded.files, &mut parsed)
@@ -169,12 +169,14 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
     let loaded = load.load(path, src)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
-    if loaded.error.len > 0:
+    # Errors in `use` and `module` lines stop the program before parsing.
+    if loaded.diags.len > 0:
+        c.diags = loaded.diags.clone()
         return Checked(
             c: c,
             files: loaded.files.clone(),
             parsed: parsed,
-            failed: loaded.error,
+            failed: Untrusted(""),
         )
     front.parse_all(&mut c, &loaded.files, &mut parsed)
     # Syntax errors and errors in macros are in `c.diags`; they stop the
@@ -242,6 +244,15 @@ fn trusted(path: Str, src: Untrusted[Str]):
     report(&k)
     let out = tools.trust(&k.c, &k.files, &k.parsed)
     print(out[0..out.len - 1])
+
+# Report the loader's errors, if any, and end the command.
+fn stop_on(loaded: &load.Loaded):
+    if loaded.diags.len == 0: return
+    var c = state.Checker.new()
+    c.diags = loaded.diags.clone()
+    report(
+        &Checked(c: c, files: loaded.files.clone(), parsed: [], failed: Untrusted("")),
+    )
 
 fn report(k: &Checked):
     var diags = k.c.diags.clone()

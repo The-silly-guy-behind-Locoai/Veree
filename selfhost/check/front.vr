@@ -41,14 +41,6 @@ pub fn parse_all(
         let found = items.file(&mut p)
         let d = first_error(&lexed, &p, f.text)
         if d.code.len > 0:
-            # A module that does not parse has no `module` line either
-            # (veri-cli's loader reports that at its start).
-            if i > 0:
-                c.diags.push(state.Diag(
-                    code: "V0128",
-                    start: f.base,
-                    end: f.base,
-                ))
             c.diags.push(state.Diag(
                 code: d.code,
                 start: d.start + f.base,

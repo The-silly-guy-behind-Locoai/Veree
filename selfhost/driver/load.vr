@@ -18,15 +18,18 @@ use syntax.lex
 use syntax.parse
 use syntax.tree
 
-# The files read, or what went wrong.
+# The files read, and the errors in their `use` and `module` lines (V0128
+# for a module that cannot be found or whose file does not start with its
+# `module` line, V0102 for two modules of one name), as Rust's loader
+# reports them: it goes on after each.
 pub type Loaded:
     files: [front.Given]
-    error: Untrusted[Str]
+    diags: [state.Diag]
 
 type Loader:
     dir: Str
     files: [front.Given]
-    error: Untrusted[Str]
+    diags: [state.Diag]
     # The `module` line of the file given, if it has one.
     main_path: Untrusted[Str]
 
@@ -38,11 +41,11 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
     var l = Loader(
         dir: folder(path, depth(main_path)),
         files: [given(Untrusted(""), 0, Untrusted(base_name(path)), text)],
-        error: Untrusted(""),
+        diags: [],
         main_path: main_path,
     )
     uses_of(&mut l, 0, &lines)
-    Loaded(files: l.files.clone(), error: l.error)
+    Loaded(files: l.files.clone(), diags: l.diags.clone())
 
 # The parsed items of a file: none if it does not parse (the checker
 # reports that).
@@ -78,14 +81,25 @@ fn given(
 # Load the modules file `i` uses, and record their aliases.
 fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
     for n in lines:
-        if n.kind == "Use" and l.error.len == 0:
-            let m = find(&mut l, n.text)
-            if m >= 0:
-                let alias = last_name(n.text)
-                l.files[i].file.uses.push(state.Use(alias: alias, home: m))
+        if n.kind == "Use":
+            # The path's span, in the program.
+            let base = l.files[i].base
+            let start = base + n.end - n.text.len
+            let end = base + n.end
+            let alias = last_name(n.text)
+            var twice = false
+            for u in l.files[i].file.uses:
+                if u.alias == alias: twice = true
+            if twice:
+                l.diags.push(state.Diag(code: "V0102", start: start, end: end))
+            else:
+                let m = find(&mut l, n.text, start, end)
+                if m >= 0:
+                    l.files[i].file.uses.push(state.Use(alias: alias, home: m))
 
-# The index of module `path`, loading it on first use; -1 after an error.
-fn find(l: &mut Loader, path: Untrusted[Str]) -> i64:
+# The index of module `path`, loading it on first use; -1 after an error
+# (at `start..end`, the path in its `use` line).
+fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
     if l.main_path.len > 0 and path == l.main_path: return 0
     for i in 0..l.files.len:
         if l.files[i].file.name == path: return i
@@ -95,7 +109,7 @@ fn find(l: &mut Loader, path: Untrusted[Str]) -> i64:
     if std:
         let lines = home.std_module(path)
         if lines.len == 0:
-            l.error = "the standard library has no module `{path}`"
+            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
             return -1
         rel = "std/{last_name(path)}.vr"
         text = Untrusted("{Str.join(lines, "\n")}\n")
@@ -106,16 +120,35 @@ fn find(l: &mut Loader, path: Untrusted[Str]) -> i64:
                 match read_file("{l.dir}/{safe.raw}"):
                     Ok(read): text = read
                     Err(e):
-                        l.error = "cannot find module `{path}`: there is no file {rel} ({e})"
+                        if e.len >= 0:
+                            l.diags.push(state.Diag(
+                                code: "V0128",
+                                start: start,
+                                end: end,
+                            ))
                         return -1
             None:
-                l.error = "`{path}` is not a module path"
+                l.diags.push(state.Diag(code: "V0128", start: start, end: end))
                 return -1
     let last = l.files[l.files.len - 1].clone()
     let base = last.base + last.text.len + 1
     let m = l.files.len
     l.files.push(given(path, base, rel, text))
     let lines = items_of(text)
+    # It starts with its `module` line (after `@level` and comments).
+    var declared = Untrusted("")
+    var seen = false
+    for n in lines:
+        let quiet = (
+            n.kind == "Comment"
+            or n.kind == "DocComment"
+            or n.kind == "Level"
+        )
+        if not seen and not quiet:
+            seen = true
+            if n.kind == "Module": declared = n.text
+    if declared != path:
+        l.diags.push(state.Diag(code: "V0128", start: base, end: base))
     uses_of(&mut l, m, &lines)
     m
 
