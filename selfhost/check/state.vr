@@ -266,6 +266,10 @@ pub type Law:
     params: i64
     locals: [Local]
     body: TNode
+    # `Monoid for Sum`, and where the law's text is.
+    owner: Untrusted[Str]
+    text_start: i64
+    text_end: i64
 
 # A function made from a view's code: its parameters' types and modes,
 # and its span.

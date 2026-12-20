@@ -58,7 +58,7 @@ pub fn write(t: &Trace) -> Untrusted[Str]:
     "{out}\n\}\n"
 
 # A JSON string as serde_json writes it.
-fn quote(s: Untrusted[Str]) -> Untrusted[Str]:
+pub fn quote(s: Untrusted[Str]) -> Untrusted[Str]:
     examples: quote(Untrusted("a\"\n")) == "\"a\\\"\\n\""
     var out = Untrusted("\"")
     var from = 0

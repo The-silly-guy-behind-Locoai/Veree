@@ -1,6 +1,7 @@
 //! `veri prove` in the driver: the prover in Veri (selfhost/prove) gives
 //! Rust's summary and leaves the same goals unproved (skipped without
-//! `z3`). On tests/golden/prove the codes must match too; elsewhere a
+//! `z3`). On tests/golden/prove `--json` must match exactly, messages,
+//! counterexamples and replayed calls included; elsewhere a
 //! goal the solver finds hard may be V0300 in one and V0301 in the
 //! other, since Rust asks one Z3 session and the driver starts Z3 for
 //! each question.
@@ -11,7 +12,7 @@ use std::path::PathBuf;
 
 /// The unproved goals of `veri prove`, as `FILE:LINE:COLUMN: CODE` with
 /// the file's name only.
-fn rust_goals(path: &std::path::Path) -> (String, Vec<String>) {
+fn rust_goals(path: &std::path::Path) -> (String, Vec<String>, String) {
     let file = load(path);
     let summary = veri_cli::prove(&file, false).stdout;
     let json = veri_cli::prove(&file, true).stdout;
@@ -23,7 +24,7 @@ fn rust_goals(path: &std::path::Path) -> (String, Vec<String>) {
             goals.push(format!("{name}: {}", d["code"].as_str().unwrap_or("")));
         }
     }
-    (summary, goals)
+    (summary, goals, json)
 }
 
 fn our_goals(err: &str) -> Vec<String> {
@@ -62,7 +63,7 @@ fn driver_proves_like_rust() {
             .collect();
         paths.sort();
         for path in paths {
-            let (summary, theirs) = rust_goals(&path);
+            let (summary, theirs, json) = rust_goals(&path);
             if summary.is_empty() {
                 continue;
             }
@@ -70,7 +71,9 @@ fn driver_proves_like_rust() {
             let (out, err, _) = run_all(exe, &["prove", path.to_str().unwrap()]);
             let ours = our_goals(&err);
             let same = if folder == "tests/golden/prove" {
-                ours == theirs
+                let p = path.to_str().unwrap();
+                let (ours_json, _, _) = run_all(exe, &["prove", "--json", p]);
+                ours == theirs && ours_json == json
             } else {
                 any_code(&ours) == any_code(&theirs)
             };
@@ -84,6 +87,52 @@ fn driver_proves_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 150, "only {compared} programs compared");
+}
+
+/// `veri prove --save FILE` in the driver writes the same files to
+/// tests/found/NAME/ as Rust, and saves nothing on a second run.
+#[test]
+fn driver_saves_found_calls_like_rust() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    for name in [
+        "fail_bounds",
+        "fail_borrow",
+        "fail_invariant",
+        "fail_secret",
+    ] {
+        let source = repo_root().join(format!("tests/golden/prove/{name}.vr"));
+        let mut results = Vec::new();
+        for who in ["rust", "ours"] {
+            let dir = work("found").join(who).join(name);
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("can make the folder");
+            let path = dir.join(format!("{name}.vr"));
+            std::fs::copy(&source, &path).expect("can copy");
+            let mut outs = Vec::new();
+            for _ in 0..2 {
+                let out = if who == "rust" {
+                    veri_cli::prove_saving(&load(&path), false, true).stdout
+                } else {
+                    run_all(exe, &["prove", "--save", path.to_str().unwrap()]).0
+                };
+                outs.push(out.replace(dir.to_str().unwrap(), "DIR"));
+            }
+            results.push((outs, files(&dir)));
+        }
+        assert!(
+            results[0].0[0].contains("saved"),
+            "{name}: {:?}",
+            results[0]
+        );
+        assert_eq!(results[0], results[1], "{name}");
+    }
 }
 
 /// `veri diff OLD NEW` in the driver (selfhost/diff with the prover in

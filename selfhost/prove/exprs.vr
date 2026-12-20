@@ -10,6 +10,7 @@ use prove.calls
 use prove.control
 use prove.exec
 use prove.heap
+use prove.paths
 use prove.smt
 use prove.sorts
 use run.arith
@@ -172,7 +173,15 @@ pub fn run(
         if lo.len == 0: return none
         let hi = run(&c, &mut x, &n.kids[1])
         if hi.len == 0: return none
-        exec.goal(&mut x, "(< {lo} {hi})", n.start, n.end, Untrusted("random"))
+        exec.goal(
+            &c,
+            &mut x,
+            "(< {lo} {hi})",
+            n.start,
+            n.end,
+            Untrusted("random"),
+            Untrusted("the range of `random` is not empty"),
+        )
         let r = calls.fresh_ty(&c, &mut x, n.ty, Untrusted("random"))
         exec.assume(&mut x, "(and (<= {lo} {r}) (< {r} {hi}))")
         return r
@@ -185,7 +194,17 @@ pub fn run(
         if i.len == 0: return none
         let goal = "(and (<= 0 {i}) (< {i} (str_len {s})))"
         let key = Untrusted("byte {n.kids[1].start} {n.kids[0].start}")
-        exec.goal(&mut x, goal, n.start, n.end, key)
+        let index = exec.said(&x, n.kids[1].start, n.kids[1].end)
+        let text = exec.said(&x, n.kids[0].start, n.kids[0].end)
+        exec.goal(
+            &c,
+            &mut x,
+            goal,
+            n.start,
+            n.end,
+            key,
+            "byte `{index}` is within the bounds of `{text}`",
+        )
         return "(str_byte {s} {i})"
     if k == "ParseInt" or k == "SafeText":
         if run(&c, &mut x, &n.kids[0]).len == 0: return none
@@ -215,11 +234,13 @@ fn system(
     if n.text == "exit":
         let v = values[0]
         exec.goal(
+            &c,
             &mut x,
             "(and (<= 0 {v}) (<= {v} 255))",
             n.start,
             n.end,
             Untrusted("exit"),
+            Untrusted("the exit code is between 0 and 255"),
         )
         return Untrusted("")
     calls.fresh_ty(&c, &mut x, n.ty, n.text)
@@ -240,7 +261,14 @@ fn task(
         return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("received"))
     if op == "acquire" or op == "release":
         let why = "the prover does not follow which task holds a lock"
-        exec.unsupported(&mut x, n.start, n.end, "lock {op}", why)
+        exec.unsupported(
+            &mut x,
+            n.start,
+            n.end,
+            "lock {op}",
+            "`{op}()` finds the lock as it needs",
+            why,
+        )
     Untrusted("0")
 
 # Run `n` only where `cond` holds (the right side of `and`, `or` and
@@ -257,7 +285,7 @@ pub fn guarded(
     let v = run(&c, &mut x, &n)
     let facts = exec.facts_since(&x, depth)
     exec.truncate(&mut x, depth)
-    x.state = exec.merge(cond, &x.state, &before)
+    x.state = paths.merge(cond, &x.state, &before)
     exec.assume(&mut x, "(=> {cond} {facts})")
     v
 
@@ -337,11 +365,13 @@ pub fn range_goal(
     var name = "i64"
     if sorts.resolve(&c, t) == "i32": name = "i32"
     exec.goal(
+        &c,
         &mut x,
         "(and (<= {range[0]} {r}) (<= {r} {range[1]}))",
         start,
         end,
         Untrusted("range {name}"),
+        "`{exec.said(&x, start, end)}` stays within {name}",
     )
 
 # `a op b` on numbers of type `t`; `rhs` is the right operand, for the
@@ -371,11 +401,13 @@ pub fn arith_term(
     elif op == "*": r = "(* {a} {b})"
     else:
         exec.goal(
+            &c,
             &mut x,
             "(not (= {b} 0))",
             start,
             end,
             Untrusted("divisor {rhs.start}"),
+            "the divisor `{exec.said(&x, rhs.start, rhs.end)}` is not zero",
         )
         # Truncating division, as in C and Rust.
         let q = "(ite (= (< {a} 0) (< {b} 0)) (div (abs {a}) (abs {b})) (- (div (abs {a}) (abs {b}))))"
@@ -383,7 +415,15 @@ pub fn arith_term(
         else:
             if base == "i64":
                 let goal = "(not (and (= {a} (- 9223372036854775808)) (= {b} (- 1))))"
-                exec.goal(&mut x, goal, start, end, Untrusted("range i64"))
+                exec.goal(
+                    &c,
+                    &mut x,
+                    goal,
+                    start,
+                    end,
+                    Untrusted("range i64"),
+                    "`{exec.said(&x, start, end)}` stays within i64",
+                )
             return "(- {a} (* {b} {q}))"
     range_goal(&c, &mut x, r, t, start, end)
     r

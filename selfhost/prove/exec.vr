@@ -8,10 +8,10 @@ module prove.exec
 # here" (a `return`, `break` or `continue` ran).
 
 use check.state
-use prove.model
+use check.ty
 use prove.smt
 use prove.sorts
-use syntax.chars
+use prove.values
 
 # The values on one path: the locals of the function being read, and
 # the heap (one array of contents per element type, in `Exec.heaps`
@@ -53,18 +53,21 @@ pub type Goal:
     end: i64
     status: Str
     why: Str
-    # For a failed goal: the inputs that break it, `x = 5, lo = 0`.
+    # What must hold, as Rust's messages say it.
+    message: Untrusted[Str]
+    # For a failed goal: the inputs that break it (`x = 5, lo = 0`), the
+    # loop variables at the start of an iteration, and the failing call
+    # ("" when it cannot be written).
     inputs: Untrusted[Str]
+    iteration: Untrusted[Str]
+    call: Untrusted[Str]
 
 # A parameter of the function being proved, as a counterexample shows
-# it: its term at entry, how its value is read (`int`, `bool`, `float`,
-# `str` or `other`) and the name of the distinct type that wraps it ("" for
-# none).
+# it: its term at entry and its type as written.
 pub type Input:
     name: Untrusted[Str]
     term: Untrusted[Str]
-    kind: Str
-    wrap: Untrusted[Str]
+    ty: Untrusted[Str]
 
 pub type Exec:
     smt: smt.Session
@@ -98,6 +101,14 @@ pub type Exec:
     srcs: [Untrusted[Str]]
     bases: [i64]
     inputs: [Input]
+    # The state when the function being proved started: counterexamples
+    # read its arrays from there.
+    initial: State
+    # The locals a loop changes, shown at the start of an iteration.
+    iter_names: [Untrusted[Str]]
+    iter_terms: [Untrusted[Str]]
+    # Every value of the last counterexample could be written down.
+    exact: bool
 
 pub fn new_state() -> State:
     examples: new_state().steps == "0"
@@ -133,6 +144,10 @@ pub fn new_exec(s: smt.Session) -> Exec:
         srcs: [],
         bases: [],
         inputs: [],
+        initial: new_state(),
+        iter_names: [],
+        iter_terms: [],
+        exact: true,
     )
 
 # The source text of a span.
@@ -247,29 +262,39 @@ fn truncated() -> i64:
 # A goal: `term` must hold whenever the program gets here. Afterwards it
 # is assumed, since past this point the program would have trapped.
 pub fn goal(
+    c: &state.Checker,
     x: &mut Exec,
     term: Untrusted[Str],
     start: i64,
     end: i64,
     key: Untrusted[Str],
-) ! proc: goal_then(&mut x, term, start, end, key, true)
+    message: Untrusted[Str],
+) ! proc:
+    examples: goal_count() == 1
+    goal_then(&c, &mut x, term, start, end, key, message, true)
 
 # A goal not assumed afterwards: one of several contract lines checked
 # side by side.
 pub fn clause(
+    c: &state.Checker,
     x: &mut Exec,
     term: Untrusted[Str],
     start: i64,
     end: i64,
     key: Untrusted[Str],
-) ! proc: goal_then(&mut x, term, start, end, key, false)
+    message: Untrusted[Str],
+) ! proc:
+    examples: goal_count() == 1
+    goal_then(&c, &mut x, term, start, end, key, message, false)
 
 fn goal_then(
+    c: &state.Checker,
     x: &mut Exec,
     term: Untrusted[Str],
     start: i64,
     end: i64,
     key: Untrusted[Str],
+    message: Untrusted[Str],
     then_assume: bool,
 ):
     if not x.goals_on:
@@ -278,11 +303,15 @@ fn goal_then(
     let wrapped = wrap(&x, term)
     let answer = x.smt.check("(not {wrapped})")
     var status = "unknown"
-    var inputs = Untrusted("")
+    var example = values.Example(
+        inputs: Untrusted(""),
+        iteration: Untrusted(""),
+        call: Untrusted(""),
+    )
     if answer == "unsat": status = "proved"
     elif answer == "sat":
         status = "failed"
-        inputs = show_inputs(&mut x)
+        example = values.counterexample(&c, &mut x)
     x.goals.push(Goal(
         function: x.top,
         key: key,
@@ -290,60 +319,54 @@ fn goal_then(
         end: end,
         status: status,
         why: "",
-        inputs: inputs,
+        message: message,
+        inputs: example.inputs,
+        iteration: example.iteration,
+        call: example.call,
     ))
     if then_assume: assume(&mut x, term)
 
-# The inputs in the model of the last failed goal, as crates/veri-prove
-# shows scalars: numbers, `true`, a string as that many `a`s unless it
-# equals a literal of the program, a distinct type's value wrapped in its
-# name. Other values are `?`.
-fn show_inputs(x: &mut Exec) -> Untrusted[Str]:
-    if x.inputs.len == 0: return Untrusted("")
-    var terms: [Untrusted[Str]] = []
-    for i in x.inputs:
-        terms.push(i.term)
-        if i.kind == "str": terms.push("(str_len {i.term})")
-    for s in x.string_names: terms.push(s)
-    let values = model.values(x.smt.value(Str.join(terms, " ")))
-    if values.len != terms.len: return Untrusted("")
-    let literals = values[values.len - x.string_names.len..values.len]
-    var parts: [Untrusted[Str]] = []
-    var at = 0
-    for i in x.inputs:
-        var shown = Untrusted("?")
-        if i.kind == "int" or i.kind == "bool": shown = values[at]
-        elif i.kind == "float": shown = model.float(values[at])
-        elif i.kind == "str":
-            shown = text_value(
-                values[at],
-                values[at + 1],
-                &literals,
-                &x.strings,
-            )
-            at += 1
-        at += 1
-        if i.wrap.len > 0: shown = "{i.wrap}({shown})"
-        parts.push("{i.name} = {shown}")
-    Str.join(parts, ", ")
+fn goal_count() -> i64:
+    var x = new_exec(smt.Session.new())
+    x.goals_on = false
+    goal(
+        &state.Checker.new(),
+        &mut x,
+        Untrusted("(< 0 1)"),
+        0,
+        1,
+        Untrusted("k"),
+        Untrusted("m"),
+    )
+    x.scopes.len
 
-fn text_value(
-    v: Untrusted[Str],
-    len: Untrusted[Str],
-    literals: &[Untrusted[Str]],
-    texts: &[Untrusted[Str]],
-) -> Untrusted[Str]:
-    examples: text_value(Untrusted("s"), Untrusted("2"), &[], &[]) == "\"aa\""
-    for k in 0..literals.len:
-        if literals[k] == v and k < texts.len: return chars.debug(texts[k])
-    match model.int(len):
-        Some(n):
-            if 0 <= n and n <= 40:
-                var a: [Str] = []
-                for k in 0..n: a.push("a")
-                return Untrusted("\"{Str.join(a, "")}\"")
-            Untrusted("(a string of length {n})")
-        None: Untrusted("?")
+# The name messages give function `k`: a method's with its type, and a
+# copy of a generic one with its type arguments.
+pub fn shown_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    examples: shown_name(&state.Checker.new(), 0) == "?"
+    if k < 0 or k >= c.fns.len: return Untrusted("?")
+    let f = c.fns[k].clone()
+    if f.owner.len > 0: return "{ty.stem(f.owner)}.{f.name}"
+    f.name
+
+# The source text of a span with its white space collapsed, as messages
+# quote it.
+pub fn said(x: &Exec, start: i64, end: i64) -> Untrusted[Str]:
+    examples: said(&new_exec(smt.Session.new()), 0, 1) == ""
+    let raw = text(&x, start, end)
+    var out = Untrusted("")
+    var word = -1
+    for i in 0..raw.len + 1:
+        var space = i == raw.len
+        if not space:
+            let b = raw.byte(i)
+            space = b == 32 or b == 10 or b == 9 or b == 13
+        if space and word >= 0:
+            if out.len == 0: out = raw[word..i]
+            else: out = "{out} {raw[word..i]}"
+            word = -1
+        elif not space and word < 0: word = i
+    out
 
 # A goal about something the prover does not model.
 pub fn unsupported(
@@ -351,6 +374,7 @@ pub fn unsupported(
     start: i64,
     end: i64,
     key: Untrusted[Str],
+    message: Untrusted[Str],
     why: Str,
 ):
     examples: unsupported_count() == 1
@@ -362,12 +386,15 @@ pub fn unsupported(
             end: end,
             status: "unknown",
             why: why,
+            message: message,
             inputs: Untrusted(""),
+            iteration: Untrusted(""),
+            call: Untrusted(""),
         ))
 
 fn unsupported_count() -> i64:
     var x = new_exec(smt.Session.new())
-    unsupported(&mut x, 0, 1, Untrusted("k"), "why")
+    unsupported(&mut x, 0, 1, Untrusted("k"), Untrusted("m"), "why")
     x.goals.len
 
 pub fn local(x: &Exec, l: i64) -> Untrusted[Str]:
@@ -408,58 +435,3 @@ pub fn heap_of(
     let i = heap_index(&x, sorts.heap_name(&c, elem))
     if i < 0 or i >= x.state.heap.len: return Untrusted("0")
     x.state.heap[i]
-
-# The state where `cond` picks `a` and otherwise `b`.
-pub fn merge(cond: Untrusted[Str], a: &State, b: &State) -> State:
-    examples: merge(Untrusted("c"), &new_state(), &new_state()).steps == "0"
-    var locals: [Untrusted[Str]] = []
-    var n = a.locals.len
-    if b.locals.len > n: n = b.locals.len
-    for i in 0..n:
-        var x = Untrusted("")
-        var y = Untrusted("")
-        if i < a.locals.len: x = a.locals[i]
-        if i < b.locals.len: y = b.locals[i]
-        if x.len == 0: locals.push(y)
-        elif y.len == 0: locals.push(x)
-        else: locals.push(pick(cond, x, y))
-    var heap: [Untrusted[Str]] = []
-    for i in 0..a.heap.len:
-        if i < b.heap.len: heap.push(pick(cond, a.heap[i], b.heap[i]))
-        else: heap.push(a.heap[i])
-    State(
-        locals: locals,
-        heap: heap,
-        lens: pick(cond, a.lens, b.lens),
-        alloc: pick(cond, a.alloc, b.alloc),
-        steps: pick(cond, a.steps, b.steps),
-    )
-
-fn pick(
-    cond: Untrusted[Str],
-    x: Untrusted[Str],
-    y: Untrusted[Str],
-) -> Untrusted[Str]:
-    examples: pick(Untrusted("c"), Untrusted("a"), Untrusted("a")) == "a"
-    if x == y: return x
-    "(ite {cond} {x} {y})"
-
-# The live paths merged into one state; the first path's state when
-# there is one, and `none` false when there is none.
-pub fn merge_all(paths: &[Path]) -> State:
-    examples: merge_all(&[]).steps == "0"
-    if paths.len == 0: return new_state()
-    var s = paths[paths.len - 1].state.clone()
-    var i = paths.len - 1
-    for i > 0:
-        decreases i
-        i -= 1
-        s = merge(paths[i].cond, &paths[i].state, &s)
-    s
-
-# `(or c1 c2 ...)` of path conditions.
-pub fn any(conds: &[Untrusted[Str]]) -> Untrusted[Str]:
-    examples: any(&[]) == "false"
-    if conds.len == 0: return Untrusted("false")
-    if conds.len == 1: return conds[0]
-    "(or {Str.join(conds.clone(), " ")})"

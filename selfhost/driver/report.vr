@@ -1,0 +1,61 @@
+module driver.report
+
+# Diagnostics as JSON, as veri-diagnostics' `render_json` writes them
+# with serde_json's pretty printer: for each, its code and kind, the
+# message, the place as `FILE:LINE:COLUMN`, the span within its file and
+# the hint when there is one.
+
+use check.front
+use driver.trace
+
+pub type Item:
+    code: Str
+    kind: Str
+    message: Untrusted[Str]
+    start: i64
+    end: i64
+    hint: Untrusted[Str]
+
+# The JSON array of the diagnostics, without a final line break.
+pub fn json(files: &[front.Given], items: &[Item]) -> Untrusted[Str]:
+    examples: json(&[], &[]) == "[]"
+    if items.len == 0: return Untrusted("[]")
+    var parts: [Untrusted[Str]] = []
+    for d in items:
+        var f = 0
+        for i in 0..files.len:
+            if files[i].base <= d.start: f = i
+        var base = 0
+        var name = Untrusted("?")
+        var src = Untrusted("")
+        if files.len > 0:
+            base = files[f].base
+            name = files[f].file.file
+            src = files[f].text
+        let start = d.start - base
+        var line = 1
+        var column = 1
+        for i in 0..start:
+            if i < src.len:
+                let b = src.byte(i)
+                if b == 10:
+                    line += 1
+                    column = 1
+                elif b < 128 or b >= 192: column += 1
+        var lines: [Untrusted[Str]] = [
+            Untrusted("    \"code\": \"{d.code}\","),
+            Untrusted("    \"kind\": \"{d.kind}\","),
+            "    \"message\": {trace.quote(d.message)},",
+            "    \"at\": {trace.quote("{name}:{line}:{column}")},",
+            Untrusted("    \"span\": \{"),
+            Untrusted("      \"start\": {start},"),
+            Untrusted("      \"end\": {d.end - base},"),
+            Untrusted("      \"line\": {line},"),
+            Untrusted("      \"column\": {column}"),
+        ]
+        if d.hint.len > 0:
+            lines.push(Untrusted("    \},"))
+            lines.push("    \"hint\": {trace.quote(d.hint)}")
+        else: lines.push(Untrusted("    \}"))
+        parts.push("  \{\n{Str.join(lines, "\n")}\n  \}")
+    "[\n{Str.join(parts, ",\n")}\n]"

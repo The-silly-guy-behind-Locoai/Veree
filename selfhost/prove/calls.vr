@@ -103,12 +103,15 @@ pub fn call(
         if line.kind == "Requires":
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if v.len > 0:
+                let cond = line.kids[0].clone()
                 exec.goal(
+                    &c,
                     &mut x,
                     v,
                     n.start,
                     n.end,
                     Untrusted("requires {k} {line.start}"),
+                    "`requires` of `{exec.shown_name(&c, k)}` holds: {exec.said(&x, cond.start, cond.end)}",
                 )
                 exec.assume(&mut x, v)
     let saved_goals = x.goals_on
@@ -214,7 +217,21 @@ pub fn refine_goal(
     end: i64,
 ) ! proc:
     let fact = refinement_fact(&c, &mut x, t, v)
-    if fact.len > 0: exec.goal(&mut x, fact, start, end, "refine {t}")
+    if fact.len > 0:
+        var said = Untrusted("")
+        let i = c.find_type(t)
+        if i >= 0 and c.types[i].pred >= 0:
+            let p = c.fns[c.types[i].pred].clone()
+            said = exec.said(&x, p.start, p.end)
+        exec.goal(
+            &c,
+            &mut x,
+            fact,
+            start,
+            end,
+            "refine {t}",
+            "the refinement of `{t}` holds: {said}",
+        )
 
 # Goals: every `ensures` of the function being proved holds when it
 # returns `v`.
@@ -229,10 +246,13 @@ pub fn check_ensures(
         if line.kind == "Ensures":
             let t = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if t.len > 0:
+                let cond = line.kids[0].clone()
                 exec.clause(
+                    &c,
                     &mut x,
                     t,
                     line.start,
                     line.end,
-                    Untrusted("ensures {line.kids[0].start}"),
+                    Untrusted("ensures {cond.start}"),
+                    "`ensures` holds: {exec.said(&x, cond.start, cond.end)}",
                 )

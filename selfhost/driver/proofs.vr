@@ -6,14 +6,20 @@ module driver.proofs
 # `FILE:LINE:COLUMN: CODE`: V0300 when the solver found values that
 # break it, V0301 when it could not decide.
 
+use check.state
 use driver.commands
+use driver.report
+use driver.saved
 use driver.tools
+use prove.exec
 use prove.prover
 use prove.strength
 
 pub fn prove(
     path: Str,
     src: Untrusted[Str],
+    json: bool,
+    save: bool,
 ) ! clock, diverge, fs, io, proc, rand:
     let k = commands.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
@@ -24,16 +30,115 @@ pub fn prove(
         srcs.push(f.text)
         bases.push(f.base)
     let goals = prover.prove(&k.c, srcs, bases, "")
-    var proved = 0
+    var items: [report.Item] = []
+    var kept: [Untrusted[Str]] = []
     for g in goals:
-        if g.status == "proved": proved += 1
-    print("proved {proved} of {goals.len} checks")
-    for g in goals:
-        if g.status == "failed":
-            eprint("{tools.place(&k.files, g.start)}: V0300")
-        elif g.status == "unknown":
-            eprint("{tools.place(&k.files, g.start)}: V0301")
-    if proved < goals.len: exit(1)
+        if g.status != "proved":
+            let name = function_name(&k.c, g.function)
+            var item = report.Item(
+                code: "V0300",
+                kind: "not_proved",
+                message: "in `{name}`, could not prove that {g.message}",
+                start: g.start,
+                end: g.end,
+                hint: Untrusted(""),
+            )
+            if g.status == "failed":
+                var hint = Untrusted("it can fail")
+                if g.inputs.len > 0: hint = "it fails when {g.inputs}"
+                if g.iteration.len > 0:
+                    hint = "{hint}; at the start of an iteration, {g.iteration}"
+                if g.call.len > 0:
+                    let r = saved.replay(path, src, g.call)
+                    let call = saved.one_line(g.call)
+                    if r.kind == "traps":
+                        hint = "{hint}; running `{call}` traps: {r.said}"
+                        if save:
+                            let made = save_found(
+                                path,
+                                name,
+                                g.message,
+                                g.call,
+                                r.said,
+                            )
+                            if made.len > 0: kept.push(made)
+                    elif r.kind == "runs":
+                        hint = "{hint}; running `{call}` does not trap, so the proof needs a stronger contract or invariant to rule this state out"
+                    elif r.kind == "long":
+                        hint = "{hint}; running `{call}` did not finish"
+                item.hint = hint
+            else:
+                item.code = "V0301"
+                item.kind = "proof_unknown"
+                item.message = "in `{name}`, could not decide whether {g.message}"
+                if g.why.len > 0:
+                    item.hint = Untrusted(
+                        "{g.why}; the check stays in the program and runs at runtime",
+                    )
+                else:
+                    item.hint = Untrusted(
+                        "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold",
+                    )
+            items.push(item)
+    if json: print(report.json(&k.files, &items))
+    else:
+        print("proved {goals.len - items.len} of {goals.len} checks")
+        for line in kept: print("saved {line}")
+        for d in items: eprint("{tools.place(&k.files, d.start)}: {d.code}")
+    if items.len > 0: exit(1)
+
+# A function's name with every character but letters and digits `_`.
+fn file_word(name: Untrusted[Str]) -> Str:
+    examples: file_word(Untrusted("Toggle for Light")) == "Toggle_for_Light"
+    let keep = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+    var out: [Str] = []
+    for i in 0..name.len:
+        var put = "_"
+        for j in 0..keep.len:
+            if keep.byte(j) == name.byte(i): put = keep[j..j + 1]
+        out.push(put)
+    Str.join(out, "")
+
+# The name a goal's function goes by in messages: a law's is its trait
+# and type, `Toggle for Light`.
+fn function_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    if k >= 0 and k < c.fns.len: return exec.shown_name(&c, k)
+    let i = -2 - k
+    if i >= 0 and i < c.laws.len: return c.laws[i].owner
+    Untrusted("?")
+
+# Write a confirmed failing call to tests/found/NAME/ next to the file,
+# unless it is there already; the new file's path, or "".
+fn save_found(
+    path: Str,
+    function: Untrusted[Str],
+    message: Untrusted[Str],
+    call: Untrusted[Str],
+    trap: Untrusted[Str],
+) -> Untrusted[Str]:
+    for f in saved.found_calls(path):
+        if f.text == call: return Untrusted("")
+    let dir = saved.found_dir(path)
+    match run_program("mkdir", ["-p", dir], ""):
+        Ok(done):
+            if done.code != 0: commands.fail("cannot create {dir}: {done.err}")
+        Err(e): commands.fail(Untrusted("cannot create {dir}: {e}"))
+    let base = file_word(function)
+    var file = ""
+    var k = 1
+    for file.len == 0:
+        let candidate = "{dir}/{base}-{k}.found"
+        match run_program("test", ["-e", candidate], ""):
+            Ok(done):
+                if done.code != 0: file = candidate
+            Err(e): commands.fail(Untrusted(e))
+        k += 1
+    let text = "# Found by `veri prove`: in `{function}`, {message} could fail.\n# Running this call trapped: {trap}\n{call}\n"
+    match write_file(file, text):
+        Ok(done):
+            if done == (): return Untrusted(file)
+        Err(e): commands.fail(Untrusted("cannot write {file}: {e}"))
+    Untrusted("")
 
 # `veri check --strength FILE`: change the bodies of proved functions in
 # small ways and prove them again; each change that still passes is

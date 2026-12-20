@@ -80,7 +80,17 @@ pub fn index(
     let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
     let len = array_len(&x, r)
     let key = Untrusted("index {n.kids[1].start} {n.kids[0].start}")
-    exec.goal(&mut x, "(and (<= 0 {i}) (< {i} {len}))", n.start, n.end, key)
+    let index = exec.said(&x, n.kids[1].start, n.kids[1].end)
+    let base = exec.said(&x, n.kids[0].start, n.kids[0].end)
+    exec.goal(
+        &c,
+        &mut x,
+        "(and (<= 0 {i}) (< {i} {len}))",
+        n.start,
+        n.end,
+        key,
+        "index `{index}` is within the bounds of `{base}`",
+    )
     let v = "(select {contents(&c, &x, elem, r)} {i})"
     calls.typed(&c, &mut x, v, elem)
     v
@@ -98,11 +108,13 @@ pub fn element(
     let elem = ty.elem(sorts.resolve(&c, t))
     let len = array_len(&x, r)
     exec.goal(
+        &c,
         &mut x,
         "(and (<= 0 {k}) (< {k} {len}))",
         array.start,
         array.end,
         Untrusted("each"),
+        "each element `{exec.said(&x, array.start, array.end)}` reads is in bounds",
     )
     let v = "(select {contents(&c, &x, elem, r)} {k})"
     calls.typed(&c, &mut x, v, elem)
@@ -147,7 +159,18 @@ pub fn slice(
         hi = exprs.run(&c, &mut x, &n.kids[next])
         if hi.len == 0: return hi
     let goal = "(and (<= 0 {lo}) (<= {lo} {hi}) (<= {hi} {len}))"
-    exec.goal(&mut x, goal, n.start, n.end, Untrusted("slice"))
+    var what = "array"
+    if is_str: what = "string"
+    let shown = exec.said(&x, n.start, n.end)
+    exec.goal(
+        &c,
+        &mut x,
+        goal,
+        n.start,
+        n.end,
+        Untrusted("slice"),
+        "`{shown}` is within the bounds of the {what}",
+    )
     let count = "(- {hi} {lo})"
     if is_str:
         let why = "the prover does not model the characters of strings"
@@ -156,6 +179,7 @@ pub fn slice(
             n.start,
             n.end,
             Untrusted("slice characters"),
+            "`{shown}` falls on character boundaries",
             why,
         )
         let s = exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))

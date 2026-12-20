@@ -90,6 +90,18 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     if args.len == 2 and args[0] == "replay":
         record.replay(args[1])
         return
+    if args.len >= 3 and args.len <= 4 and args[0] == "prove":
+        var json = false
+        var save = false
+        for flag in args[1..args.len - 1]:
+            if flag == "--json": json = true
+            elif flag == "--save": save = true
+            else: usage()
+        let path = args[args.len - 1]
+        match read_file(path):
+            Ok(src): proofs.prove(path, src, json, save)
+            Err(e): fail(Untrusted(e))
+        return
     if args.len >= 4 and args[0] == "run" and args[1] == "--record":
         match read_file(args[3]):
             Ok(src): record.record(args[3], src, args[2], args[4..args.len])
@@ -126,7 +138,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif command == "ast": ast(path, src, spans)
             elif command == "fmt": format(path, src, check_only)
             elif command == "check": check(path, src)
-            elif command == "prove": proofs.prove(path, src)
+            elif command == "prove": proofs.prove(path, src, false, false)
             elif command == "build": build(path, src, depth)
             elif command == "bundle": bundle(path, src)
             elif command == "run": interpret(path, src, args[2..args.len])
@@ -230,6 +242,7 @@ fn usage():
     eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
     eprint("       veri fmt --check FILE")
     eprint("       veri ast --spans FILE")
+    eprint("       veri prove [--json] [--save] FILE")
     eprint("       veri build --depth N FILE")
     eprint("       veri build --target c|js|wasm|native|web FILE")
     eprint("       veri run [--record TRACE] FILE WORDS...")

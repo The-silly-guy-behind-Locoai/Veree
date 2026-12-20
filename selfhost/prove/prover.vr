@@ -108,7 +108,16 @@ fn prove_law(c: &state.Checker, x: &mut exec.Exec, i: i64):
     x.goals_on = false
     let v = exprs.run(&c, &mut x, &rule.body)
     x.goals_on = true
-    if v.len > 0: exec.goal(&mut x, v, rule.start, rule.end, "law {rule.name}")
+    if v.len > 0:
+        exec.goal(
+            &c,
+            &mut x,
+            v,
+            rule.start,
+            rule.end,
+            "law {rule.name}",
+            "law `{rule.name}` holds: {exec.said(&x, rule.text_start, rule.text_end)}",
+        )
 
 # Start proving function `k` (or a law): a fresh heap, and each of the
 # first `count` locals a fresh value of its type.
@@ -127,6 +136,8 @@ fn begin(
     x.loops = []
     x.goals_on = true
     x.inputs = []
+    x.iter_names = []
+    x.iter_terms = []
     x.depth = 0
     x.steps_base = Untrusted("0")
     x.spec = 0
@@ -165,31 +176,8 @@ fn begin(
         held.push(refs)
         shared.push(mine)
         exec.set_local(&mut x, i, v)
-        x.inputs.push(input_of(&c, local.name, v, local.ty))
-
-# How a counterexample shows a parameter of type `t` whose value is
-# `term`: `Secret[T]` and `Untrusted[T]` wrapped as written, a distinct
-# type in its name, a refinement type as its base value.
-fn input_of(
-    c: &state.Checker,
-    name: Untrusted[Str],
-    term: Untrusted[Str],
-    t: Untrusted[Str],
-) -> exec.Input:
-    var wrap = Untrusted("")
-    if ty.wraps(t, "Secret"): wrap = Untrusted("Secret")
-    elif ty.wraps(t, "Untrusted"): wrap = Untrusted("Untrusted")
-    else:
-        let i = c.find_type(t)
-        if i >= 0 and c.types[i].kind == "distinct" and c.types[i].pred < 0:
-            wrap = c.types[i].name
-    let r = sorts.resolve(&c, t)
-    var kind = "other"
-    if r == "i64" or r == "i32": kind = "int"
-    elif r == "bool": kind = "bool"
-    elif r == "f64": kind = "float"
-    elif r == "Str": kind = "str"
-    exec.Input(name: name, term: term, kind: kind, wrap: wrap)
+        x.inputs.push(exec.Input(name: local.name, term: v, ty: local.ty))
+    x.initial = x.state.clone()
 
 # Every type the functions use, with the types inside them.
 fn used_types(c: &state.Checker) -> [Untrusted[Str]]:

@@ -304,4 +304,15 @@ fn check_law(
             params: member.info.len - 1,
             locals: c.locals.clone(),
             body: v,
+            owner: "{short(t.key)} for {short(self_ty)}",
+            text_start: member.kids[0].start,
+            text_end: member.kids[0].end,
         ))
+
+# `Monoid` for `geo.Monoid`.
+fn short(key: Untrusted[Str]) -> Untrusted[Str]:
+    examples: short(Untrusted("geo.Monoid")) == "Monoid"
+    var from = 0
+    for i in 0..key.len:
+        if key.byte(i) == 46: from = i + 1
+    key[from..key.len]

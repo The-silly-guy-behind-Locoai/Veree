@@ -11,6 +11,7 @@ use prove.exec
 use prove.exprs
 use prove.heap
 use prove.loops
+use prove.paths
 use prove.smt
 use prove.sorts
 
@@ -71,7 +72,15 @@ pub fn run(
         calls.check_ensures(&c, &mut x, v)
         return none
     if k == "Todo":
-        exec.goal(&mut x, Untrusted("false"), n.start, n.end, Untrusted("todo"))
+        exec.goal(
+            &c,
+            &mut x,
+            Untrusted("false"),
+            n.start,
+            n.end,
+            Untrusted("todo"),
+            Untrusted("`todo()` is never reached"),
+        )
         return none
     if k == "Break" or k == "Continue":
         var depth = 0
@@ -88,12 +97,15 @@ pub fn run(
     if k == "Assert":
         let v = exprs.spec_exec(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
+        let cond = n.kids[0].clone()
         exec.goal(
+            &c,
             &mut x,
             v,
             n.start,
             n.end,
-            Untrusted("assert {n.kids[0].start}"),
+            Untrusted("assert {cond.start}"),
+            "`assert` holds: {exec.said(&x, cond.start, cond.end)}",
         )
         exec.assume(&mut x, v)
         return Untrusted("0")
@@ -103,7 +115,14 @@ pub fn run(
         return Untrusted("0")
     if k == "Spawn":
         let why = "the prover does not follow which task holds a lock"
-        exec.unsupported(&mut x, n.start, n.end, Untrusted("spawn"), why)
+        exec.unsupported(
+            &mut x,
+            n.start,
+            n.end,
+            Untrusted("spawn"),
+            Untrusted("the task starts and ends holding no lock"),
+            why,
+        )
         if exprs.run(&c, &mut x, &n.kids[0]).len == 0: return none
         return Untrusted("0")
     Untrusted("0")
@@ -119,7 +138,7 @@ fn unsafe_block(
     let unit = n.ty == "()" or n.ty == "!"
     var body = n.kids[0].clone()
     if not unit: body = n.kids[0].kids[0].clone()
-    loops.havoc_loop(&c, &mut x, &body)
+    loops.havoc_loop(&c, &mut x, &body, false)
     let more = exec.fresh(&mut x, Untrusted("Int"), Untrusted("unsafe_steps"))
     exec.assume(&mut x, "(>= {more} 0)")
     x.state.steps = "(+ {x.state.steps} {more})"
@@ -211,13 +230,13 @@ fn join(
     t: Untrusted[Str],
 ) -> Untrusted[Str]:
     if live.len == 0: return Untrusted("")
-    var paths: [exec.Path] = []
+    var ways: [exec.Path] = []
     var fulls: [Untrusted[Str]] = []
     for p in live:
-        paths.push(exec.Path(cond: p.cond, state: p.state.clone()))
+        ways.push(exec.Path(cond: p.cond, state: p.state.clone()))
         fulls.push(p.full)
-    x.state = exec.merge_all(&paths)
-    exec.assume(&mut x, exec.any(&fulls))
+    x.state = paths.merge_all(&ways)
+    exec.assume(&mut x, paths.any(&fulls))
     for p in live:
         if p.facts != "true": exec.assume(&mut x, "(=> {p.full} {p.facts})")
     if t == "()" or t == "!": return Untrusted("0")
@@ -303,7 +322,15 @@ fn assign(
     if v.len == 0: return v
     if p.local < 0:
         let goal = "(and (<= 0 {p.index}) (< {p.index} {heap.array_len(&x, p.reference)}))"
-        exec.goal(&mut x, goal, n.start, n.end, Untrusted("place"))
+        exec.goal(
+            &c,
+            &mut x,
+            goal,
+            n.start,
+            n.end,
+            Untrusted("place"),
+            "the index in `{exec.said(&x, n.start, n.end)}` is within bounds",
+        )
     if n.text != "=":
         let old = read(&c, &x, &p, p.fields.len)
         let full = n.kids[0].ty

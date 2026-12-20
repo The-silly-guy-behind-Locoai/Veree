@@ -76,7 +76,7 @@ pub fn int(v: Untrusted[Str]) -> Option[i64]:
 pub fn float(v: Untrusted[Str]) -> Untrusted[Str]:
     examples:
         float(Untrusted("(fp #b0 #b01111111111 #x0000000000000)")) == "1.0"
-        float(Untrusted("(fp #b1 #x400 #x8000000000000)")) == "-3.0"
+        float(Untrusted("(fp #b1 #b10000000000 #x8000000000000)")) == "-3.0"
         float(Untrusted("(_ -zero 11 53)")) == "-0.0"
     let items = parts(v)
     if items.len == 4 and items[0] == "_":

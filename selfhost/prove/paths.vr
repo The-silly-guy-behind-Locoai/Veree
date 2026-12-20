@@ -1,0 +1,66 @@
+module prove.paths
+
+# Joining the states of paths that meet again: each value picked by the
+# condition of the path it came from.
+
+use prove.exec
+
+# The state where `cond` picks `a` and otherwise `b`.
+pub fn merge(
+    cond: Untrusted[Str],
+    a: &exec.State,
+    b: &exec.State,
+) -> exec.State:
+    examples:
+        merge(Untrusted("c"), &exec.new_state(), &exec.new_state()).steps == "0"
+    var locals: [Untrusted[Str]] = []
+    var n = a.locals.len
+    if b.locals.len > n: n = b.locals.len
+    for i in 0..n:
+        var x = Untrusted("")
+        var y = Untrusted("")
+        if i < a.locals.len: x = a.locals[i]
+        if i < b.locals.len: y = b.locals[i]
+        if x.len == 0: locals.push(y)
+        elif y.len == 0: locals.push(x)
+        else: locals.push(pick(cond, x, y))
+    var heap: [Untrusted[Str]] = []
+    for i in 0..a.heap.len:
+        if i < b.heap.len: heap.push(pick(cond, a.heap[i], b.heap[i]))
+        else: heap.push(a.heap[i])
+    exec.State(
+        locals: locals,
+        heap: heap,
+        lens: pick(cond, a.lens, b.lens),
+        alloc: pick(cond, a.alloc, b.alloc),
+        steps: pick(cond, a.steps, b.steps),
+    )
+
+fn pick(
+    cond: Untrusted[Str],
+    x: Untrusted[Str],
+    y: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: pick(Untrusted("c"), Untrusted("a"), Untrusted("a")) == "a"
+    if x == y: return x
+    "(ite {cond} {x} {y})"
+
+# The live paths merged into one state; the first path's state when
+# there is one, and `none` false when there is none.
+pub fn merge_all(paths: &[exec.Path]) -> exec.State:
+    examples: merge_all(&[]).steps == "0"
+    if paths.len == 0: return exec.new_state()
+    var s = paths[paths.len - 1].state.clone()
+    var i = paths.len - 1
+    for i > 0:
+        decreases i
+        i -= 1
+        s = merge(paths[i].cond, &paths[i].state, &s)
+    s
+
+# `(or c1 c2 ...)` of path conditions.
+pub fn any(conds: &[Untrusted[Str]]) -> Untrusted[Str]:
+    examples: any(&[]) == "false"
+    if conds.len == 0: return Untrusted("false")
+    if conds.len == 1: return conds[0]
+    "(or {Str.join(conds.clone(), " ")})"

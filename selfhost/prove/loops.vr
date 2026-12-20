@@ -13,6 +13,7 @@ use prove.calls
 use prove.exec
 use prove.exprs
 use prove.heap
+use prove.sorts
 use prove.walk
 
 # The loop being run: its kind, bounds, the array of a for-each loop and
@@ -71,16 +72,24 @@ pub fn run(
     exec.assume(&mut x, g)
     enter_iteration(&c, &mut x, &h, &n, lo)
     for line in invariants:
-        check_line(&c, &mut x, &line, Untrusted("invariant start"))
+        check_line(
+            &c,
+            &mut x,
+            &line,
+            Untrusted("invariant start"),
+            "invariant holds when the loop starts",
+        )
     for d in decreases_line:
         let m = exprs.spec_exec(&c, &mut x, &d.kids[0])
         if m.len == 0: return m
         exec.clause(
+            &c,
             &mut x,
             "(>= {m} 0)",
             d.start,
             d.end,
             Untrusted("decreases start"),
+            "`decreases` is not negative: {exec.said(&x, d.kids[0].start, d.kids[0].end)}",
         )
     exec.truncate(&mut x, depth)
     x.state = start.clone()
@@ -88,9 +97,13 @@ pub fn run(
     exec.truncate(&mut x, depth)
 
     # 2. Any later time round.
-    havoc_loop(&c, &mut x, &body)
+    let shown = x.iter_names.len
+    havoc_loop(&c, &mut x, &body, true)
     let k = exec.fresh(&mut x, Untrusted("Int"), Untrusted("iter"))
     loop_steps(&mut x, &h, k)
+    if h.kind == "range" and x.f >= 0:
+        x.iter_names.push(c.bodies[x.f].locals[n.locals[0]].name)
+        x.iter_terms.push(k)
     if h.kind == "range" or h.kind == "each":
         exec.assume(&mut x, "(and (<= {h.lo} {k}) (< {k} {h.hi}))")
     elif h.kind == "while":
@@ -123,18 +136,27 @@ pub fn run(
             exec.assume(&mut x, g3)
             enter_iteration(&c, &mut x, &h, &n, k1)
             for line in invariants:
-                check_line(&c, &mut x, &line, Untrusted("invariant kept"))
+                check_line(
+                    &c,
+                    &mut x,
+                    &line,
+                    Untrusted("invariant kept"),
+                    "invariant is preserved by each iteration",
+                )
             for d in decreases_line:
                 if measure.len > 0:
                     let m1 = exprs.spec_exec(&c, &mut x, &d.kids[0])
                     if m1.len > 0:
                         let goal = "(and (>= {m1} 0) (< {m1} {measure}))"
+                        let said = exec.said(&x, d.kids[0].start, d.kids[0].end)
                         exec.clause(
+                            &c,
                             &mut x,
                             goal,
                             d.start,
                             d.end,
                             Untrusted("decreases down"),
+                            "`decreases` goes down and stays non-negative: {said}",
                         )
             exec.truncate(&mut x, at_end)
             exits.push(leave(&mut x, "(not {g3})", k1))
@@ -144,6 +166,8 @@ pub fn run(
         exits.push(leave(&mut x, b.cond, k))
 
     # 3. After the loop.
+    x.iter_names = x.iter_names[0..shown]
+    x.iter_terms = x.iter_terms[0..shown]
     exec.truncate(&mut x, depth)
     x.state = start
     if exits.len == 0: return Untrusted("")
@@ -179,9 +203,12 @@ fn check_line(
     x: &mut exec.Exec,
     line: &state.TNode,
     key: Untrusted[Str],
+    what: Str,
 ):
     let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
-    if v.len > 0: exec.clause(&mut x, v, line.start, line.end, key)
+    let said = exec.said(&x, line.kids[0].start, line.kids[0].end)
+    if v.len > 0:
+        exec.clause(&c, &mut x, v, line.start, line.end, key, "{what}: {said}")
 
 # Assume the invariants (and a non-negative measure) without checking
 # them; the measure, or "".
@@ -209,6 +236,7 @@ pub fn havoc_loop(
     c: &state.Checker,
     x: &mut exec.Exec,
     body: &state.TNode,
+    show: bool,
 ) ! proc:
     var fx = walk.Effects(assigned: [], touched: [], allocates: false)
     walk.effects(&c, &x.keeps, &body, &mut fx)
@@ -223,6 +251,10 @@ pub fn havoc_loop(
         if x.f >= 0:
             let local = c.bodies[x.f].locals[l]
             let v = calls.fresh_ty(&c, &mut x, local.ty, local.name)
+            let plain = sorts.resolve(&c, local.ty)
+            if show and (plain == "i64" or plain == "i32" or plain == "bool"):
+                x.iter_names.push(local.name)
+                x.iter_terms.push(v)
             exec.set_local(&mut x, l, v)
 
 # The arrays a body can change, if they can be listed (else `["?"]`):
@@ -297,7 +329,7 @@ fn after_loop(
         if all: proved.push(f)
     x.scopes = saved_scopes
     x.state = saved_state
-    havoc_loop(&c, &mut x, &body)
+    havoc_loop(&c, &mut x, &body, false)
     let counter = exec.fresh(&mut x, Untrusted("Int"), Untrusted("count"))
     let st = exec.fresh(&mut x, Untrusted("Int"), Untrusted("steps"))
     exec.assume(&mut x, "(>= {st} {h.s0})")
