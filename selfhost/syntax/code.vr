@@ -176,6 +176,16 @@ fn brackets_then_call(p: &mut parse.Parser) -> bool:
                 return p.kind(i + 1) == "Punct" and p.text(i + 1) == "("
         i += 1
 
+# At `quote:`, the word read as a keyword only before a colon.
+pub fn at_quote(p: &parse.Parser) -> bool:
+    examples: at_quote(&parse.Parser.new(lex.lex(Untrusted("quote: x\n"))))
+    (
+        p.kind(0) == "Ident"
+        and p.text(0) == "quote"
+        and p.kind(1) == "Punct"
+        and p.text(1) == ":"
+    )
+
 fn primary(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()
     let k = p.kind(0)
@@ -188,6 +198,15 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
         return p.spanned(tree.node("Float", t), m)
     if k == "Str": return string(&mut p)
     if k == "Ident": return name_expr(&mut p)
+    if k == "Punct" and t == "\{":
+        # `{x}` puts a tree into a `quote:` block, and only there.
+        if p.quotes == 0:
+            p.fail_here("V0010")
+            return tree.bare("?")
+        p.bump()
+        let inner = expr(&mut p)
+        p.expect("\}")
+        return p.spanned(tree.one("Splice", Untrusted(""), inner), m)
     if p.eat("Punct", "("):
         if p.eat("Punct", ")"): return p.spanned(tree.bare("Unit"), m)
         let inner = expr(&mut p)

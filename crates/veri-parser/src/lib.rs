@@ -72,6 +72,8 @@ pub(crate) struct Parser {
     file: SourceFile,
     /// End offset of the last consumed token that is not layout.
     last_end: u32,
+    /// How many `quote:` blocks the parser is in: `{x}` is read there.
+    quotes: usize,
 }
 
 /// Where a block appears; decides which contract clauses may open it.
@@ -94,6 +96,7 @@ impl Parser {
             ast: Ast::default(),
             file: SourceFile::new("", src).with_base(base),
             last_end: 0,
+            quotes: 0,
         }
     }
 

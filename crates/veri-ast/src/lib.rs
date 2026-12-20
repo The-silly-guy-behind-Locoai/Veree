@@ -12,12 +12,18 @@ mod dump_views;
 pub mod erase;
 pub mod expr;
 pub mod json;
+pub mod parts;
+pub mod syntax;
 pub mod tast;
+mod unparse;
 pub mod view;
 pub mod walk;
 
 pub use ast::*;
-pub use dump::{dump_ast, dump_ast_spans, pattern_text, state_params, type_params};
+pub use dump::{
+    dump_ast, dump_ast_spans, dump_block, dump_expr, pattern_text, state_params, type_params,
+};
 pub use dump_traits::bounded;
 pub use expr::*;
+pub use unparse::{UnparseError, unparse};
 pub use view::*;

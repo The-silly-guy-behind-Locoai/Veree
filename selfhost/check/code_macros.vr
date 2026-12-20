@@ -3,13 +3,16 @@ module check.code_macros
 # Code macros, as crates/veri-macro runs them: `macro fn name(a: Str) ->
 # Str:` is a function run at expansion time, in the interpreter in Veri,
 # on the source text of a call's arguments; the text it gives is parsed
-# and put in place of the call (check/expand.vr). The code macros of each
+# and put in place of the call (check/expand.vr). A parameter or the
+# result may be a `Syntax` tree instead: the argument's tree, or a tree
+# written out as code (check/unparse.vr) and parsed the same way. The code macros of each
 # file make one program of plain functions with the standard library
 # modules the file uses; it is checked, and its examples run, before any
 # call is expanded.
 
 use check.front
 use check.state
+use check.unparse
 use fmt.exprs
 use run.calls
 use run.start
@@ -176,14 +179,21 @@ pub fn generate(
         if k < 0 and same and p.worlds[wi].c.fns[j].home == 0: k = j
     if k < 0: return bad
     for t in p.worlds[wi].c.fns[k].params:
-        if t != "Str": return bad
-    if p.worlds[wi].c.fns[k].ret != "Str": return bad
-    var values: [value.Value] = []
-    for a in args: values.push(value.Text(s: exprs.expr(&a)))
+        if not is_code(t): return bad
+    if not is_code(p.worlds[wi].c.fns[k].ret): return bad
     var m = value.Machine.testing(steps())
+    var values: [value.Value] = []
+    let params = p.worlds[wi].c.fns[k].params.clone()
+    for i in 0..args.len:
+        if params[i] == "Str": values.push(value.Text(s: exprs.expr(&args[i])))
+        else: values.push(tree_value(&mut m, &args[i]))
     let done = calls.invoke(&p.worlds[wi], &mut m, k, values, from)
     if m.flow == 4: return bad
-    let text = value.text_of(&done.result)
+    var text = value.text_of(&done.result)
+    if p.worlds[wi].c.fns[k].ret != "Str":
+        let code = unparse.unparse(&value_tree(&m, &done.result))
+        if not code.ok: return bad
+        text = code.text
     var src = Untrusted("fn veri_macro():\n")
     for line in lines(text):
         if line.len > 0: src = "{src}    {line}\n"
@@ -194,6 +204,36 @@ pub fn generate(
     if parser.error.len > 0 or found.len != 1 or found[0].kind != "Fn":
         return bad
     Generated(ok: true, block: found[0].kids[0].clone(), diags: [])
+
+# Whether a code macro may take or give values of type `t`: text, or
+# trees.
+fn is_code(t: Untrusted[Str]) -> bool: t == "Str" or t == "Syntax"
+
+# The `Syntax` value of a tree: its kind, text and kids.
+fn tree_value(m: &mut value.Machine, n: &tree.Node) -> value.Value:
+    var kids: [value.Value] = []
+    for k in n.kids: kids.push(tree_value(&mut m, &k))
+    let list = m.list(kids)
+    value.Fields(
+        items: [value.Text(s: Untrusted(n.kind)), value.Text(s: n.text), list],
+    )
+
+# The tree a `Syntax` value holds.
+fn value_tree(m: &value.Machine, v: &value.Value) -> tree.Node:
+    var out = tree.bare("?")
+    match v:
+        Fields(items: parts):
+            let kind = unparse.kind_of(value.text_of(&parts[0]))
+            out = tree.node(kind, value.text_of(&parts[1]))
+            for k in m.items(&parts[2]): out.kids.push(value_tree(&m, &k))
+        Num: out = tree.bare("?")
+        Real: out = tree.bare("?")
+        Flag: out = tree.bare("?")
+        Text: out = tree.bare("?")
+        Void: out = tree.bare("?")
+        List: out = tree.bare("?")
+        Tag: out = tree.bare("?")
+    out
 
 # The lines of `text` as Rust's `str::lines` gives them: split at line
 # breaks, without a `\r` before one, and no empty line after the last.

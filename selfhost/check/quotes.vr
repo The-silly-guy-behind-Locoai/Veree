@@ -1,0 +1,87 @@
+module check.quotes
+
+# `quote:` blocks, replaced before checking as crates/veri-macro does:
+# each becomes the `Syntax(kind: ..., text: ..., kids: [...])` value of
+# the tree of its code (its one expression's, or its block's), with a
+# `.clone()` of the expression of each `{x}` in place of that node. The
+# nodes made get the quote's span; a `.clone()` gets its expression's.
+
+use check.code_macros
+use syntax.chars
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# Replace every `quote:` of every module.
+pub fn lower_all(parsed: &mut [[tree.Node]]):
+    examples: lowered("fn f() -> Syntax:\n    quote: x\n") == "Call"
+    for m in 0..parsed.len:
+        var out: [tree.Node] = []
+        for n in parsed[m]: out.push(lower(n.clone()))
+        parsed[m] = out
+
+fn lower(n: tree.Node) -> tree.Node:
+    if n.kind == "Quote":
+        let code = code_of(&n.kids[0])
+        return built(&code, n.start, n.end)
+    var out = n
+    var kids: [tree.Node] = []
+    for k in out.kids: kids.push(lower(k.clone()))
+    out.kids = kids
+    out
+
+# The code of a quote's block: its one expression, or the block.
+fn code_of(block: &tree.Node) -> tree.Node:
+    var real: [tree.Node] = []
+    for k in block.kids:
+        if k.kind != "Comment" and k.kind != "DocComment": real.push(k.clone())
+    if real.len == 1 and not code_macros.statement(real[0].kind):
+        return real[0].clone()
+    block.clone()
+
+# The expression making the `Syntax` value of `t`.
+fn built(t: &tree.Node, start: i64, end: i64) -> tree.Node:
+    if t.kind == "Splice":
+        let e = t.kids[0].clone()
+        var name = tree.node("Name", Untrusted("clone"))
+        name.start = e.start
+        name.end = e.end
+        var copy = tree.one("MethodCall", Untrusted("clone"), e.clone())
+        copy.info = [name]
+        copy.start = e.start
+        copy.end = e.end
+        return copy
+    var kids = at(tree.bare("Array"), start, end)
+    for k in t.kids: kids.kids.push(built(&k, start, end))
+    var call = at(tree.node("Call", Untrusted("Syntax")), start, end)
+    call.info = [at(tree.node("Name", Untrusted("Syntax")), start, end)]
+    call.kids = [
+        arg("kind", text(Untrusted(t.kind), start, end), start, end),
+        arg("text", text(t.text, start, end), start, end),
+        arg("kids", kids, start, end),
+    ]
+    call
+
+fn at(n: tree.Node, start: i64, end: i64) -> tree.Node:
+    var out = n
+    out.start = start
+    out.end = end
+    out
+
+# A named argument, with the name's node as the parser keeps it.
+fn arg(name: Str, value: tree.Node, start: i64, end: i64) -> tree.Node:
+    var out = at(tree.one("Arg", Untrusted(name), value), start, end)
+    out.info = [at(tree.node("Name", Untrusted(name)), start, end)]
+    out
+
+# A string literal holding `s`, quoted as the dump quotes text.
+fn text(s: Untrusted[Str], start: i64, end: i64) -> tree.Node:
+    let piece = at(tree.node("Text", chars.debug(s)), start, end)
+    at(tree.one("Str", Untrusted(""), piece), start, end)
+
+fn lowered(src: Str) -> Str:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    var parsed = [items.file(&mut p)]
+    lower_all(&mut parsed)
+    parsed[0][0].kids[0].kids[0].kind

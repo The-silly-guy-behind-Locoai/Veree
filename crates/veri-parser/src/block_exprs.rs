@@ -74,6 +74,33 @@ impl Parser {
         Ok(self.add(ExprKind::Unsafe(body), start))
     }
 
+    /// At `quote:`, the word read as a keyword only before a colon.
+    pub(crate) fn at_quote(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "quote")
+            && *self.peek_at(1) == TokenKind::Colon
+    }
+
+    /// `quote:` and the block of code it makes a tree of, where `{x}`
+    /// puts in the tree `x`.
+    pub(crate) fn quote_expr(&mut self) -> PResult<ExprId> {
+        let start = self.span();
+        if self.quotes > 0 {
+            return Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "a `quote:` block cannot hold another `quote:`",
+                )
+                .with_hint("build the inner tree in a function and splice it in with `{x}`"));
+        }
+        self.bump();
+        self.expect(&TokenKind::Colon)?;
+        self.quotes += 1;
+        let body = self.block(BlockCtx::Other);
+        self.quotes -= 1;
+        Ok(self.add(ExprKind::Quote(body?), start))
+    }
+
     pub(crate) fn match_expr(&mut self) -> PResult<ExprId> {
         let start = self.span();
         self.bump();

@@ -230,6 +230,14 @@ impl<'a> Walk<'a> {
                 }
             }
             ExprKind::Unsafe(body) => self.block(*body),
+            // The code a `quote:` writes is not code of this function:
+            // only what it splices in is.
+            ExprKind::Quote(body) => {
+                for e in veri_ast::parts::splices(self.ast, *body) {
+                    self.expr(e);
+                }
+            }
+            ExprKind::Splice(inner) => self.expr(*inner),
             ExprKind::For { kind, body } => {
                 let var = match kind {
                     ForKind::Forever => None,

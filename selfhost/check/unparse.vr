@@ -1,0 +1,421 @@
+module check.unparse
+
+# Source code from a `Syntax` tree, as veri-ast's unparse.rs writes it:
+# one expression, or a block's statements, as lines indented by four
+# spaces a level. Operands that are operations themselves are put in
+# parentheses; the parser drops them again.
+
+use check.rules
+use syntax.tree
+
+# The code of a tree, and whether the tree was code: a node of a kind
+# the dump has no line for, or with the wrong number of kids, is not.
+pub type Code:
+    text: Untrusted[Str]
+    ok: bool
+
+type Writer:
+    lines: [Untrusted[Str]]
+    ok: bool
+
+pub fn unparse(t: &tree.Node) -> Code:
+    examples:
+        unparse(&tree.pair("Binary", Untrusted("+"), name("a"), name("b"))).text == "a + b\n"
+        not unparse(&tree.one("Binary", Untrusted("+"), name("a"))).ok
+    var w = Writer(lines: [], ok: true)
+    if t.kind == "Block":
+        for s in t.kids: stmt(&mut w, &s, 0)
+    else: stmt(&mut w, &t, 0)
+    Code(text: "{Str.join(w.lines, "\n")}\n", ok: w.ok)
+
+fn name(s: Str) -> tree.Node: tree.node("Name", Untrusted(s))
+
+# The node kind `s` names, or `?` for a kind no code has.
+pub fn kind_of(s: Untrusted[Str]) -> Str:
+    examples:
+        kind_of(Untrusted("Binary")) == "Binary"
+        kind_of(Untrusted("Quote")) == "?"
+    let kinds = [
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+        "Break",
+        "Continue",
+        "Examples",
+        "Scope",
+        "Spawn",
+        "Comment",
+        "DocComment",
+        "Block",
+        "If",
+        "Cond",
+        "Else",
+        "Match",
+        "Arm",
+        "For",
+        "Unsafe",
+        "Int",
+        "Float",
+        "Bool",
+        "Name",
+        "Unit",
+        "Str",
+        "Text",
+        "Neg",
+        "Not",
+        "Borrow",
+        "Binary",
+        "Chain",
+        "Measure",
+        "MacroCall",
+        "Call",
+        "Arg",
+        "MethodCall",
+        "Field",
+        "Index",
+        "Slice",
+        "Is",
+        "Array",
+        "Forall",
+        "Exists",
+    ]
+    for k in kinds:
+        if s == k: return k
+    "?"
+
+fn pad(depth: i64) -> Str:
+    var s = ""
+    for i in 0..depth: s = "{s}    "
+    s
+
+# Kid `i` of `t`, or a stand-in when there is none (the tree is then not
+# code).
+fn kid(w: &mut Writer, t: &tree.Node, i: i64) -> tree.Node:
+    if i < t.kids.len: return t.kids[i].clone()
+    w.ok = false
+    tree.bare("Unit")
+
+fn one(w: &mut Writer, t: &tree.Node) -> tree.Node:
+    if t.kids.len == 1: return t.kids[0].clone()
+    w.ok = false
+    tree.bare("Unit")
+
+# The word a statement kind is written with.
+fn word(kind: Str) -> Str:
+    let kinds = [
+        "Let",
+        "Var",
+        "Return",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+        "Break",
+        "Continue",
+        "Examples",
+        "Scope",
+        "Spawn",
+        "Forall",
+        "Exists",
+    ]
+    let words = [
+        "let",
+        "var",
+        "return",
+        "assert",
+        "requires",
+        "ensures",
+        "invariant",
+        "decreases",
+        "trusted",
+        "break",
+        "continue",
+        "examples",
+        "scope",
+        "spawn",
+        "forall",
+        "exists",
+    ]
+    for i in 0..kinds.len:
+        if kinds[i] == kind: return words[i]
+    ""
+
+# A block's lines after a header that ends with `:`.
+fn block(w: &mut Writer, t: &tree.Node, depth: i64):
+    if t.kind != "Block" or t.kids.len == 0:
+        w.ok = false
+        return
+    for s in t.kids: stmt(&mut w, &s, depth)
+
+fn stmt(w: &mut Writer, t: &tree.Node, depth: i64):
+    let p = pad(depth)
+    let k = t.kind
+    if k == "Let" or k == "Var":
+        let v = one(&mut w, &t)
+        value(&mut w, &v, "{p}{word(k)} {t.text} = ", depth)
+    elif k == "Assign":
+        let target = expr(&mut w, &kid(&mut w, &t, 0))
+        let v = kid(&mut w, &t, 1)
+        value(&mut w, &v, "{p}{target} {t.text} ", depth)
+    elif k == "Return" and t.kids.len == 0: w.lines.push(Untrusted("{p}return"))
+    elif (
+        k == "Return"
+        or k == "Assert"
+        or k == "Requires"
+        or k == "Ensures"
+        or k == "Invariant"
+        or k == "Decreases"
+        or k == "Trusted"
+    ):
+        var said = Untrusted(word(k))
+        if t.text.len > 0: said = "{said} {t.text}"
+        let v = one(&mut w, &t)
+        value(&mut w, &v, "{p}{said} ", depth)
+    elif k == "Break" or k == "Continue":
+        w.lines.push(Untrusted("{p}{word(k)}"))
+    elif k == "Examples" or k == "Scope" or k == "Spawn":
+        w.lines.push(Untrusted("{p}{word(k)}:"))
+        let b = one(&mut w, &t)
+        block(&mut w, &b, depth + 1)
+    elif k == "Comment" or k == "DocComment":
+        var hashes = "#"
+        if k == "DocComment": hashes = "##"
+        let text = unquote(&mut w, t.text, false)
+        w.lines.push(trim_end("{p}{hashes} {text}"))
+    else: value(&mut w, &t, Untrusted(p), depth)
+
+# An expression after `head` (a statement's start): a block expression
+# gives its header there and its blocks on the lines after.
+fn value(w: &mut Writer, t: &tree.Node, head: Untrusted[Str], depth: i64):
+    let inner = depth + 1
+    let k = t.kind
+    if k == "If":
+        var said = "if"
+        var i = 0
+        for i < t.kids.len:
+            decreases t.kids.len - i
+            let part = t.kids[i].clone()
+            if part.kind == "Cond":
+                var lead = head
+                if said == "elif": lead = Untrusted(pad(depth))
+                let cond = expr(&mut w, &one(&mut w, &part))
+                w.lines.push("{lead}{said} {cond}:")
+                let b = kid(&mut w, &t, i + 1)
+                block(&mut w, &b, inner)
+                said = "elif"
+                i += 2
+            elif part.kind == "Else" and said == "elif":
+                w.lines.push(Untrusted("{pad(depth)}else:"))
+                let b = one(&mut w, &part)
+                block(&mut w, &b, inner)
+                i += 1
+            else:
+                w.ok = false
+                i = t.kids.len
+        if said == "if": w.ok = false
+    elif k == "Match":
+        let subject = expr(&mut w, &kid(&mut w, &t, 0))
+        w.lines.push("{head}match {subject}:")
+        for j in 1..t.kids.len:
+            let arm = t.kids[j].clone()
+            if arm.kind == "Arm":
+                w.lines.push("{pad(inner)}{arm.text}:")
+                let b = one(&mut w, &arm)
+                block(&mut w, &b, inner + 1)
+            else: stmt(&mut w, &arm, inner)
+    elif k == "For":
+        let parts = rules.words(t.text)
+        let how = parts[0]
+        var var_name = Untrusted("")
+        if parts.len > 1: var_name = t.text[how.len + 1..t.text.len]
+        let n = t.kids.len
+        var header = Untrusted("")
+        if how == "forever" and n == 1: header = Untrusted("for")
+        elif how == "while" and n == 2:
+            header = "for {expr(&mut w, &t.kids[0])}"
+        elif how == "each" and n == 2:
+            header = "for {var_name} in {expr(&mut w, &t.kids[0])}"
+        elif how == "range" and n == 3:
+            let lo = atom(&mut w, &t.kids[0])
+            let hi = atom(&mut w, &t.kids[1])
+            header = "for {var_name} in {lo}..{hi}"
+        else:
+            w.ok = false
+            return
+        w.lines.push("{head}{header}:")
+        block(&mut w, &t.kids[n - 1], inner)
+    elif k == "Unsafe":
+        w.lines.push("{head}unsafe:")
+        let b = one(&mut w, &t)
+        block(&mut w, &b, inner)
+    else:
+        let e = expr(&mut w, &t)
+        w.lines.push("{head}{e}")
+
+# An operand: in parentheses when it is an operation itself.
+fn atom(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
+    let e = expr(&mut w, &t)
+    let k = t.kind
+    let loose = (
+        k == "Binary"
+        or k == "Chain"
+        or k == "Is"
+        or k == "Not"
+        or k == "Neg"
+        or k == "Borrow"
+        or k == "Forall"
+        or k == "Exists"
+    )
+    if loose: "({e})"
+    else: e
+
+fn list(w: &mut Writer, kids: &[tree.Node], from: i64) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for i in from..kids.len: parts.push(expr(&mut w, &kids[i]))
+    Str.join(parts, ", ")
+
+# One expression on one line.
+fn expr(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
+    let k = t.kind
+    let n = t.kids.len
+    let leaf = k == "Int" or k == "Float" or k == "Bool" or k == "Name"
+    if leaf and n == 0: return t.text
+    if k == "Unit" and n == 0: return Untrusted("()")
+    if k == "Str":
+        var s = Untrusted("\"")
+        for piece in t.kids:
+            if piece.kind == "Text":
+                s = "{s}{unquote(&mut w, piece.text, true)}"
+            else: s = "{s}\{{expr(&mut w, &piece)}\}"
+        return "{s}\""
+    if k == "Neg" and n == 1: return "-{atom(&mut w, &t.kids[0])}"
+    if k == "Not" and n == 1: return "not {atom(&mut w, &t.kids[0])}"
+    if k == "Borrow" and n == 1:
+        if t.text.len == 0: return "&{atom(&mut w, &t.kids[0])}"
+        return "&mut {atom(&mut w, &t.kids[0])}"
+    if k == "Binary" and n == 2:
+        let left = atom(&mut w, &t.kids[0])
+        return "{left} {t.text} {atom(&mut w, &t.kids[1])}"
+    if k == "Chain" and n >= 2:
+        let ops = rules.words(t.text)
+        if ops.len != n - 1:
+            w.ok = false
+            return Untrusted("")
+        var s = atom(&mut w, &t.kids[0])
+        for i in 0..ops.len: s = "{s} {ops[i]} {atom(&mut w, &t.kids[i + 1])}"
+        return s
+    if k == "Measure" and n == 1: return "{t.text}({expr(&mut w, &t.kids[0])})"
+    if k == "MacroCall": return "{t.text}!({list(&mut w, &t.kids, 0)})"
+    if k == "Call":
+        var args: [Untrusted[Str]] = []
+        for a in t.kids:
+            if a.kind == "Arg":
+                args.push("{a.text}: {expr(&mut w, &one(&mut w, &a))}")
+            else: args.push(expr(&mut w, &a))
+        return "{t.text}({Str.join(args, ", ")})"
+    if k == "MethodCall" and n >= 1:
+        let recv = atom(&mut w, &t.kids[0])
+        return "{recv}.{t.text}({list(&mut w, &t.kids, 1)})"
+    if k == "Field" and n == 1: return "{atom(&mut w, &t.kids[0])}.{t.text}"
+    if k == "Index" and n == 2:
+        let base = atom(&mut w, &t.kids[0])
+        return "{base}[{expr(&mut w, &t.kids[1])}]"
+    if k == "Slice" and n >= 1: return slice(&mut w, &t)
+    if k == "Is" and n == 1: return "{atom(&mut w, &t.kids[0])} is {t.text}"
+    if k == "Array": return "[{list(&mut w, &t.kids, 0)}]"
+    if (k == "Forall" or k == "Exists") and n == 3:
+        let lo = atom(&mut w, &t.kids[0])
+        let hi = atom(&mut w, &t.kids[1])
+        return "{word(k)} {t.text} in {lo}..{hi}: {expr(&mut w, &t.kids[2])}"
+    w.ok = false
+    Untrusted("")
+
+# `xs[lo..hi]`, its text saying which bounds it has: `lo..hi`, `_..hi`.
+fn slice(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
+    var dots = -1
+    for i in 0..t.text.len - 1:
+        if dots < 0 and t.text.byte(i) == 46 and t.text.byte(i + 1) == 46:
+            dots = i
+    var has_lo = false
+    var has_hi = false
+    if dots >= 0:
+        has_lo = t.text[0..dots] == "lo"
+        has_hi = t.text[dots + 2..t.text.len] == "hi"
+    var next = 1
+    var lo = Untrusted("")
+    if has_lo:
+        lo = expr(&mut w, &kid(&mut w, &t, next))
+        next += 1
+    var hi = Untrusted("")
+    if has_hi: hi = expr(&mut w, &kid(&mut w, &t, next))
+    "{atom(&mut w, &t.kids[0])}[{lo}..{hi}]"
+
+# The text of a string as the dump quotes it (Rust's escapes), written
+# as a Veri string's inside when `veri`, else as it is. Characters a Veri
+# string cannot hold (`\0`, `\u{...}`) make the tree not code.
+fn unquote(w: &mut Writer, text: Untrusted[Str], veri: bool) -> Untrusted[Str]:
+    let quoted = (
+        text.len >= 2
+        and text.byte(0) == 34
+        and text.byte(text.len - 1) == 34
+    )
+    if not quoted:
+        w.ok = false
+        return Untrusted("")
+    var out = Untrusted("")
+    var i = 1
+    # Where the plain bytes not yet copied start: copied in runs, so a
+    # character of several bytes is never cut.
+    var run = 1
+    for i < text.len - 1:
+        decreases text.len - i
+        let b = text.byte(i)
+        let special = b == 92 or veri and (b == 123 or b == 125)
+        if special: out = "{out}{text[run..i]}"
+        if b == 92 and i + 2 < text.len:
+            let e = text.byte(i + 1)
+            if e == 110 and veri: out = "{out}\\n"
+            elif e == 110: out = "{out}\n"
+            elif e == 116 and veri: out = "{out}\\t"
+            elif e == 116: out = "{out}\t"
+            elif e == 114 and veri: out = "{out}\\r"
+            elif e == 114: out = "{out}\r"
+            elif (e == 92 or e == 34) and veri: out = "{out}{text[i..i + 2]}"
+            elif e == 92 or e == 34 or e == 39:
+                out = "{out}{text[i + 1..i + 2]}"
+            else: w.ok = false
+            i += 2
+        elif b == 92:
+            w.ok = false
+            i += 1
+        elif special:
+            out = "{out}\\{text[i..i + 1]}"
+            i += 1
+        else: i += 1
+        if special: run = i
+    "{out}{text[run..text.len - 1]}"
+
+# The text without spaces, tabs and line breaks at its end.
+fn trim_end(s: Untrusted[Str]) -> Untrusted[Str]:
+    var end = s.len
+    for (
+        end > 0
+        and (
+            s.byte(end - 1) == 32
+            or s.byte(end - 1) == 9
+            or s.byte(end - 1) == 10
+            or s.byte(end - 1) == 13
+        )
+    ):
+        decreases end
+        end -= 1
+    s[0..end]

@@ -37,6 +37,30 @@ impl Checker<'_> {
         id
     }
 
+    /// The built-in struct of trees, `Syntax`: `kind`, `text` and `kids`.
+    pub(crate) fn syntax_type(&mut self) -> TypeId {
+        use veri_ast::syntax::{SYNTAX_FIELDS, SYNTAX_TYPE};
+        if let Some(&id) = self.type_names.get(SYNTAX_TYPE) {
+            return id;
+        }
+        let id = TypeId(self.prog.types.len() as u32);
+        let types = [Ty::Str, Ty::Str, Ty::Array(Box::new(Ty::Struct(id)))];
+        let fields = SYNTAX_FIELDS
+            .iter()
+            .zip(types)
+            .map(|(name, ty)| FieldDef {
+                name: name.to_string(),
+                ty,
+            })
+            .collect();
+        self.prog.types.push(TypeDef::Struct {
+            name: SYNTAX_TYPE.to_string(),
+            fields,
+        });
+        self.type_names.insert(SYNTAX_TYPE.to_string(), id);
+        id
+    }
+
     /// A call of one of the functions; `None` if `name` is not one.
     pub(crate) fn system_call(&mut self, name: &str, args: &[Arg], span: Span) -> Option<TExprId> {
         let op = SysOp::from_name(name)?;

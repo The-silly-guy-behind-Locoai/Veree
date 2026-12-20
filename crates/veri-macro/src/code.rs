@@ -1,8 +1,11 @@
 //! Code macros: `macro fn name(a: Str) -> Str:` is a function that runs
 //! at compile time on the source text of a call's arguments. The text it
 //! gives back is parsed (as one expression where a value is wanted, as
-//! statements on a line of its own) and put in place of the call. A
-//! `macro fn` with other types is a helper the others may call.
+//! statements on a line of its own) and put in place of the call. Each
+//! parameter and the result may also be a `Syntax` tree instead of text
+//! (`macro fn name(a: Syntax) -> Syntax:`); a tree given back is written
+//! out as code and parsed the same way. A `macro fn` with other types is
+//! a helper the others may call.
 
 use std::collections::HashMap;
 use veri_ast::tast::{FnId, TProgram, Ty};
@@ -125,13 +128,28 @@ fn examples(prog: &TProgram, sources: &Sources, start: u32, end: u32) -> Vec<Dia
     diags
 }
 
-/// Run code macro `name` of a checked program on the argument texts and
+/// A call's argument as a code macro may take it.
+pub(crate) struct Arg {
+    pub text: String,
+    pub tree: syntax::Tree,
+}
+
+/// Whether `ty` is code: `Str` (as text) or `Syntax` (as a tree).
+fn is_code(prog: &TProgram, ty: &Ty) -> bool {
+    match ty {
+        Ty::Str => true,
+        Ty::Struct(id) => prog.types[id.0 as usize].name() == syntax::SYNTAX_TYPE,
+        _ => false,
+    }
+}
+
+/// Run code macro `name` of a checked program on the arguments and
 /// parse what it gives: the parsed file and the block of statements.
 pub(crate) fn generate(
     prog: &TProgram,
     sources: &Sources,
     name: &str,
-    args: &[String],
+    args: &[Arg],
     span: Span,
 ) -> Result<(Ast, BlockId), Diagnostic> {
     let fail = |msg: String| Diagnostic::new(codes::BAD_MACRO, span, msg);
@@ -139,20 +157,39 @@ pub(crate) fn generate(
         return Err(fail(format!("the code macro `{name}` was not checked")));
     };
     let t = &prog.fns[f];
-    let texts = t
+    let params: Vec<&Ty> = t
         .params
         .iter()
-        .all(|p| t.locals[p.0 as usize].ty == Ty::Str);
-    if !texts || t.ret != Ty::Str {
+        .map(|p| &t.locals[p.0 as usize].ty)
+        .collect();
+    if !params.iter().all(|ty| is_code(prog, ty)) || !is_code(prog, &t.ret) {
         let msg = format!(
-            "`{name}!` is called as a macro, so it must take `Str` arguments and give a `Str`"
+            "`{name}!` is called as a macro, so it must take `Str` or `Syntax` arguments and give a `Str` or a `Syntax`"
         );
         return Err(fail(msg).with_hint(
-            "its arguments are the source text of the call's arguments, and it gives code",
+            "its arguments are the call's arguments as source text or as trees, and it gives code",
         ));
     }
-    let text = match veri_interp::run_text(prog, sources, FnId(f as u32), args, STEPS) {
-        Ok(text) => text,
+    let given: Vec<veri_interp::Code> = params
+        .iter()
+        .zip(args)
+        .map(|(ty, a)| match ty {
+            Ty::Str => veri_interp::Code::Text(a.text.clone()),
+            _ => veri_interp::Code::Tree(a.tree.clone()),
+        })
+        .collect();
+    let got = veri_interp::run_macro(prog, sources, FnId(f as u32), &given, STEPS);
+    let text = match got {
+        Ok(veri_interp::Code::Text(text)) => text,
+        Ok(veri_interp::Code::Tree(tree)) => match veri_ast::unparse(&tree) {
+            Ok(text) => text,
+            Err(e) => {
+                return Err(fail(format!(
+                    "`{name}!` gave a tree that is not code: {}",
+                    e.message
+                )));
+            }
+        },
         Err(veri_interp::Stop::Trap(t)) => {
             return Err(fail(format!("`{name}!` stopped: {}", t.message)));
         }

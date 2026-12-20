@@ -15,6 +15,30 @@ pub fn dump_ast_spans(ast: &Ast) -> String {
     dump(ast, true)
 }
 
+/// The dump of one expression: the lines a `Syntax` value is made of.
+pub fn dump_expr(ast: &Ast, id: ExprId) -> String {
+    let mut d = Dumper {
+        ast,
+        out: String::new(),
+        spans: false,
+        next: None,
+    };
+    d.expr(0, id);
+    d.out
+}
+
+/// The dump of one block.
+pub fn dump_block(ast: &Ast, id: BlockId) -> String {
+    let mut d = Dumper {
+        ast,
+        out: String::new(),
+        spans: false,
+        next: None,
+    };
+    d.block(0, id);
+    d.out
+}
+
 fn dump(ast: &Ast, spans: bool) -> String {
     let mut d = Dumper {
         ast,
@@ -314,6 +338,14 @@ impl Dumper<'_> {
             ExprKind::Unsafe(body) => {
                 self.line(depth, "Unsafe");
                 self.block(depth + 1, *body);
+            }
+            ExprKind::Quote(body) => {
+                self.line(depth, "Quote");
+                self.block(depth + 1, *body);
+            }
+            ExprKind::Splice(inner) => {
+                self.line(depth, "Splice");
+                self.expr(depth + 1, *inner);
             }
             ExprKind::Quantified {
                 q,

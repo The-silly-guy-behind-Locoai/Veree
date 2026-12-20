@@ -255,6 +255,7 @@ fn statements(g: &mut gbnf.Grammar, d: i64):
         r("if-{d}"),
         r("for-{d}"),
         gbnf.seq([l("unsafe"), block.clone()]),
+        gbnf.seq([l("quote"), block.clone()]),
     ]
     if d < max_depth(): kinds.push(r("match-{d}"))
     let bexpr = gbnf.alt(kinds)

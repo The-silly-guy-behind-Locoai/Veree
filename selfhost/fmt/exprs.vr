@@ -79,6 +79,7 @@ fn inner(n: &tree.Node) -> Untrusted[Str]:
     if k == "Slice": return slice(&n)
     if k == "Is": return "{expr_prec(&n.kids[0], 6)} is {n.text}"
     if k == "Array": return "[{args(&n, 0)}]"
+    if k == "Splice": return "\{{expr(&n.kids[0])}\}"
     if k == "Forall" or k == "Exists":
         let lo = expr_prec(&n.kids[0], 6)
         let hi = expr_prec(&n.kids[1], 6)

@@ -20,7 +20,7 @@ impl Parser {
         let is_block = matches!(
             self.peek(),
             TokenKind::Keyword(Keyword::If | Keyword::Match | Keyword::For | Keyword::Unsafe)
-        );
+        ) || self.at_quote();
         if !is_block {
             return self.expr();
         }
@@ -29,7 +29,7 @@ impl Parser {
                 .error(
                     codes::BLOCK_EXPR_POSITION,
                     self.span(),
-                    "a block written on its header line cannot contain `if`, `match`, `for` or `unsafe`",
+                    "a block written on its header line cannot contain `if`, `match`, `for`, `unsafe` or `quote`",
                 )
                 .with_hint("move the block to its own indented lines"));
         }
@@ -37,7 +37,8 @@ impl Parser {
             TokenKind::Keyword(Keyword::If) => self.if_expr(),
             TokenKind::Keyword(Keyword::Match) => self.match_expr(),
             TokenKind::Keyword(Keyword::Unsafe) => self.unsafe_expr(),
-            _ => self.for_expr(),
+            TokenKind::Keyword(Keyword::For) => self.for_expr(),
+            _ => self.quote_expr(),
         }
     }
 
@@ -290,6 +291,19 @@ impl Parser {
                 self.string(parts, start)
             }
             TokenKind::Ident(name) => self.name_expr(name, start),
+            TokenKind::LBrace if self.quotes > 0 => {
+                self.bump();
+                let inner = self.expr()?;
+                self.expect(&TokenKind::RBrace)?;
+                Ok(self.add(ExprKind::Splice(inner), start))
+            }
+            TokenKind::LBrace => Err(self
+                .error(
+                    codes::EXPECTED,
+                    start,
+                    "`{x}` puts a tree into the code of a `quote:` block, so it is only written there",
+                )
+                .with_hint("Veri marks blocks by indentation, not braces")),
             TokenKind::LParen => {
                 self.bump();
                 if self.eat(&TokenKind::RParen) {

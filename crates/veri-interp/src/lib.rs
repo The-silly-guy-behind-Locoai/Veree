@@ -133,14 +133,40 @@ pub fn run_text(
     args: &[String],
     steps: u64,
 ) -> Result<String, Stop> {
+    let args: Vec<Code> = args.iter().map(|a| Code::Text(a.clone())).collect();
+    match run_macro(prog, file, f, &args, steps)? {
+        Code::Text(s) => Ok(s),
+        Code::Tree(_) => unreachable!("a code macro that gives text"),
+    }
+}
+
+/// Code as a code macro takes and gives it: source text (`Str`) or a
+/// tree (`Syntax`).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Code {
+    Text(String),
+    Tree(veri_ast::syntax::Tree),
+}
+
+/// Run function `f` on code, at most `steps` calls and loop iterations.
+pub fn run_macro(
+    prog: &TProgram,
+    file: &Sources,
+    f: FnId,
+    args: &[Code],
+    steps: u64,
+) -> Result<Code, Stop> {
     let mut input: &[u8] = b"";
     let mut out = std::io::sink();
     let mut outside = Outside::test();
     let args = args
         .iter()
-        .map(|a| value::Value::Str(a.as_str().into()))
+        .map(|a| match a {
+            Code::Text(s) => value::Value::Str(s.as_str().into()),
+            Code::Tree(t) => value::tree_value(t),
+        })
         .collect();
-    match run_fn(
+    let got = run_fn(
         prog,
         file,
         &mut input,
@@ -149,10 +175,11 @@ pub fn run_text(
         f,
         args,
         Some(steps),
-    )? {
-        value::Value::Str(s) => Ok(s.to_string()),
-        _ => unreachable!("a code macro gives a Str"),
-    }
+    )?;
+    Ok(match got {
+        value::Value::Str(s) => Code::Text(s.to_string()),
+        tree => Code::Tree(value::value_tree(&tree)),
+    })
 }
 
 #[allow(clippy::too_many_arguments)]

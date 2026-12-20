@@ -52,7 +52,8 @@ pub fn is_comment(n: &tree.Node) -> bool:
     n.kind == "Comment" or n.kind == "DocComment"
 
 fn is_block(n: &tree.Node) -> bool:
-    n.kind == "If" or n.kind == "Match" or n.kind == "For" or n.kind == "Unsafe"
+    let k = n.kind
+    k == "If" or k == "Match" or k == "For" or k == "Unsafe" or k == "Quote"
 
 # The statement words a contract is written with, or nothing.
 fn contract(s: &tree.Node) -> Str:
@@ -220,6 +221,11 @@ fn block_expr(pr: &mut out.Printer, n: &tree.Node, tail: bool) -> bool:
     if k == "Unsafe":
         pr.put("unsafe")
         block(&mut pr, &n.kids[0], tail)
+        return true
+    if k == "Quote":
+        # The code a `quote:` writes keeps a final `return` as written.
+        pr.put("quote")
+        block(&mut pr, &n.kids[0], false)
         return true
     false
 

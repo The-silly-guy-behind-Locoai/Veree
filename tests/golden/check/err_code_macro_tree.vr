@@ -1,0 +1,4 @@
+# A tree a code macro gives must be code: `Binary` needs two kids.
+macro fn half(e: Syntax) -> Syntax: Syntax(kind: "Binary", text: "+", kids: [e])
+
+fn main(): print(half!(1))

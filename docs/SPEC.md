@@ -506,6 +506,13 @@ Macros expand between parsing and elaboration. `macro name(a, b) = expr` stands 
 
 A code macro, `macro fn name(a: Str) -> Str:`, is an ordinary function that runs while the program compiles. It takes the source text of each argument as written (a string literal keeps its quotes) and gives source text, which is parsed as one expression where a value is wanted, or as statements when the call is on a line of its own, and then treated like a template macro's body: renamed, given the call's span, expanded again. A file's `macro fn`s are checked as one program with the standard library modules the file uses; they may call each other, and one whose types are not `Str` to `Str` is a helper that cannot be called with `!`. Their `examples:` run when they are checked. A run may take at most a million steps; a trap, a run that does not finish, or text that does not parse is an error at the call.
 
+A code macro may also take and give trees. `Syntax` is the built-in struct `Syntax { kind: Str, text: Str, kids: [Syntax] }`: the parser's tree as `veri ast` prints it, one node per line, the line's first word its `kind`, the rest its `text` (a string piece's text keeps its quotes and escapes, as the dump writes it), the lines under it its `kids`. A parameter of type `Syntax` gets the argument's tree; a `Syntax` result is written out as code and parsed as text is. `quote:` and a block writes a tree as code: the block's one expression's tree, or the block's when it holds statements, with each `{x}` in it replaced by the `Syntax` value `x` (taken with `.clone()`). `quote:` is a block expression like `unsafe:`: it starts a statement or follows `=` or `return`, and one `quote:` cannot hold another. `quote` is a word only before `:` in those places, so it stays a name elsewhere, and `{x}` is read only inside a `quote:` block.
+
+```
+macro fn twice(e: Syntax) -> Syntax:
+    quote: {e} + {e}
+```
+
 ```
 Source (.vr) -> Parse (canonical AST) -> Elaborate (types, ownership, effects, refinements) -> Verify (SMT, tactics, kernel)
 Verify -> Proof export (Lean 4, Rocq, Isabelle/HOL)

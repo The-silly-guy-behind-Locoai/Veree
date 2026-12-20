@@ -19,6 +19,8 @@ pub type Parser:
     # or the end, or -1 before the first; and where that token ends.
     last_line: i64
     last_end: i64
+    # How many `quote:` blocks the parser is in: `{x}` is read there.
+    quotes: i64
 
 impl Parser:
     pub fn new(toks: [lex.Token]) -> Parser:
@@ -32,6 +34,7 @@ impl Parser:
             err_end: 0,
             last_line: -1,
             last_end: 0,
+            quotes: 0,
         )
 
     # The kind of the token `n` places ahead.

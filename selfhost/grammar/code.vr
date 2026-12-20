@@ -102,6 +102,8 @@ pub fn expressions(g: &mut gbnf.Grammar, f: Str):
         l(": "),
         r("expr{f}"),
     ])
+    # The last kind is a splice, which the grammar allows outside `quote:`
+    # too.
     g.rule(
         "primary{f}",
         gbnf.alt([
@@ -112,6 +114,7 @@ pub fn expressions(g: &mut gbnf.Grammar, f: Str):
             l("()"),
             canon.list("(", r("expr-n"), ")"),
             canon.list("[", r("expr-n"), "]"),
+            gbnf.seq([l("\{"), r("expr-n"), l("\}")]),
         ]),
     )
     if f.len == 0:

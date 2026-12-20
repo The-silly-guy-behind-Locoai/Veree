@@ -1,0 +1,15 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_tree.vr
+---
+--- stderr ---
+[V0160] Error: `half!` gave a tree that is not code: the node `Binary +` with 1 kid is not code
+   ╭─[ err_code_macro_tree.vr:4:18 ]
+   │
+ 4 │ fn main(): print(half!(1))
+   │                  ────┬───  
+   │                      ╰───── bad_macro
+───╯
+--- exit code 1 ---

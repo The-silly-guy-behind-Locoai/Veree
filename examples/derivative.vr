@@ -1,0 +1,33 @@
+# Code macros on trees: `derive!(e)` is the derivative of the expression
+# `e` with respect to `x`, worked out while the program compiles. The
+# macro takes `e` as a `Syntax` tree (what `veri ast` prints for it) and
+# builds the answer with `quote:` blocks, where `{d}` puts in a tree.
+# `veri expand derivative.vr` prints the code it makes.
+
+# An integer literal as a tree.
+macro fn number(n: i64) -> Syntax:
+    examples: number(2).text == "2"
+    Syntax(kind: "Int", text: "{n}", kids: [])
+
+# The derivative of `e` by `x`, for `+`, `-` and `*` over names and
+# integers. The rules follow the tree: d(a * b) = d(a) * b + a * d(b).
+macro fn slope(e: &Syntax) -> Syntax:
+    if e.kind == "Name" and e.text == "x": return number(1)
+    if e.kind != "Binary": return number(0)
+    let a = e.kids[0].clone()
+    let b = e.kids[1].clone()
+    let da = slope(&a)
+    let db = slope(&b)
+    if e.text == "+":
+        return quote: {da} + {db}
+    if e.text == "-":
+        return quote: {da} - {db}
+    quote: {da} * {b} + {a} * {db}
+
+macro fn derive(e: Syntax) -> Syntax: slope(&e)
+
+fn main():
+    for x in 0..4:
+        let y = x * x * x - 2 * x
+        let dy = derive!(x * x * x - 2 * x)
+        print("x = {x}: y = {y}, dy/dx = {dy}")

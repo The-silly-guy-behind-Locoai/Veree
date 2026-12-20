@@ -201,6 +201,8 @@ impl Copier<'_> {
                 }
             }
             ExprKind::Unsafe(b) => ExprKind::Unsafe(self.block(to, *b)),
+            ExprKind::Quote(b) => ExprKind::Quote(self.block(to, *b)),
+            ExprKind::Splice(e) => ExprKind::Splice(self.expr(to, *e)),
             ExprKind::Quantified {
                 q,
                 var,

@@ -20,6 +20,7 @@ const BUILTIN_TYPE_NAMES: &[&str] = &[
     "Channel",
     "Lock",
     "Exit",
+    "Syntax",
     "Some",
     "None",
     "Ok",
@@ -317,6 +318,9 @@ impl Checker<'_> {
                 }
                 if args.is_empty() && name.text == veri_ast::tast::system::EXIT_TYPE {
                     return Ty::Struct(self.exit_type());
+                }
+                if args.is_empty() && name.text == veri_ast::syntax::SYNTAX_TYPE {
+                    return Ty::Struct(self.syntax_type());
                 }
                 if args.is_empty()
                     && let Some((_, t)) = self.type_env.iter().rev().find(|(n, _)| *n == name.text)

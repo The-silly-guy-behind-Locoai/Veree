@@ -20,6 +20,7 @@ mod code;
 mod copy;
 mod lookup;
 mod names;
+pub mod quote;
 mod renumber;
 
 pub use code::STEPS;
@@ -48,6 +49,21 @@ pub fn expand(
     names: &[String],
     sources: &Sources,
 ) -> Result<Vec<Ast>, Vec<Diagnostic>> {
+    let quoting = |a: &Ast| a.exprs.iter().any(|e| matches!(e.kind, ExprKind::Quote(_)));
+    let lowered: Vec<Ast>;
+    let asts = if asts.iter().any(quoting) {
+        lowered = asts
+            .iter()
+            .map(|a| {
+                let mut a = a.clone();
+                quote::lower(&mut a);
+                a
+            })
+            .collect();
+        &lowered[..]
+    } else {
+        asts
+    };
     let files = code::Files {
         asts,
         uses,
@@ -293,12 +309,15 @@ impl Expander<'_> {
     /// `None` when it cannot (with the error reported, unless its own
     /// check failed, which was reported already).
     fn generated(&mut self, m: &Macro, args: &[ExprId], span: Span) -> Option<(Ast, BlockId)> {
-        let texts: Vec<String> = args
+        let codes: Vec<code::Arg> = args
             .iter()
-            .map(|a| veri_fmt::expr_text(&self.out, *a))
+            .map(|a| code::Arg {
+                text: veri_fmt::expr_text(&self.out, *a),
+                tree: syntax::Tree::from_dump(&dump_expr(&self.out, *a)),
+            })
             .collect();
         let prog = self.programs.get(&m.home)?;
-        match code::generate(prog, self.sources, &m.decl.name.text, &texts, span) {
+        match code::generate(prog, self.sources, &m.decl.name.text, &codes, span) {
             Ok(made) => Some(made),
             Err(d) => {
                 self.diags.push(d);

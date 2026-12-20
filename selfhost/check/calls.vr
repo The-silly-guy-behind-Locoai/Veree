@@ -61,6 +61,9 @@ pub fn call(
     if name == "Secret": return secrets.wrap(&mut c, &e, hint)
     if system.is_system(name): return system.call(&mut c, &e)
     if safe.is_safe(&c, name): return safe.safe_new(&mut c, &e)
+    if name == "Syntax":
+        let made = system.syntax_type(&mut c)
+        return construct(&mut c, &e, c.find_type(made))
     if name == "random":
         if not rules.positional(&mut c, &e, 2):
             return state.error_node(e.start, e.end)

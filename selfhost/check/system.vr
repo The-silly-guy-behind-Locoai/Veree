@@ -70,6 +70,42 @@ pub fn exit_type(c: &mut state.Checker) -> Untrusted[Str]:
     ))
     name
 
+# The struct of trees, `Syntax { kind: Str, text: Str, kids: [Syntax] }`:
+# the parser's tree as `veri ast` prints it, one node a line.
+pub fn syntax_type(c: &mut state.Checker) -> Untrusted[Str]:
+    examples: syntax_made() == 1
+    let name = Untrusted("Syntax")
+    if c.find_type(name) >= 0: return name
+    let text = Untrusted("Str")
+    c.types.push(state.TypeDef(
+        kind: "struct",
+        name: name,
+        fields: [
+            state.Field(name: Untrusted("kind"), ty: text),
+            state.Field(name: Untrusted("text"), ty: text),
+            state.Field(name: Untrusted("kids"), ty: Untrusted("[Syntax]")),
+        ],
+        variants: [],
+        base: Untrusted(""),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+fn syntax_made() -> i64:
+    var c = state.Checker.new()
+    syntax_type(&mut c)
+    syntax_type(&mut c)
+    c.types.len
+
 fn exit_made() -> i64:
     var c = state.Checker.new()
     exit_type(&mut c)

@@ -130,6 +130,11 @@ impl Walk:
             self.node(&n.kids[2])
             return self.pop_scope()
         if k == "Arm": return self.arm(&n)
+        if k == "Quote":
+            # The code a `quote:` writes is not this function's: only what
+            # it splices in is.
+            for e in splices(&n.kids[0]): self.node(&e)
+            return
         for kid in n.kids: self.node(&kid)
 
     # A call of `name`: counted.
@@ -197,6 +202,16 @@ fn added() -> i64:
     names.len
 
 # How many locals of the first function of `src` are never read.
+# The expressions `{x}` in the code of a `quote:` block puts in, in order;
+# those of a `quote:` inside it are that one's.
+fn splices(n: &tree.Node) -> [tree.Node]:
+    var out: [tree.Node] = []
+    for k in n.kids:
+        if k.kind == "Splice": out.push(k.kids[0].clone())
+        elif k.kind != "Quote":
+            for e in splices(&k): out.push(e.clone())
+    out
+
 fn walked(src: Str) -> i64:
     var p = parse.Parser.new(lex.lex(Untrusted(src)))
     let found = items.file(&mut p)

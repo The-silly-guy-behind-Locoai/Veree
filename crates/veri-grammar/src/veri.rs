@@ -274,6 +274,7 @@ fn statements(g: &mut Grammar, d: usize) {
         r(&format!("if-{d}")),
         r(&format!("for-{d}")),
         seq(vec![lit("unsafe"), block_d.clone()]),
+        seq(vec![lit("quote"), block_d.clone()]),
     ];
     if d < MAX_DEPTH {
         kinds.push(r(&format!("match-{d}")));
@@ -444,6 +445,8 @@ fn expressions(g: &mut Grammar, f: &str) {
             lit("()"),
             list("(", r("expr-n"), ")"),
             list("[", r("expr-n"), "]"),
+            // A splice; the grammar allows it outside `quote:` too.
+            seq(vec![lit("{"), r("expr-n"), lit("}")]),
         ]),
     );
     if f.is_empty() {

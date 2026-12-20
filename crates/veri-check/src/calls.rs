@@ -62,6 +62,10 @@ impl Checker<'_> {
                 }
                 self.add(TExprKind::Todo, Ty::Never, span)
             }
+            "Syntax" if self.lookup(name).is_none() => {
+                let tid = self.syntax_type();
+                self.construct(tid, args, span)
+            }
             "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
                 self.safe_new(name, args, span)
             }

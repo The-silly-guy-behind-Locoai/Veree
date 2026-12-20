@@ -178,11 +178,13 @@ impl Printer<'_> {
                     self.expr(*body)
                 )
             }
+            ExprKind::Splice(inner) => format!("{{{}}}", self.expr(*inner)),
             // Block expressions only appear where statements print them.
             ExprKind::If { .. }
             | ExprKind::Match { .. }
             | ExprKind::For { .. }
-            | ExprKind::Unsafe(_) => "<block>".into(),
+            | ExprKind::Unsafe(_)
+            | ExprKind::Quote(_) => "<block>".into(),
         }
     }
 }

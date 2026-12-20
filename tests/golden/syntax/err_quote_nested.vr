@@ -1,0 +1,5 @@
+# The code a `quote:` writes cannot hold another `quote:`.
+fn tree() -> Syntax:
+    quote:
+        let inner = quote: x
+        inner

@@ -150,6 +150,7 @@ impl<'a> Printer<'a> {
                     | ExprKind::Match { .. }
                     | ExprKind::For { .. }
                     | ExprKind::Unsafe(_)
+                    | ExprKind::Quote(_)
             )
         };
         match &s.kind {
@@ -326,6 +327,13 @@ impl<'a> Printer<'a> {
             ExprKind::Unsafe(body) => {
                 self.out.push_str("unsafe");
                 self.block(*body, tail);
+                true
+            }
+            // The code a `quote:` writes is kept as written: a final
+            // `return` in it is not this function's.
+            ExprKind::Quote(body) => {
+                self.out.push_str("quote");
+                self.block(*body, false);
                 true
             }
             _ => false,

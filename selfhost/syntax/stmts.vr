@@ -14,10 +14,13 @@ use syntax.types
 pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
     let w = p.text(0)
     let block = w == "if" or w == "match" or w == "for" or w == "unsafe"
-    if p.kind(0) != "Keyword" or not block: return code.expr(&mut p)
+    let quoted = code.at_quote(&p)
+    if (p.kind(0) != "Keyword" or not block) and not quoted:
+        return code.expr(&mut p)
     if inline:
         p.fail_here("V0015")
         return tree.bare("?")
+    if quoted: return quote_expr(&mut p)
     if w == "if": return if_expr(&mut p)
     if w == "match": return match_expr(&mut p)
     if w == "for": return for_expr(&mut p)
@@ -32,6 +35,21 @@ pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
             first = s.kind
     if first != "Trusted": p.fail_at("V0010", p.toks[m].start, p.toks[m].end)
     p.spanned(tree.one("Unsafe", Untrusted(""), body), m)
+
+# `quote:` and the block of code it makes a tree of, where `{x}` puts in
+# the tree `x`.
+fn quote_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    if p.quotes > 0:
+        # A `quote:` block cannot hold another.
+        p.fail_here("V0010")
+        return tree.bare("?")
+    p.bump()
+    p.expect(":")
+    p.quotes += 1
+    let body = block(&mut p)
+    p.quotes -= 1
+    p.spanned(tree.one("Quote", Untrusted(""), body), m)
 
 fn if_expr(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()

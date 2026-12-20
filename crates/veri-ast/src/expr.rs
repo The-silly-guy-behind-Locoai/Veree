@@ -211,6 +211,13 @@ pub enum ExprKind {
     /// `unsafe:` and a block that starts with `trusted ensures` lines:
     /// code the prover does not look into, assuming those lines instead.
     Unsafe(BlockId),
+    /// `quote:` and a block: the tree of the code written there as a
+    /// `Syntax` value (one expression's tree when the block is one
+    /// expression), with each `{x}` in it replaced by the value of `x`.
+    /// Replaced by `Syntax(...)` values before checking.
+    Quote(BlockId),
+    /// `{x}` in a `quote:` block: the `Syntax` value `x` put in the tree.
+    Splice(ExprId),
     Quantified {
         q: Quantifier,
         var: Name,

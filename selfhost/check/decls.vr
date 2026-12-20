@@ -280,6 +280,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         or name == "Channel"
         or name == "Lock"
         or name == "Exit"
+        or name == "Syntax"
         or safe.is_safe(&c, name)
     )
     var key = name
@@ -322,6 +323,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if name == "Lock": return tasks.lock_type(&mut c)
     if safe.is_safe(&c, name): return safe.safe_type(&mut c, name)
     if name == "Exit" and t.kids.len == 0: return system.exit_type(&mut c)
+    if name == "Syntax" and t.kids.len == 0: return system.syntax_type(&mut c)
     if name == "Shared":
         return tasks.shared_type(&mut c, args[0], t.start, t.end)
     if name == "Channel":

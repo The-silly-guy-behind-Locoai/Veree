@@ -104,6 +104,7 @@ pub fn is_builtin_name(name: Untrusted[Str]) -> bool:
         "Channel",
         "Lock",
         "Exit",
+        "Syntax",
         "Some",
         "None",
         "Ok",

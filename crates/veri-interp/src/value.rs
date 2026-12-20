@@ -80,3 +80,32 @@ impl Value {
         }
     }
 }
+
+/// The `Syntax` value of a tree: the struct of its kind, text and kids.
+pub fn tree_value(t: &veri_ast::syntax::Tree) -> Value {
+    let kids = t.kids.iter().map(tree_value).collect();
+    Value::Struct(vec![
+        Value::Str(t.kind.as_str().into()),
+        Value::Str(t.text.as_str().into()),
+        Value::Array(Rc::new(RefCell::new(kids))),
+    ])
+}
+
+/// The tree a `Syntax` value holds.
+pub fn value_tree(v: &Value) -> veri_ast::syntax::Tree {
+    let text = |v: &Value| match v {
+        Value::Str(s) => s.to_string(),
+        _ => unreachable!("a `Syntax` field of text"),
+    };
+    match v {
+        Value::Struct(fields) => match fields.as_slice() {
+            [kind, words, Value::Array(kids)] => veri_ast::syntax::Tree {
+                kind: text(kind),
+                text: text(words),
+                kids: kids.borrow().iter().map(value_tree).collect(),
+            },
+            _ => unreachable!("a `Syntax` value has three fields"),
+        },
+        _ => unreachable!("a `Syntax` value is a struct"),
+    }
+}

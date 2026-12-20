@@ -137,6 +137,8 @@ pub(super) fn exprs(def: &mut impl FnMut(&str, Value)) {
                 obj(vec![req("kind", r("ForKind")), req("body", r("Block"))]),
             ),
             variant("Unsafe", r("Block")),
+            variant("Quote", r("Block")),
+            variant("Splice", e()),
             variant(
                 "Quantified",
                 obj(vec![
