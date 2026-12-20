@@ -72,8 +72,10 @@ fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
     let name = g.fn_name(k)
     ["static {ret} vb_{name}({inner})", "static {ret} v_{name}({outer})"]
 
-# Make `g` ready for a function: its locals, and which are pointers.
-fn start(g: &mut gen.Gen, b: &state.Body):
+# Make `g` ready for a function: its locals, and which are pointers
+# (C) or references (JavaScript).
+pub fn start(g: &mut gen.Gen, b: &state.Body):
+    examples: emitted("fn f(x: &mut i64): x += 1\n").len > 0
     let f = g.fns[b.sig].clone()
     g.locals = b.locals.clone()
     g.lent = []
@@ -140,7 +142,8 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.close()
 
 # Whether `steps` is read anywhere in `n`.
-fn uses_steps(n: &state.TNode) -> bool:
+pub fn uses_steps(n: &state.TNode) -> bool:
+    examples: not uses_steps(&state.error_node(0, 0))
     if n.kind == "Steps": return true
     for k in n.kids:
         if uses_steps(&k): return true
@@ -148,7 +151,8 @@ fn uses_steps(n: &state.TNode) -> bool:
 
 # The hidden local that holds the result: the first `result` after the
 # parameters.
-fn result_local(b: &state.Body, params: i64) -> i64:
+pub fn result_local(b: &state.Body, params: i64) -> i64:
+    examples: emitted("fn f() -> i64:\n    ensures result > 0\n    1\n").len > 0
     for i in params..b.locals.len:
         if b.locals[i].name == "result": return i
     0

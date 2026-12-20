@@ -1,0 +1,301 @@
+module js.exprs
+
+# Expressions as JavaScript, as crates/veri-codegen-js writes them, on
+# the emitter state of the C backend in Veri (emit/gen.vr). Each returns
+# a JavaScript expression with no side effect (a literal, a local or a
+# temporary) after writing the statements that compute it, so that
+# everything runs left to right as in the interpreter. Values are laid
+# out as runtime.js describes: i64 a BigInt, i32 and f64 a Number, a
+# string a Uint8Array, an array, struct or variant an Array.
+
+use check.state
+use emit.gen
+use js.flow
+use js.places
+use js.script
+use js.values
+
+pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: script.emitted("fn f() -> i64:\n    1 + 2\n").len > 0
+    let k = n.kind
+    if k == "Int": return int(&g, &n)
+    if k == "Float": return "({n.text})"
+    if k == "Bool" and n.text.len > 0: return n.text
+    if k == "Bool": return g.text(n.start, n.end)
+    if k == "Unit": return Untrusted("0")
+    if k == "Str": return lit(&mut g, n.text)
+    if k == "Local": return local(&g, n.local)
+    if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
+    if k == "Print":
+        let s = values.text_of(&mut g, &n.kids[0])
+        g.line("printBytes({s});")
+        return Untrusted("0")
+    if k == "Not": return "(!{expr(&mut g, &n.kids[0])})"
+    if k == "Neg":
+        let v = expr(&mut g, &n.kids[0])
+        let t = g.base(n.ty)
+        if t == "f64": return "(-{v})"
+        return bind(&mut g, "veri_neg_{suffix(t)}({v}, {loc(&g, n.start)})")
+    if k == "Convert":
+        let v = expr(&mut g, &n.kids[0])
+        let from = g.base(n.kids[0].ty)
+        let to = g.base(n.ty)
+        if from == "i32" and to == "i64": return "BigInt({v})"
+        if from == "i64" and (to == "f64" or to == "i32"): return "Number({v})"
+        return v
+    if k == "Arith":
+        let l = expr(&mut g, &n.kids[0])
+        let r = expr(&mut g, &n.kids[1])
+        return arith(&mut g, n.text, g.base(n.ty), l, r, n.start)
+    if k == "Compare":
+        let l = expr(&mut g, &n.kids[0])
+        let r = expr(&mut g, &n.kids[1])
+        return compare(n.text, g.base(n.kids[0].ty), l, r)
+    if k == "Chain": return chain(&mut g, &n)
+    if k == "Logic": return logic(&mut g, &n)
+    if k == "Len": return "BigInt({expr(&mut g, &n.kids[0])}.length)"
+    if k == "Is": return "({expr(&mut g, &n.kids[0])}[0] === {n.local})"
+    if k == "Field": return "{expr(&mut g, &n.kids[0])}[{n.local}]"
+    if k == "Near":
+        let a = bind(&mut g, expr(&mut g, &n.kids[0]))
+        let b = bind(&mut g, expr(&mut g, &n.kids[1]))
+        return "(Math.abs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
+    if k == "Steps": return Untrusted("(veri_steps - veri_start)")
+    if k == "Refine":
+        let t = bind(&mut g, expr(&mut g, &n.kids[0]))
+        flow.refine_check(&mut g, n.ty, t, n.start)
+        return t
+    if k == "TryInto":
+        let v = expr(&mut g, &n.kids[0])
+        let from = g.base(n.kids[0].ty)
+        let inner = n.ty[7..n.ty.len - 1]
+        if from == "i64" and inner == "i32":
+            return bind(&mut g, "veri_try_i32({v})")
+        if from == "i32" and inner == "i64":
+            return bind(&mut g, "[1, BigInt({v})]")
+        return bind(&mut g, "[1, {v}]")
+    if k == "Forall" or k == "Exists": return quantified(&mut g, &n)
+    if k == "Call": return places.call(&mut g, &n)
+    if values.makes(k): return values.value(&mut g, &n)
+    # The rest hold statements: give them a temporary to put their
+    # value in.
+    if n.ty == "!" or n.ty == "()":
+        flow.into(&mut g, &n, Untrusted(""))
+        return Untrusted("0")
+    let t = g.temp()
+    g.line("let {t};")
+    flow.into(&mut g, &n, t)
+    t
+
+fn int(g: &gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    if g.base(n.ty) == "i32":
+        if n.flag: return "(-{n.text})"
+        return n.text
+    if n.flag: return "(-{n.text}n)"
+    "{n.text}n"
+
+# Declare a temporary holding `value` and give its name.
+pub fn bind(g: &mut gen.Gen, value: Untrusted[Str]) -> Untrusted[Str]:
+    examples: bound() == "let t1 = 5;"
+    let name = g.temp()
+    g.line("let {name} = {value};")
+    name
+
+fn bound() -> Untrusted[Str]:
+    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    bind(&mut g, Untrusted("5"))
+    g.out[0]
+
+# A local's value; a `&mut` parameter is a reference `[container, key]`.
+pub fn local(g: &gen.Gen, id: i64) -> Untrusted[Str]:
+    examples: lent_local() == "n_0[0][n_0[1]]"
+    let name = g.raw_local(id)
+    if g.lent[id]: return "{name}[0][{name}[1]]"
+    name
+
+fn lent_local() -> Untrusted[Str]:
+    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.locals.push(state.Local(
+        name: Untrusted("n"),
+        ty: Untrusted("i64"),
+        mutable: true,
+    ))
+    g.lent.push(true)
+    local(&g, 0)
+
+# A source location as a JavaScript string literal.
+pub fn loc(g: &gen.Gen, at: i64) -> Untrusted[Str]:
+    examples:
+        loc(&gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), []), 1) == "\"a.vr:1:2\""
+    quote(g.place(at))
+
+# A JavaScript string literal of raw text.
+pub fn quote(raw: Untrusted[Str]) -> Untrusted[Str]:
+    examples: quote(Untrusted("a\"b\n")) == "\"a\\\"b\\n\""
+    var out = Untrusted("\"")
+    var from = 0
+    for i in 0..raw.len:
+        let b = raw.byte(i)
+        var put = ""
+        if b == 34: put = "\\\""
+        elif b == 92: put = "\\\\"
+        elif b == 10: put = "\\n"
+        elif b == 13: put = "\\r"
+        elif b == 9: put = "\\t"
+        elif b < 32 or b == 127: put = "\\x{hex(b / 16)}{hex(b % 16)}"
+        if put.len > 0:
+            out = "{out}{raw[from..i]}{put}"
+            from = i + 1
+    "{out}{raw[from..raw.len]}\""
+
+fn hex(n: i64) -> Str:
+    examples: hex(12) == "c"
+    "0123456789abcdef"[n..n + 1]
+
+# The constant holding the bytes of a string literal, as the parser keeps
+# it (in quotes, with Rust's escapes, which JavaScript reads the same,
+# but for `\0`).
+pub fn lit(g: &mut gen.Gen, kept: Untrusted[Str]) -> Untrusted[Str]:
+    examples: first_lit() == "S0"
+    var text = Untrusted("")
+    var from = 0
+    var i = 0
+    for i < kept.len:
+        decreases kept.len - i
+        if kept.byte(i) == 92 and i + 1 < kept.len:
+            if kept.byte(i + 1) == 48:
+                text = "{text}{kept[from..i]}\\x00"
+                from = i + 2
+            i += 2
+        else: i += 1
+    text = "{text}{kept[from..kept.len]}"
+    for j in 0..g.lits.len:
+        if g.lits[j] == text: return Untrusted("S{j}")
+    g.lits.push(text)
+    Untrusted("S{g.lits.len - 1}")
+
+fn first_lit() -> Untrusted[Str]:
+    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    lit(&mut g, Untrusted("\"a\""))
+
+# The runtime's suffix for an integer type.
+pub fn suffix(t: Untrusted[Str]) -> Str:
+    examples: suffix(Untrusted("i32")) == "i32"
+    if t == "i32": return "i32"
+    "i64"
+
+# `l op r` on numbers of type `t`, checked.
+pub fn arith(
+    g: &mut gen.Gen,
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: Untrusted[Str],
+    r: Untrusted[Str],
+    at: i64,
+) -> Untrusted[Str]:
+    examples: added() == "let t1 = veri_add_i64(a, b, \"a.vr:1:1\");"
+    if t == "f64": return bind(&mut g, "({l} {op} {r})")
+    var name = "rem"
+    if op == "+": name = "add"
+    elif op == "-": name = "sub"
+    elif op == "*": name = "mul"
+    elif op == "/": name = "div"
+    bind(&mut g, "veri_{name}_{suffix(t)}({l}, {r}, {loc(&g, at)})")
+
+fn added() -> Untrusted[Str]:
+    var g = gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), [])
+    arith(
+        &mut g,
+        Untrusted("+"),
+        Untrusted("i64"),
+        Untrusted("a"),
+        Untrusted("b"),
+        0,
+    )
+    g.out[0]
+
+# Numbers, `bool` and `()` compare with operators; the rest structurally.
+fn compare(
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: Untrusted[Str],
+    r: Untrusted[Str],
+) -> Untrusted[Str]:
+    let plain = (
+        t == "i64"
+        or t == "i32"
+        or t == "f64"
+        or t == "bool"
+        or t == "()"
+    )
+    if not plain:
+        if op == "==": return "veri_eq({l}, {r})"
+        return "(!veri_eq({l}, {r}))"
+    var sym = op
+    if op == "==": sym = Untrusted("===")
+    if op == "!=": sym = Untrusted("!==")
+    "({l} {sym} {r})"
+
+# `a < b <= c`: each operand once, the next only while the comparisons
+# hold.
+fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let ops = words(n.text)
+    let result = g.temp()
+    g.line("let {result} = false;")
+    let t = g.base(n.kids[0].ty)
+    var left = bind(&mut g, expr(&mut g, &n.kids[0]))
+    let opened = g.depth
+    for i in 0..ops.len:
+        let right = bind(&mut g, expr(&mut g, &n.kids[i + 1]))
+        g.open("if ({compare(ops[i], t, left, right)})")
+        left = right
+    g.line("{result} = true;")
+    for g.depth > opened:
+        decreases g.depth
+        g.close()
+    result
+
+# The words of a text separated by spaces.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("< <=")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out.push(s[from..s.len])
+    out
+
+# `and`, `or` and `implies`: the right side runs only when needed.
+fn logic(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let l = expr(&mut g, &n.kids[0])
+    var start = l
+    if n.text == "implies": start = "(!{l})"
+    let t = bind(&mut g, start)
+    if n.text == "and": g.open("if ({t})")
+    else: g.open("if (!{t})")
+    let r = expr(&mut g, &n.kids[1])
+    g.line("{t} = {r};")
+    g.close()
+    t
+
+# `forall v in lo..hi: body` (or `exists`): a loop that stops at the
+# first value that decides the answer.
+fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let all = n.kind == "Forall"
+    let result = g.temp()
+    g.line("let {result} = {all};")
+    let lo = bind(&mut g, expr(&mut g, &n.kids[0]))
+    let hi = bind(&mut g, expr(&mut g, &n.kids[1]))
+    let v = g.raw_local(n.locals[0])
+    g.open("for (let {v} = {lo}; {v} < {hi}; {v}++)")
+    let b = expr(&mut g, &n.kids[2])
+    var stop = b
+    if all: stop = "!{b}"
+    g.open("if ({stop})")
+    g.line("{result} = {not all};")
+    g.line(Untrusted("break;"))
+    g.close()
+    g.close()
+    result

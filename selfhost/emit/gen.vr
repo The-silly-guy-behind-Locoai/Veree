@@ -27,6 +27,12 @@ pub type Gen:
     # Whether a contract reads `steps`: then calls and loop iterations
     # are counted, except while a contract is checked.
     steps: bool
+    # For JavaScript (selfhost/js): the program's constant strings, and,
+    # while a call lends `&mut` arguments, the structs already copied
+    # for it.
+    lits: [Untrusted[Str]]
+    lending: bool
+    owned: [Untrusted[Str]]
 
 # A file of the program and the offset its spans start at.
 pub type Placed:
@@ -55,6 +61,9 @@ impl Gen:
             lent: [],
             types: [],
             steps: false,
+            lits: [],
+            lending: false,
+            owned: [],
         )
 
     # Around a contract's code: work done there is not counted.
@@ -128,6 +137,15 @@ impl Gen:
             return text.location(&self.src, &self.file, &self.starts, offset)
         let f = self.files[self.placed(offset)].clone()
         text.location(&f.src, &f.file, &f.starts, offset - f.base)
+
+    # `file:line:column` of a source offset.
+    pub fn place(self, offset: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("ab"), Untrusted("a.vr"), []).place(1) == "a.vr:1:2"
+        if self.files.len == 0:
+            return text.place_text(&self.src, &self.file, &self.starts, offset)
+        let f = self.files[self.placed(offset)].clone()
+        text.place_text(&f.src, &f.file, &f.starts, offset - f.base)
 
     # The source text from `start` to `end`, as messages quote it.
     pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:

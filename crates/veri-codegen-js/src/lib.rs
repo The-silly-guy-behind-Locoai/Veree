@@ -30,7 +30,8 @@ use veri_diagnostics::{Sources, Span};
 /// and the functions on text from outside. The WebAssembly runner uses it
 /// too, so both targets print exactly the same.
 pub const HOST: &str = include_str!("host.js");
-const RUNTIME: &str = include_str!("runtime.js");
+/// The runtime both node targets share the layout of (runtime.js).
+pub const RUNTIME: &str = include_str!("runtime.js");
 
 /// Generate a JavaScript module from a checked program that has a `main`.
 pub fn generate(prog: &TProgram, file: &Sources) -> String {

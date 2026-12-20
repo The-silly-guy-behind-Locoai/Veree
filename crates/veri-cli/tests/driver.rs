@@ -9,6 +9,8 @@
 
 #[path = "driver/home.rs"]
 mod home;
+#[path = "driver/js.rs"]
+mod js;
 #[path = "driver/tooling.rs"]
 mod tooling;
 #[path = "driver/tools.rs"]

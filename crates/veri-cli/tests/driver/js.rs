@@ -1,0 +1,89 @@
+//! `veri build --target js` in the driver: the programs of
+//! tests/golden/run and examples it builds run under Node.js as the
+//! interpreter runs them (skipped without `node`).
+
+use super::{copy_tree, driver, load, repo_root, run, run_with, work};
+use std::path::{Path, PathBuf};
+
+#[test]
+fn driver_builds_javascript() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let dir = work("javascript");
+    let mut built = 0;
+    let mut wrong = Vec::new();
+    for folder in ["tests/golden/run", "examples"] {
+        let copy = dir.join(folder);
+        copy_tree(&repo_root().join(folder), &copy);
+        let mut paths: Vec<PathBuf> = std::fs::read_dir(&copy)
+            .expect("folder is readable")
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "vr"))
+            .collect();
+        paths.sort();
+        for path in paths {
+            let said = run(exe, &["build", "--target", "js", path.to_str().unwrap()]);
+            if !said.starts_with("built ") {
+                continue;
+            }
+            built += 1;
+            let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+            let module = path.with_extension("mjs");
+            let ours = run_with(Path::new("node"), &[module.to_str().unwrap()], &input);
+            let theirs = veri_cli::run_input(&load(&path), &input);
+            if (ours.0.as_str(), ours.1.as_str(), ours.2)
+                != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+            {
+                wrong.push(format!(
+                    "{}: code {}, stdout {:?}, stderr {:?}; the interpreter: code {}, stdout {:?}, stderr {:?}",
+                    path.display(), ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(built >= 100, "only {built} programs built");
+}
+
+/// The driver builds itself to JavaScript; under Node.js that module
+/// builds the driver to the same JavaScript (a fixed point).
+#[test]
+fn driver_builds_itself_to_javascript() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let dir = work("itself-js");
+    copy_tree(&repo_root().join("selfhost"), &dir);
+    let source = dir.join("veri.vr");
+    let said = run(exe, &["build", "--target", "js", source.to_str().unwrap()]);
+    assert!(said.starts_with("built "), "{said}");
+    let module = dir.join("veri.mjs");
+    let first = dir.join("first.mjs");
+    std::fs::rename(&module, &first).expect("the module is moved");
+    let (out, err, code) = run_with(
+        Path::new("node"),
+        &[
+            first.to_str().unwrap(),
+            "build",
+            "--target",
+            "js",
+            source.to_str().unwrap(),
+        ],
+        b"",
+    );
+    assert_eq!(code, 0, "{out}{err}");
+    let read = |p: &Path| std::fs::read_to_string(p).expect("a module");
+    assert!(read(&first) == read(&module), "the two builds differ");
+}

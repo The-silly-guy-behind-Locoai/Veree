@@ -1,0 +1,179 @@
+module js.flow
+
+# Statements, blocks, `if`, `match` and loops as JavaScript. `dest`
+# names the variable that receives a value, or is empty when the value
+# is not used.
+
+use check.state
+use emit.gen
+use js.exprs
+use js.places
+use js.script
+
+pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    examples: script.emitted("fn f():\n    let x = 1\n").len > 0
+    let k = n.kind
+    if k == "Block": return block(&mut g, &n, dest)
+    if k == "If": return if_into(&mut g, &n, 0, dest)
+    if k == "Loop": return loop_into(&mut g, &n)
+    if k == "Match": return match_into(&mut g, &n, dest)
+    if k == "Let":
+        let v = exprs.expr(&mut g, &n.kids[0])
+        return g.line("let {g.raw_local(n.local)} = {v};")
+    if k == "Assign": return places.assign(&mut g, &n)
+    if k == "Return":
+        if n.kids.len == 0: return g.line(Untrusted("return 0;"))
+        return g.line("return {exprs.expr(&mut g, &n.kids[0])};")
+    if k == "Scope": return into(&mut g, &n.kids[0], Untrusted(""))
+    if k == "Spawn": return spawn(&mut g, &n)
+    if k == "Break": return g.line(Untrusted("break;"))
+    if k == "Continue": return g.line(Untrusted("continue;"))
+    if k == "Assert":
+        let cond = n.kids[0].clone()
+        var what = Untrusted("assert failed")
+        if n.flag:
+            what = Untrusted("trusted ensures of an `unsafe` block failed")
+        let msg = exprs.quote("{what}: {g.text(cond.start, cond.end)}")
+        g.spec_begin()
+        let c = exprs.expr(&mut g, &cond)
+        g.line("veri_check({c}, {exprs.loc(&g, n.start)}, {msg});")
+        return g.spec_end()
+    if k == "Todo":
+        let msg = exprs.quote(Untrusted(
+            "todo() reached: this code is not written yet",
+        ))
+        return g.line("trap({exprs.loc(&g, n.start)}, {msg});")
+    let v = exprs.expr(&mut g, &n)
+    if dest.len > 0 and n.ty != "!" and n.ty != "()": g.line("{dest} = {v};")
+
+# A block: its statements in a JavaScript block, the last one's value to
+# `dest`.
+fn block(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    g.open(Untrusted(""))
+    for i in 0..n.kids.len:
+        if i + 1 == n.kids.len: into(&mut g, &n.kids[i], dest)
+        else: into(&mut g, &n.kids[i], Untrusted(""))
+    if n.kids.len == 0 and dest.len > 0: g.line("{dest} = 0;")
+    g.close()
+
+# Kids are condition, block, condition, block ..., then the `else` block
+# if there is one; a later condition is computed inside the previous
+# `else`.
+fn if_into(g: &mut gen.Gen, n: &state.TNode, i: i64, dest: Untrusted[Str]):
+    var to = dest
+    if n.ty == "()" or n.ty == "!": to = Untrusted("")
+    let c = exprs.expr(&mut g, &n.kids[i])
+    g.open("if ({c})")
+    into(&mut g, &n.kids[i + 1], to)
+    let rest = i + 2
+    if rest < n.kids.len:
+        g.close()
+        g.open(Untrusted("else"))
+        if rest == n.kids.len - 1: into(&mut g, &n.kids[rest], to)
+        else: if_into(&mut g, &n, rest, to)
+    g.close()
+
+# Check `value` against the predicate of refinement type `t`, if it is
+# one, with the interpreter's message.
+pub fn refine_check(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    value: Untrusted[Str],
+    at: i64,
+):
+    examples:
+        script.emitted("type P = i64 where self > 0\n\nfn f(p: P) -> P: p\n").len > 0
+    var k = -1
+    for d in g.types:
+        if d.name == t: k = d.pred
+    if k < 0: return
+    let said = g.text(g.fns[k].start, g.fns[k].end)
+    let msg = exprs.quote("refinement of `{t}` failed: {said}")
+    let at_text = exprs.loc(&g, at)
+    g.line(
+        "veri_check(v_{g.fn_name(k)}({at_text}, {value}), {at_text}, {msg});",
+    )
+
+# `match`: the value once, then one branch per arm, which binds the
+# fields it names.
+fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    var to = dest
+    if n.ty == "()" or n.ty == "!": to = Untrusted("")
+    let s = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
+    let arms = n.kids.len - 1
+    for i in 0..arms:
+        let arm = n.kids[i + 1].clone()
+        let last = i + 1 == arms
+        var open = Untrusted("\{")
+        if arm.local < 0 or i == 0 and last:
+            if i > 0: open = Untrusted("\} else \{")
+        elif i == 0: open = "if ({s}[0] === {arm.local}) \{"
+        elif last: open = Untrusted("\} else \{")
+        else: open = "\} else if ({s}[0] === {arm.local}) \{"
+        if i > 0: g.depth -= 1
+        g.line(open)
+        g.depth += 1
+        for j in 0..arm.locals.len:
+            g.line(
+                "let {g.raw_local(arm.locals[j])} = {s}[{arm.places[j] + 1}];",
+            )
+        into(&mut g, &arm.kids[0], to)
+    if arms > 0: g.close()
+
+# A task runs to completion where it is spawned; it starts and ends
+# holding no lock.
+fn spawn(g: &mut gen.Gen, n: &state.TNode):
+    let at = exprs.loc(&g, n.start)
+    let start = exprs.quote(Untrusted("spawn while holding a lock"))
+    g.line("veri_check(veri_held === 0, {at}, {start});")
+    into(&mut g, &n.kids[0], Untrusted(""))
+    let end = exprs.quote(Untrusted("task ended holding a lock"))
+    g.line("veri_check(veri_held === 0, {at}, {end});")
+
+# `for lo..hi`, `for x in xs`, `for cond`, `for:`; each pass checks the
+# invariants and the measure of `decreases` before the body.
+fn loop_into(g: &mut gen.Gen, n: &state.TNode):
+    g.open(Untrusted(""))
+    var measure = Untrusted("")
+    for i in n.local + 1..n.kids.len:
+        if n.kids[i].kind == "Decreases":
+            measure = g.temp()
+            g.line("const {measure} = \{ has: false, prev: 0n \};")
+    if n.text == "range":
+        let lo = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
+        let hi = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[1]))
+        let v = g.raw_local(n.locals[0])
+        g.open("for (let {v} = {lo}; {v} < {hi}; {v}++)")
+    elif n.text == "each":
+        let a = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
+        let k = g.temp()
+        let count = g.temp()
+        g.line("const {count} = {a}.length;")
+        g.open("for (let {k} = 0; {k} < {count}; {k}++)")
+        let at = exprs.loc(&g, n.kids[0].start)
+        g.line(
+            "let {g.raw_local(n.locals[0])} = {a}[veri_index({k}, {a}.length, {at})];",
+        )
+    else:
+        g.open(Untrusted("for (;;)"))
+        if n.text == "while":
+            let c = exprs.expr(&mut g, &n.kids[0])
+            g.line("if (!{c}) break;")
+    g.spec_begin()
+    for i in n.local + 1..n.kids.len:
+        let line = n.kids[i].clone()
+        let cond = line.kids[0].clone()
+        let said = g.text(cond.start, cond.end)
+        let v = exprs.expr(&mut g, &cond)
+        let at = exprs.loc(&g, line.start)
+        if line.kind == "Invariant":
+            g.line(
+                "veri_check({v}, {at}, {exprs.quote("invariant failed: {said}")});",
+            )
+        else:
+            g.line("veri_decreases({v}, {measure}, {at}, {exprs.quote(said)});")
+    g.spec_end()
+    g.count_step()
+    into(&mut g, &n.kids[n.local], Untrusted(""))
+    g.close()
+    g.close()

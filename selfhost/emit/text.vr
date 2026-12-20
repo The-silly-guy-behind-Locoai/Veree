@@ -138,6 +138,17 @@ pub fn location(
     offset: i64,
 ) -> Untrusted[Str]:
     examples: place("ab\ncd", 4) == "\"t.vr:2:2\""
+    quote(place_text(&src, &file, &starts, offset))
+
+# `file:line:col` of an offset, the column counted in characters.
+pub fn place_text(
+    src: &Untrusted[Str],
+    file: &Untrusted[Str],
+    starts: &[i64],
+    offset: i64,
+) -> Untrusted[Str]:
+    examples:
+        place_text(&Untrusted("ab"), &Untrusted("t.vr"), &[0], 1) == "t.vr:1:2"
     var line = 0
     for i in 0..starts.len:
         if starts[i] <= offset: line = i
@@ -145,7 +156,7 @@ pub fn location(
     for i in starts[line]..offset:
         let b = src.byte(i)
         if b < 128 or b >= 192: col += 1
-    quote("{file}:{line + 1}:{col}")
+    "{file}:{line + 1}:{col}"
 
 fn place(src: Str, offset: i64) -> Untrusted[Str]:
     let text = Untrusted(src)

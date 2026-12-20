@@ -1,0 +1,163 @@
+module js.places
+
+# Places, assignment and calls, as crates/veri-codegen-js places.rs. A
+# place is a local followed by field and index steps. Structs are values,
+# but the JavaScript Arrays that hold them are references, so before a
+# field is changed the struct holding it is copied and the copy put back
+# (copy on write), on every struct of the path. Veri arrays change in
+# place: each has one owner. A `&mut` argument is a reference
+# `[container, key]`: the slot of a field or element, or a one-element
+# cell holding a local's value, copied back after the call.
+
+use check.state
+use emit.gen
+use js.exprs
+use js.flow
+use js.script
+
+# One step from a local: field `field`, or (field -1) an element whose
+# index is in temporary `temp`, checked at `at`.
+type Step:
+    field: i64
+    temp: Untrusted[Str]
+    at: i64
+
+type Path:
+    root: i64
+    steps: [Step]
+
+# The local and steps of place `n`, its indexes evaluated in order into
+# temporaries.
+fn path(g: &mut gen.Gen, n: &state.TNode) -> Path:
+    if n.kind == "Wrap" or n.kind == "Unwrap": return path(&mut g, &n.kids[0])
+    if n.kind == "Field":
+        var p = path(&mut g, &n.kids[0])
+        p.steps.push(Step(field: n.local, temp: Untrusted(""), at: 0))
+        return p
+    if n.kind == "Index":
+        var p = path(&mut g, &n.kids[0])
+        let t = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[1]))
+        p.steps.push(Step(field: -1, temp: t, at: n.start))
+        return p
+    Path(root: n.local, steps: [])
+
+# The JavaScript place reached by the first `count` steps.
+fn lvalue(g: &gen.Gen, p: &Path, count: i64) -> Untrusted[Str]:
+    var s = exprs.local(&g, p.root)
+    for i in 0..count:
+        let step = p.steps[i]
+        if step.field >= 0: s = "{s}[{step.field}]"
+        else: s = "{s}[{step.temp}]"
+    s
+
+# Check the indexes of a path in order, making them Numbers.
+fn check_indexes(g: &mut gen.Gen, p: &Path):
+    for k in 0..p.steps.len:
+        let step = p.steps[k]
+        if step.field < 0:
+            let array = lvalue(&g, &p, k)
+            let at = exprs.loc(&g, step.at)
+            g.line(
+                "{step.temp} = veri_index({step.temp}, {array}.length, {at});",
+            )
+
+# Copy every struct a field step leaves, so the place can change without
+# changing other copies of those structs; while a call lends, each
+# struct reached by fields alone is copied once.
+fn own(g: &mut gen.Gen, p: &Path):
+    for k in 0..p.steps.len:
+        if p.steps[k].field >= 0:
+            var key = Untrusted("{p.root}")
+            var by_fields = true
+            for i in 0..k:
+                if p.steps[i].field < 0: by_fields = false
+                key = "{key}.{p.steps[i].field}"
+            var again = false
+            if g.lending and by_fields:
+                for o in g.owned:
+                    if o == key: again = true
+                if not again: g.owned.push(key)
+            if not again:
+                let s = lvalue(&g, &p, k)
+                g.line("{s} = {s}.slice();")
+
+# `target op= value`: the target's indexes, then the value, then the
+# bounds checks, then the store (and a refinement's check).
+pub fn assign(g: &mut gen.Gen, n: &state.TNode):
+    examples:
+        script.emitted("fn f():\n    var xs = [1]\n    xs[0] = 2\n").len > 0
+    let target = n.kids[0].clone()
+    let p = path(&mut g, &target)
+    var v = exprs.expr(&mut g, &n.kids[1])
+    check_indexes(&mut g, &p)
+    own(&mut g, &p)
+    let place = lvalue(&g, &p, p.steps.len)
+    let op = n.text
+    if op != "=":
+        v = exprs.arith(
+            &mut g,
+            op[0..1],
+            g.base(target.ty),
+            place,
+            v,
+            target.start,
+        )
+    g.line("{place} = {v};")
+    if op != "=": flow.refine_check(&mut g, target.ty, place, n.start)
+
+# Where a lent local's cell is copied back after the call.
+type Back:
+    local: i64
+    cell: Untrusted[Str]
+
+# A call of a user function's wrapper, which gets the call's location:
+# the arguments in order, `&mut` ones lent; then lent locals are copied
+# back.
+pub fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        script.emitted("fn g(x: i64) -> i64: x\n\nfn f() -> i64: g(1)\n").len > 0
+    let f = g.fns[n.local].clone()
+    var args = [exprs.loc(&g, n.start)]
+    var back: [Back] = []
+    let outer_lending = g.lending
+    let outer_owned = g.owned.clone()
+    g.lending = false
+    g.owned = []
+    var lends = false
+    var lent_owned: [Untrusted[Str]] = []
+    for i in 0..n.kids.len:
+        if i < f.modes.len and f.modes[i] == "mut":
+            g.lending = true
+            if lends: g.owned = lent_owned.clone()
+            else: g.owned = []
+            lends = true
+            args.push(lend(&mut g, &n.kids[i], &mut back))
+            lent_owned = g.owned.clone()
+        else:
+            g.lending = false
+            g.owned = []
+            args.push(exprs.expr(&mut g, &n.kids[i]))
+    g.lending = outer_lending
+    g.owned = outer_owned
+    let result = exprs.bind(
+        &mut g,
+        "v_{g.fn_name(n.local)}({Str.join(args, ", ")})",
+    )
+    for b in back: g.line("{exprs.local(&g, b.local)} = {b.cell}[0];")
+    result
+
+# The reference a `&mut` argument lends.
+fn lend(g: &mut gen.Gen, a: &state.TNode, back: &mut [Back]) -> Untrusted[Str]:
+    let p = path(&mut g, &a)
+    check_indexes(&mut g, &p)
+    if p.steps.len == 0:
+        if g.lent[p.root]: return g.raw_local(p.root)
+        let cell = exprs.bind(&mut g, "[{exprs.local(&g, p.root)}]")
+        back.push(Back(local: p.root, cell: cell))
+        return "[{cell}, 0]"
+    own(&mut g, &p)
+    let container = lvalue(&g, &p, p.steps.len - 1)
+    let last = p.steps[p.steps.len - 1]
+    var key = last.temp
+    if last.field >= 0: key = Untrusted("{last.field}")
+    exprs.bind(&mut g, "[{container}, {key}]")
