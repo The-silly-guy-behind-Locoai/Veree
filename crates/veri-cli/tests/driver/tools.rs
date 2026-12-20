@@ -121,3 +121,62 @@ fn driver_explains_like_rust() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 40, "only {compared} files compared");
 }
+
+/// `selfhost/veri context` gives what `veri context` gives: for each
+/// program Rust can load, the whole file, the symbols its `# context:`
+/// lines name, its first few top-level names, a method, and a name that
+/// is not there.
+#[test]
+fn driver_gives_context_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in programs() {
+        let file = load(&path);
+        if veri_cli::program_bundle(&file).is_none() {
+            continue;
+        }
+        let mut symbols: Vec<Option<String>> = vec![None, Some("nowhere_at_all".into())];
+        let mut owner = None;
+        for line in file.text.lines() {
+            if let Some(s) = line.strip_prefix("# context: ") {
+                symbols.push(Some(s.trim().to_string()));
+            }
+            let words: Vec<&str> = line.split([' ', '(', ':', '[']).collect();
+            let name = match words.as_slice() {
+                ["fn" | "type" | "trait", n, ..] | ["pub", "fn" | "type", n, ..] => Some(*n),
+                _ => None,
+            };
+            if let Some(n) = name.filter(|n| !n.is_empty())
+                && symbols.len() < 6
+            {
+                symbols.push(Some(n.to_string()));
+            }
+            if let ["impl", t, ""] = words.as_slice() {
+                owner = Some(t.to_string());
+            } else if let (Some(t), ["", "", "", "", "fn", m, ..]) = (&owner, words.as_slice()) {
+                symbols.push(Some(format!("{t}.{m}")));
+                owner = None;
+            }
+        }
+        for symbol in symbols {
+            let mut args = vec!["context", path.to_str().unwrap()];
+            if let Some(s) = &symbol {
+                args.push(s);
+            }
+            let (out, _, code) = run_all(exe, &args);
+            compared += 1;
+            let theirs = veri_cli::context(&file, symbol.as_deref());
+            if code != theirs.code || out != theirs.stdout {
+                wrong.push(format!(
+                    "{} {symbol:?}: code {code}, {out:?}; Rust: code {}, {:?}",
+                    path.display(),
+                    theirs.code,
+                    theirs.stdout
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 1000, "only {compared} cases compared");
+}

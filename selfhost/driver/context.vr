@@ -1,0 +1,322 @@
+module driver.context
+
+# `veri context`: the specs a task needs, without function bodies, as
+# crates/veri-context gives them. For a whole file, every declaration
+# with each function cut down to its signature and contracts. For a
+# symbol (`f`, `Type` or `Type.method`), that declaration, the
+# declarations of every function it calls, and every type and trait
+# those mention, transitively, printed by the formatter in Veri.
+
+use fmt.layout
+use syntax.lex
+use syntax.tree
+
+# One file of a program: its module path (empty for the main file), its
+# items as `syntax.items.file` reads them, and its text.
+pub type Source:
+    path: Untrusted[Str]
+    nodes: [tree.Node]
+    text: Untrusted[Str]
+
+# A declaration to show: the item whose first node is `item`, and with
+# `member` 0 or more, only that line of its `impl`.
+type Pick:
+    item: i64
+    member: i64
+
+# The context's text, or with `ok` false why there is none.
+pub type Context:
+    ok: bool
+    text: Untrusted[Str]
+
+pub fn context(files: &[Source], symbol: Untrusted[Str]) -> Context ! diverge:
+    examples: not context(&[], Untrusted("f")).ok
+    if files.len == 0:
+        return Context(ok: false, text: "no declaration named `{symbol}`")
+    if symbol.len == 0:
+        var all: [Pick] = []
+        for g in groups(&files[0].nodes): all.push(Pick(item: g, member: -1))
+        return Context(ok: true, text: render(&files[0], &all))
+    var owner = Untrusted("")
+    var name = symbol
+    for i in 0..symbol.len:
+        if owner.len == 0 and symbol.byte(i) == 46:
+            owner = symbol[0..i]
+            name = symbol[i + 1..symbol.len]
+    var picks: [[Pick]] = []
+    for f in files: picks.push([])
+    var found = false
+    for f in 0..files.len:
+        for g in groups(&files[f].nodes):
+            let n = files[f].nodes[last_of(&files[f].nodes, g)].clone()
+            var hit = Pick(item: -1, member: -1)
+            if owner.len > 0 and n.kind == "Impl" and named(&n) == owner:
+                for k in 0..n.kids.len:
+                    if (
+                        hit.item < 0
+                        and is_fn(&n.kids[k])
+                        and fn_name(&n.kids[k]) == name
+                    ): hit = Pick(item: g, member: k)
+            elif owner.len == 0 and item_name(&n) == name:
+                hit = Pick(item: g, member: -1)
+            if hit.item >= 0:
+                # The names the declaration uses, body included.
+                let used = idents(span_text(&files[f], &n, hit.member))
+                picks[f].push(hit)
+                found = true
+                add_used(&files, &mut picks, &used, true)
+                if owner.len == 0 and n.kind != "Fn":
+                    add_impls(&files, &mut picks, name)
+    if not found:
+        return Context(ok: false, text: "no declaration named `{symbol}`")
+    # Types and traits the chosen headers mention, until nothing changes.
+    var more = true
+    for more:
+        let before = count(&picks)
+        var used: [Untrusted[Str]] = []
+        for f in 0..files.len:
+            for w in idents(render(&files[f], &picks[f])):
+                if not has(&used, w): used.push(w)
+        add_used(&files, &mut picks, &used, false)
+        more = count(&picks) != before
+    var out: [Untrusted[Str]] = []
+    for f in 0..files.len:
+        if picks[f].len > 0:
+            var text = render(&files[f], &picks[f])
+            if files[f].path.len > 0 and not has_module_line(text):
+                text = "# module {files[f].path}\n{text}"
+            out.push(text)
+    var joined = Untrusted("")
+    for i in 0..out.len:
+        if i > 0: joined = "{joined}\n"
+        joined = "{joined}{out[i]}"
+    Context(ok: true, text: joined)
+
+fn count(picks: &[[Pick]]) -> i64:
+    var n = 0
+    for p in picks: n += p.len
+    n
+
+# Add the declarations of `used` names: types and traits always, and
+# with `calls`, functions and methods too.
+fn add_used(
+    files: &[Source],
+    picks: &mut [[Pick]],
+    used: &[Untrusted[Str]],
+    calls: bool,
+):
+    for f in 0..files.len:
+        for g in groups(&files[f].nodes):
+            let n = files[f].nodes[last_of(&files[f].nodes, g)].clone()
+            if calls and n.kind == "Fn" and has(&used, fn_name(&n)):
+                add(&mut picks, f, Pick(item: g, member: -1))
+            elif calls and n.kind == "Impl":
+                for k in 0..n.kids.len:
+                    if is_fn(&n.kids[k]) and has(&used, fn_name(&n.kids[k])):
+                        add(&mut picks, f, Pick(item: g, member: k))
+            elif (
+                n.kind != "Fn"
+                and item_name(&n).len > 0
+                and has(&used, item_name(&n))
+            ): add(&mut picks, f, Pick(item: g, member: -1))
+
+# Every `impl` block for type `name`, with all its methods.
+fn add_impls(files: &[Source], picks: &mut [[Pick]], name: Untrusted[Str]):
+    for f in 0..files.len:
+        for g in groups(&files[f].nodes):
+            let n = files[f].nodes[last_of(&files[f].nodes, g)].clone()
+            if n.kind == "Impl" and named(&n) == name:
+                add(&mut picks, f, Pick(item: g, member: -1))
+
+fn add(picks: &mut [[Pick]], f: i64, p: Pick):
+    for q in picks[f]:
+        if q.item == p.item and q.member == p.member: return
+    picks[f].push(p)
+
+fn picked(picks: &[Pick], g: i64, member: i64) -> bool:
+    for q in picks:
+        if q.item == g and q.member == member: return true
+    false
+
+fn any_member(picks: &[Pick], g: i64) -> bool:
+    for q in picks:
+        if q.item == g and q.member >= 0: return true
+    false
+
+# The name a declaration is picked by: functions, types and traits.
+fn item_name(n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Fn": return fn_name(&n)
+    let typed = k == "Refined" or k == "Distinct" or k == "Struct" or k == "Sum"
+    if typed or k == "Unit" or k == "Trait": return named(&n)
+    Untrusted("")
+
+# A declaration's name without type parameters: an `impl`'s type.
+fn named(n: &tree.Node) -> Untrusted[Str]:
+    if n.info.len > 0 and n.info[0].kind == "Name": return n.info[0].text
+    n.text
+
+# Whether a line of an `impl` is a method (`pub` or not).
+fn is_fn(m: &tree.Node) -> bool: m.kind == "Fn" or m.kind == "Pub Fn"
+
+fn fn_name(f: &tree.Node) -> Untrusted[Str]:
+    if f.info.len == 0: return Untrusted("")
+    f.info[0].text
+
+# The first node of each item: its `Attr` and `Pub` nodes come first.
+fn groups(nodes: &[tree.Node]) -> [i64]:
+    var out: [i64] = []
+    var g = 0
+    for g < nodes.len:
+        out.push(g)
+        g = last_of(&nodes, g) + 1
+    out
+
+fn last_of(nodes: &[tree.Node], g: i64) -> i64:
+    var i = g
+    for (
+        i < nodes.len - 1
+        and (nodes[i].kind == "Attr" or nodes[i].kind == "Pub")
+    ): i += 1
+    i
+
+# The source text of a declaration (of a method from its name to the end
+# of its body).
+fn span_text(file: &Source, n: &tree.Node, member: i64) -> Untrusted[Str]:
+    var start = n.start
+    var end = n.end
+    if member >= 0:
+        let m = n.kids[member].clone()
+        start = m.info[0].start
+        end = m.kids[0].end
+    if end > file.text.len: end = file.text.len
+    if start < 0 or start > end: return Untrusted("")
+    file.text[start..end]
+
+# The identifiers in some source text, also inside interpolations.
+fn idents(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: idents(Untrusted("f(x)")).len == 2
+    var out: [Untrusted[Str]] = []
+    walk(&lex.lexed(text).toks, &mut out)
+    out
+
+fn walk(toks: &[lex.Token], out: &mut [Untrusted[Str]]):
+    for t in toks:
+        if t.kind == "Ident" and not has(&out, t.text): out.push(t.text)
+        walk(&t.parts, &mut out)
+
+fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+fn has_module_line(text: Untrusted[Str]) -> bool:
+    examples: has_module_line(Untrusted("# a\nmodule b\n"))
+    var from = 0
+    for i in 0..text.len:
+        if text.byte(i) == 10:
+            if i - from > 7 and text[from..from + 7] == "module ": return true
+            from = i + 1
+    false
+
+# The chosen declarations of a file, in source order, as headers. A
+# file's `@level` and `module` lines come along, and so does a comment
+# directly above a chosen declaration; tests are code, not specs.
+fn render(file: &Source, picks: &[Pick]) -> Untrusted[Str]:
+    let nodes = file.nodes.clone()
+    var kept: [tree.Node] = []
+    let gs = groups(&nodes)
+    for gi in 0..gs.len:
+        let g = gs[gi]
+        let last = last_of(&nodes, g)
+        let n = nodes[last].clone()
+        let whole = picked(&picks, g, -1)
+        let k = n.kind
+        var keep = false
+        var item = n.clone()
+        if (k == "Level" or k == "Module") and picks.len > 0: keep = true
+        elif k == "Comment" or k == "DocComment":
+            var above = false
+            if gi + 1 < gs.len:
+                let next = gs[gi + 1]
+                above = (
+                    not nodes[next].blank
+                    and (picked(&picks, next, -1) or any_member(&picks, next))
+                )
+            keep = whole or above
+        elif k == "Test": keep = false
+        elif k == "Fn" and whole:
+            keep = true
+            item = strip(&n)
+        elif k == "Impl" and (whole or any_member(&picks, g)):
+            keep = true
+            var members: [tree.Node] = []
+            for m in 0..n.kids.len:
+                if is_fn(&n.kids[m]) and (whole or picked(&picks, g, m)):
+                    members.push(strip(&n.kids[m]))
+            item.kids = members
+        elif whole: keep = true
+        if keep:
+            for i in g..last: kept.push(nodes[i].clone())
+            kept.push(item)
+    without_empty_blocks(layout.file(kept))
+
+# A function with only the contracts and examples at the top of its body.
+fn strip(f: &tree.Node) -> tree.Node:
+    var out = f.clone()
+    if out.kids.len == 0: return out
+    var body: [tree.Node] = []
+    for st in f.kids[0].kids:
+        let k = st.kind
+        let contract = (
+            k == "Requires"
+            or k == "Ensures"
+            or k == "Decreases"
+            or k == "Invariant"
+        )
+        if contract or k == "Trusted" or k == "Examples": body.push(st.clone())
+    out.kids[0].kids = body
+    out.kids[0].note = Untrusted("")
+    out
+
+# A header whose block is now empty ends in a bare `:`; drop it, so that
+# `fn area(s: Shape) -> f64` reads as the signature it is.
+fn without_empty_blocks(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        without_empty_blocks(Untrusted("fn f():\nfn g():\n    requires x\n")) == "fn f()\nfn g():\n    requires x\n"
+    var lines: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..text.len:
+        if text.byte(i) == 10:
+            lines.push(text[from..i])
+            from = i + 1
+    if from < text.len: lines.push(text[from..text.len])
+    var out = Untrusted("")
+    for i in 0..lines.len:
+        let line = lines[i]
+        var opens = false
+        if i + 1 < lines.len:
+            let next = lines[i + 1]
+            opens = trimmed(next).len > 0 and indent(next) > indent(line)
+        let t = trimmed(line)
+        let code = t.len == 0 or t.byte(0) != 35
+        if (
+            code
+            and not opens
+            and line.len > 0
+            and line.byte(line.len - 1) == 58
+        ): out = "{out}{line[0..line.len - 1]}\n"
+        else: out = "{out}{line}\n"
+    out
+
+fn indent(line: Untrusted[Str]) -> i64:
+    var n = 0
+    for n < line.len and line.byte(n) == 32: n += 1
+    n
+
+fn trimmed(line: Untrusted[Str]) -> Untrusted[Str]:
+    let from = indent(line)
+    var to = line.len
+    for to > from and (line.byte(to - 1) == 32 or line.byte(to - 1) == 13):
+        to -= 1
+    line[from..to]
