@@ -9,6 +9,8 @@
 
 #[path = "driver/home.rs"]
 mod home;
+#[path = "driver/packages.rs"]
+mod packages;
 #[path = "driver/tools.rs"]
 mod tools;
 
@@ -97,7 +99,6 @@ fn programs() -> Vec<PathBuf> {
     for dir in ["tests/golden", "examples", "selfhost"] {
         sources(&repo_root().join(dir), &mut paths);
     }
-    paths.retain(|p| !p.to_string_lossy().contains("package"));
     paths
 }
 
@@ -323,7 +324,6 @@ fn driver_tests_like_rust() {
     ] {
         sources(&repo_root().join(dir), &mut paths);
     }
-    paths.retain(|p| !p.to_string_lossy().contains("package"));
     for path in paths {
         let (out, err, code) = run_all(exe, &["test", path.to_str().unwrap()]);
         if err.contains("does not run") || err.starts_with("error: outside") {

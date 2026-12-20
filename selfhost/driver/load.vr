@@ -7,12 +7,14 @@ module driver.load
 # with `module a.b`, the folder its own path starts in), and `use std.x`
 # a module of the standard library (driver/home.vr). A module of the
 # program may use the file given. Each file starts one byte after the end
-# of the one before it, as in Rust's `Sources`. Packages (`veri.toml`)
-# are not read yet.
+# of the one before it, as in Rust's `Sources`. When `a` is a dependency
+# in `veri.toml` (driver/packages.vr), `use a.b` is `b.vr` in its folder;
+# modules of one package may use each other in a cycle, packages may not.
 
 use check.front
 use check.state
 use driver.home
+use driver.packages
 use syntax.items
 use syntax.lex
 use syntax.parse
@@ -25,6 +27,11 @@ use syntax.tree
 pub type Loaded:
     files: [front.Given]
     diags: [state.Diag]
+    # Each file's package (empty for the program's own), the packages,
+    # and their manifests as files after the modules (for diagnostics).
+    owners: [Untrusted[Str]]
+    packages: packages.Packages
+    manifests: [front.Given]
 
 type Loader:
     dir: Str
@@ -32,20 +39,55 @@ type Loader:
     diags: [state.Diag]
     # The `module` line of the file given, if it has one.
     main_path: Untrusted[Str]
+    owners: [Untrusted[Str]]
+    packages: packages.Packages
+    # The files being loaded, innermost last: the first `depth` entries.
+    stack: [i64]
+    depth: i64
 
 pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
     let lines = items_of(text)
     var main_path = Untrusted("")
     for n in lines:
         if n.kind == "Module": main_path = n.text
+    let dir = folder(path, depth(main_path))
     var l = Loader(
-        dir: folder(path, depth(main_path)),
+        dir: dir,
         files: [given(Untrusted(""), 0, Untrusted(base_name(path)), text)],
         diags: [],
         main_path: main_path,
+        owners: [Untrusted("")],
+        packages: packages.read_packages(dir),
+        stack: [],
+        depth: 0,
     )
-    uses_of(&mut l, 0, &lines)
-    Loaded(files: l.files.clone(), diags: l.diags.clone())
+    if l.packages.errors.len == 0: uses_of(&mut l, 0, &lines)
+    # The manifests come after the modules; their errors are V0146.
+    var manifests: [front.Given] = []
+    var last = l.files[l.files.len - 1].clone()
+    for k in l.packages.list:
+        let g = given(
+            Untrusted(""),
+            last.base + last.text.len + 1,
+            packages.manifest_name(&k),
+            k.text,
+        )
+        manifests.push(g.clone())
+        last = g
+    for w in l.packages.errors:
+        let base = manifests[w.pkg].base
+        l.diags.push(state.Diag(
+            code: "V0146",
+            start: base + w.start,
+            end: base + w.end,
+        ))
+    Loaded(
+        files: l.files.clone(),
+        diags: l.diags.clone(),
+        owners: l.owners.clone(),
+        packages: l.packages.clone(),
+        manifests: manifests,
+    )
 
 # The parsed items of a file: none if it does not parse (the checker
 # reports that).
@@ -80,6 +122,9 @@ fn given(
 
 # Load the modules file `i` uses, and record their aliases.
 fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
+    if l.depth < l.stack.len: l.stack[l.depth] = i
+    else: l.stack.push(i)
+    l.depth += 1
     for n in lines:
         if n.kind == "Use":
             # The path's span, in the program.
@@ -96,11 +141,23 @@ fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
                 let m = find(&mut l, n.text, start, end)
                 if m >= 0:
                     l.files[i].file.uses.push(state.Use(alias: alias, home: m))
+    l.depth -= 1
 
 # The index of module `path`, loading it on first use; -1 after an error
 # (at `start..end`, the path in its `use` line).
 fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
-    if l.main_path.len > 0 and path == l.main_path: return 0
+    let current = l.stack[l.depth - 1]
+    let owner = l.owners[current]
+    if owner.len == 0 and l.main_path.len > 0 and path == l.main_path: return 0
+    # A module being loaded: of the same package, a cycle that is
+    # allowed; of another, one that is not.
+    for k in 0..l.depth:
+        let m = l.stack[k]
+        if l.files[m].file.name == path:
+            if l.owners[m] == owner: return m
+            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+            return -1
+    var package = Untrusted("")
     for i in 0..l.files.len:
         if l.files[i].file.name == path: return i
     var rel = Untrusted("")
@@ -114,26 +171,27 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
         rel = "std/{last_name(path)}.vr"
         text = Untrusted("{Str.join(lines, "\n")}\n")
     else:
-        rel = "{slashed(path)}.vr"
-        match SafePath.check(rel):
-            Some(safe):
-                match read_file("{l.dir}/{safe.raw}"):
-                    Ok(read): text = read
-                    Err(e):
-                        if e.len >= 0:
-                            l.diags.push(state.Diag(
-                                code: "V0128",
-                                start: start,
-                                end: end,
-                            ))
-                        return -1
-            None:
-                l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+        let found = packages.locate(&l.packages, owner, path)
+        if not found.ok:
+            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+            return -1
+        rel = found.rel
+        package = found.package
+        match packages.open(l.dir, rel):
+            Ok(read): text = read
+            Err(e):
+                if e.len >= 0:
+                    l.diags.push(state.Diag(
+                        code: "V0128",
+                        start: start,
+                        end: end,
+                    ))
                 return -1
     let last = l.files[l.files.len - 1].clone()
     let base = last.base + last.text.len + 1
     let m = l.files.len
     l.files.push(given(path, base, rel, text))
+    l.owners.push(package)
     let lines = items_of(text)
     # It starts with its `module` line (after `@level` and comments).
     var declared = Untrusted("")
@@ -151,17 +209,6 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
         l.diags.push(state.Diag(code: "V0128", start: base, end: base))
     uses_of(&mut l, m, &lines)
     m
-
-# `a.b` as `a/b`.
-fn slashed(path: Untrusted[Str]) -> Untrusted[Str]:
-    examples: slashed(Untrusted("a.b")) == "a/b"
-    var out = Untrusted("")
-    var from = 0
-    for i in 0..path.len:
-        if path.byte(i) == 46:
-            out = "{out}{path[from..i]}/"
-            from = i + 1
-    "{out}{path[from..path.len]}"
 
 fn last_name(path: Untrusted[Str]) -> Untrusted[Str]:
     examples: last_name(Untrusted("std.text")) == "text"
@@ -193,6 +240,8 @@ fn parent(path: Str) -> Str:
     var cut = -1
     for i in 0..path.len:
         if path.byte(i) == 47: cut = i
+    # `a//b.vr` is in `a`, as Rust's paths have it.
+    for cut > 0 and path.byte(cut - 1) == 47: cut -= 1
     if cut < 0: return "."
     if cut == 0: return "/"
     path[0..cut]

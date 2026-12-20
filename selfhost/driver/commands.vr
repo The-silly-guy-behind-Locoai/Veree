@@ -13,6 +13,7 @@ use driver.context
 use driver.explain
 use driver.home
 use driver.load
+use driver.manifest
 use driver.tools
 use emit.covers
 use emit.gen
@@ -35,6 +36,12 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     if args.len > 0 and args[0] == "grammar" and plain:
         let gbnf = canon.text()
         print(gbnf[0..gbnf.len - 1])
+        return
+    if args.len == 3 and args[0] == "approve":
+        approve(args[1], args[2])
+        return
+    if args.len == 2 and args[0] == "new":
+        new_package(args[1])
         return
     if args.len == 2 and args[0] == "grammar" and args[1] == "--json-schema":
         let made = schema.json_schema()
@@ -127,7 +134,7 @@ fn expanded(path: Str, src: Untrusted[Str]):
     # A syntax error is in `c.diags`.
     if c.diags.len > 0:
         report(
-            &Checked(c: c, files: loaded.files.clone(), parsed: parsed.clone(), failed: failed),
+            &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: parsed.clone(), failed: failed),
         )
     let out = layout.file(parsed[0].clone())
     # `print` ends the line itself.
@@ -157,6 +164,8 @@ fn usage():
     eprint("       veri grammar [--gbnf]")
     eprint("       veri grammar --check FILE")
     eprint("       veri grammar --json-schema")
+    eprint("       veri approve DEP EFFECT")
+    eprint("       veri new FOLDER")
     exit(2)
 
 # An error that ends the command: on the error output, exit code 1.
@@ -197,6 +206,8 @@ fn format(path: Str, src: Untrusted[Str], check_only: bool):
 type Checked:
     c: state.Checker
     files: [front.Given]
+    # The packages' manifests, after the files: errors may be in them.
+    manifests: [front.Given]
     parsed: [[tree.Node]]
     failed: Untrusted[Str]
 
@@ -210,6 +221,7 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
         return Checked(
             c: c,
             files: loaded.files.clone(),
+            manifests: loaded.manifests.clone(),
             parsed: parsed,
             failed: Untrusted(""),
         )
@@ -218,15 +230,61 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
     # program before it is checked, as in Rust.
     if c.diags.len == 0:
         front.check_all(&mut c, &parsed)
+        let checked_well = c.diags.len == 0
         for f in loaded.files: unformatted(&mut c, &f)
+        if checked_well: permissions(&mut c, &loaded)
         # The anti-slop rules apply only to a program with no other error.
         if c.diags.len == 0: slop(&mut c, &loaded.files)
     Checked(
         c: c,
         files: loaded.files.clone(),
+        manifests: loaded.manifests.clone(),
         parsed: parsed,
         failed: Untrusted(""),
     )
+
+# V0145: each dependency's effects (those of the functions in its files)
+# against what its user's manifest allows.
+fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
+    var names: [Untrusted[Str]] = []
+    var used: [[Str]] = []
+    for i in 0..c.fns.len:
+        let s = c.fns[i].clone()
+        let template = s.generics.len > 0 and s.origin < 0
+        if (
+            not template
+            and s.home >= 0
+            and i < c.effects.len
+            and loaded.owners[s.home].len > 0
+        ):
+            var k = -1
+            for j in 0..names.len:
+                if names[j] == loaded.owners[s.home]: k = j
+            if k < 0:
+                names.push(loaded.owners[s.home])
+                used.push([])
+                k = names.len - 1
+            for e in c.effects[i]:
+                var known = false
+                for u in used[k]:
+                    if u == e: known = true
+                if not known: used[k].push(e)
+    for p in 0..loaded.packages.list.len:
+        let m = loaded.packages.list[p].manifest.clone()
+        let base = loaded.manifests[p].base
+        for d in m.deps:
+            for k in 0..names.len:
+                if names[k] == d.name:
+                    for e in used[k]:
+                        var allowed = false
+                        for a in d.effects:
+                            if a == e: allowed = true
+                        if not allowed:
+                            c.diags.push(state.Diag(
+                                code: "V0145",
+                                start: base + d.start,
+                                end: base + d.end,
+                            ))
 
 # The anti-slop rules on each file as written (macros not expanded); a
 # `sketch` file is left alone (they would only be warnings).
@@ -272,6 +330,79 @@ fn check(path: Str, src: Untrusted[Str]):
     if k.failed.len > 0: fail(k.failed)
     report(&k)
 
+# `veri approve DEP EFFECT`: allow dependency DEP the effect in
+# ./veri.toml.
+fn approve(dep: Str, effect: Str):
+    let all = ["clock", "diverge", "fs", "io", "proc", "rand", "task"]
+    var known = false
+    var listed = ""
+    for e in all:
+        if e == effect: known = true
+        if listed.len > 0: listed = "{listed}, "
+        listed = "{listed}`{e}`"
+    if not known:
+        fail(Untrusted("`{effect}` is not an effect; the effects are {listed}"))
+    match read_file("veri.toml"):
+        Ok(written):
+            let approved = manifest.approve(written, dep, effect)
+            if not approved.ok: fail(approved.text)
+            match write_file("veri.toml", approved.text):
+                Ok(done):
+                    if done == ():
+                        print("veri.toml: `{dep}` may now use `{effect}`")
+                Err(e): fail(Untrusted("cannot write veri.toml: {e}"))
+        Err(e): fail(Untrusted("cannot read veri.toml: {e}"))
+
+# `veri new FOLDER`: a package with a manifest and a main file that
+# checks, runs and passes `veri test`.
+fn new_package(dir: Str):
+    var name = dir
+    for i in 0..dir.len:
+        if dir.byte(i) == 47 and i + 1 < dir.len: name = dir[i + 1..dir.len]
+    if not snake_case(name):
+        fail(Untrusted(
+            "`{name}` is not a package name: use lower case and `_`, like `my_tool`",
+        ))
+    match run_program("test", ["-e", dir], ""):
+        Ok(found):
+            if found.code == 0: fail(Untrusted("{dir} already exists"))
+        Err(e): fail(Untrusted(e))
+    let manifest_text = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"
+    let lines = [
+        "# Run with `veri run main.vr`, test with `veri test main.vr`.",
+        "",
+        "## The line the program prints; keep the example in step with it.",
+        "fn greeting(who: Str) -> Str:",
+        "    examples: greeting(\"Veri\") == \"Hello, Veri!\"",
+        "    \"Hello, \{who\}!\"",
+        "",
+        "fn main(): print(greeting(\"world\"))",
+    ]
+    var made = false
+    match run_program("mkdir", ["-p", dir], ""):
+        Ok(done): made = done.code == 0
+        Err(e): fail(Untrusted(e))
+    if made:
+        match write_file("{dir}/veri.toml", manifest_text):
+            Ok(done): made = done == ()
+            Err(e): made = e.len < 0
+    if made:
+        match write_file("{dir}/main.vr", "{Str.join(lines, "\n")}\n"):
+            Ok(done): made = done == ()
+            Err(e): made = e.len < 0
+    if not made: fail(Untrusted("cannot create {dir}"))
+    print("created package `{name}` in {dir}")
+
+# Lower case letters, digits and `_`, starting with a letter.
+fn snake_case(s: Str) -> bool:
+    examples: snake_case("my_tool") and not snake_case("MyTool")
+    if s.len == 0 or s.byte(0) < 97 or s.byte(0) > 122: return false
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if not (b >= 97 and b <= 122 or b >= 48 and b <= 57 or b == 95):
+            return false
+    true
+
 # `veri grammar --check FILE`: whether the file matches the grammar
 # `veri grammar` prints, or where it stops matching.
 fn grammar_check(path: Str, src: Untrusted[Str]):
@@ -293,7 +424,7 @@ fn contexts(path: Str, src: Untrusted[Str], symbol: Untrusted[Str]):
     front.parse_all(&mut c, &loaded.files, &mut parsed)
     if c.diags.len > 0:
         report(
-            &Checked(c: c, files: loaded.files.clone(), parsed: [], failed: Untrusted("")),
+            &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
         )
     var files: [context.Source] = []
     for f in loaded.files:
@@ -328,13 +459,15 @@ fn stop_on(loaded: &load.Loaded):
     var c = state.Checker.new()
     c.diags = loaded.diags.clone()
     report(
-        &Checked(c: c, files: loaded.files.clone(), parsed: [], failed: Untrusted("")),
+        &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
     )
 
 fn report(k: &Checked):
     var diags = k.c.diags.clone()
     sort(&mut diags)
-    for d in diags: eprint("{tools.place(&k.files, d.start)}: {d.code}")
+    var places = k.files.clone()
+    for m in k.manifests: places.push(m.clone())
+    for d in diags: eprint("{tools.place(&places, d.start)}: {d.code}")
     if diags.len > 0: exit(1)
 
 # Sort by span, as veri-check does.

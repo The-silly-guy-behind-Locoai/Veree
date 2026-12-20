@@ -1,0 +1,431 @@
+module driver.manifest
+
+# `veri.toml`, the package manifest, read as crates/veri-cli/src/
+# manifest.rs reads it: sections `[package]` (`name`, `version`) and
+# `[deps]` (`name = { path = "...", effects = [...] }`), `key = value`
+# lines, strings, arrays of strings and one-line tables, `#` comments.
+
+pub type Dep:
+    name: Untrusted[Str]
+    path: Untrusted[Str]
+    effects: [Untrusted[Str]]
+    # The dependency's line, and its `effects` array (brackets included;
+    # -1 if it has none), as offsets in the manifest.
+    start: i64
+    end: i64
+    effects_start: i64
+    effects_end: i64
+
+# A manifest, or with `ok` false what is wrong in it and where.
+pub type Manifest:
+    ok: bool
+    name: Untrusted[Str]
+    version: Untrusted[Str]
+    deps: [Dep]
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+
+# A value: `Str` (`text`), `List` (`items`) or `Table` (`keys`, `values`,
+# and where each field is).
+type Value:
+    kind: Str
+    text: Untrusted[Str]
+    items: [Untrusted[Str]]
+    keys: [Untrusted[Str]]
+    values: [Value]
+    starts: [i64]
+    ends: [i64]
+
+type Reader:
+    text: Untrusted[Str]
+    pos: i64
+    base: i64
+    failed: bool
+    start: i64
+    message: Untrusted[Str]
+
+fn value_of(kind: Str) -> Value:
+    Value(
+        kind: kind,
+        text: Untrusted(""),
+        items: [],
+        keys: [],
+        values: [],
+        starts: [],
+        ends: [],
+    )
+
+fn failure(start: i64, end: i64, message: Untrusted[Str]) -> Manifest:
+    Manifest(
+        ok: false,
+        name: Untrusted(""),
+        version: Untrusted(""),
+        deps: [],
+        start: start,
+        end: end,
+        message: message,
+    )
+
+pub fn parse(text: Untrusted[Str]) -> Manifest ! diverge:
+    examples:
+        parse(Untrusted("[package]\nname = \"a\"\nversion = \"1.0.0\"\n")).ok
+        not parse(Untrusted("[package]\nname = \"a\"\nversion = \"1.0\"\n")).ok
+    var section = Untrusted("")
+    var name = Untrusted("")
+    var version = Untrusted("")
+    var named = false
+    var versioned = false
+    var deps: [Dep] = []
+    var offset = 0
+    for offset < text.len:
+        var stop = offset
+        for stop < text.len and text.byte(stop) != 10: stop += 1
+        let start = offset
+        offset = stop + 1
+        let line = trim_end(without_comment(text[start..stop]))
+        let end = start + line.len
+        if trim_end(line).len == 0 or blank(line): continue
+        if line.byte(0) == 91 and line.byte(line.len - 1) == 93:
+            let s = line[1..line.len - 1]
+            if s != "package" and s != "deps":
+                return failure(
+                    start,
+                    end,
+                    "unknown section `[{s}]`; the sections are `[package]` and `[deps]`",
+                )
+            section = s
+            continue
+        let eq = find(line, " = ")
+        if eq < 0:
+            return failure(start, end, Untrusted("expected `key = value`"))
+        let key = line[0..eq]
+        let at = start + eq + 3
+        var r = Reader(
+            text: line[eq + 3..line.len],
+            pos: 0,
+            base: at,
+            failed: false,
+            start: 0,
+            message: Untrusted(""),
+        )
+        let value = read_value(&mut r)
+        if r.failed: return failure(r.start, r.start + 1, r.message)
+        if r.pos != trim_end(r.text).len:
+            return failure(
+                at + r.pos,
+                end,
+                Untrusted("unexpected text after the value"),
+            )
+        if section == "package" and key == "name":
+            if value.kind != "Str":
+                return failure(
+                    start,
+                    end,
+                    Untrusted("the package name must be a string"),
+                )
+            name = value.text
+            named = true
+        elif section == "package" and key == "version":
+            if value.kind != "Str":
+                return failure(
+                    start,
+                    end,
+                    Untrusted("the version must be a string"),
+                )
+            if not is_version(value.text):
+                return failure(
+                    start,
+                    end,
+                    "`{value.text}` is not a version like `1.2.0`",
+                )
+            version = value.text
+            versioned = true
+        elif section == "deps":
+            let d = dependency(key, &value, start, end)
+            if d.message.len > 0: return failure(d.start, d.end, d.message)
+            deps.push(d.dep.clone())
+        elif section.len == 0:
+            return failure(
+                start,
+                end,
+                Untrusted("a key must be inside `[package]` or `[deps]`"),
+            )
+        else: return failure(start, end, "unknown key `{key}` in `[{section}]`")
+    if not named:
+        return failure(
+            text.len,
+            text.len,
+            Untrusted("`[package]` needs `name = \"...\"`"),
+        )
+    if not versioned:
+        return failure(
+            text.len,
+            text.len,
+            Untrusted("`[package]` needs `version = \"1.0.0\"`"),
+        )
+    Manifest(
+        ok: true,
+        name: name,
+        version: version,
+        deps: deps,
+        start: 0,
+        end: 0,
+        message: Untrusted(""),
+    )
+
+# A dependency, or what is wrong with it.
+type Read:
+    dep: Dep
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+
+fn dependency(
+    name: Untrusted[Str],
+    value: &Value,
+    start: i64,
+    end: i64,
+) -> Read:
+    var dep = Dep(
+        name: name,
+        path: Untrusted(""),
+        effects: [],
+        start: start,
+        end: end,
+        effects_start: -1,
+        effects_end: -1,
+    )
+    if value.kind != "Table":
+        let message = "dependency `{name}` must be a table: `\{ path = \"...\" \}`"
+        return Read(dep: dep, start: start, end: end, message: message)
+    var has_path = false
+    for i in 0..value.keys.len:
+        let k = value.keys[i]
+        let v = value.values[i].clone()
+        if k == "path" and v.kind == "Str":
+            dep.path = v.text
+            has_path = true
+        elif k == "effects" and v.kind == "List":
+            dep.effects = v.items.clone()
+            dep.effects_start = value.starts[i]
+            dep.effects_end = value.ends[i]
+        else:
+            let message = "dependency `{name}` takes `path = \"...\"` and `effects = [...]`, not `{k}`"
+            return Read(
+                dep: dep,
+                start: value.starts[i],
+                end: value.ends[i],
+                message: message,
+            )
+    if not has_path:
+        return Read(
+            dep: dep,
+            start: start,
+            end: end,
+            message: "dependency `{name}` needs `path = \"...\"`",
+        )
+    Read(dep: dep, start: 0, end: 0, message: Untrusted(""))
+
+fn fail(r: &mut Reader, message: Str):
+    if r.failed: return
+    r.failed = true
+    r.start = r.base + r.pos
+    r.message = Untrusted(message)
+
+fn peek(r: &Reader) -> i64:
+    if r.pos >= r.text.len: return -1
+    r.text.byte(r.pos)
+
+fn spaces(r: &mut Reader):
+    for peek(&r) == 32: r.pos += 1
+
+fn eat(r: &mut Reader, c: i64) -> bool:
+    spaces(&mut r)
+    let ok = peek(&r) == c
+    if ok: r.pos += 1
+    ok
+
+fn read_value(r: &mut Reader) -> Value:
+    spaces(&mut r)
+    let c = peek(&r)
+    if c == 34:
+        var v = value_of("Str")
+        v.text = read_string(&mut r)
+        return v
+    if c == 91:
+        r.pos += 1
+        var v = value_of("List")
+        if eat(&mut r, 93): return v
+        for not r.failed:
+            spaces(&mut r)
+            v.items.push(read_string(&mut r))
+            if r.failed or eat(&mut r, 93): return v
+            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `]`")
+        return v
+    if c == 123:
+        r.pos += 1
+        var v = value_of("Table")
+        for not r.failed:
+            spaces(&mut r)
+            let start = r.pos
+            for is_key(peek(&r)): r.pos += 1
+            if r.pos == start:
+                fail(&mut r, "expected a key")
+                return v
+            let key = r.text[start..r.pos]
+            if not eat(&mut r, 61):
+                fail(&mut r, "expected `=`")
+                return v
+            let inner = read_value(&mut r)
+            v.keys.push(key)
+            v.values.push(inner)
+            v.starts.push(r.base + start)
+            v.ends.push(r.base + r.pos)
+            if r.failed or eat(&mut r, 125): return v
+            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `\}`")
+        return v
+    fail(&mut r, "expected a string, a list or a table")
+    value_of("Str")
+
+fn is_key(c: i64) -> bool:
+    (
+        c >= 48 and c <= 57
+        or c >= 65 and c <= 90
+        or c >= 97 and c <= 122
+        or c == 95
+    )
+
+fn read_string(r: &mut Reader) -> Untrusted[Str]:
+    if peek(&r) != 34:
+        fail(&mut r, "expected a string")
+        return Untrusted("")
+    r.pos += 1
+    var end = r.pos
+    for end < r.text.len and r.text.byte(end) != 34: end += 1
+    if end >= r.text.len:
+        fail(&mut r, "this string has no closing `\"`")
+        return Untrusted("")
+    let s = r.text[r.pos..end]
+    r.pos = end + 1
+    s
+
+# Three numbers with dots between them, like `1.2.0`.
+pub fn is_version(s: Untrusted[Str]) -> bool:
+    examples:
+        is_version(Untrusted("1.2.0")) and not is_version(Untrusted("1.2"))
+    var parts = 1
+    var digits = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if b == 46:
+            if digits == 0: return false
+            parts += 1
+            digits = 0
+        elif b >= 48 and b <= 57: digits += 1
+        else: return false
+    parts == 3 and digits > 0
+
+# The line without a `#` comment (outside strings).
+fn without_comment(line: Untrusted[Str]) -> Untrusted[Str]:
+    examples: without_comment(Untrusted("a = \"#\" # b")) == "a = \"#\" "
+    var inside = false
+    for i in 0..line.len:
+        let b = line.byte(i)
+        if b == 34: inside = not inside
+        elif b == 35 and not inside: return line[0..i]
+    line
+
+fn trim_end(s: Untrusted[Str]) -> Untrusted[Str]:
+    var end = s.len
+    for (
+        end > 0
+        and (
+            s.byte(end - 1) == 32
+            or s.byte(end - 1) == 9
+            or s.byte(end - 1) == 13
+        )
+    ): end -= 1
+    s[0..end]
+
+fn blank(s: Untrusted[Str]) -> bool:
+    for i in 0..s.len:
+        if s.byte(i) != 32 and s.byte(i) != 9: return false
+    true
+
+fn find(s: Untrusted[Str], part: Str) -> i64:
+    for i in 0..s.len - part.len + 1:
+        if s[i..i + part.len] == part: return i
+    -1
+
+# The manifest text with `effect` allowed for dependency `dep` (`veri
+# approve`), or with `ok` false the message.
+pub type Approved:
+    ok: bool
+    text: Untrusted[Str]
+
+pub fn approve(
+    text: Untrusted[Str],
+    dep: Str,
+    effect: Str,
+) -> Approved ! diverge:
+    examples:
+        approve(Untrusted("[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nb = \{ path = \"b\" \}\n"), "b", "io").ok
+    let m = parse(text)
+    if not m.ok: return Approved(ok: false, text: "veri.toml: {m.message}")
+    var found = -1
+    for i in 0..m.deps.len:
+        if m.deps[i].name == dep: found = i
+    if found < 0:
+        return Approved(
+            ok: false,
+            text: Untrusted("veri.toml has no dependency `{dep}`"),
+        )
+    let d = m.deps[found].clone()
+    for e in d.effects:
+        if e == effect:
+            return Approved(
+                ok: false,
+                text: Untrusted("`{dep}` may already use `{effect}`"),
+            )
+    var effects = d.effects.clone()
+    effects.push(Untrusted(effect))
+    let sorted = in_order(effects)
+    var list = Untrusted("")
+    for i in 0..sorted.len:
+        if i > 0: list = "{list}, "
+        list = "{list}\"{sorted[i]}\""
+    list = "effects = [{list}]"
+    if d.effects_start >= 0:
+        return Approved(
+            ok: true,
+            text: "{text[0..d.effects_start]}{list}{text[d.effects_end..text.len]}",
+        )
+    var close = d.end - 1
+    for close > d.start and text.byte(close) != 125: close -= 1
+    var before = close
+    for (
+        before > 0
+        and (text.byte(before - 1) == 32 or text.byte(before - 1) == 9)
+    ): before -= 1
+    Approved(
+        ok: true,
+        text: "{text[0..before]}, {list} {text[close..text.len]}",
+    )
+
+fn in_order(names: [Untrusted[Str]]) -> [Untrusted[Str]]:
+    var out = names
+    for i in 1..out.len:
+        var j = i
+        for j > 0 and less(out[j], out[j - 1]):
+            let t = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = t
+            j -= 1
+    out
+
+fn less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
