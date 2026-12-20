@@ -9,6 +9,7 @@ module driver.proofs
 use driver.commands
 use driver.tools
 use prove.prover
+use prove.strength
 
 pub fn prove(
     path: Str,
@@ -33,3 +34,75 @@ pub fn prove(
         elif g.status == "unknown":
             eprint("{tools.place(&k.files, g.start)}: V0301")
     if proved < goals.len: exit(1)
+
+# `veri check --strength FILE`: change the bodies of proved functions in
+# small ways and prove them again; each change that still passes is
+# V0302, unless NAME.strength next to the file lists it as reviewed.
+pub fn strong(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, proc, rand:
+    let k = commands.checked_with(path, src, true)
+    if k.failed.len > 0: commands.fail(k.failed)
+    if k.c.diags.len > 0: commands.report(&k)
+    var srcs: [Untrusted[Str]] = []
+    var bases: [i64] = []
+    for f in k.files:
+        srcs.push(f.text)
+        bases.push(f.base)
+    let r = strength.strength(&k.c, srcs, bases)
+    let reviewed = reviewed_changes(path)
+    var accepted = 0
+    var left: [strength.Survivor] = []
+    for s in r.survivors:
+        var known = false
+        for line in reviewed:
+            if line == "{s.function}: {s.change}": known = true
+        if known: accepted += 1
+        else: left.push(s)
+    var said = "tried {plural(r.tried, "change")} in {plural(r.checked.len, "function")}; {left.len} survived"
+    if accepted > 0: said = "{said} ({accepted} more reviewed as equivalent)"
+    print(said)
+    for f in r.unproved:
+        print(
+            "skipped `{f}`: not every check in it is proved (see `veri prove`)",
+        )
+    for s in left: eprint("{tools.place(&k.files, s.start)}: V0302")
+    if left.len > 0: exit(1)
+
+fn plural(n: i64, word: Str) -> Str:
+    examples: plural(2, "change") == "2 changes"
+    if n == 1: return "{n} {word}"
+    "{n} {word}s"
+
+# The changes listed in NAME.strength next to the file, one `function:
+# change` a line (`#` starts a comment).
+fn reviewed_changes(path: Str) -> [Untrusted[Str]]:
+    var stem = path
+    if stem.len > 3 and stem[stem.len - 3..stem.len] == ".vr":
+        stem = stem[0..stem.len - 3]
+    var text = Untrusted("")
+    match read_file("{stem}.strength"):
+        Ok(t): text = t
+        Err(e):
+            if e.len >= 0: return []
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..text.len + 1:
+        if i == text.len or text.byte(i) == 10:
+            let line = trimmed(text[from..i])
+            from = i + 1
+            if line.len > 0 and line.byte(0) != 35: out.push(line)
+    out
+
+fn trimmed(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: trimmed(Untrusted("  a b ")) == "a b"
+    var lo = 0
+    var hi = s.len
+    for lo < hi and s.byte(lo) <= 32:
+        decreases hi - lo
+        lo += 1
+    for hi > lo and s.byte(hi - 1) <= 32:
+        decreases hi - lo
+        hi -= 1
+    s[lo..hi]

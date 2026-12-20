@@ -23,7 +23,25 @@ pub fn prove(
     srcs: [Untrusted[Str]],
     bases: [i64],
     only: Str,
-) -> [exec.Goal] ! proc:
+) -> [exec.Goal] ! proc: some(&c, srcs, bases, only, -1)
+
+# The goals of function `k` alone.
+pub fn prove_one(
+    c: &state.Checker,
+    srcs: [Untrusted[Str]],
+    bases: [i64],
+    k: i64,
+) -> [exec.Goal] ! proc: some(&c, srcs, bases, "", k)
+
+# The goals of the functions whose names start with `only`, or of
+# function `one` when it is not -1 (and then no law).
+fn some(
+    c: &state.Checker,
+    srcs: [Untrusted[Str]],
+    bases: [i64],
+    only: Str,
+    one: i64,
+) -> [exec.Goal]:
     var x = exec.new_exec(smt.Session.new())
     x.srcs = srcs
     x.bases = bases
@@ -47,11 +65,12 @@ pub fn prove(
         # Generic functions are proved as their copies.
         if (
             starts(c.fns[k].name, only)
+            and (one < 0 or one == k)
             and c.fns[k].generics.len == 0
             and k < c.bodies.len
             and c.bodies[k].sig == k
         ): prove_fn(&c, &mut x, k)
-    if only.len == 0:
+    if only.len == 0 and one < 0:
         for i in 0..c.laws.len: prove_law(&c, &mut x, i)
     dedupe(&x.goals)
 

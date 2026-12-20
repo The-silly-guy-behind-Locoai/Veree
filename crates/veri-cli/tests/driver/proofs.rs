@@ -195,3 +195,60 @@ fn files(dir: &Path) -> Vec<(String, String)> {
     out.sort();
     out
 }
+
+/// `veri check --strength FILE` in the driver (prove/strength.vr) tries
+/// the same changes as Rust, finds the same survivors and gives the same
+/// summary, on tests/golden/strength and every example with an `ensures`.
+#[test]
+fn driver_checks_strength_like_rust() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let mut paths = Vec::new();
+    for folder in ["tests/golden/strength", "examples"] {
+        for e in std::fs::read_dir(repo_root().join(folder))
+            .expect("readable")
+            .flatten()
+        {
+            let p = e.path();
+            let text = std::fs::read_to_string(&p).unwrap_or_default();
+            if p.extension().is_some_and(|x| x == "vr") && text.contains("ensures") {
+                paths.push(p);
+            }
+        }
+    }
+    paths.sort();
+    assert!(paths.len() >= 15, "only {} files", paths.len());
+    let mut wrong = Vec::new();
+    for path in paths {
+        let file = load(&path);
+        let rust = veri_cli::strength(&file, false);
+        let json = veri_cli::strength(&file, true).stdout;
+        let mut theirs = Vec::new();
+        if let Ok(serde_json::Value::Array(items)) =
+            serde_json::from_str::<serde_json::Value>(&json)
+        {
+            for d in items {
+                let at = d["at"].as_str().unwrap_or("");
+                let name = at.rsplit('/').next().unwrap_or(at);
+                theirs.push(format!("{name}: {}", d["code"].as_str().unwrap_or("")));
+            }
+        }
+        let (out, err, code) = run_all(exe, &["check", "--strength", path.to_str().unwrap()]);
+        let ours = our_goals(&err);
+        if out != rust.stdout || code != rust.code || ours != theirs {
+            wrong.push(format!(
+                "{}: {out:?} {ours:?} {code}; Rust: {:?} {theirs:?} {}",
+                path.display(),
+                rust.stdout,
+                rust.code
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

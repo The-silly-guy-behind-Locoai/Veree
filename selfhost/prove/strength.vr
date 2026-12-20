@@ -1,0 +1,260 @@
+module prove.strength
+
+# The spec strength check, as crates/veri-prove/src/strength.rs: make
+# small changes to the body of each fully proved function that has an
+# `ensures`, and prove it again. A change that still passes every proof
+# shows a behavior the contracts do not pin down: the spec is too weak
+# (or the change does not alter behavior).
+
+use check.state
+use prove.prover
+use run.arith
+
+# A change that every proof still accepts: the function's name, the
+# changed node's span, and what was changed ("`x < lo` changed to `x <=
+# lo`").
+pub type Survivor:
+    function: Untrusted[Str]
+    start: i64
+    end: i64
+    change: Untrusted[Str]
+
+pub type Report:
+    survivors: [Survivor]
+    # Changes tried.
+    tried: i64
+    # Functions whose bodies were changed.
+    checked: [Untrusted[Str]]
+    # Functions with an `ensures` left out because a check in them is not
+    # proved yet.
+    unproved: [Untrusted[Str]]
+
+# One change: the node at `path` (child indexes from the body) becomes
+# `node`.
+type Change:
+    path: [i64]
+    node: state.TNode
+    text: Untrusted[Str]
+
+pub fn strength(
+    c: &state.Checker,
+    srcs: [Untrusted[Str]],
+    bases: [i64],
+) -> Report ! proc:
+    let goals = prover.prove(&c, srcs.clone(), bases.clone(), "")
+    var r = Report(survivors: [], tried: 0, checked: [], unproved: [])
+    for k in 0..c.fns.len:
+        let s = c.fns[k].clone()
+        if s.generics.len == 0 and k < c.bodies.len and c.bodies[k].sig == k:
+            let b = c.bodies[k].clone()
+            var ensures_some = false
+            for line in b.contracts:
+                if line.kind == "Ensures": ensures_some = true
+            if ensures_some:
+                let name = fn_name(&s)
+                var proved = true
+                for g in goals:
+                    if g.function == k and g.status != "proved": proved = false
+                if not proved: r.unproved.push(name)
+                else:
+                    r.checked.push(name)
+                    var changes: [Change] = []
+                    walk(&b.body, &[], &srcs, &bases, &mut changes)
+                    constant(&b.body, s.ret, &srcs, &bases, &mut changes)
+                    for ch in changes:
+                        r.tried += 1
+                        var mutant = c.clone()
+                        mutant.bodies[k].body = replaced(
+                            &b.body,
+                            &ch.path,
+                            0,
+                            &ch.node,
+                        )
+                        let again = prover.prove_one(
+                            &mutant,
+                            srcs.clone(),
+                            bases.clone(),
+                            k,
+                        )
+                        var all = again.len > 0
+                        for g in again:
+                            if g.status != "proved": all = false
+                        let at = node_at(&b.body, &ch.path, 0)
+                        let v = Survivor(
+                            function: name,
+                            start: at.start,
+                            end: at.end,
+                            change: ch.text,
+                        )
+                        var known = false
+                        for o in r.survivors:
+                            if o == v: known = true
+                        if all and not known: r.survivors.push(v)
+    r
+
+# `f`, or `Type.f` for a method.
+fn fn_name(s: &state.Sig) -> Untrusted[Str]:
+    if s.owner.len > 0: return "{s.owner}.{s.name}"
+    s.name
+
+fn node_at(n: &state.TNode, path: &[i64], i: i64) -> state.TNode:
+    if i == path.len: return n.clone()
+    node_at(&n.kids[path[i]], &path, i + 1)
+
+fn replaced(
+    n: &state.TNode,
+    path: &[i64],
+    i: i64,
+    with: &state.TNode,
+) -> state.TNode:
+    if i == path.len: return with.clone()
+    var out = n.clone()
+    out.kids[path[i]] = replaced(&n.kids[path[i]], &path, i + 1, &with)
+    out
+
+# Return a constant instead of the body's value.
+fn constant(
+    body: &state.TNode,
+    ret: Untrusted[Str],
+    srcs: &[Untrusted[Str]],
+    bases: &[i64],
+    out: &mut [Change],
+):
+    var path: [i64] = []
+    var v = body.clone()
+    if body.kind == "Block":
+        if body.kids.len == 0: return
+        path = [body.kids.len - 1]
+        v = body.kids[body.kids.len - 1].clone()
+    var node = v.clone()
+    node.kids = []
+    var shown = ""
+    if ret == "i64" or ret == "i32":
+        node.kind = "Int"
+        node.text = Untrusted("0")
+        node.flag = false
+        shown = "0"
+    elif ret == "bool":
+        node.kind = "Bool"
+        node.text = Untrusted("false")
+        shown = "false"
+    else: return
+    let already = (
+        v.kind == "Int" and arith.int_literal(v.text, v.flag) == 0
+        or v.kind == "Bool" and v.text == "false"
+    )
+    if v.ty == ret and not already:
+        out.push(Change(
+            path: path,
+            node: node,
+            text: "`{text(&srcs, &bases, &v)}` changed to `{shown}`",
+        ))
+
+# Changes everywhere in the body except inside contracts (loop
+# invariants, `decreases`, `assert`), which are spec, not code.
+fn walk(
+    n: &state.TNode,
+    path: &[i64],
+    srcs: &[Untrusted[Str]],
+    bases: &[i64],
+    out: &mut [Change],
+):
+    let k = n.kind
+    if k == "Compare":
+        var m = n.clone()
+        m.text = flipped(n.text)
+        let a = text(&srcs, &bases, &n.kids[0])
+        let b = text(&srcs, &bases, &n.kids[1])
+        let was = text(&srcs, &bases, &n)
+        let said = "`{was}` changed to `{a} {m.text} {b}`"
+        out.push(Change(path: path.clone(), node: m, text: said))
+    elif k == "Int":
+        let v = arith.int_literal(n.text, n.flag)
+        let was = text(&srcs, &bases, &n)
+        var tries: [i64] = []
+        if v < 9223372036854775807: tries.push(v + 1)
+        if v > -9223372036854775807 - 1: tries.push(v - 1)
+        for t in tries:
+            let fits = n.ty != "i32" or t >= -2147483648 and t <= 2147483647
+            if fits:
+                var m = n.clone()
+                m.flag = t < 0
+                var digits = Untrusted("{t}")
+                if t < 0: digits = digits[1..digits.len]
+                m.text = digits
+                out.push(Change(
+                    path: path.clone(),
+                    node: m,
+                    text: "`{was}` changed to `{t}`",
+                ))
+    elif k == "If" and n.kids.len == 3:
+        var m = n.clone()
+        m.kids = [n.kids[0].clone(), n.kids[2].clone(), n.kids[1].clone()]
+        out.push(Change(
+            path: path.clone(),
+            node: m,
+            text: "swapped the branches of `if {text(&srcs, &bases, &n.kids[0])}`",
+        ))
+    elif k == "Block":
+        for i in 0..n.kids.len:
+            let s = n.kids[i].clone()
+            if s.kind == "Assign" or s.kind == "Push":
+                var m = s.clone()
+                m.kind = "Unit"
+                m.kids = []
+                m.ty = Untrusted("()")
+                var p = path.clone()
+                p.push(i)
+                out.push(Change(
+                    path: p,
+                    node: m,
+                    text: "deleted `{text(&srcs, &bases, &s)}`",
+                ))
+    # The prover trusts an `unsafe:` block without reading it, so a change
+    # inside it says nothing about the specs.
+    let skipped = (
+        k == "Assert"
+        or k == "Forall"
+        or k == "Exists"
+        or k == "Block" and n.text == "unsafe"
+    )
+    if skipped: return
+    var last = n.kids.len
+    if k == "Loop": last = n.local + 1
+    for i in 0..last:
+        var p = path.clone()
+        p.push(i)
+        walk(&n.kids[i], &p, &srcs, &bases, &mut out)
+
+fn flipped(op: Untrusted[Str]) -> Untrusted[Str]:
+    examples: flipped(Untrusted("<")) == "<="
+    if op == "<": Untrusted("<=")
+    elif op == "<=": Untrusted("<")
+    elif op == ">": Untrusted(">=")
+    elif op == ">=": Untrusted(">")
+    elif op == "==": Untrusted("!=")
+    else: Untrusted("==")
+
+# A node's source text with runs of white space made one space.
+fn text(
+    srcs: &[Untrusted[Str]],
+    bases: &[i64],
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    var f = 0
+    for i in 0..bases.len:
+        if bases[i] <= n.start: f = i
+    let src = srcs[f]
+    let lo = n.start - bases[f]
+    let hi = n.end - bases[f]
+    if lo < 0 or hi > src.len or lo > hi: return Untrusted("?")
+    var out = Untrusted("")
+    var gap = false
+    for i in lo..hi:
+        let b = src.byte(i)
+        if b == 32 or b == 10 or b == 9 or b == 13: gap = true
+        else:
+            if gap and out.len > 0: out = "{out} "
+            gap = false
+            out = "{out}{src[i..i + 1]}"
+    out
