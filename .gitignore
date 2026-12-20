@@ -22,3 +22,9 @@
 /tests/golden/**/*.html
 /examples/**/*.html
 /tests/golden/replay/*.recorded
+
+# Built by `veri build` inside selfhost/
+/selfhost/compiler
+/selfhost/compiler.c
+/selfhost/veri
+/selfhost/veri.c
