@@ -105,6 +105,7 @@ fn endless() -> Str:
         locals: [],
         body: state.node("Block", Untrusted("()"), 0, 0),
         contracts: [],
+        label: Untrusted(""),
     ))
     c.effects = [["diverge"]]
     check_levels(&mut c, &[file.clone()])

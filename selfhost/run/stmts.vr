@@ -55,6 +55,7 @@ pub fn run(
             if n.flag: what = "trusted ensures of an `unsafe` block failed"
             arith.trap(
                 &w,
+                &mut m,
                 n.start,
                 "{what}: {w.g.text(n.kids[0].start, n.kids[0].end)}",
             )
@@ -62,6 +63,7 @@ pub fn run(
     if k == "Todo":
         arith.trap(
             &w,
+            &mut m,
             n.start,
             Untrusted("todo() reached: this code is not written yet"),
         )
@@ -111,7 +113,8 @@ fn run_loop(
             let len = m.len(&a)
             if i >= len:
                 let msg = "index {i} is out of bounds for an array of length {len}"
-                arith.trap(&w, n.kids[0].start, Untrusted(msg))
+                arith.trap(&w, &mut m, n.kids[0].start, Untrusted(msg))
+                return
             fr[n.locals[0]] = m.at(&a, i)
             if not pass(&w, &mut m, &mut fr, &n, &n.kids[n.local], &mut lines):
                 return
@@ -142,27 +145,32 @@ fn pass(
     body: &state.TNode,
     lines: &mut Lines,
 ) -> bool:
+    if not m.spend(): return false
     for i in n.local + 1..n.kids.len:
         let said = w.g.text(n.kids[i].kids[0].start, n.kids[i].kids[0].end)
         let v = eval.eval(&w, &mut m, &mut fr, &n.kids[i].kids[0])
         let line = Line(kind: n.kids[i].kind, start: n.kids[i].start)
         if line.kind == "Invariant" and not value.flag_of(&v):
-            arith.trap(&w, line.start, "invariant failed: {said}")
+            arith.trap(&w, &mut m, line.start, "invariant failed: {said}")
+            return false
         if line.kind == "Decreases":
             let now = value.int_of(&v)
             if now < 0:
                 arith.trap(
                     &w,
+                    &mut m,
                     line.start,
                     "decreases failed: `{said}` is negative ({now})",
                 )
+                return false
             if lines.had and now >= lines.prev:
                 let msg = "decreases failed: `{said}` did not decrease (was {lines.prev}, now {now})"
-                arith.trap(&w, line.start, msg)
+                arith.trap(&w, &mut m, line.start, msg)
+                return false
             lines.had = true
             lines.prev = now
     eval.eval(&w, &mut m, &mut fr, &body)
-    if m.flow == 1: return false
+    if m.flow == 1 or m.flow == 4: return false
     if m.flow == 2:
         m.flow = 0
         return false
@@ -209,10 +217,10 @@ fn assign(
     if m.flow > 0: return
     var v = eval.eval(&w, &mut m, &mut fr, &n.kids[1])
     if m.flow > 0: return
-    let old = read(&w, &m, fr[root].clone(), &steps)
+    let old = read(&w, &mut m, fr[root].clone(), &steps)
     if n.text != "=":
         let t = w.g.base(n.kids[0].ty)
-        v = arith.arith(&w, n.text[0..1], t, &old, &v, n.kids[0].start)
+        v = arith.arith(&w, &mut m, n.text[0..1], t, &old, &v, n.kids[0].start)
     fr[root] = store(&mut m, fr[root].clone(), &steps, 0, v.clone())
     if n.text != "=": calls.refine_check(&w, &mut m, n.kids[0].ty, &v, n.start)
 
@@ -238,7 +246,7 @@ pub fn path(
 # The value at the end of a path, checking each index on the way.
 pub fn read(
     w: &value.World,
-    m: &value.Machine,
+    m: &mut value.Machine,
     start: value.Value,
     steps: &[Step],
 ) -> value.Value ! io:
@@ -249,7 +257,8 @@ pub fn read(
             let len = m.len(&cur)
             if s.index < 0 or s.index >= len:
                 let msg = "index {s.index} is out of bounds for an array of length {len}"
-                arith.trap(&w, s.at, Untrusted(msg))
+                arith.trap(&w, &mut m, s.at, Untrusted(msg))
+                return value.unit()
             cur = m.at(&cur, s.index)
     cur
 

@@ -13,14 +13,26 @@ use emit.gen
 pub type Value = Num(n: i64) or Real(x: f64) or Flag(b: bool) or Text(s: Untrusted[Str]) or Void(none: bool) or List(id: i64) or Fields(items: [Value]) or Tag(tag: i64, items: [Value])
 
 # What a run keeps: the heap of arrays; how a statement ended (0 as
-# usual, 1 by `return`, 2 by `break`, 3 by `continue`) and the value
-# returned; calls in progress; the command line after the program.
+# usual, 1 by `return`, 2 by `break`, 3 by `continue`, 4 when the run
+# stopped) and the value returned; calls in progress; the command line
+# after the program. A run that is `catching` (a test, a code macro)
+# stops at a trap, at `exit` or when its `steps` run out (-1: never),
+# keeping why in `stop` (1 trap, 2 out of steps, 3 exit), `said` (the
+# trap's message), `place` (its location) and `code` (the exit code);
+# otherwise a trap ends the program. A `quiet` run prints nothing and reads no input.
 pub type Machine:
     heap: [[Value]]
     flow: i64
     ret: Value
     depth: i64
     args: [Str]
+    catching: bool
+    quiet: bool
+    steps: i64
+    stop: i64
+    said: Untrusted[Str]
+    place: Untrusted[Str]
+    code: i64
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -46,7 +58,49 @@ fn is_unit(v: &Value) -> bool:
 impl Machine:
     pub fn new(args: [Str]) -> Machine:
         examples: Machine.new([]).heap.len == 0
-        Machine(heap: [], flow: 0, ret: unit(), depth: 0, args: args)
+        Machine(
+            heap: [],
+            flow: 0,
+            ret: unit(),
+            depth: 0,
+            args: args,
+            catching: false,
+            quiet: false,
+            steps: -1,
+            stop: 0,
+            said: Untrusted(""),
+            place: Untrusted(""),
+            code: 0,
+        )
+
+    # A run for a test or a code macro: it stops instead of ending the
+    # program, after at most `steps` calls and loop iterations.
+    pub fn testing(steps: i64) -> Machine:
+        examples: Machine.testing(5).catching
+        var m = Machine.new([])
+        m.catching = true
+        m.quiet = true
+        m.steps = steps
+        m
+
+    # Stop the run (the first reason is kept).
+    pub fn halt(&mut self, stop: i64, said: Untrusted[Str], code: i64):
+        examples: halted() == 1
+        if self.flow == 4: return
+        self.flow = 4
+        self.stop = stop
+        self.said = said
+        self.code = code
+
+    # Spend one step (a call or a loop iteration); false when the run has
+    # none left and stops.
+    pub fn spend(&mut self) -> bool:
+        examples: spent() == 2
+        if self.steps == 0:
+            self.halt(2, Untrusted(""), 0)
+            return false
+        if self.steps > 0: self.steps -= 1
+        true
 
     # A new array holding `items`.
     pub fn list(&mut self, items: [Value]) -> Value:
@@ -266,3 +320,15 @@ fn copied() -> i64:
     let v = m.list([Num(n: 1)])
     let w = m.deep(&v)
     m.heap.len + m.len(&w) - 1
+
+fn halted() -> i64:
+    var m = Machine.testing(5)
+    m.halt(1, Untrusted("first"), 0)
+    m.halt(3, Untrusted(""), 7)
+    m.stop
+
+fn spent() -> i64:
+    var m = Machine.testing(2)
+    var n = 0
+    for m.spend(): n += 1
+    n

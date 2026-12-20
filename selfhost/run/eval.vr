@@ -33,7 +33,7 @@ pub fn eval(
     if k == "Print":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
         if m.flow > 0: return value.unit()
-        print(value.shown(&v))
+        if not m.quiet: print(value.shown(&v))
         return value.unit()
     if k == "Not":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
@@ -41,7 +41,7 @@ pub fn eval(
     if k == "Neg":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
         if m.flow > 0: return value.unit()
-        return arith.negate(&w, w.g.base(n.ty), &v, n.start)
+        return arith.negate(&w, &mut m, w.g.base(n.ty), &v, n.start)
     if k == "Convert":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
         return arith.convert(w.g.base(n.ty), &v)
@@ -50,7 +50,7 @@ pub fn eval(
         if m.flow > 0: return value.unit()
         let r = eval(&w, &mut m, &mut fr, &n.kids[1])
         if m.flow > 0: return value.unit()
-        return arith.arith(&w, n.text, w.g.base(n.ty), &l, &r, n.start)
+        return arith.arith(&w, &mut m, n.text, w.g.base(n.ty), &l, &r, n.start)
     if k == "Compare":
         let l = eval(&w, &mut m, &mut fr, &n.kids[0])
         if m.flow > 0: return value.unit()
@@ -69,10 +69,17 @@ pub fn eval(
         let lo = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
         let hi = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
         if lo >= hi:
-            arith.trap(&w, n.start, Untrusted("`random(lo, hi)` needs lo < hi"))
+            arith.trap(
+                &w,
+                &mut m,
+                n.start,
+                Untrusted("`random(lo, hi)` needs lo < hi"),
+            )
+            return value.unit()
         return value.Num(n: random(lo, hi))
     if k == "Now": return value.Num(n: now())
     if k == "ReadLine":
+        if m.quiet: return value.none()
         match read_line():
             Some(line): return value.some(value.Text(s: line))
             None: return value.none()
@@ -269,6 +276,7 @@ fn quantified(
     for v in lo..hi:
         fr[n.locals[0]] = value.Num(n: v)
         let b = value.flag_of(&eval(&w, &mut m, &mut fr, &n.kids[2]))
+        if m.flow > 0: return value.unit()
         if all and not b: return value.Flag(b: false)
         if not all and b: return value.Flag(b: true)
     value.Flag(b: all)
@@ -287,11 +295,13 @@ fn index(
     if i < 0 or i >= len:
         arith.trap(
             &w,
+            &mut m,
             n.start,
             Untrusted(
                 "index {i} is out of bounds for an array of length {len}",
             ),
         )
+        return value.unit()
     m.at(&b, i)
 
 # `xs[lo..hi]`: a copy of part of an array, or part of a string.
@@ -319,16 +329,19 @@ fn slice(
     if lo < 0 or hi < lo or hi > len:
         arith.trap(
             &w,
+            &mut m,
             n.start,
             Untrusted(
                 "slice {lo}..{hi} is out of bounds for {what} of length {len}",
             ),
         )
+        return value.unit()
     if str:
         let s = value.text_of(&b)
         if not boundary(s, lo) or not boundary(s, hi):
             let msg = "slice {lo}..{hi} of a string does not fall on character boundaries"
-            arith.trap(&w, n.start, Untrusted(msg))
+            arith.trap(&w, &mut m, n.start, Untrusted(msg))
+            return value.unit()
         return value.Text(s: s[lo..hi])
     let items = m.items(&b)
     var out: [value.Value] = []
@@ -352,11 +365,13 @@ fn byte(
     if i < 0 or i >= s.len:
         arith.trap(
             &w,
+            &mut m,
             n.start,
             Untrusted(
                 "byte {i} is out of bounds for a string of length {s.len}",
             ),
         )
+        return value.unit()
     value.Num(n: s.byte(i))
 
 # Text made safe: escaped, quoted, or a path checked.

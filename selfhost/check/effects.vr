@@ -185,7 +185,13 @@ fn undeclared() -> Str:
         bounds: [],
     ))
     let body = state.node("Print", Untrusted("()"), 14, 24)
-    c.bodies.push(state.Body(sig: 0, locals: [], body: body, contracts: []))
+    c.bodies.push(state.Body(
+        sig: 0,
+        locals: [],
+        body: body,
+        contracts: [],
+        label: Untrusted(""),
+    ))
     check_effects(&mut c, &[file.clone()])
     if c.diags.len > 0: c.diags[0].code
     else: "ok"

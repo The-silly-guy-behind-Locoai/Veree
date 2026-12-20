@@ -32,11 +32,12 @@ pub fn call(
         if i < modes.len and modes[i] == "mut":
             var steps: [stmts.Step] = []
             let root = stmts.path(&w, &mut m, &mut fr, &n.kids[i], &mut steps)
-            args.push(stmts.read(&w, &m, fr[root].clone(), &steps))
+            args.push(stmts.read(&w, &mut m, fr[root].clone(), &steps))
             places.push(Place(param: i, root: root, steps: steps))
         else: args.push(eval.eval(&w, &mut m, &mut fr, &n.kids[i]))
         if m.flow > 0: return value.unit()
     let done = invoke(&w, &mut m, k, args, n.start)
+    if m.flow == 4: return value.unit()
     for p in places:
         let back = done.frame[p.param].clone()
         fr[p.root] = stmts.store(&mut m, fr[p.root].clone(), &p.steps, 0, back)
@@ -56,14 +57,16 @@ pub fn invoke(
     args: [value.Value],
     site: i64,
 ) -> Done ! clock, diverge, io, rand:
+    if not m.spend(): return Done(result: value.unit(), frame: [])
     if m.depth >= 10000:
         arith.trap(
             &w,
+            &mut m,
             site,
             Untrusted("stack overflow: more than 10000 nested calls"),
         )
+        return Done(result: value.unit(), frame: [])
     m.depth += 1
-    let name = w.g.shown(k)
     var fr: [value.Value] = []
     for i in 0..w.c.bodies[k].locals.len:
         if i < args.len: fr.push(args[i].clone())
@@ -72,11 +75,19 @@ pub fn invoke(
         if line.kind == "Requires":
             if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
                 let said = w.g.text(line.kids[0].start, line.kids[0].end)
-                arith.trap(&w, site, "requires of `{name}` failed: {said}")
+                arith.trap(
+                    &w,
+                    &mut m,
+                    site,
+                    "requires of `{w.g.shown(k)}` failed: {said}",
+                )
+                return Done(result: value.unit(), frame: fr)
     for line in w.c.bodies[k].contracts:
         if line.kind == "Old":
             fr[line.local] = eval.eval(&w, &mut m, &mut fr, &line.kids[0])
+    if m.flow == 4: return Done(result: value.unit(), frame: fr)
     var result = eval.eval(&w, &mut m, &mut fr, &w.c.bodies[k].body)
+    if m.flow == 4: return Done(result: value.unit(), frame: fr)
     if m.flow == 1: result = m.ret.clone()
     m.flow = 0
     for i in args.len..w.c.bodies[k].locals.len:
@@ -87,7 +98,13 @@ pub fn invoke(
         if line.kind == "Ensures":
             if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
                 let said = w.g.text(line.kids[0].start, line.kids[0].end)
-                arith.trap(&w, line.start, "ensures of `{name}` failed: {said}")
+                arith.trap(
+                    &w,
+                    &mut m,
+                    line.start,
+                    "ensures of `{w.g.shown(k)}` failed: {said}",
+                )
+                return Done(result: value.unit(), frame: fr)
     m.depth -= 1
     Done(result: result, frame: fr)
 
@@ -104,9 +121,10 @@ pub fn refine_check(
         if d.name == t: k = d.pred
     if k < 0: return
     let done = invoke(&w, &mut m, k, [v.clone()], at)
+    if m.flow == 4: return
     if not value.flag_of(&done.result):
         let said = w.g.text(w.c.fns[k].start, w.c.fns[k].end)
-        arith.trap(&w, at, "refinement of `{t}` failed: {said}")
+        arith.trap(&w, &mut m, at, "refinement of `{t}` failed: {said}")
 
 # The command line, the error output and `exit`. Files and programs are
 # outside the interpreter in Veri (run/covers.vr): to it every text of
@@ -124,16 +142,21 @@ pub fn system(
         if m.flow > 0: return value.unit()
     let op = n.text
     if op == "eprint":
-        eprint(value.text_of(&values[0]))
+        if not m.quiet: eprint(value.text_of(&values[0]))
         return value.unit()
     if op == "exit":
         let code = value.int_of(&values[0])
         if code < 0 or code > 255:
             arith.trap(
                 &w,
+                &mut m,
                 n.start,
                 Untrusted("exit code {code} is not between 0 and 255"),
             )
+            return value.unit()
+        if m.catching:
+            m.halt(3, Untrusted(""), code)
+            return value.unit()
         exit(code)
     var words: [value.Value] = []
     for a in m.args: words.push(value.Text(s: Untrusted(a)))

@@ -320,6 +320,7 @@ pub fn check_instances(c: &mut state.Checker, files: &[[tree.Node]]):
                 locals: [],
                 body: state.node("Block", Untrusted("()"), 0, 0),
                 contracts: [],
+                label: Untrusted(""),
             ))
     for b in c.bodies:
         if b.sig < 0: ordered.push(b.clone())

@@ -310,6 +310,44 @@ fn driver_runs_programs() {
     assert!(ran >= 90, "only {ran} programs ran");
 }
 
+/// `veri test` runs the examples, tests and property tests of each file
+/// the interpreter in Veri covers and reports them as Rust's `veri test`
+/// does, line for line, with the same exit code.
+#[test]
+fn driver_tests_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    let mut paths = Vec::new();
+    for dir in [
+        "tests/golden/test",
+        "tests/golden/run",
+        "examples",
+        "selfhost/run",
+    ] {
+        sources(&repo_root().join(dir), &mut paths);
+    }
+    paths.retain(|p| !p.to_string_lossy().contains("package"));
+    for path in paths {
+        let (out, err, code) = run_all(exe, &["test", path.to_str().unwrap()]);
+        if err.contains("does not run") || err.starts_with("error: outside") {
+            continue;
+        }
+        compared += 1;
+        let theirs = veri_cli::test_found(&load(&path));
+        if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {
+            wrong.push(format!(
+                "{}: code {code}, {out:?}, {err:?}; Rust: code {}, {:?}",
+                path.display(),
+                theirs.code,
+                theirs.stdout
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 100, "only {compared} files compared");
+}
+
 /// The driver built by Rust builds itself; that driver builds itself to
 /// the same C (a fixed point), and the result builds and runs a program.
 #[test]

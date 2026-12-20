@@ -13,8 +13,17 @@ fn max() -> i64: 9223372036854775807
 fn min() -> i64: -9223372036854775808
 
 # Stop the run with a runtime error at a place of the program.
-pub fn trap(w: &value.World, at: i64, msg: Untrusted[Str]) ! io:
+pub fn trap(
+    w: &value.World,
+    m: &mut value.Machine,
+    at: i64,
+    msg: Untrusted[Str],
+) ! io:
     let loc = w.g.loc(at)
+    if m.catching:
+        if m.flow != 4: m.place = loc[1..loc.len - 1]
+        m.halt(1, msg, 0)
+        return
     eprint("runtime error at {loc[1..loc.len - 1]}: {msg}")
     exit(101)
 
@@ -83,6 +92,7 @@ fn abs(n: i64) -> i64:
 # `l op r` on numbers of base type `t` (`i32`, `i64` or `f64`).
 pub fn arith(
     w: &value.World,
+    m: &mut value.Machine,
     op: Untrusted[Str],
     t: Untrusted[Str],
     l: &value.Value,
@@ -101,29 +111,39 @@ pub fn arith(
     let b = value.int_of(&r)
     let overflow = "integer overflow in `{op}` ({t})"
     if op == "/" or op == "%":
-        if b == 0: trap(&w, at, Untrusted("division by zero"))
+        if b == 0:
+            trap(&w, &mut m, at, Untrusted("division by zero"))
+            return value.unit()
         let lowest = (
             t == "i32" and a == -2147483648
             or t == "i64" and a == min()
         )
-        if lowest and b == -1: trap(&w, at, overflow)
+        if lowest and b == -1:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
         if op == "/": return value.Num(n: a / b)
         return value.Num(n: a % b)
     if t == "i32":
         var r32 = a * b
         if op == "+": r32 = a + b
         if op == "-": r32 = a - b
-        if r32 < -2147483648 or r32 > 2147483647: trap(&w, at, overflow)
+        if r32 < -2147483648 or r32 > 2147483647:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
         return value.Num(n: r32)
     if op == "+":
         if b > 0 and a > max() - b or b < 0 and a < min() - b:
-            trap(&w, at, overflow)
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
         return value.Num(n: a + b)
     if op == "-":
         if b < 0 and a > max() + b or b > 0 and a < min() + b:
-            trap(&w, at, overflow)
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
         return value.Num(n: a - b)
-    if mul_overflows(a, b): trap(&w, at, overflow)
+    if mul_overflows(a, b):
+        trap(&w, &mut m, at, overflow)
+        return value.unit()
     value.Num(n: a * b)
 
 fn mul_overflows(a: i64, b: i64) -> bool:
@@ -140,6 +160,7 @@ fn mul_overflows(a: i64, b: i64) -> bool:
 # `-v`.
 pub fn negate(
     w: &value.World,
+    m: &mut value.Machine,
     t: Untrusted[Str],
     v: &value.Value,
     at: i64,
@@ -147,7 +168,9 @@ pub fn negate(
     if t == "f64": return value.Real(x: -value.real_of(&v))
     let a = value.int_of(&v)
     let lowest = t == "i32" and a == -2147483648 or t == "i64" and a == min()
-    if lowest: trap(&w, at, "integer overflow in `-` ({t})")
+    if lowest:
+        trap(&w, &mut m, at, "integer overflow in `-` ({t})")
+        return value.unit()
     value.Num(n: -a)
 
 # `l op r` for a comparison of values of base type `t`.

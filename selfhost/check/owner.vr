@@ -498,6 +498,7 @@ fn moved_twice() -> Str:
         locals: [x, x, x],
         body: body,
         contracts: [],
+        label: Untrusted(""),
     ))
     check_ownership(&mut c, &[])
     if c.diags.len > 0: c.diags[0].code

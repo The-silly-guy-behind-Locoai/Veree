@@ -49,6 +49,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif command == "build": build(path, src, depth)
             elif command == "bundle": bundle(path, src)
             elif command == "run": interpret(path, src, args[2..args.len])
+            elif command == "test": run_tests(path, src)
             else: usage()
         Err(e): fail(Untrusted(e))
 
@@ -80,9 +81,22 @@ fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
     if more.len > 0: fail("the interpreter in Veri does not run {more}")
     start.run(&k.c, &k.files, &k.parsed, args)
 
+# `veri test FILE`: the examples, tests and property tests of the file,
+# each run in the interpreter in Veri. The calls saved by `veri prove
+# --save` are not run yet.
+fn run_tests(path: Str, src: Untrusted[Str]):
+    let k = checked(path, src)
+    if k.failed.len > 0: fail(k.failed)
+    if k.c.diags.len > 0: report(&k)
+    let more = outside.missing(&k.c)
+    if more.len > 0: fail("the interpreter in Veri does not run {more}")
+    let tally = start.tests(&k.c, &k.files)
+    print("{tally.ran - tally.failed} passed, {tally.failed} failed")
+    if tally.failed > 0: exit(1)
+
 fn usage():
     eprint(
-        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, run, build or bundle",
+        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, run, test, build or bundle",
     )
     eprint("       veri fmt --check FILE")
     eprint("       veri build --depth N FILE")

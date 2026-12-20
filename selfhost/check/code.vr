@@ -32,7 +32,7 @@ pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
     for k in 0..declared:
         c.enter(c.fns[k].home)
         if c.fns[k].member != -2:
-            examples(&mut c, &state.fn_node(&c, &files, k))
+            examples(&mut c, &state.fn_node(&c, &files, k), k)
     c.enter(0)
     generics.check_instances(&mut c, &files)
 
@@ -47,11 +47,20 @@ fn predicate(c: &mut state.Checker, item: &tree.Node, k: i64):
     c.pop_scope()
     c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
     let locals = c.locals.clone()
-    c.bodies.push(state.Body(sig: k, locals: locals, body: cond, contracts: []))
+    c.bodies.push(state.Body(
+        sig: k,
+        locals: locals,
+        body: cond,
+        contracts: [],
+        label: Untrusted(""),
+    ))
 
 # Each line of a function's `examples:` is checked alone, as the body
 # of a function that takes nothing and gives `bool`.
-fn examples(c: &mut state.Checker, item: &tree.Node):
+fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
+    var named = state.last_part(c.fns[k].name)
+    if c.fns[k].owner.len > 0:
+        named = "{state.last_part(c.fns[k].owner)}.{named}"
     var found = -1
     let top = item.kids[0].clone()
     for j in 0..top.kids.len:
@@ -72,11 +81,14 @@ fn examples(c: &mut state.Checker, item: &tree.Node):
             c.pop_scope()
             c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
             let locals = c.locals.clone()
+            var label = Untrusted("")
+            if c.current == 0: label = "example {named}"
             c.bodies.push(state.Body(
                 sig: -1,
                 locals: locals,
                 body: v,
                 contracts: [],
+                label: label,
             ))
 
 # Each `test "name":` block is checked as the body of a function that
@@ -94,11 +106,14 @@ pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
                 c.pop_scope()
                 c.result = c.hidden(Untrusted("result"), Untrusted("()"), false)
                 let locals = c.locals.clone()
+                var label = Untrusted("")
+                if m == 0: label = "test {item.text}"
                 c.bodies.push(state.Body(
                     sig: -1,
                     locals: locals,
                     body: v,
                     contracts: [],
+                    label: label,
                 ))
     c.enter(0)
 
@@ -187,6 +202,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
         locals: locals,
         body: b,
         contracts: contracts,
+        label: Untrusted(""),
     ))
 
 # A condition of a contract or `assert`.

@@ -166,11 +166,16 @@ pub type TNode:
 # first), its body, and its contracts: `Requires` and `Ensures` nodes
 # around each condition, and an `Old` node for each `old(x)`, around x,
 # that names the hidden local holding its value.
+# A checked body: its function (`sig`, or -1 for an example line or a
+# test, -2 - i for view function i), its locals, the body and its
+# contracts. Examples and tests of the main file have a `label` for
+# `veri test`: `example f` or `test "name"`.
 pub type Body:
     sig: i64
     locals: [Local]
     body: TNode
     contracts: [TNode]
+    label: Untrusted[Str]
 
 pub type Checker:
     types: [TypeDef]

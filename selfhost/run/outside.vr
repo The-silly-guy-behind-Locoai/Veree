@@ -11,7 +11,7 @@ use run.arith
 pub fn missing(c: &state.Checker) -> Untrusted[Str]:
     examples: missing(&state.Checker.new()) == ""
     for b in c.bodies:
-        if b.sig >= 0:
+        if b.sig >= 0 or b.label.len > 0:
             let found = node(&b.body)
             if found.len > 0: return found
             for k in b.contracts:

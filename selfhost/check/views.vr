@@ -358,6 +358,7 @@ fn finish(
         locals: locals,
         body: v,
         contracts: [],
+        label: Untrusted(""),
     ))
     c.views.push(f)
 

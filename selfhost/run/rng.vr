@@ -1,0 +1,103 @@
+module run.rng
+
+# The random numbers of property tests, the same as veri-interp's: a
+# 64-bit xorshift generator seeded by the function's name with FNV-1a.
+# Veri has no unsigned or wrapping arithmetic, so a 64-bit word is two
+# halves of 32 bits, each held in an `i64`.
+
+pub type Rng:
+    hi: i64
+    lo: i64
+
+# 2 to the 32.
+fn whole() -> i64: 4294967296
+
+# 2 to the `k`.
+fn pow2(k: i64) -> i64:
+    examples: pow2(10) == 1024
+    var out = 1
+    for i in 0..k: out *= 2
+    out
+
+# The exclusive or of two numbers below 2 to the 32.
+fn xor32(a: i64, b: i64) -> i64:
+    examples:
+        xor32(12, 10) == 6
+        xor32(4294967295, 1) == 4294967294
+    var out = 0
+    var bit = 1
+    var x = a
+    var y = b
+    for i in 0..32:
+        if x % 2 != y % 2: out += bit
+        x = x / 2
+        y = y / 2
+        bit *= 2
+    out
+
+fn xor(a: Rng, b: Rng) -> Rng: Rng(hi: xor32(a.hi, b.hi), lo: xor32(a.lo, b.lo))
+
+# `w << k` and `w >> k`, for 0 < k < 32.
+fn shl(w: Rng, k: i64) -> Rng:
+    examples: shl(Rng(hi: 0, lo: 4294967295), 4).hi == 15
+    let up = pow2(k)
+    Rng(hi: w.hi * up % whole() + w.lo / pow2(32 - k), lo: w.lo * up % whole())
+
+fn shr(w: Rng, k: i64) -> Rng:
+    examples: shr(Rng(hi: 1, lo: 0), 4).lo == 268435456
+    let down = pow2(k)
+    Rng(hi: w.hi / down, lo: w.lo / down + w.hi % down * pow2(32 - k))
+
+impl Rng:
+    # The generator for `seed`.
+    pub fn new(seed: Untrusted[Str]) -> Rng:
+        examples: Rng.new(Untrusted("f")).lo % 2 == 1
+        var hi = 3421674724
+        var lo = 2216829733
+        for i in 0..seed.len:
+            lo = xor32(lo, seed.byte(i))
+            let low = lo * 435
+            let top = (lo * 256 % whole() + hi * 435 + low / whole()) % whole()
+            hi = top
+            lo = low % whole()
+        if lo % 2 == 0: lo += 1
+        Rng(hi: hi, lo: lo)
+
+    fn next(&mut self):
+        var x = Rng(hi: self.hi, lo: self.lo)
+        x = xor(x, shl(x, 13))
+        x = xor(x, shr(x, 7))
+        x = xor(x, shl(x, 17))
+        self.hi = x.hi
+        self.lo = x.lo
+
+    # The next number modulo `n` (at least 1, at most a few thousand).
+    pub fn below(&mut self, n: i64) -> i64:
+        examples: drawn() < 10
+        var m = n
+        if m < 1: m = 1
+        self.next()
+        (self.hi % m * (whole() % m) + self.lo % m) % m
+
+    # An integer in `lo..=hi`: mostly small, sometimes larger, and now
+    # and then an extreme, where overflows hide.
+    pub fn int(&mut self, lo: i64, hi: i64) -> i64:
+        examples: picked() <= 5
+        let kind = self.below(20)
+        var pick = 0
+        if kind == 0:
+            let ends = [lo, hi, lo + 1, hi - 1]
+            pick = ends[self.below(4)]
+        elif kind <= 4: pick = self.below(2001) - 1000
+        else: pick = self.below(41) - 20
+        if pick < lo: return lo
+        if pick > hi: return hi
+        pick
+
+fn drawn() -> i64:
+    var r = Rng.new(Untrusted("x"))
+    r.below(10)
+
+fn picked() -> i64:
+    var r = Rng.new(Untrusted("x"))
+    r.int(0, 5)
