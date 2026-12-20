@@ -2,7 +2,8 @@ module driver.commands
 
 # The commands of `veri` that have every stage in Veri, on the file named
 # after them (see selfhost/veri.vr). Each prints what the Rust command
-# prints on standard output, except that a diagnostic is one line,
+# prints, errors on the error output with exit code 1 (2 for a wrong
+# command line), except that a diagnostic is one line,
 # `FILE:LINE:COLUMN: CODE`, because the checker in Veri gives codes and
 # spans without messages.
 
@@ -36,16 +37,14 @@ pub fn run(args: [Str]) ! diverge, fs, io, proc:
             elif command == "build": build(path, src)
             elif command == "bundle": bundle(path, src)
             else: usage()
-        Err(e): print("error: {e}")
+        Err(e): fail(Untrusted(e))
 
 # The files of the program, as the stages in Veri read them on standard
 # input (selfhost/checker.vr): a line `FILES n`, then for each file a line
 # `PATH BASE LINES NAME ALIAS:INDEX...` and its lines.
 fn bundle(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
-    if loaded.error.len > 0:
-        print("error: {loaded.error}")
-        return
+    if loaded.error.len > 0: fail(loaded.error)
     print("FILES {loaded.files.len}")
     for f in loaded.files:
         var name = f.file.name
@@ -59,15 +58,21 @@ fn bundle(path: Str, src: Untrusted[Str]):
         print(f.text[0..f.text.len - 1])
 
 fn usage():
-    print(
-        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check or build",
+    eprint(
+        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, build or bundle",
     )
-    print("       veri fmt --check FILE")
+    eprint("       veri fmt --check FILE")
+    exit(2)
+
+# An error that ends the command: on the error output, exit code 1.
+fn fail(message: Untrusted[Str]):
+    eprint("error: {message}")
+    exit(1)
 
 fn ast(src: Untrusted[Str]):
     var p = parse.Parser.new(lex.lex(src))
     let nodes = items.file(&mut p)
-    if p.error.len > 0: print(p.error)
+    if p.error.len > 0: fail(p.error)
     else:
         for n in nodes: tree.print_tree(&n, "", true)
 
@@ -76,18 +81,16 @@ fn ast(src: Untrusted[Str]):
 fn format(path: Str, src: Untrusted[Str], check_only: bool):
     var p = parse.Parser.new(lex.lex(src))
     let nodes = items.file(&mut p)
-    if p.error.len > 0:
-        print(p.error)
-        return
+    if p.error.len > 0: fail(p.error)
     let formatted = layout.file(nodes)
     if formatted == src: return
     if check_only:
-        print("{path} is not formatted; run `veri fmt {path}`")
-        return
+        eprint("{path} is not formatted; run `veri fmt {path}`")
+        exit(1)
     match write_file(path, formatted):
         Ok(done):
             if done == (): print("formatted {path}")
-        Err(e): print("error: {e}")
+        Err(e): fail(Untrusted(e))
 
 # The program checked: the checker with its diagnostics, or what went
 # wrong before checking.
@@ -140,15 +143,14 @@ fn unformatted(c: &mut state.Checker, f: &front.Given):
 # `veri check`: every diagnostic, in the order of the source.
 fn check(path: Str, src: Untrusted[Str]):
     let k = checked(path, src)
-    if k.failed.len > 0:
-        print("error: {k.failed}")
-        return
+    if k.failed.len > 0: fail(k.failed)
     report(&k)
 
 fn report(k: &Checked):
     var diags = k.c.diags.clone()
     sort(&mut diags)
-    for d in diags: print("{place(&k.files, d.start)}: {d.code}")
+    for d in diags: eprint("{place(&k.files, d.start)}: {d.code}")
+    if diags.len > 0: exit(1)
 
 # Sort by span, as veri-check does.
 fn sort(diags: &mut [state.Diag]):
@@ -193,16 +195,10 @@ fn place(files: &[front.Given], at: i64) -> Untrusted[Str]:
 # `veri build`: check, write the C next to the file and compile it.
 fn build(path: Str, src: Untrusted[Str]):
     let k = checked(path, src)
-    if k.failed.len > 0:
-        print("error: {k.failed}")
-        return
-    if k.c.diags.len > 0:
-        report(&k)
-        return
+    if k.failed.len > 0: fail(k.failed)
+    if k.c.diags.len > 0: report(&k)
     let more = covers.missing(&k.c)
-    if more.len > 0:
-        print("error: the compiler in Veri does not cover {more}")
-        return
+    if more.len > 0: fail("the compiler in Veri does not cover {more}")
     let files = k.files.clone()
     var g = gen.Gen.new(files[0].text, files[0].file.file, k.c.fns.clone())
     for f in files:
@@ -220,11 +216,11 @@ fn build(path: Str, src: Untrusted[Str]):
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):
             if done == (): compile(stem, c_path)
-        Err(e): print("error: {e}")
+        Err(e): fail(Untrusted(e))
 
 fn compile(stem: Str, c_path: Str):
     match run_program("cc", ["-std=c11", "-O2", "-o", stem, c_path, "-lm"], ""):
         Ok(exit):
             if exit.code == 0: print("built {stem}")
-            else: print("error: the C compiler failed on {c_path}:\n{exit.err}")
-        Err(e): print("error: {e}")
+            else: fail("the C compiler failed on {c_path}:\n{exit.err}")
+        Err(e): fail(Untrusted(e))

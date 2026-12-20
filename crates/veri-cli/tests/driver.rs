@@ -46,11 +46,21 @@ fn driver() -> &'static Path {
 
 /// What `exe ARGS` prints on standard output.
 fn run(exe: &Path, args: &[&str]) -> String {
+    run_all(exe, args).0
+}
+
+/// What `exe ARGS` prints on its output and error output, and its exit
+/// code.
+fn run_all(exe: &Path, args: &[&str]) -> (String, String, i32) {
     let out = Command::new(exe)
         .args(args)
         .output()
         .expect("the driver runs");
-    String::from_utf8_lossy(&out.stdout).into_owned()
+    (
+        String::from_utf8_lossy(&out.stdout).into_owned(),
+        String::from_utf8_lossy(&out.stderr).into_owned(),
+        out.status.code().unwrap_or(-1),
+    )
 }
 
 /// Every `.vr` file under `dir`, in order.
@@ -134,7 +144,9 @@ fn driver_checks_like_rust() {
         if veri_cli::program_bundle(&file).is_none() {
             continue;
         }
-        let ours = run(exe, &["check", path.to_str().unwrap()]);
+        let (_, ours, code) = run_all(exe, &["check", path.to_str().unwrap()]);
+        let failed = i32::from(!ours.is_empty());
+        assert_eq!(code, failed, "{}: exit code", path.display());
         let first = ours
             .lines()
             .next()
