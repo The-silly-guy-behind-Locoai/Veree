@@ -11,6 +11,7 @@ use check.front
 use check.state
 use driver.home
 use driver.load
+use driver.tools
 use emit.covers
 use emit.gen
 use emit.program
@@ -44,7 +45,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     match read_file(path):
         Ok(src):
             if command == "tokens": lex.print_tokens(lex.lex(src), "")
-            elif command == "ast": ast(src)
+            elif command == "ast": ast(path, src)
             elif command == "fmt": format(path, src, check_only)
             elif command == "check": check(path, src)
             elif command == "build": build(path, src, depth)
@@ -52,6 +53,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif command == "run": interpret(path, src, args[2..args.len])
             elif command == "test": run_tests(path, src)
             elif command == "expand": expanded(path, src)
+            elif command == "trust": trusted(path, src)
             else: usage()
         Err(e): fail(Untrusted(e))
 
@@ -91,7 +93,7 @@ fn expanded(path: Str, src: Untrusted[Str]):
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
     let failed = front.parse_all(&mut c, &loaded.files, &mut parsed)
-    if failed.len > 0: fail(failed)
+    # A syntax error is in `c.diags`.
     if c.diags.len > 0:
         report(
             &Checked(c: c, files: loaded.files.clone(), parsed: parsed.clone(), failed: failed),
@@ -115,9 +117,8 @@ fn run_tests(path: Str, src: Untrusted[Str]):
     if tally.failed > 0: exit(1)
 
 fn usage():
-    eprint(
-        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, expand, check, run, test, build or bundle",
-    )
+    let commands = "tokens, ast, fmt, expand, check, trust, run, test, build or bundle"
+    eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
     eprint("       veri fmt --check FILE")
     eprint("       veri build --depth N FILE")
     eprint("       veri run FILE WORDS...")
@@ -128,20 +129,25 @@ fn fail(message: Untrusted[Str]):
     eprint("error: {message}")
     exit(1)
 
-fn ast(src: Untrusted[Str]):
-    var p = parse.Parser.new(lex.lex(src))
+fn ast(path: Str, src: Untrusted[Str]):
+    for n in parsed(path, src): tree.print_tree(&n, "", true)
+
+# The items of the file at `path`; on a syntax error, it is reported
+# (`FILE:LINE:COLUMN: CODE`) and the command ends.
+fn parsed(path: Str, src: Untrusted[Str]) -> [tree.Node]:
+    let lexed = lex.lexed(src)
+    var p = parse.Parser.new(lexed.toks.clone())
     let nodes = items.file(&mut p)
-    if p.error.len > 0: fail(p.error)
-    else:
-        for n in nodes: tree.print_tree(&n, "", true)
+    let d = front.first_error(&lexed, &p, src)
+    if d.code.len > 0:
+        eprint("{tools.place(&[load.alone(path, src)], d.start)}: {d.code}")
+        exit(1)
+    nodes
 
 # `veri fmt`: rewrite the file in canonical layout, or with `--check`
 # only say that it is not.
 fn format(path: Str, src: Untrusted[Str], check_only: bool):
-    var p = parse.Parser.new(lex.lex(src))
-    let nodes = items.file(&mut p)
-    if p.error.len > 0: fail(p.error)
-    let formatted = layout.file(nodes)
+    let formatted = layout.file(parsed(path, src))
     if formatted == src: return
     if check_only:
         eprint("{path} is not formatted; run `veri fmt {path}`")
@@ -170,14 +176,20 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
             parsed: parsed,
             failed: loaded.error,
         )
-    let failed = front.parse_all(&mut c, &loaded.files, &mut parsed)
-    # Errors in macros stop the program before it is checked, as in Rust.
-    if failed.len == 0 and c.diags.len == 0:
+    front.parse_all(&mut c, &loaded.files, &mut parsed)
+    # Syntax errors and errors in macros are in `c.diags`; they stop the
+    # program before it is checked, as in Rust.
+    if c.diags.len == 0:
         front.check_all(&mut c, &parsed)
         for f in loaded.files: unformatted(&mut c, &f)
         # The anti-slop rules apply only to a program with no other error.
         if c.diags.len == 0: slop(&mut c, &loaded.files)
-    Checked(c: c, files: loaded.files.clone(), parsed: parsed, failed: failed)
+    Checked(
+        c: c,
+        files: loaded.files.clone(),
+        parsed: parsed,
+        failed: Untrusted(""),
+    )
 
 # The anti-slop rules on each file as written (macros not expanded); a
 # `sketch` file is left alone (they would only be warnings).
@@ -223,10 +235,18 @@ fn check(path: Str, src: Untrusted[Str]):
     if k.failed.len > 0: fail(k.failed)
     report(&k)
 
+# `veri trust FILE`: the `unsafe:` blocks of a checked program.
+fn trusted(path: Str, src: Untrusted[Str]):
+    let k = checked(path, src)
+    if k.failed.len > 0: fail(k.failed)
+    report(&k)
+    let out = tools.trust(&k.c, &k.files, &k.parsed)
+    print(out[0..out.len - 1])
+
 fn report(k: &Checked):
     var diags = k.c.diags.clone()
     sort(&mut diags)
-    for d in diags: eprint("{place(&k.files, d.start)}: {d.code}")
+    for d in diags: eprint("{tools.place(&k.files, d.start)}: {d.code}")
     if diags.len > 0: exit(1)
 
 # Sort by span, as veri-check does.
@@ -249,25 +269,6 @@ fn sort(diags: &mut [state.Diag]):
                 diags[j] = diags[j - 1]
                 diags[j - 1] = d
                 j -= 1
-
-# `FILE:LINE:COLUMN` of a place in the program, the column counted in
-# characters.
-fn place(files: &[front.Given], at: i64) -> Untrusted[Str]:
-    var f = 0
-    for i in 0..files.len:
-        if files[i].base <= at: f = i
-    let src = files[f].text
-    let offset = at - files[f].base
-    var line = 1
-    var column = 1
-    for i in 0..offset:
-        if i < src.len:
-            let b = src.byte(i)
-            if b == 10:
-                line += 1
-                column = 1
-            elif b < 128 or b >= 192: column += 1
-    "{files[f].file.file}:{line}:{column}"
 
 # `veri build`: check, write the C next to the file and compile it.
 # `veri build [--depth N] FILE`: with `--depth`, calls may nest N deep

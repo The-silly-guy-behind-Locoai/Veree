@@ -40,7 +40,8 @@ pub fn type_node(p: &mut parse.Parser) -> tree.Node ! diverge:
         p.fail("a type")
         return p.spanned(tree.node("T?", Untrusted("?")), m)
     var name = p.name()
-    if parse.is_snake(name) and p.eat("Punct", "."): name = "{name}.{p.name()}"
+    if parse.is_snake(name) and p.eat("Punct", "."):
+        name = "{name}.{p.type_name()}"
     if is_number_type(name) and p.at("Punct", "["):
         let measure = tree.node("TMeasure", "{name}[{unit_text(&mut p)}]")
         return p.spanned(measure, m)
@@ -188,7 +189,7 @@ pub fn params_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
     if not p.eat("Punct", "["): return Untrusted("")
     var names: [Untrusted[Str]] = []
     for:
-        names.push(p.name())
+        names.push(p.type_name())
         if not p.eat("Punct", ","): break
     p.expect("]")
     "[{join(names, ", ")}]"
@@ -202,11 +203,11 @@ pub fn bounded_text(
     if not p.eat("Punct", "["): return Untrusted("")
     var parts: [Untrusted[Str]] = []
     for:
-        let name = p.name()
+        let name = p.type_name()
         var bounds: [Untrusted[Str]] = []
         if p.eat("Punct", ":"):
             for:
-                bounds.push(p.name())
+                bounds.push(p.type_name())
                 if not p.eat(kind_of(word), word): break
         if bounds.len > 0: parts.push("{name}: {join(bounds, " {word} ")}")
         else: parts.push(name)
@@ -221,14 +222,17 @@ fn kind_of(word: Str) -> Str:
 # `(a: T, &mut self)`: the parameters written out.
 pub fn param_list(p: &mut parse.Parser) -> [Untrusted[Str]] ! diverge:
     var parts: [Untrusted[Str]] = []
-    for n in param_nodes(&mut p): parts.push(n.text)
+    for n in param_nodes(&mut p, true): parts.push(n.text)
     parts
 
 # The parameters as `Param` nodes: the text written out, the span and
 # (as the info) the name, and the type as the child (none for `self`,
 # whose note is `mut` for `&mut self`).
-pub fn param_nodes(p: &mut parse.Parser) -> [tree.Node] ! diverge:
-    examples: params_of("(a: i64, self)\n")[1].text == "self"
+pub fn param_nodes(
+    p: &mut parse.Parser,
+    methods: bool,
+) -> [tree.Node] ! diverge:
+    examples: params_of("(self, a: i64)\n")[0].text == "self"
     p.expect("(")
     var out: [tree.Node] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
@@ -243,7 +247,10 @@ pub fn param_nodes(p: &mut parse.Parser) -> [tree.Node] ! diverge:
             p.bump()
             p.bump()
         if p.at("Ident", "self"):
-            let name = p.named()
+            let name = p.value_named()
+            # `self` is only the first parameter of a method.
+            if not methods or out.len > 0:
+                p.fail_at("V0010", name.start, name.end)
             var n = name.clone()
             n.kind = "Param"
             n.info = [name]
@@ -252,7 +259,7 @@ pub fn param_nodes(p: &mut parse.Parser) -> [tree.Node] ! diverge:
                 n.note = Untrusted("mut")
             out.push(n)
         else:
-            let name = p.named()
+            let name = p.value_named()
             var n = name.clone()
             n.kind = "Param"
             n.info = [name]
@@ -267,4 +274,4 @@ pub fn param_nodes(p: &mut parse.Parser) -> [tree.Node] ! diverge:
 
 fn params_of(src: Str) -> [tree.Node]:
     var p = parse.Parser.new(lex.lex(Untrusted(src)))
-    param_nodes(&mut p)
+    param_nodes(&mut p, true)

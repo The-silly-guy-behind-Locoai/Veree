@@ -26,23 +26,62 @@ use syntax.tree
 
 # Parse every file, with its spans moved to its offset, record the
 # modules in `c`, and expand macros (their errors go to `c.diags`; code
-# macros run in the interpreter in Veri). Gives "syntax" on failure.
+# macros run in the interpreter in Veri). Gives "syntax" when a file does
+# not parse, with its first error in `c.diags`.
 pub fn parse_all(
     c: &mut state.Checker,
     files: &[Given],
     parsed: &mut [[tree.Node]],
 ) -> Untrusted[Str] ! clock, diverge, io, rand:
     examples: parsed_count("fn main(): ()\n") == 1
-    for f in files:
-        var p = parse.Parser.new(lex.lex(f.text))
+    for i in 0..files.len:
+        let f = files[i].clone()
+        let lexed = lex.lexed(f.text)
+        var p = parse.Parser.new(lexed.toks.clone())
         let found = items.file(&mut p)
-        if p.error.len > 0: return Untrusted("syntax")
+        let d = first_error(&lexed, &p, f.text)
+        if d.code.len > 0:
+            # A module that does not parse has no `module` line either
+            # (veri-cli's loader reports that at its start).
+            if i > 0:
+                c.diags.push(state.Diag(
+                    code: "V0128",
+                    start: f.base,
+                    end: f.base,
+                ))
+            c.diags.push(state.Diag(
+                code: d.code,
+                start: d.start + f.base,
+                end: d.end + f.base,
+            ))
+            return Untrusted("syntax")
         var shifted: [tree.Node] = []
         for item in found: shifted.push(tree.shift(item.clone(), f.base))
         parsed.push(shifted)
         c.modules.push(f.file.clone())
     expand.expand_all(&mut c, &mut parsed, &files)
     Untrusted("")
+
+# A file's first syntax error, as veri-parser reports it: lexer errors
+# come first, then parse errors not on a line a lexer error is on; the
+# parser here stops at its first error, so that one counts when it is
+# before the first lexer error's line. No code when the file parses.
+pub fn first_error(
+    lexed: &lex.Lexed,
+    p: &parse.Parser,
+    text: Untrusted[Str],
+) -> state.Diag:
+    examples:
+        first_error(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).code == ""
+    let parsed = state.Diag(code: p.code, start: p.err_start, end: p.err_end)
+    if lexed.code.len == 0: return parsed
+    let lexer = state.Diag(code: lexed.code, start: lexed.start, end: lexed.end)
+    var line = lexed.start
+    for line > 0 and text.byte(line - 1) != 10:
+        decreases line
+        line -= 1
+    if p.code.len > 0 and p.err_start < line: return parsed
+    lexer
 
 # Every check, in the order veri-check runs them; the diagnostics are in
 # `c.diags`.

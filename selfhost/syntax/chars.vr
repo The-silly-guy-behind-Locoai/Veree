@@ -1,0 +1,202 @@
+module syntax.chars
+
+# Bytes and characters as the lexer reads them: classes of bytes, the
+# keywords, the two-character punctuation, Rust's debug format for text,
+# and the ends of string literals and their `{...}` code.
+
+pub fn is_digit(c: i64) -> bool:
+    examples: is_digit(48)
+    48 <= c and c <= 57
+
+pub fn is_alpha(c: i64) -> bool:
+    examples: is_alpha(97)
+    65 <= c and c <= 90 or 97 <= c and c <= 122
+
+pub fn is_space(c: i64) -> bool:
+    examples: is_space(32)
+    c == 32 or c == 9 or c == 11 or c == 12
+
+# The bytes a character starting with byte `c` takes in UTF-8.
+pub fn char_len(c: i64) -> i64:
+    examples: char_len(195) == 2
+    if c >= 240: 4
+    elif c >= 224: 3
+    elif c >= 192: 2
+    else: 1
+
+# Whether two bytes make one of the two-character punctuation tokens.
+pub fn is_pair(a: i64, b: i64) -> bool:
+    examples: is_pair(45, 62)
+    if a == 45: b == 62 or b == 61 or b == 45
+    elif a == 46: b == 46
+    elif a == 43: b == 61 or b == 43
+    else:
+        (
+            b == 61
+            and (
+                a == 61
+                or a == 33
+                or a == 60
+                or a == 62
+                or a == 42
+                or a == 47
+                or a == 37
+            )
+        )
+
+pub fn is_keyword(w: Untrusted[Str]) -> bool:
+    examples: is_keyword(Untrusted("fn"))
+    let words = [
+        "fn",
+        "type",
+        "trait",
+        "impl",
+        "module",
+        "use",
+        "pub",
+        "let",
+        "var",
+        "if",
+        "elif",
+        "else",
+        "match",
+        "for",
+        "in",
+        "return",
+        "break",
+        "continue",
+        "and",
+        "or",
+        "not",
+        "is",
+        "requires",
+        "ensures",
+        "invariant",
+        "decreases",
+        "lemma",
+        "law",
+        "ghost",
+        "by",
+        "test",
+        "assert",
+        "unsafe",
+        "view",
+    ]
+    for k in words:
+        if w == k: return true
+    false
+
+# One character as Rust's debug format writes it inside quotes.
+pub fn escape(c: Untrusted[Str]) -> Untrusted[Str]:
+    examples: escape(Untrusted("\n")) == "\\n"
+    let b = c.byte(0)
+    if b == 34: Untrusted("\\\"")
+    elif b == 92: Untrusted("\\\\")
+    elif b == 10: Untrusted("\\n")
+    elif b == 9: Untrusted("\\t")
+    elif b == 13: Untrusted("\\r")
+    else: c
+
+# Text in quotes, as Rust's debug format writes it.
+pub fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: debug(Untrusted("a")) == "\"a\""
+    var out = Untrusted("")
+    var i = 0
+    for i < s.len:
+        decreases s.len - i
+        let n = char_len(s.byte(i))
+        out = "{out}{escape(s[i..i + n])}"
+        i += n
+    "\"{out}\""
+
+# Just past the closing quote of a string literal whose text starts at
+# `start`.
+pub fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
+    examples: string_end(Untrusted("ab\" x"), 0, 5) == 3
+    var i = start
+    for i < end:
+        decreases end - i
+        let c = s.byte(i)
+        if c == 34: return i + 1
+        if c == 92: i += 2
+        elif c == 123: i = code_end(s, i + 1, end) + 1
+        else: i += 1
+    end
+
+# The index of the `}` that closes the code starting at `start`.
+pub fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
+    examples: code_end(Untrusted("x\} y"), 0, 4) == 1
+    var i = start
+    for i < end:
+        decreases end - i
+        let c = s.byte(i)
+        if c == 125 or c == 123 or c == 10: return i
+        if c == 34: i = string_end(s, i + 1, end)
+        else: i += 1
+    end
+
+# Whether a byte, followed by `next`, is one of the one-character
+# punctuation tokens (`&&` is not: Veri writes it `and`).
+pub fn is_punct(c: i64, next: i64) -> bool:
+    examples: is_punct(40, 0) and not is_punct(59, 0) and not is_punct(38, 38)
+    if c == 38: return next != 38
+    let ok = "()[]\{\},:.=+-*/%^@<>!?"
+    for i in 0..ok.len:
+        if ok.byte(i) == c: return true
+    false
+
+# Whether a number literal is one Veri reads: no leading zero, an integer
+# up to 2^64 - 1, a float that is finite.
+pub fn number_fits(text: Untrusted[Str], float: bool) -> bool:
+    examples:
+        (
+            number_fits(Untrusted("10"), false)
+            and not number_fits(Untrusted("01"), false)
+        )
+    var int_end = text.len
+    for i in 0..text.len:
+        let c = text.byte(i)
+        if int_end == text.len and (c == 46 or c == 101 or c == 69): int_end = i
+    if int_end > 1 and text.byte(0) == 48: return false
+    if not float:
+        let max = "18446744073709551615"
+        if text.len != max.len: return text.len < max.len
+        for i in 0..text.len:
+            if text.byte(i) != max.byte(i): return text.byte(i) < max.byte(i)
+        return true
+    float_fits(text, int_end)
+
+# Whether a float literal is below 1.7976931348623157e308, the largest
+# finite f64: from its digits and the power of ten of the first one.
+fn float_fits(text: Untrusted[Str], int_end: i64) -> bool:
+    var digits = Untrusted("")
+    var power = 0
+    var seen = false
+    var i = 0
+    for i < text.len and text.byte(i) != 101 and text.byte(i) != 69:
+        decreases text.len - i
+        let c = text.byte(i)
+        if c != 46 and (seen or c != 48):
+            if not seen:
+                # The first digit that is not 0: its power of ten.
+                if i < int_end: power = int_end - i - 1
+                else: power = int_end - i
+                seen = true
+            digits = "{digits}{text[i..i + 1]}"
+        i += 1
+    if not seen: return true
+    var exp = 0
+    if i < text.len:
+        var from = i + 1
+        if text.byte(from) == 43: from += 1
+        match text[from..text.len].to_i64():
+            Some(e): exp = e
+            None: return false
+    let magnitude = power + exp
+    if magnitude != 308: return magnitude < 308
+    let top = "17976931348623157"
+    for k in 0..digits.len:
+        if k >= top.len:
+            if digits.byte(k) != 48: return false
+        elif digits.byte(k) != top.byte(k): return digits.byte(k) < top.byte(k)
+    true

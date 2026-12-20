@@ -11,6 +11,10 @@ pub type Parser:
     toks: [lex.Token]
     pos: i64
     error: Untrusted[Str]
+    # The first error's code (as veri-parser gives it) and span.
+    code: Str
+    err_start: i64
+    err_end: i64
     # The line of the last token read other than a line break, indentation
     # or the end, or -1 before the first; and where that token ends.
     last_line: i64
@@ -23,6 +27,9 @@ impl Parser:
             toks: toks,
             pos: 0,
             error: Untrusted(""),
+            code: "",
+            err_start: 0,
+            err_end: 0,
             last_line: -1,
             last_end: 0,
         )
@@ -116,17 +123,53 @@ impl Parser:
         examples: expects(") x\n", ")").error.len == 0
         if not self.eat("Punct", punct): self.fail("`{punct}`")
 
-    # Record the first error: what was expected, and what was found.
+    # Record the first error: what was expected, and what was found; its
+    # span is the token found (V0010, unexpected token).
     pub fn fail(&mut self, what: Str):
         examples: failed("x\n").error.len > 0
         if self.error.len == 0:
             let at = if self.pos < self.toks.len: self.toks[self.pos].start
             else: 0
+            var end = at
+            if self.pos < self.toks.len: end = self.toks[self.pos].end
             self.error = "error at {at}: expected {what}, found {self.kind(0)} {self.text(0)}"
+            self.code = "V0010"
+            self.err_start = at
+            self.err_end = end
 
-    # A name: any identifier.
+    # Record the first error with its code and span.
+    pub fn fail_at(&mut self, code: Str, start: i64, end: i64):
+        examples: failed_at("x\n").code == "V0012"
+        if self.error.len == 0:
+            self.error = Untrusted("error at {start}: {code}")
+            self.code = code
+            self.err_start = start
+            self.err_end = end
+
+    # Where the token here starts, and ends.
+    pub fn start(self) -> i64:
+        examples: of("x y\n").start() == 0
+        if self.pos < self.toks.len: self.toks[self.pos].start
+        else: 0
+
+    pub fn end(self) -> i64:
+        examples: of("x y\n").end() == 1
+        if self.pos < self.toks.len: self.toks[self.pos].end
+        else: 0
+
+    # Fail with `code` at the token here.
+    pub fn fail_here(&mut self, code: Str):
+        examples: failed_here("x\n").code == "V0013"
+        let s = self.start()
+        let e = self.end()
+        self.fail_at(code, s, e)
+
+    # A name: any identifier (a keyword is V0013).
     pub fn name(&mut self) -> Untrusted[Str]:
         examples: first_name("x y\n") == "x"
+        if self.kind(0) == "Keyword":
+            self.fail_here("V0013")
+            return Untrusted("?")
         if self.kind(0) != "Ident":
             self.fail("a name")
             return Untrusted("?")
@@ -145,6 +188,39 @@ impl Parser:
         c.blank = self.blank_before()
         c.note = self.note()
         Some(c)
+
+    # A name written in snake_case, like a function's or a variable's
+    # (V0012 if not).
+    pub fn value_name(&mut self) -> Untrusted[Str]:
+        examples: read_cased("max_len\n", true) == "max_len"
+        self.cased(true)
+
+    # A name written in PascalCase, like a type's or a variant's.
+    pub fn type_name(&mut self) -> Untrusted[Str]:
+        examples: read_cased("Point\n", false) == "Point"
+        self.cased(false)
+
+    fn cased(&mut self, snake: bool) -> Untrusted[Str]:
+        let s = self.start()
+        let e = self.end()
+        let t = self.name()
+        if self.error.len > 0: return t
+        if snake and not is_snake(t) or not snake and not is_pascal(t):
+            self.fail_at("V0012", s, e)
+        t
+
+    # `value_name` and `type_name` as `Name` nodes with their spans.
+    pub fn value_named(&mut self) -> tree.Node:
+        examples: read_cased("Ab\n", true) == "V0012"
+        let m = self.mark()
+        let text = self.value_name()
+        self.spanned(tree.node("Name", text), m)
+
+    pub fn type_named(&mut self) -> tree.Node:
+        examples: read_cased("ab\n", false) == "V0012"
+        let m = self.mark()
+        let text = self.type_name()
+        self.spanned(tree.node("Name", text), m)
 
     # A name as a `Name` node with its span.
     pub fn named(&mut self) -> tree.Node:
@@ -236,6 +312,26 @@ fn span_end(src: Str) -> i64:
     p.bump()
     p.spanned(tree.bare("Name"), 0).end
 
+# The name `src` starts with, read as a value or type name; the error
+# code instead when its casing is wrong.
+fn read_cased(src: Str, snake: bool) -> Untrusted[Str]:
+    var p = of(src)
+    var t = Untrusted("")
+    if snake: t = p.value_named().text
+    else: t = p.type_named().text
+    if p.code.len > 0: return Untrusted(p.code)
+    t
+
+fn failed_here(src: Str) -> Parser:
+    var p = of(src)
+    p.fail_here("V0013")
+    p
+
+fn failed_at(src: Str) -> Parser:
+    var p = of(src)
+    p.fail_at("V0012", 0, 1)
+    p
+
 fn failed(src: Str) -> Parser:
     var p = of(src)
     p.fail("a test")
@@ -250,6 +346,17 @@ pub fn is_snake(s: Untrusted[Str]) -> bool:
     for i in 0..s.len:
         let c = s.byte(i)
         if not (lower(c) or 48 <= c and c <= 57 or c == 95): return false
+    true
+
+# Whether a name is written in PascalCase, like `Point`.
+pub fn is_pascal(s: Untrusted[Str]) -> bool:
+    examples:
+        is_pascal(Untrusted("Point")) and not is_pascal(Untrusted("Big_point"))
+    if not is_upper(s): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (lower(c) or 65 <= c and c <= 90 or 48 <= c and c <= 57):
+            return false
     true
 
 # Whether a name starts with a capital letter, like a type.

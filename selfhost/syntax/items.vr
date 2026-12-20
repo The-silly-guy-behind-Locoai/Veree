@@ -31,20 +31,30 @@ fn item(p: &mut parse.Parser, out: &mut [tree.Node]):
 fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     let start = p.mark()
     if p.at("Punct", "@") and p.kind(1) == "Ident" and p.text(1) == "level":
+        # `@level` is the first line of the file, above comments too.
+        if out.len > 0: p.fail_here("V0010")
         p.bump()
         p.bump()
         out.push(p.spanned(tree.node("Level", p.name()), start))
         p.end_line()
         return
+    let attrs = out.len
     for p.eat("Punct", "@"):
         # The name, with its span, is the info: the dump shows no span.
         let named = p.named()
+        let known = named.text == "linear" or named.text == "must_use"
+        var twice = false
+        for i in attrs..out.len:
+            if out[i].kind == "Attr" and out[i].text == named.text: twice = true
+        if not known or twice: p.fail_at("V0010", named.start, named.end)
         var attr = tree.node("Attr", named.text)
         attr.info = [named]
         out.push(attr)
         p.end_line()
     if p.eat("Keyword", "pub"): out.push(tree.bare("Pub"))
     let w = p.text(0)
+    if p.kind(0) == "Keyword" and (w == "module" or w == "use"):
+        placed(&mut p, &out, w)
     if p.kind(0) == "Keyword":
         let n = keyword_item(&mut p, w)
         out.push(p.spanned(n, start))
@@ -76,11 +86,11 @@ fn macro_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
     if p.at("Keyword", "fn"):
         return tree.one("Macro", Untrusted("fn"), fn_decl(&mut p, false))
-    let name = p.name()
+    let name = p.value_name()
     p.expect("(")
     var params: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        params.push(p.name())
+        params.push(p.value_name())
         if not p.eat("Punct", ","): break
     p.expect(")")
     let head = "{name}({types.join(params, ", ")})"
@@ -101,8 +111,13 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     if w == "test":
         p.bump()
         var name = Untrusted("")
+        if p.kind(0) != "Str": p.fail("the test's name in quotes")
+        var plain = true
         for part in p.parts():
             if part.kind == "Text": name = part.text
+            else: plain = false
+        # The name is plain text, and not empty.
+        if not plain or blank(name): p.fail_here("V0010")
         p.bump()
         p.expect(":")
         return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
@@ -110,8 +125,8 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     var kind = "Module"
     if w == "use": kind = "Use"
     p.bump()
-    var path = p.name()
-    for p.eat("Punct", "."): path = "{path}.{p.name()}"
+    var path = p.value_name()
+    for p.eat("Punct", "."): path = "{path}.{p.value_name()}"
     var n = tree.node(kind, path)
     n.note = p.end_line()
     n
@@ -125,9 +140,9 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     var public = ""
     if in_impl and p.eat("Keyword", "pub"): public = "pub "
     p.bump()
-    var info = [p.named()]
+    var info = [p.value_named()]
     let head = "{info[0].text}{types.bounded_text(&mut p, "+")}"
-    let param_nodes = types.param_nodes(&mut p)
+    let param_nodes = types.param_nodes(&mut p, in_impl)
     var params: [Untrusted[Str]] = []
     for param in param_nodes: params.push(param.text)
     let joined = types.join(params.clone(), ", ")
@@ -155,7 +170,7 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     var n = tree.one(
         kind,
         "{head}({joined}) -> {ret}{effects}",
-        stmts.block(&mut p),
+        stmts.block_in(&mut p, "fn"),
     )
     n.parts = [Untrusted(public), head, ret, sorted]
     for param in params: n.parts.push(param)
@@ -178,6 +193,11 @@ fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
                 p.end_line()
                 n.kids.push(c)
             None:
+                let starts_fn = (
+                    p.at("Keyword", "fn")
+                    or p.at("Keyword", "pub") and p.text(1) == "fn"
+                )
+                if what == "impl" and not starts_fn: p.fail("`fn`")
                 var m = member(&mut p, what)
                 m.blank = blank
                 n.kids.push(m)
@@ -195,9 +215,9 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
         return field
     let is_law = p.at("Keyword", "law")
     p.bump()
-    let named = p.named()
+    let named = p.value_named()
     let name = named.text
-    let param_nodes = types.param_nodes(&mut p)
+    let param_nodes = types.param_nodes(&mut p, not is_law)
     var texts: [Untrusted[Str]] = []
     for param in param_nodes: texts.push(param.text)
     let params = types.join(texts, ", ")
@@ -205,7 +225,11 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     for param in param_nodes: info.push(param.clone())
     if is_law:
         p.expect(":")
-        var rule = tree.one("Law", "{name}({params})", stmts.block(&mut p))
+        var rule = tree.one(
+            "Law",
+            "{name}({params})",
+            stmts.block_in(&mut p, "fn"),
+        )
         rule.parts = [name, params]
         rule.info = info
         return rule
@@ -224,11 +248,11 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
 # An `impl` block; its info is the name of the type it is for.
 fn impl_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
-    var target = p.named()
+    var target = p.type_named()
     var of = Untrusted("")
     if p.eat("Keyword", "for"):
         of = "{target.text} for "
-        target = p.named()
+        target = p.type_named()
     var n = tree.node("Impl", "{of}{target.text}{types.params_text(&mut p)}")
     n.info = [target]
     p.expect(":")
@@ -237,14 +261,14 @@ fn impl_decl(p: &mut parse.Parser) -> tree.Node:
 
 fn trait_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
-    var n = tree.node("Trait", p.name())
+    var n = tree.node("Trait", p.type_name())
     p.expect(":")
     members(&mut p, &mut n, "trait")
     n
 
 # `name: T`, with the name and the type as its info.
 fn field_node(p: &mut parse.Parser) -> tree.Node:
-    let name = p.named()
+    let name = p.value_named()
     p.expect(":")
     let ty = types.type_node(&mut p)
     var field = tree.node("Field", "{name.text}: {ty.text}")
@@ -252,6 +276,15 @@ fn field_node(p: &mut parse.Parser) -> tree.Node:
     field
 
 # `type`: a unit, a struct, a distinct or refinement type, or a sum type.
+# `module` comes first (after `@level` and comments), `use` before every
+# declaration (V0010 at the keyword).
+fn placed(p: &mut parse.Parser, out: &[tree.Node], w: Untrusted[Str]):
+    for o in out:
+        let k = o.kind
+        var fine = k == "Comment" or k == "DocComment" or k == "Level"
+        if w == "use": fine = fine or k == "Module" or k == "Use"
+        if not fine: return p.fail_here("V0010")
+
 fn type_decl(p: &mut parse.Parser) -> tree.Node:
     let unit = p.kind(1) == "Ident" and p.text(2) == "=" and p.text(3) == "unit"
     if unit and (p.kind(4) == "Newline" or p.kind(4) == "Eof"):
@@ -262,13 +295,18 @@ fn type_decl(p: &mut parse.Parser) -> tree.Node:
         p.end_line()
         return n
     p.bump()
-    let named = p.named()
+    let named = p.type_named()
+    let first = p.pos
     let name = "{named.text}{types.bounded_text(&mut p, "or")}"
     if p.eat("Punct", ":"):
         var n = tree.node("Struct", name)
         n.info = [named]
         members(&mut p, &mut n, "struct")
         return n
+    # Only struct types have states: V0010 at the first one.
+    for i in first..p.pos:
+        if p.error.len == 0 and p.toks[i].text == ":" and i + 1 < p.toks.len:
+            p.fail_at("V0010", p.toks[i + 1].start, p.toks[i + 1].end)
     p.expect("=")
     if p.at("Ident", "distinct"):
         p.bump()
@@ -310,7 +348,7 @@ fn line_has_where(p: &mut parse.Parser) -> bool:
 
 # A variant; its info is the name, then each field (`Field` nodes).
 fn variant(p: &mut parse.Parser) -> tree.Node:
-    let name = p.named()
+    let name = p.type_named()
     var n = tree.node("Variant", name.text)
     n.info = [name.clone()]
     if not p.eat("Punct", "("): return n
@@ -323,3 +361,9 @@ fn variant(p: &mut parse.Parser) -> tree.Node:
     p.expect(")")
     n.text = "{name.text}({types.join(fields, ", ")})"
     n
+
+# Whether text is empty or only spaces.
+fn blank(s: Untrusted[Str]) -> bool:
+    for i in 0..s.len:
+        if s.byte(i) != 32: return false
+    true

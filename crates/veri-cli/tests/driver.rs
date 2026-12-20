@@ -141,9 +141,9 @@ fn rust_check(file: &SourceFile) -> String {
     }
 }
 
-/// `veri check` finds what Rust's checker finds first (code macros are
-/// outside the checker in Veri, and a file that does not parse is only a
-/// syntax error to it).
+/// `veri check` finds what Rust's checker finds first, syntax errors
+/// included. Loader errors (a module that is missing) are messages in the
+/// driver, not diagnostics yet, and are left out.
 #[test]
 fn driver_checks_like_rust() {
     let exe = driver();
@@ -151,9 +151,6 @@ fn driver_checks_like_rust() {
     let mut compared = 0;
     for path in programs() {
         let file = load(&path);
-        if veri_cli::program_bundle(&file).is_none() {
-            continue;
-        }
         let (_, ours, code) = run_all(exe, &["check", path.to_str().unwrap()]);
         let failed = i32::from(!ours.is_empty());
         assert_eq!(code, failed, "{}: exit code", path.display());
@@ -162,13 +159,10 @@ fn driver_checks_like_rust() {
             .next()
             .map(|l| format!("{l}\n"))
             .unwrap_or_default();
-        if first.starts_with("error: outside") {
+        if first.starts_with("error: ") {
             continue;
         }
         let theirs = rust_check(&file);
-        if first == "error: syntax\n" && theirs.contains(": V00") {
-            continue;
-        }
         compared += 1;
         if first != theirs {
             wrong.push(format!("{}: {first:?}, Rust {theirs:?}", path.display()));

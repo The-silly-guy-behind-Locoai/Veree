@@ -1,0 +1,92 @@
+module syntax.contracts
+
+# Where contract lines may stand, as veri-parser's `check_contracts`
+# checks once a block has parsed: a function body starts with `requires`,
+# then `ensures`, then `examples:`; a loop body with `invariant`, then
+# `decreases`; an `unsafe:` block with `trusted ensures`. Each line of
+# `examples:` is an expression. A line out of place is V0014 (V0010 for
+# a statement in `examples:`).
+
+use syntax.parse
+use syntax.tree
+
+# Check the statements of a block of context `ctx`: "fn", "loop",
+# "unsafe", "examples" or "other".
+pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
+    examples: checked("other") == ""
+    if p.error.len > 0: return
+    if ctx == "examples":
+        for s in kids:
+            if not expression(s.kind) and not comment(s.kind):
+                return p.fail_at("V0010", s.start, s.end)
+        return
+    var leading = true
+    var last = ""
+    var examples = false
+    for s in kids:
+        let kind = contract(&s)
+        if comment(s.kind): ()
+        elif s.kind == "Examples":
+            if ctx != "fn" or not leading or examples:
+                return p.fail_at("V0014", s.start, s.end)
+            examples = true
+        elif kind.len > 0:
+            if examples: return p.fail_at("V0014", s.start, s.end)
+            var allowed = ctx == "loop"
+            if kind == "requires" or kind == "ensures" or kind == "alloc":
+                allowed = ctx == "fn"
+            if kind == "trusted": allowed = ctx == "unsafe"
+            if not allowed or not leading:
+                return p.fail_at("V0014", s.start, s.end)
+            # `ensures` (and `alloc`) after `requires`, `decreases` after
+            # `invariant`.
+            if late(last) and not late(kind):
+                return p.fail_at("V0014", s.start, s.end)
+            last = kind
+        else: leading = false
+
+# The contract a statement is (`requires`, `ensures`, `alloc`,
+# `invariant`, `decreases`, `trusted`), or "".
+fn contract(s: &tree.Node) -> Str:
+    let k = s.kind
+    if k == "Requires": "requires"
+    elif k == "Ensures" and s.text == "alloc": "alloc"
+    elif k == "Ensures": "ensures"
+    elif k == "Invariant": "invariant"
+    elif k == "Decreases": "decreases"
+    elif k == "Trusted": "trusted"
+    else: ""
+
+fn late(kind: Str) -> bool:
+    kind == "ensures" or kind == "alloc" or kind == "decreases"
+
+fn comment(kind: Str) -> bool: kind == "Comment" or kind == "DocComment"
+
+# Whether a statement node is an expression (not `let`, an assignment, a
+# contract, a section or a jump).
+fn expression(kind: Str) -> bool:
+    let statements = [
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+        "Examples",
+        "Scope",
+        "Spawn",
+    ]
+    for k in statements:
+        if kind == k: return false
+    true
+
+fn checked(ctx: Str) -> Str:
+    var p = parse.Parser.new([])
+    check(&mut p, &[], ctx)
+    p.code

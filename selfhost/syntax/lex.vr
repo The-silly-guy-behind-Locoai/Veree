@@ -7,6 +7,8 @@ module syntax.lex
 # The source comes from outside, so it is `Untrusted[Str]`: it is sliced,
 # compared, measured and printed, and read byte by byte.
 
+use syntax.chars
+
 # One token. `kind` is Ident, Int, Float, Str, Comment, DocComment,
 # Keyword, Punct, Newline, Indent, Dedent or Eof; the parts of a string
 # are tokens of kind Text (its text as Rust's debug format writes it,
@@ -36,6 +38,18 @@ type Lexer:
     # The line of offset `counted`, to number tokens' lines.
     line: i64
     counted: i64
+    # The first error by place: its code and span; no code if none.
+    code: Str
+    err_start: i64
+    err_end: i64
+
+# What lexing a file gives: its tokens, and its first error by place (a
+# code such as V0001 and a span), or no code.
+pub type Lexed:
+    toks: [Token]
+    code: Str
+    start: i64
+    end: i64
 
 impl Lexer:
     fn new(src: Untrusted[Str], start: i64, end: i64, inner: bool) -> Lexer:
@@ -50,7 +64,22 @@ impl Lexer:
             toks: [],
             line: 0,
             counted: 0,
+            code: "",
+            err_start: 0,
+            err_end: 0,
         )
+
+    # Record an error, keeping the first by place, as veri-lexer's
+    # diagnostics are sorted.
+    fn error(&mut self, code: Str, start: i64, end: i64):
+        let earlier = (
+            start < self.err_start
+            or start == self.err_start and end < self.err_end
+        )
+        if self.code.len == 0 or earlier:
+            self.code = code
+            self.err_start = start
+            self.err_end = end
 
     # The byte `ahead` places on, or 0 past the end.
     fn peek(self, ahead: i64) -> i64:
@@ -118,9 +147,15 @@ impl Lexer:
         for:
             let line_begin = self.pos
             var width = 0
-            for self.pos < self.end and self.peek(0) == 32:
+            for (
+                self.pos < self.end
+                and (self.peek(0) == 32 or self.peek(0) == 9)
+            ):
                 decreases self.end - self.pos
-                width += 1
+                if self.peek(0) == 9:
+                    self.error("V0001", self.pos, self.pos + 1)
+                    width += 4
+                else: width += 1
                 self.pos += 1
             let c = self.peek(0)
             if self.pos >= self.end: return
@@ -132,26 +167,35 @@ impl Lexer:
                 continue
             if c == 35:
                 # A comment line closes the blocks it is dedented out of.
-                self.dedent_to(width, line_begin)
+                self.dedent_to(width, line_begin, true)
                 self.at_line_start = false
                 return
             if width > self.top():
+                if width != self.top() + 4:
+                    self.error("V0002", line_begin, self.pos)
                 self.indents.push(width)
                 self.emit("Indent", line_begin, self.pos, empty())
-            else: self.dedent_to(width, line_begin)
+            else: self.dedent_to(width, line_begin, false)
             self.at_line_start = false
             return
 
-    fn dedent_to(&mut self, width: i64, line_begin: i64):
+    # Close the blocks a line is dedented out of; a line that matches no
+    # enclosing block is an error, except a comment line (`lenient`).
+    fn dedent_to(&mut self, width: i64, line_begin: i64, lenient: bool):
         for self.top() > width and self.indents.len > 0:
             decreases self.indents.len
             drop_last(&mut self.indents)
             self.emit("Dedent", line_begin, line_begin, empty())
+        if self.top() != width and not lenient:
+            self.error("V0002", line_begin, self.pos)
 
     fn next_token(&mut self):
         let start = self.pos
         let c = self.peek(0)
         if c == 32: self.pos += 1
+        elif c == 9:
+            self.error("V0001", start, start + 1)
+            self.pos += 1
         elif c == 13 and self.peek(1) == 10: self.pos += 1
         elif c == 10:
             self.pos += 1
@@ -159,9 +203,9 @@ impl Lexer:
                 self.emit("Newline", start, start + 1, empty())
                 self.at_line_start = true
         elif c == 35: self.comment()
-        elif is_digit(c): self.number()
+        elif chars.is_digit(c): self.number()
         elif c == 34: self.string()
-        elif is_alpha(c) or c == 95: self.word()
+        elif chars.is_alpha(c) or c == 95: self.word()
         else: self.punct()
 
     fn comment(&mut self):
@@ -170,61 +214,89 @@ impl Lexer:
         for self.pos < self.end and self.peek(0) != 10 and self.peek(0) != 13:
             decreases self.end - self.pos
             self.pos += 1
+        if self.depth > 0 or self.inner:
+            return self.error("V0016", start, self.pos)
         var lo = start + 1
         if doc: lo = start + 2
         var hi = self.pos
-        for hi > lo and is_space(self.src.byte(hi - 1)):
+        for hi > lo and chars.is_space(self.src.byte(hi - 1)):
             decreases hi - lo
             hi -= 1
         if lo < hi and self.src.byte(lo) == 32: lo += 1
         let raw = self.src[lo..hi]
-        if doc: self.add("DocComment", start, self.pos, debug(raw), raw, [])
-        else: self.add("Comment", start, self.pos, debug(raw), raw, [])
+        if doc:
+            self.add("DocComment", start, self.pos, chars.debug(raw), raw, [])
+        else: self.add("Comment", start, self.pos, chars.debug(raw), raw, [])
 
     fn word(&mut self):
         let start = self.pos
         for (
-            is_alpha(self.peek(0))
-            or is_digit(self.peek(0))
+            chars.is_alpha(self.peek(0))
+            or chars.is_digit(self.peek(0))
             or self.peek(0) == 95
         ):
             decreases self.end - self.pos
             self.pos += 1
         let text = self.src[start..self.pos]
+        # Veri has no string prefixes like `f"..."`.
+        let prefixes = ["f", "r", "b", "rb", "br", "fr", "rf"]
+        if self.peek(0) == 34:
+            for p in prefixes:
+                if text == p: return self.error("V0003", start, self.pos)
         if text == "_": self.emit("Punct", start, self.pos, text)
-        elif is_keyword(text): self.emit("Keyword", start, self.pos, text)
+        elif chars.is_keyword(text): self.emit("Keyword", start, self.pos, text)
         else: self.emit("Ident", start, self.pos, text)
 
     fn number(&mut self):
         let start = self.pos
         self.skip_digits()
         var float = false
-        if self.peek(0) == 46 and is_digit(self.peek(1)):
+        if self.peek(0) == 46 and chars.is_digit(self.peek(1)):
             float = true
             self.pos += 1
             self.skip_digits()
         if self.peek(0) == 101 or self.peek(0) == 69:
             var after = 1
             if self.peek(1) == 43 or self.peek(1) == 45: after = 2
-            if is_digit(self.peek(after)):
+            if chars.is_digit(self.peek(after)):
                 float = true
                 self.pos += after
                 self.skip_digits()
         let text = self.src[start..self.pos]
+        if chars.is_alpha(self.peek(0)) or self.peek(0) == 95:
+            # A suffix, or an underscore.
+            for (
+                chars.is_alpha(self.peek(0))
+                or chars.is_digit(self.peek(0))
+                or self.peek(0) == 95
+            ):
+                decreases self.end - self.pos
+                self.pos += 1
+            return self.error("V0006", start, self.pos)
+        if not chars.number_fits(text, float):
+            return self.error("V0006", start, self.pos)
         if float: self.emit("Float", start, self.pos, text)
         else: self.emit("Int", start, self.pos, text)
 
     fn skip_digits(&mut self):
-        for is_digit(self.peek(0)):
+        for chars.is_digit(self.peek(0)):
             decreases self.end - self.pos
             self.pos += 1
 
     fn punct(&mut self):
         let start = self.pos
         var len = 1
-        if self.pos + 1 < self.end and is_pair(self.peek(0), self.peek(1)):
-            len = 2
+        if (
+            self.pos + 1 < self.end
+            and chars.is_pair(self.peek(0), self.peek(1))
+        ): len = 2
         let c = self.peek(0)
+        if len == 1 and not chars.is_punct(c, self.peek(1)):
+            # `&&`, `||`, `|`, `~`, `;` and characters that start no token.
+            var bad = chars.char_len(c)
+            if (c == 38 or c == 124) and self.peek(1) == c: bad = 2
+            self.pos += bad
+            return self.error("V0003", start, self.pos)
         if len == 1 and (c == 40 or c == 91): self.depth += 1
         if len == 1 and (c == 41 or c == 93) and self.depth > 0: self.depth -= 1
         self.pos += len
@@ -233,7 +305,13 @@ impl Lexer:
     # A string literal and its parts.
     fn string(&mut self):
         let start = self.pos
-        let close = string_end(self.src, start + 1, self.end)
+        let open = self.string_errors(start)
+        if open >= 0:
+            # Not closed on its line: no token.
+            self.error("V0004", start, open)
+            self.pos = open
+            return
+        let close = chars.string_end(self.src, start + 1, self.end)
         var parts: [Token] = []
         var text = empty()
         var has_text = false
@@ -251,25 +329,87 @@ impl Lexer:
                 if has_text: parts.push(part("Text", text, i, []))
                 text = empty()
                 has_text = false
-                let stop = code_end(self.src, i + 1, self.end)
+                let stop = chars.code_end(self.src, i + 1, self.end)
                 var inner = Lexer.new(self.src, i + 1, stop, true)
                 inner.run()
                 parts.push(part("Code", empty(), stop, inner.toks.clone()))
                 i = stop + 1
             else:
-                let n = char_len(c)
-                text = "{text}{escape(self.src[i..i + n])}"
+                let n = chars.char_len(c)
+                text = "{text}{chars.escape(self.src[i..i + n])}"
                 has_text = true
                 i += n
         if has_text or parts.len == 0: parts.push(part("Text", text, i, []))
         self.add("Str", start, close, empty(), empty(), parts)
         self.pos = close
 
+    # The errors in the string literal at `start`, found as veri-lexer
+    # finds them: unknown escapes, `{` not closed, empty `{}`, a lone `}`,
+    # errors in the code inside `{...}`. Gives where the string stops when
+    # it is not closed on its line, else -1.
+    fn string_errors(&mut self, start: i64) -> i64:
+        var i = start + 1
+        for:
+            let c = self.peek(i - self.pos)
+            if i >= self.end or c == 10 or c == 13: return i
+            if c == 34: return -1
+            if c == 92:
+                let e = self.peek(i + 1 - self.pos)
+                let known = [110, 116, 114, 92, 34, 123, 125]
+                var ok = false
+                for k in known:
+                    if e == k: ok = true
+                if not ok: self.error("V0005", i, i + 2)
+                i += 2
+            elif c == 123:
+                let close = chars.code_end(self.src, i + 1, self.end)
+                if close >= self.end or self.src.byte(close) != 125:
+                    var to = close
+                    if to > self.end: to = self.end
+                    self.error("V0007", i, to)
+                    i += 1
+                else:
+                    if blank(self.src[i + 1..close]):
+                        self.error("V0007", i, close + 1)
+                    else:
+                        var inner = Lexer.new(self.src, i + 1, close, true)
+                        inner.run()
+                        if inner.code.len > 0:
+                            self.error(
+                                inner.code,
+                                inner.err_start,
+                                inner.err_end,
+                            )
+                    i = close + 1
+            elif c == 125:
+                self.error("V0007", i, i + 1)
+                i += 1
+            else: i += chars.char_len(c)
+        -1
+
 # The tokens of a source file, ending with Eof.
-pub fn lex(src: Untrusted[Str]) -> [Token] ! diverge:
+pub fn lex(src: Untrusted[Str]) -> [Token] ! diverge: lexed(src).toks.clone()
+
+# The tokens of a source file and its first error.
+pub fn lexed(src: Untrusted[Str]) -> Lexed ! diverge:
     var lexer = Lexer.new(src, 0, src.len, false)
     lexer.run()
-    lexer.toks.clone()
+    Lexed(
+        toks: lexer.toks.clone(),
+        code: lexer.code,
+        start: lexer.err_start,
+        end: lexer.err_end,
+    )
+
+# Whether text is only spaces.
+fn blank(s: Untrusted[Str]) -> bool:
+    for i in 0..s.len:
+        if (
+            not chars.is_space(s.byte(i))
+            and s.byte(i) != 10
+            and s.byte(i) != 13
+        ): return false
+    true
 
 # Print tokens as `veri tokens` does, `pad` before every line.
 pub fn print_tokens(toks: [Token], pad: Str) ! io:
@@ -308,121 +448,3 @@ fn drop_last(xs: &mut [i64]):
     match xs.pop():
         Some(n): assert n >= 0
         None: assert false
-
-fn is_digit(c: i64) -> bool: 48 <= c and c <= 57
-
-fn is_alpha(c: i64) -> bool: 65 <= c and c <= 90 or 97 <= c and c <= 122
-
-fn is_space(c: i64) -> bool: c == 32 or c == 9 or c == 11 or c == 12
-
-# The bytes a character starting with byte `c` takes in UTF-8.
-fn char_len(c: i64) -> i64:
-    if c >= 240: 4
-    elif c >= 224: 3
-    elif c >= 192: 2
-    else: 1
-
-# Whether two bytes make one of the two-character punctuation tokens.
-fn is_pair(a: i64, b: i64) -> bool:
-    if a == 45: b == 62 or b == 61 or b == 45
-    elif a == 46: b == 46
-    elif a == 43: b == 61 or b == 43
-    else:
-        (
-            b == 61
-            and (
-                a == 61
-                or a == 33
-                or a == 60
-                or a == 62
-                or a == 42
-                or a == 47
-                or a == 37
-            )
-        )
-
-fn is_keyword(w: Untrusted[Str]) -> bool:
-    let words = [
-        "fn",
-        "type",
-        "trait",
-        "impl",
-        "module",
-        "use",
-        "pub",
-        "let",
-        "var",
-        "if",
-        "elif",
-        "else",
-        "match",
-        "for",
-        "in",
-        "return",
-        "break",
-        "continue",
-        "and",
-        "or",
-        "not",
-        "is",
-        "requires",
-        "ensures",
-        "invariant",
-        "decreases",
-        "lemma",
-        "law",
-        "ghost",
-        "by",
-        "test",
-        "assert",
-        "unsafe",
-        "view",
-    ]
-    for k in words:
-        if w == k: return true
-    false
-
-# One character as Rust's debug format writes it inside quotes.
-fn escape(c: Untrusted[Str]) -> Untrusted[Str]:
-    let b = c.byte(0)
-    if b == 34: Untrusted("\\\"")
-    elif b == 92: Untrusted("\\\\")
-    elif b == 10: Untrusted("\\n")
-    elif b == 9: Untrusted("\\t")
-    elif b == 13: Untrusted("\\r")
-    else: c
-
-# Text in quotes, as Rust's debug format writes it.
-fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
-    var out = empty()
-    var i = 0
-    for i < s.len:
-        decreases s.len - i
-        let n = char_len(s.byte(i))
-        out = "{out}{escape(s[i..i + n])}"
-        i += n
-    "\"{out}\""
-
-# Just past the closing quote of a string literal whose text starts at
-# `start`.
-fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
-    var i = start
-    for i < end:
-        decreases end - i
-        let c = s.byte(i)
-        if c == 34: return i + 1
-        if c == 92: i += 2
-        elif c == 123: i = code_end(s, i + 1, end) + 1
-        else: i += 1
-    end
-
-# The index of the `}` that closes the code starting at `start`.
-fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
-    var i = start
-    for i < end:
-        decreases end - i
-        let c = s.byte(i)
-        if c == 125 or c == 123 or c == 10: return i
-        if c == 34: i = string_end(s, i + 1, end)
-        else: i += 1
-    end

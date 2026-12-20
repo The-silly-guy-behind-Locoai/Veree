@@ -52,6 +52,11 @@ fn items_of(text: Untrusted[Str]) -> [tree.Node]:
     if p.error.len > 0: return []
     nodes
 
+# A file on its own, as the first file of a program.
+pub fn alone(path: Str, text: Untrusted[Str]) -> front.Given:
+    examples: alone("a/b.vr", Untrusted("")).file.file == "b.vr"
+    given(Untrusted(""), 0, Untrusted(base_name(path)), text)
+
 fn given(
     name: Untrusted[Str],
     base: i64,
