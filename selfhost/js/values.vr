@@ -53,6 +53,8 @@ pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         var all = [Untrusted("{n.local}")]
         for x in v: all.push(x)
         return bind(&mut g, "[{Str.join(all, ", ")}]")
+    if k == "Index" and not g.keeps("op", n.start, n.end):
+        return bind(&mut g, "{v[0]}[Number({v[1]})]")
     if k == "Index":
         return bind(&mut g, "{v[0]}[veri_index({v[1]}, {v[0]}.length, {at})]")
     if k == "Push":
@@ -69,6 +71,8 @@ pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         g.line("veri_check({v[0]} < {v[1]}, {at}, {empty});")
         return bind(&mut g, "veriDraw({v[0]}, {v[1]})")
     if k == "Now": return bind(&mut g, Untrusted("veriNow()"))
+    if k == "Byte" and not g.keeps("op", n.start, n.end):
+        return bind(&mut g, "BigInt({v[0]}[Number({v[1]})])")
     if k == "Byte": return bind(&mut g, "veri_byte({v[0]}, {v[1]}, {at})")
     if k == "ParseInt": return bind(&mut g, "veri_parse_i64({v[0]})")
     # Text made safe: escaped, quoted, or a path checked.
@@ -98,7 +102,8 @@ fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let at = exprs.loc(&g, n.start)
     if g.base(n.ty) == "Str":
         return bind(&mut g, "veri_str_slice({b}, {lo}, {hi}, {at})")
-    g.line("veri_slice_check({lo}, {hi}, {b}.length, 'an array', {at});")
+    if g.keeps("op", n.start, n.end):
+        g.line("veri_slice_check({lo}, {hi}, {b}.length, 'an array', {at});")
     bind(&mut g, "{b}.slice(Number({lo}), Number({hi})).map(veri_clone)")
 
 # The text of a printable value, as bytes.

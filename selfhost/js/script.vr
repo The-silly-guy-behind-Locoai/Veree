@@ -74,6 +74,7 @@ fn params(g: &gen.Gen, k: i64) -> [Untrusted[Str]]:
     out
 
 fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    g.owner = k
     program.start(&mut g, &b)
     g.open("function vb_{g.fn_name(k)}({Str.join(params(&g, k), ", ")})")
     if g.steps: g.line(Untrusted("const veri_start = veri_steps;"))
@@ -89,6 +90,7 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.out.push(Untrusted(""))
 
 fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    g.owner = k
     program.start(&mut g, &b)
     var head = [Untrusted("site")]
     for p in params(&g, k): head.push(p)
@@ -98,8 +100,9 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     if g.steps: g.line(Untrusted("const veri_start = veri_steps;"))
     g.spec_begin()
     for line in b.contracts:
-        if line.kind == "Requires":
-            let cond = line.kids[0].clone()
+        let cond = line.kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Requires" and kept:
             let said = g.text(cond.start, cond.end)
             let msg = exprs.quote("requires of `{g.shown(k)}` failed: {said}")
             let v = exprs.expr(&mut g, &cond)
@@ -115,8 +118,9 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     )
     g.spec_begin()
     for line in b.contracts:
-        if line.kind == "Ensures":
-            let cond = line.kids[0].clone()
+        let cond = line.kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Ensures" and kept:
             let said = g.text(cond.start, cond.end)
             let msg = exprs.quote("ensures of `{g.shown(k)}` failed: {said}")
             let v = exprs.expr(&mut g, &cond)

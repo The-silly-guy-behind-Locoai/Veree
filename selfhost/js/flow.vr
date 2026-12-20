@@ -28,6 +28,10 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if k == "Spawn": return spawn(&mut g, &n)
     if k == "Break": return g.line(Untrusted("break;"))
     if k == "Continue": return g.line(Untrusted("continue;"))
+    if (
+        k == "Assert"
+        and not g.keeps("contract", n.kids[0].start, n.kids[0].end)
+    ): return ()
     if k == "Assert":
         let cond = n.kids[0].clone()
         var what = Untrusted("assert failed")
@@ -136,7 +140,9 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
     g.open(Untrusted(""))
     var measure = Untrusted("")
     for i in n.local + 1..n.kids.len:
-        if n.kids[i].kind == "Decreases":
+        let cond = n.kids[i].kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if n.kids[i].kind == "Decreases" and kept:
             measure = g.temp()
             g.line("const {measure} = \{ has: false, prev: 0n \};")
     if n.text == "range":
@@ -150,10 +156,11 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         let count = g.temp()
         g.line("const {count} = {a}.length;")
         g.open("for (let {k} = 0; {k} < {count}; {k}++)")
-        let at = exprs.loc(&g, n.kids[0].start)
-        g.line(
-            "let {g.raw_local(n.locals[0])} = {a}[veri_index({k}, {a}.length, {at})];",
-        )
+        let array = n.kids[0].clone()
+        let at = exprs.loc(&g, array.start)
+        var read = "{a}[veri_index({k}, {a}.length, {at})]"
+        if not g.keeps("element", array.start, array.end): read = "{a}[{k}]"
+        g.line("let {g.raw_local(n.locals[0])} = {read};")
     else:
         g.open(Untrusted("for (;;)"))
         if n.text == "while":
@@ -164,6 +171,7 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         let line = n.kids[i].clone()
         let cond = line.kids[0].clone()
         let said = g.text(cond.start, cond.end)
+        if not g.keeps("contract", cond.start, cond.end): continue
         let v = exprs.expr(&mut g, &cond)
         let at = exprs.loc(&g, line.start)
         if line.kind == "Invariant":

@@ -44,14 +44,15 @@ pub fn expr(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.i32_const(0)
     elif k == "Neg":
         expr(&c, &mut w, &n.kids[0])
-        neg(&mut w, w.g.base(n.ty), n.start)
+        neg(&mut w, w.g.base(n.ty), n.start, w.g.keeps("op", n.start, n.end))
     elif k == "Not":
         expr(&c, &mut w, &n.kids[0])
         w.code.op("i32.eqz")
     elif k == "Arith":
         expr(&c, &mut w, &n.kids[0])
         expr(&c, &mut w, &n.kids[1])
-        arith_op(&mut w, n.text, w.g.base(n.ty), n.start)
+        let keep = w.g.keeps("op", n.start, n.end)
+        arith_op(&mut w, n.text, w.g.base(n.ty), n.start, keep)
     elif k == "Compare":
         expr(&c, &mut w, &n.kids[0])
         expr(&c, &mut w, &n.kids[1])
@@ -90,9 +91,10 @@ pub fn expr(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.call(w.derived("clone", n.ty))
     elif k == "Refine":
         expr(&c, &mut w, &n.kids[0])
-        let t = w.stash(w.slot(n.ty))
-        refine_check(&mut w, n.ty, t, n.start)
-        w.code.local_get(t)
+        if w.g.keeps("refine", n.start, n.end):
+            let t = w.stash(w.slot(n.ty))
+            refine_check(&mut w, n.ty, t, n.start)
+            w.code.local_get(t)
     elif k == "Convert":
         let from = w.val(n.kids[0].ty)
         expr(&c, &mut w, &n.kids[0])
@@ -122,10 +124,22 @@ pub fn expr_as(
         w.code.op("drop")
         w.code.op("unreachable")
 
-# `-x` for the operand on the stack, checked for integers.
-fn neg(w: &mut writer.W, t: Untrusted[Str], at: i64):
+# `-x` for the operand on the stack, checked for integers unless
+# `keep` is false (proved in range).
+fn neg(w: &mut writer.W, t: Untrusted[Str], at: i64, keep: bool):
     if t == "f64":
         w.code.op("f64.neg")
+        return
+    if not keep:
+        let v = w.slot(t)
+        let x = w.stash(v)
+        var p = "i64"
+        if v == instr.i32_ty():
+            p = "i32"
+            w.code.i32_const(0)
+        else: w.code.i64_const(0)
+        w.code.local_get(x)
+        w.code.op("{p}.sub")
         return
     let l = w.loc(at)
     w.code.i32_const(l)
@@ -133,12 +147,13 @@ fn neg(w: &mut writer.W, t: Untrusted[Str], at: i64):
     else: w.code.call(binary.helper("neg"))
 
 # `l op r` for the operands on the stack; integer traps are checked at
-# `at`.
+# `at` unless `keep` is false (proved in range).
 pub fn arith_op(
     w: &mut writer.W,
     op: Untrusted[Str],
     t: Untrusted[Str],
     at: i64,
+    keep: bool,
 ):
     examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
     var name = "rem"
@@ -149,6 +164,12 @@ pub fn arith_op(
     if t == "f64":
         if name == "rem": w.code.call(4)
         else: w.code.op("f64.{name}")
+        return
+    if not keep:
+        var p = "i64"
+        if w.slot(t) == instr.i32_ty(): p = "i32"
+        if name == "div" or name == "rem": w.code.op("{p}.{name}_s")
+        else: w.code.op("{p}.{name}")
         return
     let l = w.loc(at)
     w.code.i32_const(l)

@@ -48,6 +48,10 @@ pub type LoopCtx:
 # tells goals at one place apart, as Rust's messages do.
 pub type Goal:
     function: i64
+    # The runtime check it is about, as backends find it: `op`,
+    # `element`, `contract` or `refine`, the span of its node, and the
+    # function the node is in (copies of a generic function share spans).
+    check: Str
     key: Untrusted[Str]
     start: i64
     end: i64
@@ -271,25 +275,39 @@ pub fn goal(
     message: Untrusted[Str],
 ) ! proc:
     examples: goal_count() == 1
-    goal_then(&c, &mut x, term, start, end, key, message, true)
+    let check = "op {start} {end} {x.f}"
+    goal_then(&c, &mut x, check, term, start, end, key, message, true)
+
+# A goal about another check than the operation at its place: a
+# contract line, a refinement, the element a loop reads.
+pub fn goal_on(
+    c: &state.Checker,
+    x: &mut Exec,
+    check: Str,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+) ! proc: goal_then(&c, &mut x, check, term, start, end, key, message, true)
 
 # A goal not assumed afterwards: one of several contract lines checked
 # side by side.
 pub fn clause(
     c: &state.Checker,
     x: &mut Exec,
+    check: Str,
     term: Untrusted[Str],
     start: i64,
     end: i64,
     key: Untrusted[Str],
     message: Untrusted[Str],
-) ! proc:
-    examples: goal_count() == 1
-    goal_then(&c, &mut x, term, start, end, key, message, false)
+) ! proc: goal_then(&c, &mut x, check, term, start, end, key, message, false)
 
 fn goal_then(
     c: &state.Checker,
     x: &mut Exec,
+    check: Str,
     term: Untrusted[Str],
     start: i64,
     end: i64,
@@ -314,6 +332,7 @@ fn goal_then(
         example = values.counterexample(&c, &mut x)
     x.goals.push(Goal(
         function: x.top,
+        check: check,
         key: key,
         start: start,
         end: end,
@@ -381,6 +400,7 @@ pub fn unsupported(
     if x.goals_on:
         x.goals.push(Goal(
             function: x.top,
+            check: "op {start} {end} {x.f}",
             key: key,
             start: start,
             end: end,

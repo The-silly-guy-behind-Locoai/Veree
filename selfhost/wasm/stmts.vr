@@ -57,13 +57,14 @@ pub fn stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     elif k == "Continue": w.br(3 * w.loops[w.loops.len - 1] + 2)
     elif k == "Assert":
         let cond = n.kids[0].clone()
-        var what = Untrusted("assert failed")
-        if n.flag:
-            what = Untrusted("trusted ensures of an `unsafe` block failed")
-        w.spec_begin()
-        exprs.expr(&c, &mut w, &cond)
-        w.check(n.start, "{what}: {w.g.text(cond.start, cond.end)}")
-        w.spec_end()
+        if w.g.keeps("contract", cond.start, cond.end):
+            var what = Untrusted("assert failed")
+            if n.flag:
+                what = Untrusted("trusted ensures of an `unsafe` block failed")
+            w.spec_begin()
+            exprs.expr(&c, &mut w, &cond)
+            w.check(n.start, "{what}: {w.g.text(cond.start, cond.end)}")
+            w.spec_end()
         w.code.i32_const(0)
     elif k == "Forall" or k == "Exists": quantified(&c, &mut w, &n)
     else: w.code.op("unreachable")
@@ -134,7 +135,9 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     var has = -1
     var prev = -1
     for i in n.local + 1..n.kids.len:
-        if n.kids[i].kind == "Decreases":
+        let cond = n.kids[i].kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if n.kids[i].kind == "Decreases" and kept:
             measure = i
             has = w.temp(instr.i32_ty())
             prev = w.temp(instr.i64_ty())
@@ -179,7 +182,9 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.local_get(count)
         w.code.op("i64.ge_s")
         w.br_if(3 * m + 1)
-        values.bounds(&mut w, at, a, n.kids[0].start)
+        let array = n.kids[0].clone()
+        if w.g.keeps("element", array.start, array.end):
+            values.bounds(&mut w, at, a, array.start)
         w.code.local_get(a)
         values.element(&mut w, at, w.local_ty(n.locals[0]))
         w.set(n.locals[0])
@@ -191,8 +196,9 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     w.spec_begin()
     for i in n.local + 1..n.kids.len:
         let line = n.kids[i].clone()
-        if line.kind == "Invariant":
-            let cond = line.kids[0].clone()
+        let cond = line.kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Invariant" and kept:
             exprs.expr(&c, &mut w, &cond)
             w.check(
                 line.start,

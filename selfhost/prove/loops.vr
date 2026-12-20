@@ -85,6 +85,7 @@ pub fn run(
         exec.clause(
             &c,
             &mut x,
+            "contract {d.kids[0].start} {d.kids[0].end} {x.f}",
             "(>= {m} 0)",
             d.start,
             d.end,
@@ -152,6 +153,7 @@ pub fn run(
                         exec.clause(
                             &c,
                             &mut x,
+                            "contract {d.kids[0].start} {d.kids[0].end} {x.f}",
                             goal,
                             d.start,
                             d.end,
@@ -205,10 +207,21 @@ fn check_line(
     key: Untrusted[Str],
     what: Str,
 ):
-    let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
-    let said = exec.said(&x, line.kids[0].start, line.kids[0].end)
+    let cond = line.kids[0].clone()
+    let v = exprs.spec_exec(&c, &mut x, &cond)
+    let said = exec.said(&x, cond.start, cond.end)
+    let check = "contract {cond.start} {cond.end} {x.f}"
     if v.len > 0:
-        exec.clause(&c, &mut x, v, line.start, line.end, key, "{what}: {said}")
+        exec.clause(
+            &c,
+            &mut x,
+            check,
+            v,
+            line.start,
+            line.end,
+            key,
+            "{what}: {said}",
+        )
 
 # Assume the invariants (and a non-negative measure) without checking
 # them; the measure, or "".

@@ -5,6 +5,7 @@ module driver.tools
 
 use check.front
 use check.state
+use driver.trace
 use fmt.exprs
 use syntax.tree
 
@@ -51,6 +52,46 @@ pub fn trust(
     parsed: &[[tree.Node]],
 ) -> Untrusted[Str]:
     examples: trust(&state.Checker.new(), &[], &[]).len > 0
+    let blocks = blocks_of(&c, &parsed)
+    var name = Untrusted("")
+    if files.len > 0: name = files[0].file.file
+    var out = "Trust report for {name}\n\n"
+    if blocks.len == 0:
+        out = "{out}Trusted without proof: nothing; every contract is checked or proved.\n"
+    else:
+        var s = ""
+        if blocks.len > 1: s = "s"
+        out = "{out}Trusted without proof: {blocks.len} `unsafe` block{s}\n"
+        for b in blocks:
+            var level = ""
+            if b.proved: level = " (level proved)"
+            out = "{out}  {place(&files, b.start)} in `{b.function}`{level}\n"
+            for t in b.lines: out = "{out}    trusted ensures {t}\n"
+    "{out}\nAlways trusted: {kernel()}.\n"
+
+# `veri trust --json`: the same report as serde_json prints Rust's,
+# without the final line break.
+pub fn trust_json(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Untrusted[Str]:
+    examples: trust_json(&state.Checker.new(), &[], &[]).len > 0
+    var items: [Untrusted[Str]] = []
+    for b in blocks_of(&c, &parsed):
+        var lines: [Untrusted[Str]] = []
+        for t in b.lines: lines.push("        {trace.quote(t)}")
+        var trusted = Untrusted("[]")
+        if lines.len > 0: trusted = "[\n{Str.join(lines, ",\n")}\n      ]"
+        items.push(
+            "    \{\n      \"at\": {trace.quote(place(&files, b.start))},\n      \"function\": {trace.quote(b.function)},\n      \"proved_level\": {b.proved},\n      \"trusted\": {trusted}\n    \}",
+        )
+    var blocks = Untrusted("[]")
+    if items.len > 0: blocks = "[\n{Str.join(items, ",\n")}\n  ]"
+    "\{\n  \"kernel\": \"{kernel()}\",\n  \"unsafe\": {blocks}\n\}"
+
+# The `unsafe:` blocks of the program in source order.
+fn blocks_of(c: &state.Checker, parsed: &[[tree.Node]]) -> [Block]:
     var blocks: [Block] = []
     for s in c.fns:
         # Generic functions show through their copies, as in Rust.
@@ -64,21 +105,7 @@ pub fn trust(
             if s.owner.len > 0: name = "{s.owner}.{s.name}"
             let proved = c.modules[at.home].level == "proved"
             if item.kids.len > 0: find(&item.kids[0], name, proved, &mut blocks)
-    var name = Untrusted("")
-    if files.len > 0: name = files[0].file.file
-    var out = "Trust report for {name}\n\n"
-    if blocks.len == 0:
-        out = "{out}Trusted without proof: nothing; every contract is checked or proved.\n"
-    else:
-        var s = ""
-        if blocks.len > 1: s = "s"
-        out = "{out}Trusted without proof: {blocks.len} `unsafe` block{s}\n"
-        for b in by_start(blocks):
-            var level = ""
-            if b.proved: level = " (level proved)"
-            out = "{out}  {place(&files, b.start)} in `{b.function}`{level}\n"
-            for t in b.lines: out = "{out}    trusted ensures {t}\n"
-    "{out}\nAlways trusted: {kernel()}.\n"
+    by_start(blocks)
 
 # The `unsafe:` blocks in a node, each once (copies of a generic
 # function share them).

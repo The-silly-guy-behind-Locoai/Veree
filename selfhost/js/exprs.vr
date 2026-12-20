@@ -35,6 +35,9 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let v = expr(&mut g, &n.kids[0])
         let t = g.base(n.ty)
         if t == "f64": return "(-{v})"
+        if not g.keeps("op", n.start, n.end):
+            if t == "i32": return bind(&mut g, "(0 - {v})")
+            return bind(&mut g, "(-{v})")
         return bind(&mut g, "veri_neg_{suffix(t)}({v}, {loc(&g, n.start)})")
     if k == "Convert":
         let v = expr(&mut g, &n.kids[0])
@@ -46,7 +49,8 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Arith":
         let l = expr(&mut g, &n.kids[0])
         let r = expr(&mut g, &n.kids[1])
-        return arith(&mut g, n.text, g.base(n.ty), l, r, n.start)
+        let keep = g.keeps("op", n.start, n.end)
+        return arith(&mut g, n.text, g.base(n.ty), l, r, n.start, keep)
     if k == "Compare":
         let l = expr(&mut g, &n.kids[0])
         let r = expr(&mut g, &n.kids[1])
@@ -62,6 +66,8 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         return "(Math.abs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
     if k == "Steps": return Untrusted("(veri_steps - veri_start)")
     if k == "Refine":
+        if not g.keeps("refine", n.start, n.end):
+            return expr(&mut g, &n.kids[0])
         let t = bind(&mut g, expr(&mut g, &n.kids[0]))
         flow.refine_check(&mut g, n.ty, t, n.start)
         return t
@@ -184,7 +190,8 @@ pub fn suffix(t: Untrusted[Str]) -> Str:
     if t == "i32": return "i32"
     "i64"
 
-# `l op r` on numbers of type `t`, checked.
+# `l op r` on numbers of type `t`, checked unless `keep` is false (then
+# proved in range, where plain arithmetic is exact).
 pub fn arith(
     g: &mut gen.Gen,
     op: Untrusted[Str],
@@ -192,9 +199,15 @@ pub fn arith(
     l: Untrusted[Str],
     r: Untrusted[Str],
     at: i64,
+    keep: bool,
 ) -> Untrusted[Str]:
     examples: added() == "let t1 = veri_add_i64(a, b, \"a.vr:1:1\");"
     if t == "f64": return bind(&mut g, "({l} {op} {r})")
+    if not keep:
+        if op == "/" and t == "i32":
+            return bind(&mut g, "(Math.trunc({l} / {r}) | 0)")
+        if op == "%" and t == "i32": return bind(&mut g, "(({l} % {r}) | 0)")
+        return bind(&mut g, "({l} {op} {r})")
     var name = "rem"
     if op == "+": name = "add"
     elif op == "-": name = "sub"
@@ -211,6 +224,7 @@ fn added() -> Untrusted[Str]:
         Untrusted("a"),
         Untrusted("b"),
         0,
+        true,
     )
     g.out[0]
 

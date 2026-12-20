@@ -104,9 +104,10 @@ pub fn call(
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if v.len > 0:
                 let cond = line.kids[0].clone()
-                exec.goal(
+                exec.goal_on(
                     &c,
                     &mut x,
+                    "contract {cond.start} {cond.end} {k}",
                     v,
                     n.start,
                     n.end,
@@ -223,9 +224,10 @@ pub fn refine_goal(
         if i >= 0 and c.types[i].pred >= 0:
             let p = c.fns[c.types[i].pred].clone()
             said = exec.said(&x, p.start, p.end)
-        exec.goal(
+        exec.goal_on(
             &c,
             &mut x,
+            "refine {start} {end} {x.f}",
             fact,
             start,
             end,
@@ -250,6 +252,7 @@ pub fn check_ensures(
                 exec.clause(
                     &c,
                     &mut x,
+                    "contract {cond.start} {cond.end} {top}",
                     t,
                     line.start,
                     line.end,

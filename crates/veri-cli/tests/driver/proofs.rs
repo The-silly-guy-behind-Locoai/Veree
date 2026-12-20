@@ -301,3 +301,129 @@ fn driver_checks_strength_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
+
+/// `veri build --proved` in the driver leaves out as many checks as Rust
+/// says it does (`built NAME (left out N of M runtime checks, proved)`),
+/// on every target, and the program still runs like the interpreter;
+/// code at `@level proved` with a check not proved does not build. C
+/// takes every example, the other targets a few. Programs with macros
+/// are left out: their copies share spans, so the driver counts them as
+/// one check where Rust counts each copy.
+#[test]
+fn driver_builds_proved_like_rust() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let node = std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok();
+    let native =
+        cfg!(target_arch = "aarch64") && cfg!(any(target_os = "macos", target_os = "linux"));
+    let few = ["isqrt.vr", "max_of.vr", "clamp.vr", "fib.vr", "user_id.vr"];
+    let mut wrong = Vec::new();
+    let mut built = 0;
+    for (target, runner) in [
+        ("c", ""),
+        ("js", "mjs"),
+        ("wasm", "wasm.mjs"),
+        ("native", ""),
+    ] {
+        if (runner.ends_with("mjs") && !node) || (target == "native" && !native) {
+            continue;
+        }
+        for folder in ["examples", "tests/golden/build"] {
+            let all = target == "c" || folder == "tests/golden/build";
+            built += proved_builds(
+                target,
+                runner,
+                folder,
+                &|n| all || few.contains(&n),
+                &mut wrong,
+            );
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(built >= 40, "only {built} programs built");
+}
+
+/// Build the programs of `folder` that `pick` names with `--proved` for
+/// `target`, in Rust and in the driver; compare what each says and run
+/// the driver's. How many were built.
+fn proved_builds(
+    target: &str,
+    runner: &str,
+    folder: &str,
+    pick: &dyn Fn(&str) -> bool,
+    wrong: &mut Vec<String>,
+) -> usize {
+    let exe = driver();
+    let mut copies = Vec::new();
+    for who in ["rust", "ours"] {
+        let dir = work("proved").join(target).join(who).join(folder);
+        let _ = std::fs::remove_dir_all(&dir);
+        super::copy_tree(&repo_root().join(folder), &dir);
+        copies.push(dir);
+    }
+    let mut names: Vec<String> = std::fs::read_dir(&copies[0])
+        .expect("folder is readable")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".vr") && pick(n))
+        .collect();
+    names.sort();
+    let mut built = 0;
+    for name in names {
+        let theirs_path = copies[0].join(&name);
+        let file = load(&theirs_path);
+        if file.text.contains("macro ") {
+            continue;
+        }
+        let ours_path = copies[1].join(&name);
+        let at = theirs_path.to_str().unwrap();
+        let theirs = match target {
+            "js" => veri_cli::build_js(at, &file, true),
+            "wasm" => veri_cli::build_wasm(at, &file, true),
+            "native" => veri_cli::build_native(at, &file, true),
+            _ => veri_cli::build_c(at, &file, true, None),
+        };
+        let args = [
+            "build",
+            "--target",
+            target,
+            "--proved",
+            ours_path.to_str().unwrap(),
+        ];
+        let (out, _, code) = run_all(exe, &args);
+        let theirs_out = theirs.stdout.replace(copies[0].to_str().unwrap(), "DIR");
+        let ours_out = out.replace(copies[1].to_str().unwrap(), "DIR");
+        if code != theirs.code || ours_out != theirs_out {
+            wrong.push(format!(
+                "{target} {name}: {ours_out:?} (code {code}); Rust: {theirs_out:?}"
+            ));
+            continue;
+        }
+        if code != 0 {
+            continue;
+        }
+        built += 1;
+        let input = std::fs::read(ours_path.with_extension("in")).unwrap_or_default();
+        let module = ours_path.with_extension(runner);
+        let ours = if runner.is_empty() {
+            super::run_built(&module, &input)
+        } else {
+            super::run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
+        };
+        let run = veri_cli::run_input(&file, &input);
+        if (ours.0.as_str(), ours.1.as_str(), ours.2)
+            != (run.stdout.as_str(), run.stderr.as_str(), run.code)
+        {
+            wrong.push(format!("{target} {name}: runs differently: {ours:?}"));
+        }
+    }
+    built
+}

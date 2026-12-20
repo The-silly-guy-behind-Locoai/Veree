@@ -1,0 +1,154 @@
+module driver.building
+
+# `veri build`'s proofs, as veri-cli's build.rs has them: code at
+# `@level proved` builds only when every check in it is proved, and the
+# checks proved there are left out; with `--proved`, every proved check
+# is. The standard library is proved by the compiler's own tests, so a
+# program whose only proved code is there builds without proving it.
+
+use check.state
+use driver.commands
+use driver.home
+use driver.targets
+use driver.tools
+use emit.program
+use prove.erase
+use prove.prover
+
+# What a build leaves out: the checks, and how many of how many (`on`
+# false when it proved nothing).
+pub type Erased:
+    on: bool
+    checks: [Str]
+    left: i64
+    total: i64
+
+# `veri build [--target T] [--proved] [--depth N] FILE`.
+pub fn command(args: [Str]) ! clock, diverge, fs, io, proc, rand:
+    var target = "c"
+    var depth = 0
+    var proved = false
+    var i = 1
+    for i < args.len - 1:
+        decreases args.len - i
+        let a = args[i]
+        if a == "--proved": proved = true
+        elif (a == "--target" or a == "--depth") and i + 2 < args.len:
+            i += 1
+            if a == "--target": target = args[i]
+            else:
+                match args[i].to_i64():
+                    Some(n): depth = n
+                    None: depth = 0
+                if depth < 1 or depth > 1000000:
+                    commands.fail(Untrusted(
+                        "`--depth N` needs a number from 1 to 1000000",
+                    ))
+        else: commands.usage()
+        i += 1
+    let path = args[args.len - 1]
+    match read_file(path):
+        Ok(src):
+            if target == "c": build_c(path, src, proved, depth)
+            elif target == "js": targets.build_js(path, src, proved)
+            elif target == "web": targets.build_web(path, src)
+            elif target == "wasm": targets.build_wasm(path, src, proved)
+            elif target == "native": targets.build_native(path, src, proved)
+            else:
+                commands.fail(Untrusted(
+                    "the driver in Veri builds for `c`, `js`, `native`, `wasm` and `web`, not `{target}`",
+                ))
+        Err(e): commands.fail(Untrusted(e))
+
+# Check, write the C next to the file and compile it; with `depth`
+# above 0, calls may nest that deep instead of 10000.
+fn build_c(path: Str, src: Untrusted[Str], proved: bool, depth: i64):
+    let k = targets.ready(path, src)
+    let e = erasure(&k, proved)
+    var g = targets.emitter(&k)
+    g.erased = e.checks.clone()
+    program.generate(&k.c, &k.parsed, &mut g)
+    let stem = path[0..path.len - 3]
+    let c_path = "{stem}.c"
+    var runtime = Str.join(home.runtime(), "\n")
+    if depth > 0: runtime = "#define VERI_MAX_DEPTH {depth}\n{runtime}"
+    let code = Str.join(g.out, "\n")
+    match write_file(c_path, "{runtime}\n\n{code}\n"):
+        Ok(done):
+            if done == (): compile(stem, c_path, &e)
+        Err(why): commands.fail(Untrusted(why))
+
+fn compile(stem: Str, c_path: Str, e: &Erased):
+    match run_program("cc", ["-std=c11", "-O2", "-o", stem, c_path, "-lm"], ""):
+        Ok(exit):
+            if exit.code == 0: print(built(stem, &e))
+            else:
+                commands.fail("the C compiler failed on {c_path}:\n{exit.err}")
+        Err(why): commands.fail(Untrusted(why))
+
+# The checks to leave out of the program, after refusing it if code at
+# level `proved` has a check that was not proved.
+pub fn erasure(
+    k: &commands.Checked,
+    proved: bool,
+) -> Erased ! diverge, io, proc:
+    var none = Erased(on: false, checks: [], left: 0, total: 0)
+    let leveled = has_level(&k.c)
+    if not proved and not leveled: return none
+    var srcs: [Untrusted[Str]] = []
+    var bases: [i64] = []
+    for f in k.files:
+        srcs.push(f.text)
+        bases.push(f.base)
+    let goals = prover.prove(&k.c, srcs, bases, "")
+    if leveled:
+        var wrong = false
+        for g in goals:
+            if g.status != "proved" and at_level(&k.c, g.function):
+                var code = "V0300"
+                if g.status == "unknown": code = "V0301"
+                eprint("{tools.place(&k.files, g.start)}: {code}")
+                wrong = true
+        if wrong: exit(1)
+    let all = erase.proved_checks(&goals)
+    var checks = all.clone()
+    if not proved:
+        checks = []
+        for g in goals:
+            var shown = false
+            for c in all:
+                if c == g.check: shown = true
+            var have = false
+            for c in checks:
+                if c == g.check: have = true
+            if shown and not have and at_level(&k.c, g.function):
+                checks.push(g.check)
+    let erased = erase.erasable(&k.c, &checks)
+    none.on = true
+    none.left = erased.len
+    none.checks = erased
+    none.total = erase.count(&goals)
+    none
+
+# What a build prints when it is done.
+pub fn built(what: Str, e: &Erased) -> Str:
+    examples:
+        built("a", &Erased(on: true, checks: [], left: 1, total: 2)) == "built a (left out 1 of 2 runtime checks, proved)"
+    if not e.on: return "built {what}"
+    "built {what} (left out {e.left} of {e.total} runtime checks, proved)"
+
+# Whether a function outside the standard library is at level `proved`.
+fn has_level(c: &state.Checker) -> bool:
+    examples: not has_level(&state.Checker.new())
+    for f in c.fns:
+        if f.home >= 0 and f.home < c.modules.len:
+            let m = c.modules[f.home].clone()
+            let std = m.file.len > 4 and m.file[0..4] == "std/"
+            if m.level == "proved" and not std: return true
+    false
+
+fn at_level(c: &state.Checker, k: i64) -> bool:
+    examples: not at_level(&state.Checker.new(), 0)
+    if k < 0 or k >= c.fns.len: return false
+    let m = c.fns[k].home
+    m >= 0 and m < c.modules.len and c.modules[m].level == "proved"

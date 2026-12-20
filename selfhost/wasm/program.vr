@@ -128,6 +128,7 @@ fn start(c: &state.Checker, w: &mut writer.W, k: i64, wrapper: bool):
 
 # The body of function `k`: its parameters, its value.
 fn body_fn(c: &state.Checker, w: &mut writer.W, k: i64):
+    w.g.owner = k
     start(&c, &mut w, k, false)
     w.init_start()
     exprs.expr_as(&c, &mut w, &c.bodies[k].body, w.g.fns[k].ret)
@@ -136,6 +137,7 @@ fn body_fn(c: &state.Checker, w: &mut writer.W, k: i64):
 # The wrapper of function `k`: count the call, check `requires`, save
 # `old(...)` values, run the body, check `ensures`.
 fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
+    w.g.owner = k
     start(&c, &mut w, k, true)
     let b = c.bodies[k].clone()
     let f = w.g.fns[k].clone()
@@ -146,8 +148,9 @@ fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
     w.init_start()
     w.spec_begin()
     for line in b.contracts:
-        if line.kind == "Requires":
-            let cond = line.kids[0].clone()
+        let cond = line.kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Requires" and kept:
             exprs.expr(&c, &mut w, &cond)
             w.check_at_site(
                 0,
@@ -168,8 +171,9 @@ fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
     w.code.local_set(result)
     w.spec_begin()
     for line in b.contracts:
-        if line.kind == "Ensures":
-            let cond = line.kids[0].clone()
+        let cond = line.kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Ensures" and kept:
             exprs.expr(&c, &mut w, &cond)
             w.check(
                 line.start,

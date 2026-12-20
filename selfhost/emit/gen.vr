@@ -33,6 +33,10 @@ pub type Gen:
     lits: [Untrusted[Str]]
     lending: bool
     owned: [Untrusted[Str]]
+    # The runtime checks proved and left out (`veri build --proved`), as
+    # prove/erase.vr names them, and the function being written.
+    erased: [Str]
+    owner: i64
 
 # A file of the program and the offset its spans start at.
 pub type Placed:
@@ -64,7 +68,18 @@ impl Gen:
             lits: [],
             lending: false,
             owned: [],
+            erased: [],
+            owner: -1,
         )
+
+    # Whether the check of kind `kind` at the node from `start` to `end`
+    # stays in the program.
+    pub fn keeps(self, kind: Str, start: i64, end: i64) -> bool:
+        examples: Gen.new(Untrusted(""), Untrusted("a"), []).keeps("op", 0, 1)
+        let check = "{kind} {start} {end} {self.owner}"
+        for e in self.erased:
+            if e == check: return false
+        true
 
     # Around a contract's code: work done there is not counted.
     pub fn spec_begin(&mut self):

@@ -98,9 +98,10 @@ pub fn run(
         let v = exprs.spec_exec(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
         let cond = n.kids[0].clone()
-        exec.goal(
+        exec.goal_on(
             &c,
             &mut x,
+            "contract {cond.start} {cond.end} {x.f}",
             v,
             n.start,
             n.end,
@@ -322,9 +323,10 @@ fn assign(
     if v.len == 0: return v
     if p.local < 0:
         let goal = "(and (<= 0 {p.index}) (< {p.index} {heap.array_len(&x, p.reference)}))"
-        exec.goal(
+        exec.goal_on(
             &c,
             &mut x,
+            "op {p.start} {p.end} {x.f}",
             goal,
             n.start,
             n.end,

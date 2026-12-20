@@ -107,9 +107,10 @@ pub fn element(
 ) -> Untrusted[Str] ! proc:
     let elem = ty.elem(sorts.resolve(&c, t))
     let len = array_len(&x, r)
-    exec.goal(
+    exec.goal_on(
         &c,
         &mut x,
+        "element {array.start} {array.end} {x.f}",
         "(and (<= 0 {k}) (< {k} {len}))",
         array.start,
         array.end,

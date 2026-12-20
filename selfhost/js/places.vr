@@ -21,6 +21,7 @@ type Step:
     field: i64
     temp: Untrusted[Str]
     at: i64
+    kept: bool
 
 type Path:
     root: i64
@@ -32,12 +33,22 @@ fn path(g: &mut gen.Gen, n: &state.TNode) -> Path:
     if n.kind == "Wrap" or n.kind == "Unwrap": return path(&mut g, &n.kids[0])
     if n.kind == "Field":
         var p = path(&mut g, &n.kids[0])
-        p.steps.push(Step(field: n.local, temp: Untrusted(""), at: 0))
+        p.steps.push(Step(
+            field: n.local,
+            temp: Untrusted(""),
+            at: 0,
+            kept: true,
+        ))
         return p
     if n.kind == "Index":
         var p = path(&mut g, &n.kids[0])
         let t = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[1]))
-        p.steps.push(Step(field: -1, temp: t, at: n.start))
+        p.steps.push(Step(
+            field: -1,
+            temp: t,
+            at: n.start,
+            kept: g.keeps("op", n.start, n.end),
+        ))
         return p
     Path(root: n.local, steps: [])
 
@@ -54,7 +65,9 @@ fn lvalue(g: &gen.Gen, p: &Path, count: i64) -> Untrusted[Str]:
 fn check_indexes(g: &mut gen.Gen, p: &Path):
     for k in 0..p.steps.len:
         let step = p.steps[k]
-        if step.field < 0:
+        if step.field < 0 and not step.kept:
+            g.line("{step.temp} = Number({step.temp});")
+        elif step.field < 0:
             let array = lvalue(&g, &p, k)
             let at = exprs.loc(&g, step.at)
             g.line(
@@ -101,9 +114,11 @@ pub fn assign(g: &mut gen.Gen, n: &state.TNode):
             place,
             v,
             target.start,
+            g.keeps("op", n.start, n.end),
         )
     g.line("{place} = {v};")
-    if op != "=": flow.refine_check(&mut g, target.ty, place, n.start)
+    if op != "=" and g.keeps("refine", n.start, n.end):
+        flow.refine_check(&mut g, target.ty, place, n.start)
 
 # Where a lent local's cell is copied back after the call.
 type Back:

@@ -109,9 +109,10 @@ fn prove_law(c: &state.Checker, x: &mut exec.Exec, i: i64):
     let v = exprs.run(&c, &mut x, &rule.body)
     x.goals_on = true
     if v.len > 0:
-        exec.goal(
+        exec.goal_on(
             &c,
             &mut x,
+            "contract {rule.body.start} {rule.body.end} {x.top}",
             v,
             rule.start,
             rule.end,

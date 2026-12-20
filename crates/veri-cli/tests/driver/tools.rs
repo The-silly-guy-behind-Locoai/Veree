@@ -67,8 +67,8 @@ fn driver_expands_like_rust() {
     assert!(compared >= 15, "only {compared} files compared");
 }
 
-/// `veri trust` on every program that mentions `unsafe` prints Rust's
-/// report, or fails as Rust does.
+/// `veri trust [--json]` on every program that mentions `unsafe` prints
+/// Rust's report, or fails as Rust does.
 #[test]
 fn driver_trusts_like_rust() {
     let exe = driver();
@@ -88,7 +88,8 @@ fn driver_trusts_like_rust() {
         compared += 1;
         let theirs = veri_cli::trust(&file, false);
         let same = if theirs.code == 0 {
-            code == 0 && out == theirs.stdout
+            let (json, _, _) = run_all(exe, &["trust", "--json", path.to_str().unwrap()]);
+            code == 0 && out == theirs.stdout && json == veri_cli::trust(&file, true).stdout
         } else {
             code == theirs.code
         };
