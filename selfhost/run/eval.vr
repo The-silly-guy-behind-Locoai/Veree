@@ -8,6 +8,7 @@ use check.state
 use run.arith
 use run.calls
 use run.stmts
+use run.tasks
 use run.value
 
 pub fn eval(
@@ -174,6 +175,12 @@ pub fn eval(
     if k == "SafeText": return safe_text(&w, &mut m, &mut fr, &n)
     if k == "Call": return calls.call(&w, &mut m, &mut fr, &n)
     if k == "System": return calls.system(&w, &mut m, &mut fr, &n)
+    if k == "Task": return tasks.task(&w, &mut m, &mut fr, &n)
+    if k == "Steps":
+        var start = 0
+        if m.depth > 0 and m.depth <= m.starts.len:
+            start = m.starts[m.depth - 1]
+        return value.Num(n: m.done - start)
     stmts.run(&w, &mut m, &mut fr, &n)
 
 # A string as the parser keeps it: in quotes, with Rust's escapes. The
@@ -390,3 +397,15 @@ fn safe_text(
     match SafePath.check(s):
         Some(p): value.some(value.Text(s: Untrusted(p.raw)))
         None: value.none()
+
+# A contract's expression: calls in it are not counted by `steps`.
+pub fn spec(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, rand:
+    m.spec += 1
+    let v = eval(&w, &mut m, &mut fr, &n)
+    m.spec -= 1
+    v

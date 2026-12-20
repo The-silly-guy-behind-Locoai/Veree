@@ -1,9 +1,11 @@
 module run.outside
 
 # What the interpreter in Veri runs: `missing` names the first thing a
-# checked program uses beyond that, or gives "". Outside for now: tasks,
-# `steps`, files and programs, and string escapes `\0` and `\u{...}` and
-# float literals that do not read back with one rounding.
+# checked program uses beyond that, or gives "". Outside: files and
+# programs (to the interpreter every text of the program is text from
+# outside, which cannot name a file or a program unchecked), string
+# escapes `\0` and `\u{...}`, and float literals that do not read back
+# with one rounding.
 
 use check.state
 use run.arith
@@ -80,6 +82,10 @@ fn known(kind: Str) -> bool:
         "Invariant",
         "Decreases",
         "Wrap",
+        "Task",
+        "Scope",
+        "Spawn",
+        "Steps",
         "Unwrap",
         "CtEq",
         "SafeText",

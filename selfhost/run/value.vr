@@ -33,6 +33,13 @@ pub type Machine:
     said: Untrusted[Str]
     place: Untrusted[Str]
     code: i64
+    # The locks the running code holds; for `steps`, the calls and loop
+    # iterations so far (outside contracts), where each call in progress
+    # started (by depth), and how many contracts are being evaluated.
+    held: i64
+    done: i64
+    starts: [i64]
+    spec: i64
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -71,6 +78,10 @@ impl Machine:
             said: Untrusted(""),
             place: Untrusted(""),
             code: 0,
+            held: 0,
+            done: 0,
+            starts: [],
+            spec: 0,
         )
 
     # A run for a test or a code macro: it stops instead of ending the

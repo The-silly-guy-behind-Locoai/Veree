@@ -6,6 +6,7 @@ use check.state
 use run.arith
 use run.calls
 use run.eval
+use run.tasks
 use run.value
 
 pub fn run(
@@ -48,8 +49,11 @@ pub fn run(
         m.flow = 3
         return value.unit()
     if k == "Scope": return run(&w, &mut m, &mut fr, &n.kids[0])
+    if k == "Spawn":
+        tasks.spawn(&w, &mut m, &mut fr, &n)
+        return value.unit()
     if k == "Assert":
-        let ok = value.flag_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[0]))
+        let ok = value.flag_of(&eval.spec(&w, &mut m, &mut fr, &n.kids[0]))
         if not ok:
             var what = "assert failed"
             if n.flag: what = "trusted ensures of an `unsafe` block failed"
@@ -148,7 +152,7 @@ fn pass(
     if not m.spend(): return false
     for i in n.local + 1..n.kids.len:
         let said = w.g.text(n.kids[i].kids[0].start, n.kids[i].kids[0].end)
-        let v = eval.eval(&w, &mut m, &mut fr, &n.kids[i].kids[0])
+        let v = eval.spec(&w, &mut m, &mut fr, &n.kids[i].kids[0])
         let line = Line(kind: n.kids[i].kind, start: n.kids[i].start)
         if line.kind == "Invariant" and not value.flag_of(&v):
             arith.trap(&w, &mut m, line.start, "invariant failed: {said}")
@@ -169,6 +173,7 @@ fn pass(
                 return false
             lines.had = true
             lines.prev = now
+    if m.spec == 0: m.done += 1
     eval.eval(&w, &mut m, &mut fr, &body)
     if m.flow == 1 or m.flow == 4: return false
     if m.flow == 2:

@@ -58,6 +58,9 @@ pub fn invoke(
     site: i64,
 ) -> Done ! clock, diverge, io, rand:
     if not m.spend(): return Done(result: value.unit(), frame: [])
+    if m.spec == 0: m.done += 1
+    if m.depth < m.starts.len: m.starts[m.depth] = m.done
+    else: m.starts.push(m.done)
     if m.depth >= 10000:
         arith.trap(
             &w,
@@ -73,7 +76,7 @@ pub fn invoke(
         else: fr.push(value.unit())
     for line in w.c.bodies[k].contracts:
         if line.kind == "Requires":
-            if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
+            if not value.flag_of(&eval.spec(&w, &mut m, &mut fr, &line.kids[0])):
                 let said = w.g.text(line.kids[0].start, line.kids[0].end)
                 arith.trap(
                     &w,
@@ -84,7 +87,7 @@ pub fn invoke(
                 return Done(result: value.unit(), frame: fr)
     for line in w.c.bodies[k].contracts:
         if line.kind == "Old":
-            fr[line.local] = eval.eval(&w, &mut m, &mut fr, &line.kids[0])
+            fr[line.local] = eval.spec(&w, &mut m, &mut fr, &line.kids[0])
     if m.flow == 4: return Done(result: value.unit(), frame: fr)
     var result = eval.eval(&w, &mut m, &mut fr, &w.c.bodies[k].body)
     if m.flow == 4: return Done(result: value.unit(), frame: fr)
@@ -96,7 +99,7 @@ pub fn invoke(
             break
     for line in w.c.bodies[k].contracts:
         if line.kind == "Ensures":
-            if not value.flag_of(&eval.eval(&w, &mut m, &mut fr, &line.kids[0])):
+            if not value.flag_of(&eval.spec(&w, &mut m, &mut fr, &line.kids[0])):
                 let said = w.g.text(line.kids[0].start, line.kids[0].end)
                 arith.trap(
                     &w,

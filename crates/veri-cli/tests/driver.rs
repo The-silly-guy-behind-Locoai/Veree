@@ -143,8 +143,7 @@ fn rust_check(file: &SourceFile) -> String {
 }
 
 /// `veri check` finds what Rust's checker finds first, syntax errors
-/// included. Loader errors (a module that is missing) are messages in the
-/// driver, not diagnostics yet, and are left out.
+/// and loader and package errors included.
 #[test]
 fn driver_checks_like_rust() {
     let exe = driver();

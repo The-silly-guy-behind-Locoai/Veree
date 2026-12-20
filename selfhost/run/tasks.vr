@@ -1,0 +1,81 @@
+module run.tasks
+
+# Tasks, shared cells, locks and channels in the interpreter in Veri, as
+# veri-interp runs them outside the explorer: a task runs to completion
+# where it is spawned. A cell is a place in the heap holding one value;
+# a lock is a cell holding whether it is held, a channel a cell holding
+# an array. The machine counts the locks the running code holds.
+
+use check.state
+use run.arith
+use run.eval
+use run.value
+
+# `Shared.new(v)`, `c.get()`, `c.set(v)`, `l.acquire()`, `l.release()`,
+# `ch.send(v)`, `ch.receive()`.
+pub fn task(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, rand:
+    var values: [value.Value] = []
+    for kid in n.kids:
+        values.push(eval.eval(&w, &mut m, &mut fr, &kid))
+        if m.flow > 0: return value.unit()
+    let op = n.text
+    if op == "new": return m.list([values[0].clone()])
+    let cell = place(&values[0])
+    let now = m.heap[cell][0].clone()
+    if op == "get": return now
+    if op == "set":
+        m.heap[cell] = [values[1].clone()]
+        return value.unit()
+    if op == "acquire" or op == "release":
+        let taking = op == "acquire"
+        if value.flag_of(&now) == taking:
+            var said = "lock acquired again by the task that holds it"
+            if not taking:
+                said = "lock released by a task that does not hold it"
+            arith.trap(&w, &mut m, n.start, Untrusted(said))
+            return value.unit()
+        m.heap[cell] = [value.Flag(b: taking)]
+        if taking: m.held += 1
+        else: m.held -= 1
+        return value.unit()
+    let items = place(&now)
+    if op == "send":
+        m.heap[items].push(values[1].clone())
+        return value.unit()
+    if m.heap[items].len == 0: return value.Tag(tag: 0, items: [])
+    let first = m.heap[items][0].clone()
+    m.heap[items] = m.heap[items][1..m.heap[items].len]
+    value.Tag(tag: 1, items: [first])
+
+# `spawn:` runs its body now; it may not start or end holding a lock.
+pub fn spawn(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) ! clock, diverge, io, rand:
+    if m.held > 0:
+        arith.trap(&w, &mut m, n.start, Untrusted("spawn while holding a lock"))
+        return
+    eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+    if m.flow > 0: return
+    if m.held > 0:
+        arith.trap(&w, &mut m, n.start, Untrusted("task ended holding a lock"))
+
+# The heap place of a cell or array value.
+fn place(v: &value.Value) -> i64:
+    examples: place(&value.List(id: 3)) == 3
+    match v:
+        List(id): id
+        Num: -1
+        Real: -1
+        Flag: -1
+        Text: -1
+        Void: -1
+        Fields: -1
+        Tag: -1
