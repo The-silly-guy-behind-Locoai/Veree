@@ -1,0 +1,4 @@
+# Built with `--depth 20000`: the trap comes after 20000 nested calls.
+fn forever(n: i64) -> i64: 1 + forever(n + 1)
+
+fn main(): print(forever(0))

@@ -1,0 +1,6 @@
+# Built with `--depth 20000`: calls nest 15000 deep, past the default.
+fn down(n: i64) -> i64:
+    if n == 0: 0
+    else: 1 + down(n - 1)
+
+fn main(): print(down(15000))

@@ -242,6 +242,31 @@ fn build() {
     });
 }
 
+/// `veri build --target c --depth 20000`: calls may nest 20000 deep, and
+/// the trap comes after that many.
+#[test]
+fn depth() {
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("depth");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    insta::glob!("../../../tests/golden", "depth/*.vr", |path| {
+        let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
+        let c = work.join(format!("{stem}.c"));
+        let exe = work.join(stem);
+        if let Err(o) = veri_cli::compile_c_deep(&load(path), &c, &exe, false, Some(20000)) {
+            panic!("{} does not build:\n{}", path.display(), o.stderr);
+        }
+        let out = std::process::Command::new(&exe)
+            .output()
+            .expect("the program runs");
+        insta::assert_snapshot!(format!(
+            "exit code {}\n--- stdout\n{}--- stderr\n{}",
+            out.status.code().unwrap_or(-1),
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        ));
+    });
+}
+
 /// `veri build --target wasm`, then the module under Node.js (skipped
 /// when `node` is not installed).
 /// `veri prove --save` keeps a confirmed failing call in tests/found/, and
