@@ -268,7 +268,7 @@ fn close(c: Conn[Open]) -> Conn[Closed] ! net
 
 ### Untrusted input
 
-Data from `io`, `net` and `fs` arrives as `Untrusted[T]`. SQL, HTML, shell commands and file paths take safe types (`Sql`, `Html`, `ShellArg`, `SafePath`), and the only way to build one from untrusted data is through an escaping or validating function. Injection bugs become type errors. The `view` layer escapes text automatically.
+Data from `io`, `net` and `fs` arrives as `Untrusted[T]`. SQL, HTML, shell commands and file paths take safe types (`Sql`, `Html`, `ShellArg`, `SafePath`), and the only way to build one from untrusted data is through an escaping or validating function. Injection bugs become type errors. Text built from untrusted text, by interpolation or `Str.join`, is untrusted too. The `view` layer escapes text automatically.
 
 ### Secret values
 

@@ -1,0 +1,3 @@
+# Joining lines from outside gives text from outside: it cannot be
+# printed as a query without escaping.
+fn query(lines: [Untrusted[Str]]) -> Sql: Sql("SELECT {Str.join(lines, ", ")}")

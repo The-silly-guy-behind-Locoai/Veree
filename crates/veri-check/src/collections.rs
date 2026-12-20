@@ -100,12 +100,18 @@ impl Checker<'_> {
             }
             return Some(self.error_expr(span));
         }
+        // Parts from outside give text from outside, as interpolation does.
         let strs = Ty::Array(Box::new(Ty::Str));
         let parts = self.expr(args[0], Some(&strs));
-        self.require(parts, &strs, "the parts of `Str.join`");
+        let outside = Ty::Untrusted(Box::new(Ty::Str));
+        let (want, result) = match self.ty_of(parts) {
+            Ty::Array(e) if **e == outside => (Ty::Array(Box::new(outside.clone())), outside),
+            _ => (strs, Ty::Str),
+        };
+        self.require(parts, &want, "the parts of `Str.join`");
         let sep = self.expr(args[1], Some(&Ty::Str));
         self.require(sep, &Ty::Str, "the separator of `Str.join`");
-        Some(self.add(TExprKind::Join(parts, sep), Ty::Str, span))
+        Some(self.add(TExprKind::Join(parts, sep), result, span))
     }
 
     /// `xs.push(v)` and `xs.pop()`. The array must be a `var` place.

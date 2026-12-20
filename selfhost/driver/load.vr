@@ -1,0 +1,176 @@
+module driver.load
+
+# A program's files, read as crates/veri-cli/src/load.rs reads them: the
+# file named on the command line, then every module its `use` lines name,
+# directly or not, in the order they are first used. `use a.b` is the
+# file `a/b.vr` in the folder of the file given (for a file that starts
+# with `module a.b`, the folder its own path starts in), and `use std.x`
+# a module of the standard library (driver/home.vr). A module of the
+# program may use the file given. Each file starts one byte after the end
+# of the one before it, as in Rust's `Sources`. Packages (`veri.toml`)
+# are not read yet.
+
+use check.front
+use check.state
+use driver.home
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# The files read, or what went wrong.
+pub type Loaded:
+    files: [front.Given]
+    error: Untrusted[Str]
+
+type Loader:
+    dir: Str
+    files: [front.Given]
+    error: Untrusted[Str]
+    # The `module` line of the file given, if it has one.
+    main_path: Untrusted[Str]
+
+pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
+    let lines = items_of(text)
+    var main_path = Untrusted("")
+    for n in lines:
+        if n.kind == "Module": main_path = n.text
+    var l = Loader(
+        dir: folder(path, depth(main_path)),
+        files: [given(Untrusted(""), 0, Untrusted(base_name(path)), text)],
+        error: Untrusted(""),
+        main_path: main_path,
+    )
+    uses_of(&mut l, 0, &lines)
+    Loaded(files: l.files.clone(), error: l.error)
+
+# The parsed items of a file: none if it does not parse (the checker
+# reports that).
+fn items_of(text: Untrusted[Str]) -> [tree.Node]:
+    var p = parse.Parser.new(lex.lex(text))
+    let nodes = items.file(&mut p)
+    if p.error.len > 0: return []
+    nodes
+
+fn given(
+    name: Untrusted[Str],
+    base: i64,
+    file: Untrusted[Str],
+    text: Untrusted[Str],
+) -> front.Given:
+    front.Given(
+        file: state.Module(
+            name: name,
+            base: base,
+            file: file,
+            level: Untrusted("checked"),
+            uses: [],
+        ),
+        base: base,
+        text: text,
+    )
+
+# Load the modules file `i` uses, and record their aliases.
+fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
+    for n in lines:
+        if n.kind == "Use" and l.error.len == 0:
+            let m = find(&mut l, n.text)
+            if m >= 0:
+                let alias = last_name(n.text)
+                l.files[i].file.uses.push(state.Use(alias: alias, home: m))
+
+# The index of module `path`, loading it on first use; -1 after an error.
+fn find(l: &mut Loader, path: Untrusted[Str]) -> i64:
+    if l.main_path.len > 0 and path == l.main_path: return 0
+    for i in 0..l.files.len:
+        if l.files[i].file.name == path: return i
+    var rel = Untrusted("")
+    var text = Untrusted("")
+    let std = path == "std" or path.len > 4 and path[0..4] == "std."
+    if std:
+        let lines = home.std_module(path)
+        if lines.len == 0:
+            l.error = "the standard library has no module `{path}`"
+            return -1
+        rel = "std/{last_name(path)}.vr"
+        text = Untrusted("{Str.join(lines, "\n")}\n")
+    else:
+        rel = "{slashed(path)}.vr"
+        match SafePath.check(rel):
+            Some(safe):
+                match read_file("{l.dir}/{safe.raw}"):
+                    Ok(read): text = read
+                    Err(e):
+                        l.error = "cannot find module `{path}`: there is no file {rel} ({e})"
+                        return -1
+            None:
+                l.error = "`{path}` is not a module path"
+                return -1
+    let last = l.files[l.files.len - 1].clone()
+    let base = last.base + last.text.len + 1
+    let m = l.files.len
+    l.files.push(given(path, base, rel, text))
+    let lines = items_of(text)
+    uses_of(&mut l, m, &lines)
+    m
+
+# `a.b` as `a/b`.
+fn slashed(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: slashed(Untrusted("a.b")) == "a/b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 46:
+            out = "{out}{path[from..i]}/"
+            from = i + 1
+    "{out}{path[from..path.len]}"
+
+fn last_name(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: last_name(Untrusted("std.text")) == "text"
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 46: from = i + 1
+    path[from..path.len]
+
+# How many names a `module` path has: `a.b` has 2, none 0.
+fn depth(path: Untrusted[Str]) -> i64:
+    examples: depth(Untrusted("a.b")) == 2
+    if path.len == 0: return 0
+    var n = 1
+    for i in 0..path.len:
+        if path.byte(i) == 46: n += 1
+    n
+
+# The folder modules are found from: the folder of `path`, and for a file
+# with a `module` line of `depth` names, `depth - 1` folders up.
+fn folder(path: Str, depth: i64) -> Str:
+    examples: folder("selfhost/check/code.vr", 2) == "selfhost"
+    var dir = parent(path)
+    for i in 1..depth: dir = up(dir)
+    dir
+
+# The folder a file is in: `.` for a name without one.
+fn parent(path: Str) -> Str:
+    examples: parent("a/b.vr") == "a"
+    var cut = -1
+    for i in 0..path.len:
+        if path.byte(i) == 47: cut = i
+    if cut < 0: return "."
+    if cut == 0: return "/"
+    path[0..cut]
+
+# The folder above `dir`.
+fn up(dir: Str) -> Str:
+    examples: up(".") == ".."
+    if dir == ".": return ".."
+    if dir == ".." or dir.len > 2 and dir[dir.len - 3..dir.len] == "/..":
+        return "{dir}/.."
+    let p = parent(dir)
+    p
+
+fn base_name(path: Str) -> Str:
+    examples: base_name("a/b.vr") == "b.vr"
+    var cut = -1
+    for i in 0..path.len:
+        if path.byte(i) == 47: cut = i
+    path[cut + 1..path.len]

@@ -1,5 +1,5 @@
 # Untrusted input: each line read is escaped or checked before it is used.
-# The input is input.in next to this file.
+# The input is input.in next to this file. Joined lines are untrusted too.
 
 type Page:
     body: Html
@@ -12,11 +12,13 @@ fn lookup(name: Untrusted[Str]) -> Sql:
     Sql("SELECT * FROM users WHERE name = {Sql.quote(name).raw}")
 
 fn main():
+    var seen: [Untrusted[Str]] = []
     for:
         match read_line():
             None: break
             Some(line):
                 if line == "quit": break
+                seen.push(line)
                 print("read {line.len} bytes: {line}")
                 print(greet(line).body.raw)
                 print(lookup(line).raw)
@@ -27,3 +29,5 @@ fn main():
                 match line.to_i64():
                     Some(n): print("number {n}")
                     None: print("not a number")
+    let all = Str.join(seen, ", ")
+    print("{seen.len} lines: {Html.escape(all).raw}")

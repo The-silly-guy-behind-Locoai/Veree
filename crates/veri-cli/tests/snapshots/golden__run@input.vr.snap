@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 131
 expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
 input_file: tests/golden/run/input.vr
 ---
@@ -34,3 +33,4 @@ SELECT * FROM users WHERE name = '-42'
 '-42'
 path -42
 number -42
+5 lines: Ana, &lt;b&gt;O&#39;Brien&lt;/b&gt;, docs/a.txt, ../etc/passwd, -42
