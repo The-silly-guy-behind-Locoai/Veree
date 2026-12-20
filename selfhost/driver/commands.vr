@@ -51,6 +51,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif command == "bundle": bundle(path, src)
             elif command == "run": interpret(path, src, args[2..args.len])
             elif command == "test": run_tests(path, src)
+            elif command == "expand": expanded(path, src)
             else: usage()
         Err(e): fail(Untrusted(e))
 
@@ -82,6 +83,24 @@ fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
     if more.len > 0: fail("the interpreter in Veri does not run {more}")
     start.run(&k.c, &k.files, &k.parsed, args)
 
+# `veri expand FILE`: the file with its macro calls expanded, in
+# canonical layout.
+fn expanded(path: Str, src: Untrusted[Str]):
+    let loaded = load.load(path, src)
+    if loaded.error.len > 0: fail(loaded.error)
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let failed = front.parse_all(&mut c, &loaded.files, &mut parsed)
+    if failed.len > 0: fail(failed)
+    if c.diags.len > 0:
+        report(
+            &Checked(c: c, files: loaded.files.clone(), parsed: parsed.clone(), failed: failed),
+        )
+    let out = layout.file(parsed[0].clone())
+    # `print` ends the line itself.
+    if out.len > 0 and out.byte(out.len - 1) == 10: print(out[0..out.len - 1])
+    else: print(out)
+
 # `veri test FILE`: the examples, tests and property tests of the file,
 # each run in the interpreter in Veri. The calls saved by `veri prove
 # --save` are not run yet.
@@ -97,7 +116,7 @@ fn run_tests(path: Str, src: Untrusted[Str]):
 
 fn usage():
     eprint(
-        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, check, run, test, build or bundle",
+        "usage: veri COMMAND FILE, where COMMAND is tokens, ast, fmt, expand, check, run, test, build or bundle",
     )
     eprint("       veri fmt --check FILE")
     eprint("       veri build --depth N FILE")

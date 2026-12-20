@@ -235,12 +235,27 @@ impl Copier<'_> {
                     span: self.span,
                 },
                 bindings: bindings.as_ref().map(|bs| {
+                    // `Some(x)`, `Ok(x)` and `Err(x)` bind by position:
+                    // their one name is the local, renamed in place.
+                    let positional = matches!(name.text.as_str(), "Some" | "Ok" | "Err");
                     bs.iter()
                         .map(|b| {
                             // The local a binding declares is its rename,
                             // or the field's name.
                             let local = b.rename.as_ref().unwrap_or(&b.field);
                             let renamed = self.renames.get(&local.text);
+                            if positional
+                                && b.rename.is_none()
+                                && let Some(r) = renamed
+                            {
+                                return Binding {
+                                    field: Name {
+                                        text: r.clone(),
+                                        span: self.span,
+                                    },
+                                    rename: None,
+                                };
+                            }
                             Binding {
                                 field: Name {
                                     text: b.field.text.clone(),

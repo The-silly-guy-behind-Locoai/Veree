@@ -20,6 +20,7 @@ mod code;
 mod copy;
 mod lookup;
 mod names;
+mod renumber;
 
 pub use code::STEPS;
 use std::collections::{HashMap, HashSet};
@@ -89,8 +90,10 @@ pub fn expand(
             fresh: 0,
             diags: Vec::new(),
             copies: 0,
+            made: HashMap::new(),
         };
         e.run();
+        renumber::renumber(&mut e.out, &e.made);
         e.out
             .items
             .retain(|i| !matches!(i.kind, ItemKind::Macro(_)));
@@ -122,6 +125,8 @@ struct Expander<'a> {
     fresh: usize,
     diags: Vec<Diagnostic>,
     copies: usize,
+    /// Each fresh name made, with its name in the body and its copy.
+    made: HashMap<String, (String, usize)>,
 }
 
 impl Expander<'_> {
@@ -339,6 +344,7 @@ impl Expander<'_> {
             .filter(|n| !params.contains_key(n))
             .map(|n| {
                 let fresh = format!("{n}__{}", self.copies);
+                self.made.insert(fresh.clone(), (n.clone(), self.copies));
                 (n, fresh)
             })
             .collect();

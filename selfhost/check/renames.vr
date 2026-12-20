@@ -1,0 +1,151 @@
+module check.renames
+
+# The names macro copies declare: renamed in the nodes that hold them,
+# and numbered by where they first appear in the expanded file, as
+# veri-macro's renumber.rs does, so the numbers do not depend on the
+# order expansion took.
+
+use fmt.layout
+use syntax.tree
+
+# `name`, or its new name when `names` lists it.
+pub fn swap(
+    names: &[Untrusted[Str]],
+    fresh: &[Untrusted[Str]],
+    name: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        swap(&[Untrusted("t")], &[Untrusted("t__1")], Untrusted("t")) == "t__1"
+    for i in 0..names.len:
+        if names[i] == name: return fresh[i]
+    name
+
+# A node with the names it declares or reads itself renamed (not those
+# of its kids or info).
+pub fn own(
+    n: tree.Node,
+    names: &[Untrusted[Str]],
+    fresh: &[Untrusted[Str]],
+) -> tree.Node:
+    examples:
+        own(tree.node("Let", Untrusted("t")), &[Untrusted("t")], &[Untrusted("u")]).text == "u"
+    var out = n
+    let k = out.kind
+    if (
+        k == "Name"
+        or k == "Let"
+        or k == "Var"
+        or k == "Forall"
+        or k == "Exists"
+    ): out.text = swap(&names, &fresh, out.text)
+    if k == "For":
+        # `each v` and `range i`: the word after the space is the name.
+        for i in 0..out.text.len:
+            if out.text.byte(i) == 32:
+                let name = out.text[i + 1..out.text.len]
+                out.text = "{out.text[0..i + 1]}{swap(&names, &fresh, name)}"
+                return out
+    out
+
+# Whether a pattern's variant binds by position: `Some`, `Ok`, `Err`.
+pub fn positional(pat: Untrusted[Str]) -> bool:
+    examples: positional(Untrusted("Some(x)"))
+    var name = pat
+    for i in 0..pat.len:
+        if name.len == pat.len and pat.byte(i) == 40: name = pat[0..i]
+    name == "Some" or name == "Ok" or name == "Err"
+
+# The text of a pattern after its bindings were renamed, when any of
+# them is one of `fresh`; else its text as it was.
+pub fn pattern(pat: &tree.Node, fresh: &[Untrusted[Str]]) -> Untrusted[Str]:
+    examples: pattern(&tree.node("Pat", Untrusted("None")), &[]) == "None"
+    var changed = false
+    var binds: [Untrusted[Str]] = []
+    for b in pat.info:
+        if b.kind == "Bind" and b.info.len > 0:
+            for f in fresh:
+                if b.info[0].text == f: changed = true
+            if b.info[0].text == b.text: binds.push(b.text)
+            else: binds.push("{b.text}: {b.info[0].text}")
+        elif b.kind == "Bind":
+            for f in fresh:
+                if b.text == f: changed = true
+            binds.push(b.text)
+    if not changed: return pat.text
+    var open = pat.text.len
+    for i in 0..pat.text.len:
+        if open == pat.text.len and pat.text.byte(i) == 40: open = i
+    var inside = Untrusted("")
+    for i in 0..binds.len:
+        if i > 0: inside = "{inside}, "
+        inside = "{inside}{binds[i]}"
+    "{pat.text[0..open]}({inside})"
+
+# The names copies made: each fresh name, the name it was made from and
+# the number of its copy.
+pub type Made:
+    names: [Untrusted[Str]]
+    bases: [Untrusted[Str]]
+    copies: [i64]
+
+# Number the copies of `made` by where their names first appear in the
+# file `items` holds, once formatted, and rename them so.
+pub fn renumber(items: [tree.Node], made: &Made) -> [tree.Node]:
+    examples: renumber([], &Made(names: [], bases: [], copies: [])).len == 0
+    if made.names.len == 0: return items
+    let text = layout.file(items.clone())
+    var order: [i64] = []
+    var from = 0
+    for i in 0..text.len + 1:
+        if i == text.len or not word_byte(text.byte(i)):
+            if i > from:
+                let w = text[from..i]
+                for j in 0..made.names.len:
+                    if made.names[j] == w and not has(&order, made.copies[j]):
+                        order.push(made.copies[j])
+            from = i + 1
+    var names: [Untrusted[Str]] = []
+    var fresh: [Untrusted[Str]] = []
+    for j in 0..made.names.len:
+        for k in 0..order.len:
+            if order[k] == made.copies[j]:
+                names.push(made.names[j])
+                fresh.push("{made.bases[j]}__{k + 1}")
+    var out: [tree.Node] = []
+    for n in items: out.push(renamed(n.clone(), &names, &fresh))
+    out
+
+fn word_byte(b: i64) -> bool:
+    (
+        b >= 48 and b <= 57
+        or b >= 65 and b <= 90
+        or b >= 97 and b <= 122
+        or b == 95
+    )
+
+fn has(xs: &[i64], x: i64) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+# A node with every name in `names` renamed, in it, its kids and its
+# info.
+fn renamed(
+    n: tree.Node,
+    names: &[Untrusted[Str]],
+    fresh: &[Untrusted[Str]],
+) -> tree.Node:
+    var out = own(n, &names, &fresh)
+    # A binding without a rename is renamed only when it is one copies
+    # made (`Some(x__1)`).
+    if out.kind == "Bind" and out.info.len == 0:
+        out.text = swap(&names, &fresh, out.text)
+    var kids: [tree.Node] = []
+    for k in out.kids: kids.push(renamed(k.clone(), &names, &fresh))
+    out.kids = kids
+    var info: [tree.Node] = []
+    for i in out.info: info.push(renamed(i.clone(), &names, &fresh))
+    out.info = info
+    if out.kind == "Pat": out.text = pattern(&out, &fresh)
+    if out.kind == "Arm" and out.info.len > 0: out.text = out.info[0].text
+    out

@@ -1,5 +1,5 @@
-//! The driver in Veri (selfhost/veri.vr): `tokens`, `ast`, `fmt`, `check`
-//! and `build` on files, with every stage in Veri. Built once by the Rust
+//! The driver in Veri (selfhost/veri.vr): `tokens`, `ast`, `fmt`, `check`,
+//! `expand`, `run`, `test` and `build` on files, with every stage in Veri. Built once by the Rust
 //! compiler, it builds itself, and the driver it builds compiles programs
 //! that run as the interpreter runs them.
 //!
@@ -9,6 +9,8 @@
 
 #[path = "driver/home.rs"]
 mod home;
+#[path = "driver/tools.rs"]
+mod tools;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

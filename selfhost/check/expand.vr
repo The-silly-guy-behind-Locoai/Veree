@@ -11,6 +11,7 @@ module check.expand
 
 use check.code_macros
 use check.front
+use check.renames
 use check.state
 use syntax.items
 use syntax.lex
@@ -40,6 +41,7 @@ type Expander:
     copies: i64
     diags: [state.Diag]
     progs: code_macros.Programs
+    made: renames.Made
 
 # One copy of a macro body: its parameters and arguments, the declared
 # names and their new names, and the call's span.
@@ -89,6 +91,7 @@ pub fn expand_all(
             copies: copies,
             diags: [],
             progs: progs.clone(),
+            made: renames.Made(names: [], bases: [], copies: []),
         )
         var out: [tree.Node] = []
         let given = parsed[m].clone()
@@ -103,7 +106,7 @@ pub fn expand_all(
                 expand(&mut e, n.kids[0].clone(), 0)
             elif not (n.kind == "Pub" and next_is_macro):
                 out.push(expand(&mut e, n, 0))
-        parsed[m] = out
+        parsed[m] = renames.renumber(out, &e.made)
         copies = e.copies
         for d in e.diags: diags.push(d)
     for d in diags: c.diags.push(d)
@@ -328,6 +331,9 @@ fn copy_of(
         if not param:
             kept.push(name)
             fresh.push("{name}__{e.copies}")
+            e.made.names.push("{name}__{e.copies}")
+            e.made.bases.push(name)
+            e.made.copies.push(e.copies)
     let s = Copy(
         params: mac.params.clone(),
         args: args,
@@ -356,12 +362,6 @@ fn add(out: &mut [Untrusted[Str]], name: Untrusted[Str]):
         if n == name: return
     out.push(name)
 
-# The new name of `name` in a copy, or `name`.
-fn renamed(s: &Copy, name: Untrusted[Str]) -> Untrusted[Str]:
-    for i in 0..s.names.len:
-        if s.names[i] == name: return s.fresh[i]
-    name
-
 # A copy of a node: a parameter is its argument; every other node gets
 # the call's span (if it has one) and its declared names renamed.
 fn copied(n: &tree.Node, s: &Copy) -> tree.Node:
@@ -381,17 +381,30 @@ fn moved(n: tree.Node, s: &Copy) -> tree.Node:
     if out.start >= 0:
         out.start = s.start
         out.end = s.end
-    if out.kind == "Name": out.text = renamed(&s, out.text)
+    out = renames.own(out, &s.names, &s.fresh)
     let bound = out.kind == "Bind" and out.info.len == 0
-    if bound and renamed(&s, out.text) != out.text:
-        var local = tree.node("Name", renamed(&s, out.text))
+    let new = renames.swap(&s.names, &s.fresh, out.text)
+    if bound and new != out.text:
+        var local = tree.node("Name", new)
         local.start = s.start
         local.end = s.end
         out.info = [local]
         return out
+    # `Some(x)`, `Ok(x)` and `Err(x)` bind by position: their one name is
+    # the local, renamed in place.
+    if out.kind == "Pat" and renames.positional(out.text):
+        for i in 0..out.info.len:
+            if out.info[i].kind == "Bind" and out.info[i].info.len == 0:
+                out.info[i].text = renames.swap(
+                    &s.names,
+                    &s.fresh,
+                    out.info[i].text,
+                )
     var info: [tree.Node] = []
     for i in out.info: info.push(moved(i.clone(), &s))
     out.info = info
+    if out.kind == "Pat": out.text = renames.pattern(&out, &s.fresh)
+    if out.kind == "Arm" and out.info.len > 0: out.text = out.info[0].text
     out
 
 # What the checker in Veri says after expanding `src`: `ok` or the first

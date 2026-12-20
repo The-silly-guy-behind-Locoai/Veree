@@ -1,0 +1,37 @@
+# Names a macro declares are renamed in each copy, also the one name
+# `Some(x)`, `Ok(x)` and `Err(x)` bind, which stays positional.
+
+macro value_or(o, d, out):
+    match o:
+        Some(v): out = v
+        None: out = d
+
+macro checked(r, out):
+    match r:
+        Ok(v): out = v
+        Err(e): out = -e
+
+macro total(xs, out):
+    var sum = 0
+    for x in xs: sum += x
+    assert forall i in 0..xs.len: xs[i] >= 0
+    out = sum
+
+fn half(n: i64) -> Result[i64, i64]:
+    if n % 2 == 0: Ok(n / 2)
+    else: Err(n)
+
+fn main():
+    let v = 7
+    var r = 0
+    value_or!(Some(v), 0, r)
+    print(r)
+    let none: Option[i64] = None
+    value_or!(none, 3, r)
+    print(r)
+    checked!(half(10), r)
+    print(r)
+    checked!(half(9), r)
+    print(r)
+    total!([1, 2, 3], r)
+    print(r)
