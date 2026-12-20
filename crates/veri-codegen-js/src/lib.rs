@@ -107,6 +107,16 @@ pub fn library(prog: &TProgram, file: &Sources) -> String {
         .filter(|i| !prog.view_fns.contains(&FnId(*i as u32)))
         .collect();
     let fns = functions(prog, file, &BTreeSet::new(), &skip, &mut lits);
+    let mut out = browser_prelude();
+    out.push_str(&constants(&lits));
+    out.push_str("\n// ---- Functions\n\n");
+    out.push_str(&fns);
+    out
+}
+
+/// What a library for the browser starts with: the browser's host, the
+/// parts of Node's host a browser can run, and the runtime.
+pub fn browser_prelude() -> String {
     let section = |from: &str, to: &str| {
         let start = HOST.find(from).expect("host section");
         let end = HOST.find(to).expect("host section");
@@ -116,9 +126,6 @@ pub fn library(prog: &TProgram, file: &Sources) -> String {
     out.push_str(section("// ---- Floats", "// ---- Input"));
     out.push_str(section("// ---- Text from outside", "// ---- Start"));
     out.push_str(RUNTIME);
-    out.push_str(&constants(&lits));
-    out.push_str("\n// ---- Functions\n\n");
-    out.push_str(&fns);
     out
 }
 

@@ -1,0 +1,79 @@
+module driver.targets
+
+# `veri build --target js` and `--target web` in the driver: a module
+# for Node.js, or a page for the browser, from the JavaScript backend in
+# Veri (selfhost/js, selfhost/web).
+
+use driver.commands
+use driver.home
+use emit.covers
+use emit.gen
+use emit.text
+use js.script
+use web.page
+
+# `veri build --target js FILE`: the JavaScript module FILE.mjs, run with
+# `node FILE.mjs`.
+pub fn build_js(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
+    let k = ready(path, src)
+    var has_main = false
+    for f in k.c.fns:
+        if f.owner.len == 0 and f.name == "main": has_main = true
+    if not has_main:
+        commands.fail(Untrusted(
+            "a program built for JavaScript needs a `main`",
+        ))
+    var g = emitter(&k)
+    script.generate(&k.c, &k.parsed, &mut g)
+    var lines = script.header(k.files[0].file.name)
+    for line in home.js_host(): lines.push(Untrusted(line))
+    for line in home.js_runtime(): lines.push(Untrusted(line))
+    for line in g.out: lines.push(line)
+    write("{path[0..path.len - 3]}.mjs", &lines)
+
+# `veri build --target web FILE`: the page FILE.html, from the program's
+# views (one of them `App`).
+pub fn build_web(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
+    let k = ready(path, src)
+    var g = emitter(&k)
+    let name = k.files[0].file.file
+    var start = 0
+    for i in 0..name.len:
+        if name.byte(i) == 47: start = i + 1
+    var end = name.len
+    if end - start >= 3 and name[end - 3..end] == ".vr": end -= 3
+    match page.page(&k.c, &mut g, name[start..end]):
+        Ok(lines): write("{path[0..path.len - 3]}.html", &lines)
+        Err(e):
+            if e.len > 0:
+                var bad = k.clone()
+                bad.c.error("V0153", k.files[0].base, k.files[0].base)
+                commands.report(&bad)
+
+# The program checked, or the command ends with its errors.
+fn ready(path: Str, src: Untrusted[Str]) -> commands.Checked:
+    let k = commands.checked_with(path, src, true)
+    if k.failed.len > 0: commands.fail(k.failed)
+    if k.c.diags.len > 0: commands.report(&k)
+    let more = covers.missing(&k.c)
+    if more.len > 0: commands.fail("the compiler in Veri does not cover {more}")
+    k
+
+# The emitter's state for the program's files.
+fn emitter(k: &commands.Checked) -> gen.Gen:
+    let files = k.files.clone()
+    var g = gen.Gen.new(files[0].text, files[0].file.file, k.c.fns.clone())
+    for f in files:
+        g.files.push(gen.Placed(
+            base: f.base,
+            file: f.file.file,
+            src: f.text,
+            starts: text.line_starts(f.text),
+        ))
+    g
+
+fn write(out: Str, lines: &[Untrusted[Str]]):
+    match write_file(out, "{Str.join(lines.clone(), "\n")}\n"):
+        Ok(done):
+            if done == (): print("built {out}")
+        Err(e): commands.fail(Untrusted(e))

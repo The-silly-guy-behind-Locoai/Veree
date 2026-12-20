@@ -17,6 +17,7 @@ use driver.manifest
 use driver.orders
 use driver.record
 use driver.saved
+use driver.targets
 use driver.tools
 use emit.covers
 use emit.gen
@@ -26,7 +27,6 @@ use fmt.layout
 use grammar.canon
 use grammar.earley
 use grammar.schema
-use js.script
 use run.outside
 use run.start
 use slop.rules
@@ -62,11 +62,12 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
         let target = args[2]
         match read_file(args[3]):
             Ok(src):
-                if target == "js": build_js(args[3], src)
+                if target == "js": targets.build_js(args[3], src)
+                elif target == "web": targets.build_web(args[3], src)
                 elif target == "c": build(args[3], src, 0)
                 else:
                     fail(Untrusted(
-                        "the driver in Veri builds for `c` and `js`, not `{target}`",
+                        "the driver in Veri builds for `c`, `js` and `web`, not `{target}`",
                     ))
             Err(e): fail(Untrusted(e))
         return
@@ -210,7 +211,7 @@ fn usage():
     eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
     eprint("       veri fmt --check FILE")
     eprint("       veri build --depth N FILE")
-    eprint("       veri build --target c|js FILE")
+    eprint("       veri build --target c|js|web FILE")
     eprint("       veri run [--record TRACE] FILE WORDS...")
     eprint("       veri replay TRACE")
     eprint("       veri check --explore [--tasks N] [--steps N] FILE")
@@ -524,7 +525,7 @@ fn stop_on(loaded: &load.Loaded):
         &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
     )
 
-fn report(k: &Checked):
+pub fn report(k: &Checked) ! io:
     var diags = k.c.diags.clone()
     sort(&mut diags)
     var places = k.files.clone()
@@ -580,39 +581,6 @@ fn build(path: Str, src: Untrusted[Str], depth: i64):
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):
             if done == (): compile(stem, c_path)
-        Err(e): fail(Untrusted(e))
-
-# `veri build --target js FILE`: the JavaScript module FILE.mjs, run with
-# `node FILE.mjs`.
-fn build_js(path: Str, src: Untrusted[Str]):
-    let k = checked(path, src)
-    if k.failed.len > 0: fail(k.failed)
-    if k.c.diags.len > 0: report(&k)
-    let more = covers.missing(&k.c)
-    if more.len > 0: fail("the compiler in Veri does not cover {more}")
-    var has_main = false
-    for f in k.c.fns:
-        if f.owner.len == 0 and f.name == "main": has_main = true
-    if not has_main:
-        fail(Untrusted("a program built for JavaScript needs a `main`"))
-    let files = k.files.clone()
-    var g = gen.Gen.new(files[0].text, files[0].file.file, k.c.fns.clone())
-    for f in files:
-        g.files.push(gen.Placed(
-            base: f.base,
-            file: f.file.file,
-            src: f.text,
-            starts: text.line_starts(f.text),
-        ))
-    script.generate(&k.c, &k.parsed, &mut g)
-    var lines = script.header(files[0].file.name)
-    for line in home.js_host(): lines.push(Untrusted(line))
-    for line in home.js_runtime(): lines.push(Untrusted(line))
-    for line in g.out: lines.push(line)
-    let js_path = "{path[0..path.len - 3]}.mjs"
-    match write_file(js_path, "{Str.join(lines, "\n")}\n"):
-        Ok(done):
-            if done == (): print("built {js_path}")
         Err(e): fail(Untrusted(e))
 
 fn compile(stem: Str, c_path: Str):

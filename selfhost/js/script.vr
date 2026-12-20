@@ -37,6 +37,17 @@ pub fn header(name: Untrusted[Str]) -> [Untrusted[Str]]:
 # The program's functions and its start, after its constant strings.
 pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
+    functions(&c, &mut g)
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main":
+            let at = exprs.loc(&g, state.fn_node(&c, &files, k).start)
+            g.out.push("start(() => \{\n  v_{g.fn_name(k)}({at});\n\});")
+    constants_first(&mut g)
+
+# The program's functions (`vb_` and `v_` for each) into `g.out`.
+pub fn functions(c: &state.Checker, g: &mut gen.Gen):
+    examples: emitted("fn f() -> i64:\n    2\n").len > 3
     g.types = c.types.clone()
     for b in c.bodies:
         if program.uses_steps(&b.body): g.steps = true
@@ -47,11 +58,10 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
         if c.fns[k].generics.len == 0:
             body_fn(&mut g, &c.bodies[k], k)
             wrapper_fn(&mut g, &c.bodies[k], k)
-    for k in 0..c.fns.len:
-        let f = c.fns[k].clone()
-        if f.owner.len == 0 and f.name == "main":
-            let at = exprs.loc(&g, state.fn_node(&c, &files, k).start)
-            g.out.push("start(() => \{\n  v_{g.fn_name(k)}({at});\n\});")
+
+# Put the constant strings before the functions in `g.out`.
+pub fn constants_first(g: &mut gen.Gen):
+    examples: emitted("fn main():\n    print(\"a\")\n").len > 3
     var lines = [Untrusted("\n// ---- Constant strings\n")]
     for i in 0..g.lits.len: lines.push("const S{i} = enc.encode({g.lits[i]});")
     lines.push(Untrusted("\n// ---- Functions\n"))

@@ -28,13 +28,15 @@ use veri_ast::tast::*;
 use veri_codegen_js::{fn_name, js_string};
 use veri_diagnostics::{Diagnostic, Sources, Span, codes};
 
-const RUNTIME: &str = include_str!("view.js");
+/// The view runtime (view.js), the last part of a page's script.
+pub const RUNTIME: &str = include_str!("view.js");
 
 /// A Node.js script that runs a page with a stand-in for the DOM and
 /// prints it after each action; used by the golden tests.
 pub const DRIVER: &str = include_str!("driver.mjs");
 
-const BASE_CSS: &str = "\
+/// The style sheet every page starts with.
+pub const BASE_CSS: &str = "\
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; font-family: system-ui, sans-serif; line-height: 1.5; color: #000; background: #fff; }
 #app { max-width: 40rem; margin: 0 auto; padding: 1rem; }

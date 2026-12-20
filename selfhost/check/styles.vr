@@ -29,7 +29,8 @@ pub fn check_styles(c: &mut state.Checker, files: &[[tree.Node]]):
                 if i > 0 and files[m][i - 1].kind == "Pub":
                     c.ui_public.push(key)
                 c.styles.push(key)
-                style(&mut c, &item, &theme)
+                let css = style(&mut c, &item, &theme)
+                c.css.push(css)
     c.enter(0)
 
 fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
@@ -75,7 +76,27 @@ fn kind_of(prop: Untrusted[Str]) -> Str:
     if prop == "align": return "align"
     ""
 
-fn style(c: &mut state.Checker, item: &tree.Node, theme: &[tree.Node]):
+# The CSS name of a property.
+fn css_name(prop: Untrusted[Str]) -> Untrusted[Str]:
+    examples: css_name(Untrusted("font_size")) == "font-size"
+    if prop == "radius": return Untrusted("border-radius")
+    if prop == "font_size": return Untrusted("font-size")
+    if prop == "max_width": return Untrusted("max-width")
+    if prop == "border": return Untrusted("border-width")
+    if prop == "background": return Untrusted("background-color")
+    if prop == "border_color": return Untrusted("border-color")
+    if prop == "bold": return Untrusted("font-weight")
+    if prop == "italic": return Untrusted("font-style")
+    if prop == "align": return Untrusted("text-align")
+    prop
+
+# A style's CSS declarations, `name: value;` each.
+fn style(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    theme: &[tree.Node],
+) -> [Untrusted[Str]]:
+    var css: [Untrusted[Str]] = []
     var seen: [Untrusted[Str]] = []
     var color: [i64] = []
     var background: [i64] = []
@@ -91,14 +112,20 @@ fn style(c: &mut state.Checker, item: &tree.Node, theme: &[tree.Node]):
                     Some(text):
                         if p.text == "color": color = rgb(text)
                         if p.text == "background": background = rgb(text)
+                        if p.text == "border":
+                            css.push(Untrusted("border-style: solid;"))
+                        var shown = text
+                        if shown == "on": shown = p.text
+                        css.push("{css_name(p.text)}: {shown};")
                     None: ()
-    if color.len == 0 and background.len == 0: return
+    if color.len == 0 and background.len == 0: return css
     if color.len == 0: color = [0, 0, 0]
     if background.len == 0: background = [255, 255, 255]
     if contrast(&color, &background) < 4.5:
         c.error("V0152", item.start, item.end)
+    css
 
-# The text of a value written out, maybe taken from the theme; None
+# The CSS text of a value written out, maybe taken from the theme; None
 # after an error.
 fn value(
     c: &mut state.Checker,
@@ -134,6 +161,10 @@ fn value(
             v.kind == "Str"
             and (text == "left" or text == "center" or text == "right")
         )
+    if ok and kind == "size": return Some("{v.text}px")
+    if ok and kind == "flag":
+        if v.text == "false": return Some(Untrusted("normal"))
+        return Some(Untrusted("on"))
     if ok: return Some(text)
     if from_theme: c.error("V0151", written.start, written.end)
     else: c.error("V0151", v.start, v.end)

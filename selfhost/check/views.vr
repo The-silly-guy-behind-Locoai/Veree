@@ -14,6 +14,7 @@ use check.exprs
 use check.rules
 use check.state
 use check.ty
+use check.ui
 use syntax.tree
 
 # A view: its qualified name and its parameters' names and types.
@@ -80,9 +81,16 @@ fn check_view(c: &mut state.Checker, item: &tree.Node, sig: &Sig, sigs: &[Sig]):
         ))
     let params = scope.clone()
     var body: [tree.Node] = []
+    var drawn = ui.View(
+        name: sig.key,
+        params: sig.names.len,
+        states: [],
+        body: [],
+    )
     for kid in item.kids:
         if kid.kind == "State":
             let t = view_fn(&mut c, &params, &kid.kids[0], Untrusted(""))
+            drawn.states.push(last(&c))
             let name = kid.info[0].clone()
             add_name(
                 &mut c,
@@ -96,7 +104,28 @@ fn check_view(c: &mut state.Checker, item: &tree.Node, sig: &Sig, sigs: &[Sig]):
                 ),
             )
         else: body.push(kid.clone())
-    nodes(&mut c, &body, &mut scope, &sigs)
+    drawn.body = nodes(&mut c, &body, &mut scope, &sigs)
+    c.ui.push(drawn)
+
+# The kind of a node, as the web target names it.
+fn kind_name(k: Str) -> Str:
+    examples: kind_name("Column") == "column"
+    let kinds = [
+        "text",
+        "button",
+        "image",
+        "input",
+        "link",
+        "column",
+        "row",
+        "if",
+    ]
+    for kind in kinds:
+        if k.len == kind.len and k[1..k.len] == kind[1..kind.len]: return kind
+    "else"
+
+# The function made last from a view's code.
+fn last(c: &state.Checker) -> i64: c.views.len - 1
 
 # Add `n` to the scope unless the name is taken.
 fn add_name(c: &mut state.Checker, scope: &mut [Named], n: Named):
@@ -111,69 +140,97 @@ fn nodes(
     list: &[tree.Node],
     scope: &mut [Named],
     sigs: &[Sig],
-):
-    for n in list: node(&mut c, &n, &mut scope, &sigs)
+) -> [ui.Node]:
+    var out: [ui.Node] = []
+    for n in list:
+        let made = node(&mut c, &n, &mut scope, &sigs)
+        # `elif` and `else` lines are parts of the `if` before them.
+        let part = n.kind == "Elif" or n.kind == "Else"
+        if part and out.len > 0 and out[out.len - 1].kind == "if":
+            out[out.len - 1].kids.push(made)
+        else: out.push(made)
+    out
 
 fn node(
     c: &mut state.Checker,
     n: &tree.Node,
     scope: &mut [Named],
     sigs: &[Sig],
-):
+) -> ui.Node:
     let k = n.kind
     let text = Untrusted("Str")
+    var made = ui.node(kind_name(k))
     if k == "Text":
         view_fn(&mut c, &scope, &n.kids[0], text)
-        style_ref(&mut c, &n)
+        made.fns.push(last(&c))
+        made.style = style_ref(&mut c, &n)
     elif k == "Button":
         view_fn(&mut c, &scope, &n.kids[0], text)
-        style_ref(&mut c, &n)
+        made.fns.push(last(&c))
+        made.style = style_ref(&mut c, &n)
         handler(&mut c, &scope, &n.kids[1].kids[0])
+        made.fns.push(last(&c))
     elif k == "Image":
         let alt = n.kids[1].kids[0].clone()
         if blank(&alt): c.error("V0154", alt.start, alt.end)
         view_fn(&mut c, &scope, &n.kids[0], text)
+        made.fns.push(last(&c))
         view_fn(&mut c, &scope, &alt, text)
+        made.fns.push(last(&c))
     elif k == "Input":
         if blank(&n.kids[0]): c.error("V0154", n.kids[0].start, n.kids[0].end)
         view_fn(&mut c, &scope, &n.kids[0], text)
-        bound_state(&mut c, &n.info[0], &scope)
+        made.fns.push(last(&c))
+        made.state = bound_state(&mut c, &n.info[0], &scope)
     elif k == "Link":
         view_fn(&mut c, &scope, &n.kids[0], text)
-        if link_target(&mut c, &n.info[0], &sigs): style_ref(&mut c, &n)
+        made.fns.push(last(&c))
+        made.name = link_target(&mut c, &n.info[0], &sigs)
+        if made.name.len > 0: made.style = style_ref(&mut c, &n)
     elif k == "Column" or k == "Row":
         var rest = n.kids.clone()
         if rest.len > 0 and rest[0].kind == "Gap":
             let g = rest[0].kids[0].clone()
             var ok = false
             match g.text.to_i64():
-                Some(v): ok = g.kind == "Int" and v <= 10000
+                Some(v):
+                    ok = g.kind == "Int" and v <= 10000
+                    made.gap = v
                 None: ()
             if not ok: c.error("V0153", g.start, g.end)
             rest = rest[1..rest.len]
-        style_ref(&mut c, &n)
-        nodes(&mut c, &rest, &mut scope, &sigs)
+        made.style = style_ref(&mut c, &n)
+        made.kids = nodes(&mut c, &rest, &mut scope, &sigs)
     elif k == "If" or k == "Elif":
         view_fn(&mut c, &scope, &n.kids[0], Untrusted("bool"))
-        nodes(&mut c, &n.kids[1..n.kids.len], &mut scope, &sigs)
-    elif k == "Else": nodes(&mut c, &n.kids, &mut scope, &sigs)
-    elif k == "For": view_for(&mut c, &n, &mut scope, &sigs)
-    elif k == "Use": view_use(&mut c, &n.kids[0], &scope, &sigs)
+        var branch = ui.node("branch")
+        branch.fns.push(last(&c))
+        branch.kids = nodes(&mut c, &n.kids[1..n.kids.len], &mut scope, &sigs)
+        if k == "Elif": return branch
+        made.kids.push(branch)
+    elif k == "Else": made.kids = nodes(&mut c, &n.kids, &mut scope, &sigs)
+    elif k == "For": return view_for(&mut c, &n, &mut scope, &sigs)
+    elif k == "Use": return view_use(&mut c, &n.kids[0], &scope, &sigs)
+    made
 
 fn view_for(
     c: &mut state.Checker,
     n: &tree.Node,
     scope: &mut [Named],
     sigs: &[Sig],
-):
+) -> ui.Node:
+    var made = ui.node("for")
     var elem = Untrusted("i64")
     var start = 1
     if n.kids.len > 1 and n.kids[1].kind == "To":
         view_fn(&mut c, &scope, &n.kids[0], Untrusted("i64"))
+        made.fns.push(last(&c))
         view_fn(&mut c, &scope, &n.kids[1].kids[0], Untrusted("i64"))
+        made.fns.push(last(&c))
         start = 2
     else:
         let t = view_fn(&mut c, &scope, &n.kids[0], Untrusted(""))
+        made.fns.push(last(&c))
         elem = Untrusted("?")
         if ty.is_array(t): elem = ty.elem(t)
         elif t != "?": c.error("V0153", n.kids[0].start, n.kids[0].end)
@@ -191,7 +248,8 @@ fn view_for(
             state: false,
         ),
     )
-    nodes(&mut c, &n.kids[start..n.kids.len], &mut inner, &sigs)
+    made.kids = nodes(&mut c, &n.kids[start..n.kids.len], &mut inner, &sigs)
+    made
 
 # `Other(a: e)`: each argument a function of the names in scope.
 fn view_use(
@@ -199,97 +257,87 @@ fn view_use(
     call: &tree.Node,
     scope: &[Named],
     sigs: &[Sig],
-):
-    if call.kind != "Call": return
+) -> ui.Node:
+    var made = ui.node("use")
+    if call.kind != "Call": return made
     let callee = call.info[0].clone()
-    let key = ui_key(&mut c, &callee, &view_keys(&sigs))
-    if key.len == 0: return
+    let key = ui.key(&mut c, &callee, &view_keys(&sigs))
+    if key.len == 0: return made
+    made.name = key
     var index = -1
     for i in 0..sigs.len:
         if sigs[i].key == key: index = i
     if index < 0:
         c.error("V0153", callee.start, callee.end)
-        return
+        return made
     let s = sigs[index].clone()
     var given: [bool] = []
-    for i in 0..s.names.len: given.push(false)
+    for i in 0..s.names.len:
+        given.push(false)
+        made.fns.push(-1)
     for a in call.kids:
         if a.kind != "Arg":
             c.error("V0153", a.start, a.end)
-            return
+            return made
         var at = -1
         for i in 0..s.names.len:
             if s.names[i] == a.text: at = i
         if at < 0:
             c.error("V0153", a.info[0].start, a.info[0].end)
-            return
+            return made
         view_fn(&mut c, &scope, &a.kids[0], s.types[at])
+        made.fns[at] = last(&c)
         given[at] = true
     for g in given:
         if not g:
             c.error("V0153", callee.start, callee.end)
-            return
+            return made
+    made
 
 fn view_keys(sigs: &[Sig]) -> [Untrusted[Str]]:
     var keys: [Untrusted[Str]] = []
     for s in sigs: keys.push(s.key)
     keys
 
-# The `Str` state an input changes.
-fn bound_state(c: &mut state.Checker, bind: &tree.Node, scope: &[Named]):
+# The index among the view's states of the `Str` state an input changes.
+fn bound_state(c: &mut state.Checker, bind: &tree.Node, scope: &[Named]) -> i64:
+    var index = 0
     for n in scope:
         if n.state and n.name == bind.text:
             if n.ty != "Str" and n.ty != "?":
                 c.error("V0153", bind.start, bind.end)
-            return
+            return index
+        if n.state: index += 1
     c.error("V0153", bind.start, bind.end)
+    -1
 
-# Whether a link goes to a view without parameters (else reported).
-fn link_target(c: &mut state.Checker, to: &tree.Node, sigs: &[Sig]) -> bool:
-    let key = ui_key(&mut c, &to, &view_keys(&sigs))
-    if key.len == 0: return false
+# The view a link goes to, which has no parameters (else reported, and
+# the name is empty).
+fn link_target(
+    c: &mut state.Checker,
+    to: &tree.Node,
+    sigs: &[Sig],
+) -> Untrusted[Str]:
+    let key = ui.key(&mut c, &to, &view_keys(&sigs))
+    if key.len == 0: return key
     for s in sigs:
         if s.key == key:
-            if s.names.len == 0: return true
+            if s.names.len == 0: return key
             c.error("V0153", to.start, to.end)
-            return false
+            return Untrusted("")
     c.error("V0153", to.start, to.end)
-    false
+    Untrusted("")
 
 # The style a node names, if it names one: it must exist.
-fn style_ref(c: &mut state.Checker, n: &tree.Node):
+fn style_ref(c: &mut state.Checker, n: &tree.Node) -> Untrusted[Str]:
+    var found = Untrusted("")
     for r in n.info:
         if r.kind == "StyleRef":
-            let key = ui_key(&mut c, &r, &c.styles.clone())
-            if key.len > 0 and not has(&c.styles, key):
+            let key = ui.key(&mut c, &r, &c.styles.clone())
+            if key.len > 0 and not ui.has(&c.styles, key):
                 c.error("V0153", r.start, r.end)
-
-fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
-    for x in list:
-        if x == s: return true
-    false
-
-# The qualified name of a style or view written `name` or `alias.name`;
-# one of `known` from another module must be `pub`. "" after an unknown
-# module.
-fn ui_key(
-    c: &mut state.Checker,
-    written: &tree.Node,
-    known: &[Untrusted[Str]],
-) -> Untrusted[Str]:
-    let text = written.text
-    var dot = -1
-    for i in 0..text.len:
-        if dot < 0 and text.byte(i) == 46: dot = i
-    if dot < 0: return c.key(text)
-    let m = c.alias(text[0..dot])
-    if m < 0:
-        c.error("V0100", written.start, written.end)
-        return Untrusted("")
-    let key = c.key_in(m, text[dot + 1..text.len])
-    if not has(&c.ui_public, key) and has(&known, key):
-        c.error("V0127", written.start, written.end)
-    key
+            found = key
+    found
 
 # Whether `e` is a string with nothing but spaces.
 fn blank(e: &tree.Node) -> bool:

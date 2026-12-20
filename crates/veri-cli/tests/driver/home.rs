@@ -72,6 +72,27 @@ fn home_text() -> String {
         Some("js_runtime().len > 100"),
         veri_codegen_js::RUNTIME,
     );
+    lines_fn(
+        &mut out,
+        "# What a page's script starts with: the browser's host and the runtime.\n",
+        "pub fn web_prelude() -> [Str]:\n",
+        Some("web_prelude().len > 100"),
+        &veri_codegen_js::browser_prelude(),
+    );
+    lines_fn(
+        &mut out,
+        "# The view runtime, the last part of a page's script.\n",
+        "pub fn view_runtime() -> [Str]:\n",
+        Some("view_runtime().len > 100"),
+        veri_codegen_web::RUNTIME,
+    );
+    lines_fn(
+        &mut out,
+        "# The style sheet every page starts with.\n",
+        "pub fn base_css() -> [Str]:\n",
+        Some("base_css().len > 5"),
+        veri_codegen_web::BASE_CSS,
+    );
     let mut dispatch = String::from(
         "# The lines of module `path` of the standard library, or none.\n\
          pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \

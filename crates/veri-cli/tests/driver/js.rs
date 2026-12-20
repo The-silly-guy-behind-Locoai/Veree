@@ -87,3 +87,79 @@ fn driver_builds_itself_to_javascript() {
     let read = |p: &Path| std::fs::read_to_string(p).expect("a module");
     assert!(read(&first) == read(&module), "the two builds differ");
 }
+
+/// `veri build --target web` in the driver writes the pages of
+/// tests/golden/web and examples with the same head and style sheet as
+/// Rust's, and the test driver draws both the same after each action.
+#[test]
+fn driver_builds_pages_like_rust() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let dir = work("pages");
+    let page_driver = dir.join("driver.mjs");
+    let mut pages = Vec::new();
+    for folder in ["tests/golden/web", "examples"] {
+        let copy = dir.join(folder);
+        copy_tree(&repo_root().join(folder), &copy);
+        for e in std::fs::read_dir(&copy)
+            .expect("folder is readable")
+            .flatten()
+        {
+            let path = e.path();
+            let text = std::fs::read_to_string(&path).unwrap_or_default();
+            if path.extension().is_some_and(|e| e == "vr") && text.contains("\nview App") {
+                pages.push(path);
+            }
+        }
+    }
+    std::fs::write(&page_driver, veri_codegen_web::DRIVER).expect("the driver is written");
+    pages.sort();
+    let mut wrong = Vec::new();
+    for path in &pages {
+        let said = run(exe, &["build", "--target", "web", path.to_str().unwrap()]);
+        let html = path.with_extension("html");
+        let ours = std::fs::read_to_string(&html).unwrap_or_default();
+        let theirs_path = path.with_extension("rust.html");
+        let theirs = match veri_cli::compile_web(&load(path), &theirs_path) {
+            Ok(()) => std::fs::read_to_string(&theirs_path).expect("Rust's page"),
+            Err(o) => {
+                if !said.contains("V0153") || !o.stderr.contains("V0153") {
+                    wrong.push(format!("{}: {said} / {}", path.display(), o.stderr));
+                }
+                continue;
+            }
+        };
+        let head = |page: &str| page.split("<script").next().unwrap_or("").to_string();
+        if head(&ours) != head(&theirs) {
+            wrong.push(format!(
+                "{}: the head differs:\n{}",
+                path.display(),
+                head(&ours)
+            ));
+            continue;
+        }
+        let actions = path.with_extension("do");
+        let drawn = |page: &Path| {
+            let mut args = vec![page_driver.to_str().unwrap(), page.to_str().unwrap()];
+            if actions.exists() {
+                args.push(actions.to_str().unwrap());
+            }
+            run_with(Path::new("node"), &args, b"")
+        };
+        let (a, b) = (drawn(&html), drawn(&theirs_path));
+        if a != b {
+            wrong.push(format!(
+                "{}: drawn {a:?}; Rust's page: {b:?}",
+                path.display()
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(pages.len() >= 7, "only {} pages", pages.len());
+}
