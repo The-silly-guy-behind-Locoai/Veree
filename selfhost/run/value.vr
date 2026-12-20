@@ -9,6 +9,7 @@ module run.value
 
 use check.state
 use emit.gen
+use run.tape
 
 pub type Value = Num(n: i64) or Real(x: f64) or Flag(b: bool) or Text(s: Untrusted[Str]) or Void(none: bool) or List(id: i64) or Fields(items: [Value]) or Tag(tag: i64, items: [Value])
 
@@ -25,7 +26,7 @@ pub type Machine:
     flow: i64
     ret: Value
     depth: i64
-    args: [Str]
+    args: [Untrusted[Str]]
     catching: bool
     quiet: bool
     steps: i64
@@ -40,6 +41,8 @@ pub type Machine:
     done: i64
     starts: [i64]
     spec: i64
+    # What the run takes from outside and gives back (run/tape.vr).
+    tape: tape.Tape
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -63,7 +66,7 @@ fn is_unit(v: &Value) -> bool:
         Tag(tag, items): tag < 0 or items.len < 0
 
 impl Machine:
-    pub fn new(args: [Str]) -> Machine:
+    pub fn new(args: [Untrusted[Str]]) -> Machine:
         examples: Machine.new([]).heap.len == 0
         Machine(
             heap: [],
@@ -82,6 +85,7 @@ impl Machine:
             done: 0,
             starts: [],
             spec: 0,
+            tape: tape.Tape.off(),
         )
 
     # A run for a test or a code macro: it stops instead of ending the

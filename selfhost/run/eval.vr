@@ -34,7 +34,9 @@ pub fn eval(
     if k == "Print":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
         if m.flow > 0: return value.unit()
-        if not m.quiet: print(value.shown(&v))
+        let said = value.shown(&v)
+        if not m.quiet: print(said)
+        if m.tape.on: m.tape.printed.push("{said}\n")
         return value.unit()
     if k == "Not":
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
@@ -77,11 +79,11 @@ pub fn eval(
                 Untrusted("`random(lo, hi)` needs lo < hi"),
             )
             return value.unit()
-        return value.Num(n: random(lo, hi))
-    if k == "Now": return value.Num(n: now())
+        return value.Num(n: m.tape.random(lo, hi))
+    if k == "Now": return value.Num(n: m.tape.now())
     if k == "ReadLine":
-        if m.quiet: return value.none()
-        match read_line():
+        if m.quiet and not m.tape.fed: return value.none()
+        match m.tape.line():
             Some(line): return value.some(value.Text(s: line))
             None: return value.none()
     if k == "Refine":

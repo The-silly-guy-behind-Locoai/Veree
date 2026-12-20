@@ -9,8 +9,8 @@
 
 #[path = "driver/home.rs"]
 mod home;
-#[path = "driver/packages.rs"]
-mod packages;
+#[path = "driver/tooling.rs"]
+mod tooling;
 #[path = "driver/tools.rs"]
 mod tools;
 
@@ -92,8 +92,7 @@ fn sources(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The programs the loader and checker tests read: every source file in
-/// the repository, except packages (the driver does not read `veri.toml`
-/// yet).
+/// the repository.
 fn programs() -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for dir in ["tests/golden", "examples", "selfhost"] {

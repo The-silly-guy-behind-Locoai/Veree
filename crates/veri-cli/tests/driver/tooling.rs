@@ -1,6 +1,7 @@
-//! `veri new` and `veri approve` in the driver: the files they write are
-//! the files Rust's write, and they say the same; and the calls `veri test`
-//! runs from tests/found/.
+//! The driver's tools that work with folders and files: `veri new` and
+//! `veri approve` write the files Rust's write and say the same; `veri
+//! test` runs the calls in tests/found/; `veri run --record` and `veri
+//! replay` write and read the traces Rust's do.
 
 use super::{driver, repo_root};
 use std::path::Path;
@@ -119,5 +120,64 @@ fn driver_runs_saved_calls_like_rust() {
         (theirs.stdout.as_str(), theirs.code),
         "{err}"
     );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `veri replay` on every golden trace says what Rust's says, and
+/// `veri run --record` writes the trace Rust's writes (for input whose
+/// lines end in a newline, which is what the driver can tell apart).
+#[test]
+fn driver_records_and_replays_like_rust() {
+    let golden = repo_root().join("tests/golden/replay");
+    let mut traces: Vec<_> = std::fs::read_dir(&golden)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .filter(|p| p.extension().is_some_and(|e| e == "trace"))
+        .collect();
+    traces.push(repo_root().join("examples/guestbook.trace"));
+    for trace in &traces {
+        let (out, err, code) = run_in(&repo_root(), &["replay", trace.to_str().unwrap()]);
+        let theirs = veri_cli::replay_trace(trace);
+        assert_eq!(
+            (out.as_str(), err.as_str(), code),
+            (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code),
+            "{}",
+            trace.display()
+        );
+    }
+    let root = std::env::temp_dir().join(format!("veri-driver-record-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(root.join("traces")).unwrap();
+    for name in ["greet.vr", "dice.vr"] {
+        std::fs::copy(golden.join(name), root.join(name)).unwrap();
+        let mut traces = Vec::new();
+        for (who, exe) in [
+            ("rust", Path::new(env!("CARGO_BIN_EXE_veri"))),
+            ("veri", driver()),
+        ] {
+            let trace = format!("traces/{name}.{who}.trace");
+            let mut child = Command::new(exe)
+                .args(["run", "--record", &trace, name, "one", "two"])
+                .current_dir(&root)
+                .env("VERI_SEED", "7")
+                .env("VERI_CLOCK", "1000")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::piped())
+                .stderr(std::process::Stdio::piped())
+                .spawn()
+                .expect("the program runs");
+            use std::io::Write;
+            let mut input = child.stdin.take().unwrap();
+            input.write_all(b"Ana\nBob\n\n").unwrap();
+            drop(input);
+            let out = child.wait_with_output().unwrap();
+            traces.push((
+                out.stdout,
+                out.status.code(),
+                std::fs::read_to_string(root.join(&trace)).unwrap(),
+            ));
+        }
+        assert_eq!(traces[0], traces[1], "{name}");
+    }
     let _ = std::fs::remove_dir_all(&root);
 }

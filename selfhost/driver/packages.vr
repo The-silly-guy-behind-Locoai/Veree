@@ -160,14 +160,21 @@ pub fn open(
     dir: Str,
     rel: Untrusted[Str],
 ) -> Result[Untrusted[Str], Str] ! diverge, fs:
+    match place(dir, rel):
+        Some(path): read_file(path)
+        None: Err("not a path to a file in a folder")
+
+# The path of `rel` from folder `dir`: each leading `../` goes up from
+# `dir`, and the rest must be a safe path; `None` if it is not one.
+pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[Str] ! diverge:
     var at = dir
     var rest = rel
     for rest.len >= 3 and rest[0..3] == "../":
         at = up(at)
         rest = rest[3..rest.len]
     match SafePath.check(rest):
-        Some(safe): read_file("{at}/{safe.raw}")
-        None: Err("not a path to a file in a folder")
+        Some(safe): Some("{at}/{safe.raw}")
+        None: None
 
 # The folder above `dir`.
 fn up(dir: Str) -> Str:

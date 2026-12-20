@@ -1,0 +1,166 @@
+module run.word
+
+# Unsigned 64-bit words with wrapping arithmetic, for the generators of
+# the interpreter in Veri. Veri has no unsigned or wrapping arithmetic,
+# so a word is two halves of 32 bits, each held in an `i64`; products
+# are taken 16 bits at a time so that none overflows.
+
+pub type Word:
+    hi: i64
+    lo: i64
+
+# 2 to the 32.
+pub fn whole() -> i64:
+    examples: whole() == 4294967296
+    4294967296
+
+# 2 to the `k`.
+pub fn pow2(k: i64) -> i64:
+    examples: pow2(10) == 1024
+    var out = 1
+    for i in 0..k: out *= 2
+    out
+
+# The exclusive or of two numbers below 2 to the 32.
+pub fn xor32(a: i64, b: i64) -> i64:
+    examples:
+        xor32(12, 10) == 6
+        xor32(4294967295, 1) == 4294967294
+    var out = 0
+    var bit = 1
+    var x = a
+    var y = b
+    for i in 0..32:
+        if x % 2 != y % 2: out += bit
+        x = x / 2
+        y = y / 2
+        bit *= 2
+    out
+
+pub fn xor(a: Word, b: Word) -> Word:
+    examples: xor(Word(hi: 1, lo: 3), Word(hi: 1, lo: 5)).lo == 6
+    Word(hi: xor32(a.hi, b.hi), lo: xor32(a.lo, b.lo))
+
+# `w << k` and `w >> k`, for 0 < k < 32.
+pub fn shl(w: Word, k: i64) -> Word:
+    examples: shl(Word(hi: 0, lo: 4294967295), 4).hi == 15
+    let up = pow2(k)
+    Word(hi: w.hi * up % whole() + w.lo / pow2(32 - k), lo: w.lo * up % whole())
+
+pub fn shr(w: Word, k: i64) -> Word:
+    examples: shr(Word(hi: 1, lo: 0), 4).lo == 268435456
+    let down = pow2(k)
+    Word(hi: w.hi / down, lo: w.lo / down + w.hi % down * pow2(32 - k))
+
+pub fn add(a: Word, b: Word) -> Word:
+    examples:
+        add(Word(hi: 4294967295, lo: 4294967295), Word(hi: 0, lo: 1)).hi == 0
+    let lo = a.lo + b.lo
+    Word(hi: (a.hi + b.hi + lo / whole()) % whole(), lo: lo % whole())
+
+pub fn sub(a: Word, b: Word) -> Word:
+    examples: sub(Word(hi: 0, lo: 0), Word(hi: 0, lo: 1)).lo == 4294967295
+    var lo = a.lo - b.lo
+    var borrow = 0
+    if lo < 0:
+        lo += whole()
+        borrow = 1
+    var hi = a.hi - b.hi - borrow
+    if hi < 0: hi += whole()
+    Word(hi: hi, lo: lo)
+
+# The product modulo 2 to the 64.
+pub fn mul(a: Word, b: Word) -> Word:
+    examples: mul(Word(hi: 0, lo: 65536), Word(hi: 0, lo: 65536)).hi == 1
+    let x = limbs(a)
+    let y = limbs(b)
+    var r = [0, 0, 0, 0]
+    for i in 0..4:
+        for j in 0..4 - i: r[i + j] += x[i] * y[j]
+    var carry = 0
+    for k in 0..4:
+        let v = r[k] + carry
+        r[k] = v % 65536
+        carry = v / 65536
+    Word(hi: r[3] * 65536 + r[2], lo: r[1] * 65536 + r[0])
+
+fn limbs(w: Word) -> [i64]:
+    examples: limbs(Word(hi: 65537, lo: 3)) == [3, 0, 1, 1]
+    [w.lo % 65536, w.lo / 65536, w.hi % 65536, w.hi / 65536]
+
+pub fn less(a: Word, b: Word) -> bool:
+    examples: less(Word(hi: 0, lo: 9), Word(hi: 1, lo: 0))
+    a.hi < b.hi or a.hi == b.hi and a.lo < b.lo
+
+# The remainder of `a` divided by `d` (not zero), bit by bit.
+pub fn rem(a: Word, d: Word) -> Word:
+    examples: rem(Word(hi: 1, lo: 5), Word(hi: 0, lo: 10)).lo == 1
+    var r = Word(hi: 0, lo: 0)
+    for i in 0..64:
+        var bit = 0
+        if i < 32: bit = a.hi / pow2(31 - i) % 2
+        else: bit = a.lo / pow2(63 - i) % 2
+        let over = r.hi >= pow2(31)
+        r = add(shl(r, 1), Word(hi: 0, lo: bit))
+        if over or not less(r, d): r = sub(r, d)
+    r
+
+# An `i64` as the word of its two's complement, and back.
+pub fn of(n: i64) -> Word:
+    examples: of(-1).hi == 4294967295
+    if n >= 0: return Word(hi: n / whole(), lo: n % whole())
+    let m = n + 9223372036854775807 + 1
+    Word(hi: m / whole() + pow2(31), lo: m % whole())
+
+pub fn int(w: Word) -> i64:
+    examples: int(of(-5)) == -5
+    if w.hi >= pow2(31): return (w.hi - whole()) * whole() + w.lo
+    w.hi * whole() + w.lo
+
+# A word from decimal digits (wrapping), and its decimal digits.
+pub fn parse(digits: Untrusted[Str]) -> Word:
+    examples:
+        decimal(parse(Untrusted("18446744073709551615"))) == "18446744073709551615"
+    var w = Word(hi: 0, lo: 0)
+    for i in 0..digits.len:
+        let b = digits.byte(i)
+        if b >= 48 and b <= 57:
+            w = add(mul(w, Word(hi: 0, lo: 10)), Word(hi: 0, lo: b - 48))
+    w
+
+pub fn decimal(w: Word) -> Str:
+    examples: decimal(Word(hi: 1, lo: 0)) == "4294967296"
+    var out = ""
+    var hi = w.hi
+    var lo = w.lo
+    for i in 0..20:
+        let top = hi % 10 * whole() + lo
+        hi = hi / 10
+        lo = top / 10
+        out = "{top % 10}{out}"
+        if hi == 0 and lo == 0: break
+    out
+
+# splitmix64, as tast/outside.rs: add the golden ratio to the state,
+# then mix it.
+pub fn next(state: &mut Word) -> Word:
+    examples: first_draw() == "16294208416658607535"
+    state = add(state, Word(hi: 2654435769, lo: 2135587861))
+    var z = state
+    z = mul(xor(z, shr(z, 30)), Word(hi: 3210233709, lo: 484763065))
+    z = mul(xor(z, shr(z, 27)), Word(hi: 2496678331, lo: 321982955))
+    xor(z, shr(z, 31))
+
+# A draw in `lo..hi` (`lo < hi`): `lo + z % (hi - lo)`, wrapping.
+pub fn draw(state: &mut Word, lo: i64, hi: i64) -> i64:
+    examples: small_draw() >= -3
+    let span = sub(of(hi), of(lo))
+    int(add(of(lo), rem(next(&mut state), span)))
+
+fn first_draw() -> Str:
+    var state = Word(hi: 0, lo: 0)
+    decimal(next(&mut state))
+
+fn small_draw() -> i64:
+    var state = Word(hi: 0, lo: 1)
+    draw(&mut state, -3, 4)
