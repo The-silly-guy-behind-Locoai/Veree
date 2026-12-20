@@ -1,0 +1,81 @@
+module driver.orders
+
+# `veri check --explore [--tasks N] [--steps N] FILE`, as veri-cli's
+# explore.rs reports what the explorer (run/explore.vr) found.
+
+use driver.commands
+use run.explore
+use run.start
+
+# The command's words after `check`; false if they are not this command.
+pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, rand:
+    var tasks = 3
+    var steps = 50
+    var path = ""
+    var explore_flag = false
+    var i = 1
+    for i < args.len:
+        decreases args.len - i
+        let a = args[i]
+        if a == "--explore": explore_flag = true
+        elif a == "--tasks" or a == "--steps":
+            if i + 1 >= args.len: return false
+            var n = -1
+            match args[i + 1].to_i64():
+                Some(v): n = v
+                None: n = -1
+            if n < 0:
+                commands.fail(Untrusted(
+                    "`{a} N` needs `check --explore` and a number",
+                ))
+            if a == "--tasks": tasks = n
+            else: steps = n
+            i += 1
+        elif path.len == 0: path = a
+        else: return false
+        i += 1
+    if not explore_flag or path.len == 0: return false
+    match read_file(path):
+        Ok(src): report(path, src, tasks, steps)
+        Err(e): commands.fail(Untrusted(e))
+    true
+
+fn report(path: Str, src: Untrusted[Str], tasks: i64, steps: i64):
+    let k = commands.ready(path, src)
+    let p = start.program(&k.c, &k.files, &k.parsed)
+    let x = explore.explore(&p, tasks, steps)
+    var many = "tasks"
+    if x.tasks == 1: many = "task"
+    var s = "s"
+    if x.orders == 1: s = ""
+    print(
+        "explored {x.orders} order{s} of {x.tasks} {many} (up to 2 changes from the default order, among the first {tasks} tasks and {steps} steps)",
+    )
+    if x.stopped: print("stopped at the limit of orders; there may be more")
+    if not x.found:
+        print("every order gives the same result")
+        return
+    print("the result depends on the order of the tasks' steps")
+    print("default order: {described(&x.default)}")
+    print("this order: {described(&x.other)}")
+    print("the order:")
+    for line in x.steps: print("    {line}")
+    exit(1)
+
+# What an order printed and how it ended, without the last newline.
+fn described(o: &explore.Outcome) -> Untrusted[Str]:
+    var s = Untrusted("prints nothing")
+    if o.output.len > 0:
+        s = Untrusted("prints")
+        var from = 0
+        for i in 0..o.output.len + 1:
+            if i == o.output.len or o.output.byte(i) == 10:
+                if i > from or i < o.output.len:
+                    s = "{s}\n    {o.output[from..i]}"
+                from = i + 1
+    if o.kind == "trap": s = "{s}\n  then stops: {o.message}"
+    if o.kind == "deadlock":
+        s = "{s}\n  then every task waits (a deadlock):"
+        for w in o.waits: s = "{s}\n    {w}"
+    if o.kind == "too long": s = "{s}\n  then runs too long to follow"
+    s

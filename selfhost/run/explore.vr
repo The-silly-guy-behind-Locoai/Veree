@@ -1,0 +1,272 @@
+module run.explore
+
+# The concurrency explorer of the interpreter in Veri, behind `veri check
+# --explore`, as veri-interp's explore.rs: run the program under many
+# orders of its tasks' steps and find one whose outcome (output, runtime
+# error or deadlock) differs from the default order, where a task runs to
+# completion when spawned. Each order runs from the start (run/sched.vr);
+# at each step the newest task whose event can happen takes it, unless
+# the order says otherwise. Orders are tried with at most two changes
+# from the default, among the first `tasks` tasks and `steps` steps,
+# fewest changes first.
+
+use run.calls
+use run.eval
+use run.sched
+use run.value
+
+# How an order ended: `kind` is "finished", "trap" (with the message),
+# "deadlock" (with what each task waits for) or "too long".
+pub type Outcome:
+    output: Untrusted[Str]
+    kind: Str
+    message: Untrusted[Str]
+    waits: [Untrusted[Str]]
+
+# One order: the task chosen at each step, the tasks that could have
+# gone and the default among them, and the steps written out.
+type Run:
+    choices: [i64]
+    enabled: [[i64]]
+    defaults: [i64]
+    steps: [Untrusted[Str]]
+    tasks: i64
+    outcome: Outcome
+
+# What the explorer found: how many orders it ran, the most tasks one
+# spawned, the default outcome, and, if `found`, an order with another
+# outcome; `stopped` if it reached its limit of orders.
+pub type Exploration:
+    orders: i64
+    tasks: i64
+    default: Outcome
+    found: bool
+    steps: [Untrusted[Str]]
+    other: Outcome
+    stopped: bool
+
+# What a run needs: the program, and `main` with its place.
+pub type Program:
+    w: value.World
+    main: i64
+    at: i64
+
+pub fn explore(
+    p: &Program,
+    tasks: i64,
+    steps: i64,
+) -> Exploration ! clock, diverge, io, rand:
+    let first = run(&p, &[])
+    var x = Exploration(
+        orders: 1,
+        tasks: first.tasks,
+        default: first.outcome.clone(),
+        found: false,
+        steps: [],
+        other: first.outcome.clone(),
+        stopped: false,
+    )
+    var queue: [Run] = [first]
+    var froms: [i64] = [0]
+    var changes: [i64] = [0]
+    var head = 0
+    for head < queue.len:
+        let r = queue[head].clone()
+        let from = froms[head]
+        let made = changes[head]
+        head += 1
+        if made == 2: continue
+        var last = r.choices.len
+        if steps < last: last = steps
+        for step in from..last:
+            for t in r.enabled[step]:
+                if t != r.defaults[step] and t <= tasks:
+                    if x.orders == 10000:
+                        x.stopped = true
+                        return x
+                    var prefix = r.choices[0..step]
+                    prefix.push(t)
+                    let next = run(&p, &prefix)
+                    x.orders += 1
+                    if next.tasks > x.tasks: x.tasks = next.tasks
+                    if not same(&next.outcome, &x.default):
+                        x.found = true
+                        x.steps = next.steps.clone()
+                        x.other = next.outcome.clone()
+                        return x
+                    queue.push(next)
+                    froms.push(step + 1)
+                    changes.push(made + 1)
+    x
+
+fn same(a: &Outcome, b: &Outcome) -> bool:
+    if a.output != b.output or a.kind != b.kind or a.message != b.message:
+        return false
+    if a.waits.len != b.waits.len: return false
+    for i in 0..a.waits.len:
+        if a.waits[i] != b.waits[i]: return false
+    true
+
+# Run the order that follows `prefix`, then the default.
+fn run(p: &Program, prefix: &[i64]) -> Run:
+    var m = value.Machine.new([])
+    m.catching = true
+    m.quiet = true
+    m.sched.on = true
+    m.sched.tasks.push(sched.main_task())
+    var r = Run(
+        choices: [],
+        enabled: [],
+        defaults: [],
+        steps: [],
+        tasks: 0,
+        outcome: Outcome(
+            output: Untrusted(""),
+            kind: "",
+            message: Untrusted(""),
+            waits: [],
+        ),
+    )
+    var trap = start_new(&p, &mut m)
+    var kind = ""
+    if trap.len > 0: kind = "trap"
+    for kind.len == 0:
+        var enabled: [i64] = []
+        for t in 0..m.sched.tasks.len:
+            if sched.enabled(&m.sched, t): enabled.push(t)
+        if enabled.len == 0:
+            for t in 0..m.sched.tasks.len:
+                if not m.sched.tasks[t].finished:
+                    r.outcome.waits.push(waits(&p, &m.sched, t))
+            kind = "finished"
+            if r.outcome.waits.len > 0: kind = "deadlock"
+            break
+        if r.choices.len == 10000:
+            kind = "too long"
+            break
+        var t = enabled[enabled.len - 1]
+        if r.choices.len < prefix.len: t = prefix[r.choices.len]
+        r.steps.push(describe(&p, &m.sched, t))
+        r.choices.push(t)
+        r.enabled.push(enabled.clone())
+        r.defaults.push(enabled[enabled.len - 1])
+        trap = step(&p, &mut m, t, true)
+        if trap.len == 0: trap = start_new(&p, &mut m)
+        if trap.len > 0: kind = "trap"
+    r.tasks = m.sched.tasks.len - 1
+    r.outcome.output = Str.join(m.sched.output, "")
+    r.outcome.kind = kind
+    r.outcome.message = trap
+    r
+
+# Run each task not started yet up to its first event; a trap's message,
+# or "".
+fn start_new(p: &Program, m: &mut value.Machine) -> Untrusted[Str]:
+    var t = 0
+    for t < m.sched.tasks.len:
+        decreases m.sched.tasks.len + 1000000 - t
+        if not m.sched.tasks[t].started:
+            m.sched.tasks[t].started = true
+            let trap = step(&p, &mut m, t, false)
+            if trap.len > 0: return trap
+        t += 1
+    Untrusted("")
+
+# Run task `t` from its start: replay its log, perform its next event if
+# `perform`, and stop at the event after. Gives a trap's message, or "".
+fn step(
+    p: &Program,
+    m: &mut value.Machine,
+    t: i64,
+    perform: bool,
+) -> Untrusted[Str]:
+    m.flow = 0
+    m.stop = 0
+    m.ret = value.unit()
+    m.depth = 0
+    m.held = 0
+    m.done = 0
+    m.starts = []
+    m.spec = 0
+    m.steps = 1000000
+    m.sched.task = t
+    m.sched.pos = 0
+    m.sched.perform = perform
+    m.sched.scopes = []
+    let task = m.sched.tasks[t].clone()
+    if task.main:
+        let done = calls.invoke(&p.w, &mut m, p.main, [], p.at)
+        if done.frame.len < 0: return Untrusted("")
+    else:
+        var frame: [value.Value] = []
+        for v in task.frame: frame.push(m.deep(&v))
+        eval.eval(&p.w, &mut m, &mut frame, &task.body)
+    if m.stop == 4: return Untrusted("")
+    if m.stop == 1: return "runtime error at {m.place}: {m.said}"
+    if m.stop == 2:
+        return Untrusted("a task did not finish within its step budget")
+    if m.stop == 3:
+        return Untrusted("the program ended with exit code {m.code}")
+    if not task.main and m.held > 0:
+        let loc = p.w.g.loc(task.spawned)
+        return "runtime error at {loc[1..loc.len - 1]}: task ended holding a lock"
+    m.sched.tasks[t].finished = true
+    m.sched.tasks[t].pending = sched.none()
+    Untrusted("")
+
+fn name(t: i64) -> Str:
+    examples: name(0) == "main"
+    if t == 0: return "main"
+    "task {t}"
+
+# Task `t`'s next step, as a line of the reported order.
+fn describe(p: &Program, s: &sched.Sched, t: i64) -> Untrusted[Str]:
+    let w = s.tasks[t].pending.clone()
+    var what = Untrusted("end")
+    if w.kind == "spawn":
+        what = Untrusted("spawn task {s.tasks.len} (line {line(&p, w.start)})")
+    elif w.kind == "join":
+        what = Untrusted(
+            "end of `scope:`, its tasks done (line {line(&p, w.start)})",
+        )
+    elif w.kind.len > 0:
+        what = "`{text(&p, w.start, w.end)}` (line {line(&p, w.start)})"
+    "{name(t)}: {what}"
+
+# What unfinished task `t` waits for, in a deadlock.
+fn waits(p: &Program, s: &sched.Sched, t: i64) -> Untrusted[Str]:
+    let w = s.tasks[t].pending.clone()
+    if w.kind == "op" and w.op == "acquire":
+        var h = sched.holder(&s, w.cell)
+        if h < 0: h = 0
+        return "{name(t)} waits at `{text(&p, w.start, w.end)}` (line {line(&p, w.start)}) for a lock {name(h)} holds"
+    if w.kind == "join":
+        return Untrusted(
+            "{name(t)} waits at the end of `scope:` (line {line(&p, w.start)}) for its tasks",
+        )
+    Untrusted("{name(t)} waits")
+
+# The line of a place in the source.
+fn line(p: &Program, at: i64) -> i64:
+    let loc = p.w.g.loc(at)
+    var colons: [i64] = []
+    for i in 0..loc.len:
+        if loc.byte(i) == 58: colons.push(i)
+    if colons.len < 2: return 0
+    match loc[colons[colons.len - 2] + 1..colons[colons.len - 1]].to_i64():
+        Some(n): n
+        None: 0
+
+# The first line of a span's source text.
+fn text(p: &Program, start: i64, end: i64) -> Untrusted[Str]:
+    var src = p.w.g.src
+    var from = start
+    var to = end
+    if p.w.g.files.len > 0:
+        let f = p.w.g.files[p.w.g.placed(start)].clone()
+        src = f.src
+        from = start - f.base
+        to = end - f.base
+    var cut = from
+    for cut < to and src.byte(cut) != 10: cut += 1
+    src[from..cut]

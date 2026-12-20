@@ -48,7 +48,9 @@ pub fn run(
     if k == "Continue":
         m.flow = 3
         return value.unit()
-    if k == "Scope": return run(&w, &mut m, &mut fr, &n.kids[0])
+    if k == "Scope":
+        tasks.scope(&w, &mut m, &mut fr, &n)
+        return value.unit()
     if k == "Spawn":
         tasks.spawn(&w, &mut m, &mut fr, &n)
         return value.unit()

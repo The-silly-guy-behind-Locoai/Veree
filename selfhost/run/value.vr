@@ -9,6 +9,7 @@ module run.value
 
 use check.state
 use emit.gen
+use run.sched
 use run.tape
 
 pub type Value = Num(n: i64) or Real(x: f64) or Flag(b: bool) or Text(s: Untrusted[Str]) or Void(none: bool) or List(id: i64) or Fields(items: [Value]) or Tag(tag: i64, items: [Value])
@@ -43,6 +44,8 @@ pub type Machine:
     spec: i64
     # What the run takes from outside and gives back (run/tape.vr).
     tape: tape.Tape
+    # The explorer's state, when it runs the program (run/sched.vr).
+    sched: sched.Sched
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -86,6 +89,7 @@ impl Machine:
             starts: [],
             spec: 0,
             tape: tape.Tape.off(),
+            sched: sched.off(),
         )
 
     # A run for a test or a code macro: it stops instead of ending the

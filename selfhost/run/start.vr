@@ -8,6 +8,7 @@ use check.state
 use emit.gen
 use emit.text
 use run.calls
+use run.explore
 use run.props
 use run.value
 use syntax.tree
@@ -59,6 +60,27 @@ pub fn replay(
     if m.stop == 2:
         return Replayed(trapped: false, said: Untrusted("did not finish"))
     Replayed(trapped: false, said: Untrusted("ok"))
+
+# The program as the explorer runs it: its world and its `main`.
+pub fn program(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> explore.Program:
+    examples: program(&state.Checker.new(), &[], &[]).main == -1
+    var main = -1
+    var at = 0
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if (
+            main < 0
+            and f.owner.len == 0
+            and f.name == "main"
+            and f.generics.len == 0
+        ):
+            main = k
+            at = state.fn_node(&c, &parsed, k).start
+    explore.Program(w: world(&c, &files), main: main, at: at)
 
 # What a run reads: the checked program, and its files for locations and
 # quoted source.

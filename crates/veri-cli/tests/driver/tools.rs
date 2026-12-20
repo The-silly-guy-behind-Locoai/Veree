@@ -1,4 +1,5 @@
-//! The driver's tools beside the compiler stages: `expand`, `trust`.
+//! The driver's tools beside the compiler stages: `expand`, `trust`,
+//! `explain`, `context`, `grammar` and `check --explore`.
 
 use super::{driver, load, programs, run_all};
 
@@ -212,4 +213,46 @@ fn driver_grammar_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 400, "only {compared} files compared");
+}
+
+/// `veri check --explore` reports what Rust's reports on every program
+/// that spawns tasks, with the default limits and with smaller ones.
+#[test]
+fn driver_explores_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in programs() {
+        let file = load(&path);
+        if !file.text.contains("spawn:") {
+            continue;
+        }
+        let limits = [
+            (veri_cli::DEFAULT_LIMITS, vec![]),
+            (
+                veri_interp::Limits { tasks: 1, steps: 4 },
+                vec!["--tasks", "1", "--steps", "4"],
+            ),
+        ];
+        for (limit, flags) in limits {
+            let mut args = vec!["check", "--explore"];
+            args.extend(flags);
+            args.push(path.to_str().unwrap());
+            let (out, err, code) = run_all(exe, &args);
+            if err.contains("does not run") {
+                continue;
+            }
+            let theirs = veri_cli::explore(&file, limit);
+            compared += 1;
+            if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {
+                wrong.push(format!(
+                    "{}: {out}{err}\nRust: {}",
+                    path.display(),
+                    theirs.stdout
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 20, "only {compared} runs compared");
 }

@@ -7,6 +7,7 @@ module run.eval
 use check.state
 use run.arith
 use run.calls
+use run.sched
 use run.stmts
 use run.tasks
 use run.value
@@ -35,6 +36,11 @@ pub fn eval(
         let v = eval(&w, &mut m, &mut fr, &n.kids[0])
         if m.flow > 0: return value.unit()
         let said = value.shown(&v)
+        let e = sched.event(&mut m, sched.waiting("print", n.start, n.end))
+        if e == 2:
+            m.sched.output.push("{said}\n")
+            sched.performed(&mut m, value.unit())
+        if e != 0: return value.unit()
         if not m.quiet: print(said)
         if m.tape.on: m.tape.printed.push("{said}\n")
         return value.unit()
@@ -82,6 +88,10 @@ pub fn eval(
         return value.Num(n: m.tape.random(lo, hi))
     if k == "Now": return value.Num(n: m.tape.now())
     if k == "ReadLine":
+        let e = sched.event(&mut m, sched.waiting("read", n.start, n.end))
+        if e == 1: return sched.got(&m)
+        if e == 2: sched.performed(&mut m, value.none())
+        if e != 0: return value.none()
         if m.quiet and not m.tape.fed: return value.none()
         match m.tape.line():
             Some(line): return value.some(value.Text(s: line))

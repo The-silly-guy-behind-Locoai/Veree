@@ -1,0 +1,200 @@
+module run.sched
+
+# The hooks of the concurrency explorer (run/explore.vr) in the
+# interpreter in Veri, as veri-interp's sched.rs: one task at a time takes
+# one step, performing the event it waits at, then runs on to its next
+# event and stops there. A task cannot be paused inside a call, so it is
+# run again from its start for every step: the events it performed are
+# replayed from its log (their results given back, their effects
+# skipped), the next one is performed, and the one after that stops the
+# run (a halt with reason 4). Events are what other tasks can see:
+# cell, lock and channel operations, `spawn`, the end of a `scope:` that
+# spawned, `print` and `read_line()`; making a cell is a local event,
+# performed at once but replayed like the others.
+
+use check.state
+use run.value
+
+# What a task waits at: `kind` is "op" (with the operation and the
+# cell's heap place, -1 for `Shared.new`), "spawn", "join" (the end of a
+# `scope:`, with the tasks it waits for), "print", "read", or "" (none).
+pub type Pending:
+    kind: Str
+    op: Untrusted[Str]
+    cell: i64
+    start: i64
+    end: i64
+    children: [i64]
+
+pub fn none() -> Pending:
+    examples: none().kind == ""
+    Pending(
+        kind: "",
+        op: Untrusted(""),
+        cell: -1,
+        start: 0,
+        end: 0,
+        children: [],
+    )
+
+pub fn waiting(kind: Str, start: i64, end: i64) -> Pending:
+    examples: waiting("print", 1, 2).kind == "print"
+    Pending(
+        kind: kind,
+        op: Untrusted(""),
+        cell: -1,
+        start: start,
+        end: end,
+        children: [],
+    )
+
+# One task of a run: `main`, or the block of a spawn with a copy of the
+# spawner's variables; the results of the events it performed; what it
+# waits at.
+pub type Task:
+    main: bool
+    body: state.TNode
+    frame: [value.Value]
+    spawned: i64
+    spawned_end: i64
+    log: [value.Value]
+    pending: Pending
+    started: bool
+    finished: bool
+
+# The explorer's state: the tasks, the output, which task holds each lock
+# (by the heap place of its cell), and the run of one task: which task,
+# the events it has seen, whether it performs the one after its log, and
+# the tasks spawned in each `scope:` it is in.
+pub type Sched:
+    on: bool
+    tasks: [Task]
+    output: [Untrusted[Str]]
+    locks: [i64]
+    holders: [i64]
+    task: i64
+    pos: i64
+    perform: bool
+    scopes: [[i64]]
+
+pub fn off() -> Sched:
+    examples: not off().on
+    Sched(
+        on: false,
+        tasks: [],
+        output: [],
+        locks: [],
+        holders: [],
+        task: 0,
+        pos: 0,
+        perform: false,
+        scopes: [],
+    )
+
+# At an event: 0 outside the explorer (do it as usual), 1 to replay it
+# (its result is `got(m)`), 2 to perform it (then call `performed`), 3
+# when the run stops here.
+pub fn event(m: &mut value.Machine, p: Pending) -> i64:
+    examples: replayed() == 8
+    if not m.sched.on: return 0
+    let i = m.sched.pos
+    m.sched.pos += 1
+    let t = m.sched.task
+    if i < m.sched.tasks[t].log.len: return 1
+    if m.sched.perform:
+        m.sched.perform = false
+        return 2
+    m.sched.tasks[t].pending = p
+    m.halt(4, Untrusted(""), 0)
+    3
+
+# At a local event: 0 outside the explorer, 1 to replay, 2 to perform.
+pub fn local(m: &mut value.Machine) -> i64:
+    examples: replayed() == 8
+    if not m.sched.on: return 0
+    let i = m.sched.pos
+    m.sched.pos += 1
+    if i < m.sched.tasks[m.sched.task].log.len: return 1
+    2
+
+# The result of the event being replayed.
+pub fn got(m: &value.Machine) -> value.Value:
+    examples: replayed() == 8
+    let t = m.sched.task
+    m.sched.tasks[t].log[m.sched.pos - 1].clone()
+
+# Keep the result of the event just performed.
+pub fn performed(m: &mut value.Machine, v: value.Value):
+    examples: kept() == 0
+    if m.sched.on: m.sched.tasks[m.sched.task].log.push(v)
+
+fn replayed() -> i64:
+    var m = value.Machine.new([])
+    m.sched.on = true
+    m.sched.tasks.push(main_task())
+    m.sched.tasks[0].log.push(value.Num(n: 7))
+    let k = event(&mut m, none())
+    value.int_of(&got(&m)) + k
+
+# The task of `main`, not started.
+pub fn main_task() -> Task:
+    examples: main_task().main
+    Task(
+        main: true,
+        body: state.error_node(0, 0),
+        frame: [],
+        spawned: -1,
+        spawned_end: -1,
+        log: [],
+        pending: none(),
+        started: false,
+        finished: false,
+    )
+
+fn kept() -> i64:
+    var m = value.Machine.new([])
+    performed(&mut m, value.unit())
+    m.sched.tasks.len
+
+# Which task holds the lock in heap place `cell`, or -1.
+pub fn holder(s: &Sched, cell: i64) -> i64:
+    examples: holder(&off(), 3) == -1
+    for i in 0..s.locks.len:
+        if s.locks[i] == cell: return s.holders[i]
+    -1
+
+# Lock `cell` is now held by `task` (or free, for -1).
+pub fn hold(s: &mut Sched, cell: i64, task: i64):
+    examples: held_by() == 2
+    for i in 0..s.locks.len:
+        if s.locks[i] == cell:
+            s.holders[i] = task
+            return
+    s.locks.push(cell)
+    s.holders.push(task)
+
+fn held_by() -> i64:
+    var s = off()
+    hold(&mut s, 3, 2)
+    holder(&s, 3)
+
+# Whether task `t` can take its step: a lock it waits for is free (or
+# its own, which traps), and the tasks it joins have finished.
+pub fn enabled(s: &Sched, t: i64) -> bool:
+    examples: not enabled(&with_main(), 0)
+    let task = s.tasks[t].clone()
+    if not task.started or task.finished: return false
+    let p = task.pending.clone()
+    if p.kind == "op" and p.op == "acquire":
+        let h = holder(&s, p.cell)
+        return h < 0 or h == t
+    if p.kind == "join":
+        for c in p.children:
+            if not s.tasks[c].finished: return false
+        return true
+    p.kind.len > 0
+
+fn with_main() -> Sched:
+    var s = off()
+    s.tasks.push(main_task())
+    s
