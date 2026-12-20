@@ -22,7 +22,7 @@ pub fn prove(
     for f in k.files:
         srcs.push(f.text)
         bases.push(f.base)
-    let goals = prover.prove(&k.c, srcs, bases)
+    let goals = prover.prove(&k.c, srcs, bases, "")
     var proved = 0
     for g in goals:
         if g.status == "proved": proved += 1

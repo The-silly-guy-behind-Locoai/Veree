@@ -9,6 +9,7 @@ module driver.commands
 
 use check.front
 use check.state
+use driver.compare
 use driver.context
 use driver.explain
 use driver.home
@@ -16,6 +17,7 @@ use driver.load
 use driver.manifest
 use driver.orders
 use driver.proofs
+use driver.publish
 use driver.record
 use driver.saved
 use driver.targets
@@ -71,6 +73,12 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
                         "the driver in Veri builds for `c`, `js` and `web`, not `{target}`",
                     ))
             Err(e): fail(Untrusted(e))
+        return
+    if args.len == 2 and args[0] == "publish":
+        publish.publish(args[1])
+        return
+    if args.len == 3 and args[0] == "diff":
+        compare.diff(args[1], args[2])
         return
     if args.len == 2 and args[0] == "replay":
         record.replay(args[1])
@@ -219,6 +227,8 @@ fn usage():
     eprint("       veri build --target c|js|web FILE")
     eprint("       veri run [--record TRACE] FILE WORDS...")
     eprint("       veri replay TRACE")
+    eprint("       veri diff OLD NEW")
+    eprint("       veri publish FOLDER")
     eprint("       veri check --explore [--tasks N] [--steps N] FILE")
     eprint("       veri context FILE SYMBOL")
     eprint("       veri grammar [--gbnf]")
@@ -238,7 +248,7 @@ fn ast(path: Str, src: Untrusted[Str], spans: bool):
 
 # The items of the file at `path`; on a syntax error, it is reported
 # (`FILE:LINE:COLUMN: CODE`) and the command ends.
-fn parsed(path: Str, src: Untrusted[Str]) -> [tree.Node]:
+pub fn parsed(path: Str, src: Untrusted[Str]) -> [tree.Node] ! diverge, io:
     let lexed = lex.lexed(src)
     var p = parse.Parser.new(lexed.toks.clone())
     let nodes = items.file(&mut p)

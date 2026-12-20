@@ -1,0 +1,143 @@
+module prove.model
+
+# Z3's answers to `(get-value (term))`, read as crates/veri-prove/src/
+# model.rs reads them: the value of `((term value))`, printed the way
+# Veri writes it as far as that is possible.
+
+# The value in an answer `((term value))`, as Veri would write it; `?`
+# when the answer cannot be read.
+pub fn value(answer: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        value(Untrusted("((x 5))")) == "5"
+        value(Untrusted("((y (- 3)))")) == "-3"
+        value(Untrusted("(((f a) true))")) == "true"
+    let items = parts(answer)
+    if items.len != 1: return Untrusted("?")
+    let pair = parts(items[0])
+    if pair.len != 2: return Untrusted("?")
+    show(pair[1])
+
+# The values in an answer `((t1 v1) (t2 v2) ...)`, each as Veri writes
+# it.
+pub fn values(answer: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: values(Untrusted("((x 5)\n (y (- 3)) (b true))"))[1] == "-3"
+    var out: [Untrusted[Str]] = []
+    for pair in parts(answer):
+        let kv = parts(pair)
+        if kv.len == 2: out.push(show(kv[1]))
+        else: out.push(Untrusted("?"))
+    out
+
+# The parts of a list `(a b (c d))`: its items as text.
+pub fn parts(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: parts(Untrusted("(a (b c) d)"))[1] == "(b c)"
+    var out: [Untrusted[Str]] = []
+    var start = -1
+    var depth = 0
+    var from = -1
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if start < 0:
+            if b == 40: start = i
+        elif b == 40:
+            if depth == 0: from = i
+            depth += 1
+        elif b == 41:
+            if depth == 1:
+                out.push(text[from..i + 1])
+                from = -1
+            if depth == 0:
+                if from >= 0: out.push(text[from..i])
+                return out
+            depth -= 1
+        elif b <= 32:
+            if depth == 0 and from >= 0:
+                out.push(text[from..i])
+                from = -1
+        elif depth == 0 and from < 0: from = i
+    out
+
+# A value as Veri writes it: `(- 3)` is `-3`.
+pub fn show(v: Untrusted[Str]) -> Untrusted[Str]:
+    examples: show(Untrusted("(- 12)")) == "-12"
+    let items = parts(v)
+    if v.len > 0 and v.byte(0) == 40 and items.len == 2 and items[0] == "-":
+        return "-{items[1]}"
+    v
+
+# An integer value, if it is one.
+pub fn int(v: Untrusted[Str]) -> Option[i64]:
+    examples: int(Untrusted("-12")) == Some(-12)
+    v.to_i64()
+
+# A float value `(fp #b0 #b01111111111 #x0000000000000)`, or one of the
+# special values `(_ +zero 11 53)` and the like; its text as Veri prints
+# floats, or "?" when it cannot be read, and whether it is finite.
+pub fn float(v: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        float(Untrusted("(fp #b0 #b01111111111 #x0000000000000)")) == "1.0"
+        float(Untrusted("(fp #b1 #x400 #x8000000000000)")) == "-3.0"
+        float(Untrusted("(_ -zero 11 53)")) == "-0.0"
+    let items = parts(v)
+    if items.len == 4 and items[0] == "_":
+        if items[1] == "+zero": return Untrusted("0.0")
+        if items[1] == "-zero": return Untrusted("-0.0")
+        if items[1] == "+oo": return Untrusted("inf")
+        if items[1] == "-oo": return Untrusted("-inf")
+        return Untrusted("NaN")
+    if items.len != 4 or items[0] != "fp": return Untrusted("?")
+    let sign = bits(items[1])
+    let exp = bits(items[2])
+    let man = bits(items[3])
+    if sign.len != 1 or exp.len != 11 or man.len != 52: return Untrusted("?")
+    var e = 0
+    for b in exp: e = e * 2 + b
+    if e == 2047:
+        for b in man:
+            if b == 1: return Untrusted("NaN")
+        if sign[0] == 1: return Untrusted("-inf")
+        return Untrusted("inf")
+    # The significand as a whole number, in three parts of at most 21
+    # bits each so that each converts to f64 exactly.
+    var whole = 0.0
+    var i = 0
+    for i < 52:
+        decreases 52 - i
+        var part = 0
+        var count = 0
+        for count < 21 and i < 52:
+            decreases 52 - i
+            part = part * 2 + man[i]
+            count += 1
+            i += 1
+        var scale = 1.0
+        for k in 0..count: scale *= 2.0
+        match part.try_into[i32]():
+            Some(p): whole = whole * scale + f64(p)
+            None: ()
+    var power = e - 1075
+    if e > 0: whole += 4503599627370496.0
+    else: power = -1074
+    var x = whole
+    for k in 0..power: x *= 2.0
+    for k in 0..-power: x = x / 2.0
+    if sign[0] == 1: x = -x
+    Untrusted("{x}")
+
+# The bits of `#b0101` or `#x1f`, most significant first.
+fn bits(lit: Untrusted[Str]) -> [i64]:
+    examples: bits(Untrusted("#x5")).len == 4
+    var out: [i64] = []
+    if lit.len < 3 or lit.byte(0) != 35: return out
+    let binary = lit.byte(1) == 98
+    for i in 2..lit.len:
+        let b = lit.byte(i)
+        if binary: out.push(b - 48)
+        else:
+            var d = b - 48
+            if b >= 97: d = b - 87
+            out.push(d / 8)
+            out.push(d / 4 % 2)
+            out.push(d / 2 % 2)
+            out.push(d % 2)
+    out

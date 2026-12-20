@@ -1,0 +1,198 @@
+module diff.spec
+
+# The spec of each declaration in a file, read from its syntax tree as
+# crates/veri-diff/src/spec.rs reads it: what `veri diff` compares.
+# Files are in canonical layout, so equal text means equal code.
+
+use syntax.lex
+use syntax.tree
+
+# A function or method (`Type.f`): its signature, contracts and body as
+# source text. A parameter's type is "" for `self`; `ret` and `alloc`
+# are "" when none is written.
+pub type FnSpec:
+    name: Untrusted[Str]
+    public: bool
+    params: [Untrusted[Str]]
+    types: [Untrusted[Str]]
+    lent: [bool]
+    self_ty: Untrusted[Str]
+    generic: bool
+    ret: Untrusted[Str]
+    effects: [Untrusted[Str]]
+    needs: [Untrusted[Str]]
+    gives: [Untrusted[Str]]
+    alloc: Untrusted[Str]
+    body: Untrusted[Str]
+
+# A type or trait declaration, as written.
+pub type TypeSpec:
+    name: Untrusted[Str]
+    public: bool
+    text: Untrusted[Str]
+
+pub type Spec:
+    fns: [FnSpec]
+    types: [TypeSpec]
+
+# The signature as one line, for comparing: `(i64, &mut self) -> bool`.
+pub fn signature(f: &FnSpec) -> Untrusted[Str]:
+    examples: signature(&blank_fn()) == "() -> ()"
+    var parts: [Untrusted[Str]] = []
+    for i in 0..f.params.len:
+        if f.types[i].len > 0: parts.push(f.types[i])
+        elif f.lent[i]: parts.push(Untrusted("&mut self"))
+        else: parts.push(Untrusted("self"))
+    var ret = f.ret
+    if ret.len == 0: ret = Untrusted("()")
+    "({Str.join(parts, ", ")}) -> {ret}"
+
+fn blank_fn() -> FnSpec:
+    FnSpec(
+        name: Untrusted("f"),
+        public: false,
+        params: [],
+        types: [],
+        lent: [],
+        self_ty: Untrusted(""),
+        generic: false,
+        ret: Untrusted(""),
+        effects: [],
+        needs: [],
+        gives: [],
+        alloc: Untrusted(""),
+        body: Untrusted(""),
+    )
+
+# The specs of the declarations in a file of text `src`, parsed into
+# `items` with spans from 0.
+pub fn specs(items: &[tree.Node], src: Untrusted[Str]) -> Spec:
+    examples: specs(&[], Untrusted("")).fns.len == 0
+    var out = Spec(fns: [], types: [])
+    for i in 0..items.len:
+        let item = items[i].clone()
+        let public = i > 0 and items[i - 1].kind == "Pub"
+        if item.kind == "Fn":
+            out.fns.push(fn_spec(&item, &src, public, Untrusted(""), false))
+        elif item.kind == "Impl":
+            var target = item.info[0].text
+            # The type's parameters follow its name in the node's text.
+            let rest = after(item.text, target)
+            let generic = rest.len > 0
+            let self_ty = "{target}{rest}"
+            for m in item.kids:
+                if m.kind == "Fn" or m.kind == "Pub Fn":
+                    var f = fn_spec(
+                        &m,
+                        &src,
+                        m.kind == "Pub Fn",
+                        self_ty,
+                        generic,
+                    )
+                    f.name = "{target}.{f.name}"
+                    out.fns.push(f)
+        elif (
+            item.kind == "Struct"
+            or item.kind == "Sum"
+            or item.kind == "Distinct"
+            or item.kind == "Refined"
+        ):
+            out.types.push(TypeSpec(
+                name: item.info[0].text,
+                public: public,
+                text: cut(&src, item.start, item.end),
+            ))
+        elif item.kind == "Unit" or item.kind == "Trait":
+            out.types.push(TypeSpec(
+                name: item.text,
+                public: public,
+                text: cut(&src, item.start, item.end),
+            ))
+    out
+
+# What follows `target` in an `impl` node's text (`Show for Point[T]`
+# gives `[T]`).
+fn after(text: Untrusted[Str], target: Untrusted[Str]) -> Untrusted[Str]:
+    examples: after(Untrusted("Show for Pair[A]"), Untrusted("Pair")) == "[A]"
+    var i = text.len - target.len
+    for i >= 0:
+        decreases i
+        if (
+            text[i..i + target.len] == target
+            and (i == 0 or text.byte(i - 1) == 32)
+        ): return text[i + target.len..text.len]
+        i -= 1
+    Untrusted("")
+
+pub fn cut(src: &Untrusted[Str], start: i64, end: i64) -> Untrusted[Str]:
+    examples: cut(&Untrusted("abc"), 1, 9) == "bc"
+    var hi = end
+    if hi > src.len: hi = src.len
+    var lo = start
+    if lo > hi: lo = hi
+    if lo < 0: return Untrusted("")
+    src[lo..hi]
+
+fn fn_spec(
+    n: &tree.Node,
+    src: &Untrusted[Str],
+    public: bool,
+    self_ty: Untrusted[Str],
+    generic_impl: bool,
+) -> FnSpec:
+    var f = blank_fn()
+    f.name = n.info[0].text
+    f.public = public
+    f.self_ty = self_ty
+    f.generic = generic_impl or n.parts[1] != n.info[0].text
+    for k in 1..n.info.len:
+        let i = n.info[k].clone()
+        if k == 1 and i.kind != "TUnit": f.ret = cut(&src, i.start, i.end)
+        elif i.kind == "Effect": f.effects.push(i.text)
+        elif i.kind == "Param":
+            f.params.push(i.info[0].text)
+            if i.kids.len > 0:
+                let t = cut(&src, i.kids[0].start, i.kids[0].end)
+                f.types.push(t)
+                f.lent.push(t.len >= 4 and t[0..4] == "&mut")
+            else:
+                f.types.push(Untrusted(""))
+                f.lent.push(i.note == "mut")
+    let block = n.kids[0].clone()
+    var rest = -1
+    for s in block.kids:
+        let contract = (
+            s.kind == "Requires"
+            or s.kind == "Ensures"
+            or s.kind == "Invariant"
+            or s.kind == "Decreases"
+            or s.kind == "Trusted"
+        )
+        if contract and s.kids.len > 0:
+            let t = cut(&src, s.kids[0].start, s.kids[0].end)
+            if s.kind == "Requires": f.needs.push(t)
+            elif s.kind == "Ensures" and s.text == "alloc": f.alloc = t
+            elif s.kind == "Ensures": f.gives.push(t)
+        elif rest < 0 and s.start >= 0: rest = s.start
+    if rest >= 0: f.body = cut(&src, rest, block.end)
+    f
+
+# The identifiers of a contract's text.
+pub fn idents(text: Untrusted[Str]) -> [Untrusted[Str]] ! diverge:
+    examples: idents(Untrusted("old(x) + 1")).len == 2
+    var out: [Untrusted[Str]] = []
+    for t in lex.lex(text):
+        if t.kind == "Ident": out.push(t.text)
+    out
+
+# A contract with `self` and `result` renamed for a question.
+pub fn rename(text: Untrusted[Str]) -> Untrusted[Str] ! diverge:
+    examples:
+        rename(Untrusted("self.len <= result and results > 0")) == "veri_self.len <= veri_result and results > 0"
+    var out = Untrusted("")
+    var at = 0
+    for t in lex.lex(text):
+        if t.kind == "Ident" and (t.text == "self" or t.text == "result"):
+            out = "{out}{text[at..t.start]}veri_{t.text}"
+            at = t.end
+    "{out}{text[at..text.len]}"

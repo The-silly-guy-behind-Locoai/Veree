@@ -5,7 +5,8 @@
 //! other, since Rust asks one Z3 session and the driver starts Z3 for
 //! each question.
 
-use super::{driver, load, repo_root, run_all};
+use super::{driver, load, repo_root, run_all, work};
+use std::path::Path;
 use std::path::PathBuf;
 
 /// The unproved goals of `veri prove`, as `FILE:LINE:COLUMN: CODE` with
@@ -83,4 +84,114 @@ fn driver_proves_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 150, "only {compared} programs compared");
+}
+
+/// `veri diff OLD NEW` in the driver (selfhost/diff with the prover in
+/// Veri) gives Rust's report, counterexamples included, on every pair in
+/// tests/golden/diff.
+#[test]
+fn driver_diffs_like_rust() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let folder = repo_root().join("tests/golden/diff");
+    let mut news: Vec<PathBuf> = std::fs::read_dir(&folder)
+        .expect("folder is readable")
+        .flatten()
+        .map(|e| e.path())
+        .filter(|p| p.to_string_lossy().ends_with(".new.vr"))
+        .collect();
+    news.sort();
+    assert!(!news.is_empty());
+    for new in news {
+        let old = PathBuf::from(new.to_string_lossy().replace(".new.vr", ".old.vr"));
+        let theirs = veri_cli::diff(&load(&old), &load(&new));
+        let (out, _, code) = run_all(exe, &["diff", old.to_str().unwrap(), new.to_str().unwrap()]);
+        assert_eq!(
+            (out.as_str(), code),
+            (theirs.stdout.as_str(), theirs.code),
+            "{}",
+            new.display()
+        );
+    }
+}
+
+/// `veri publish FOLDER` in the driver gives Rust's output and exit code
+/// on each package in tests/golden/publish, and leaves the same files:
+/// the manifest and the recorded release.
+#[test]
+fn driver_publishes_like_rust() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        return;
+    }
+    let exe = driver();
+    let cases = repo_root().join("tests/golden/publish");
+    let mut names: Vec<String> = std::fs::read_dir(&cases)
+        .expect("folder is readable")
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    assert!(names.len() >= 5);
+    for name in names {
+        let mut results = Vec::new();
+        for who in ["rust", "ours"] {
+            let dir = work("publish").join(who).join(&name);
+            let _ = std::fs::remove_dir_all(&dir);
+            copy(&cases.join(&name).join("now"), &dir);
+            let release = cases.join(&name).join("release");
+            if release.exists() {
+                copy(&release, &dir.join(".veri/release"));
+            }
+            let (out, code) = if who == "rust" {
+                let o = veri_cli::publish(&dir);
+                (o.stdout, o.code)
+            } else {
+                let (out, _, code) = run_all(exe, &["publish", dir.to_str().unwrap()]);
+                (out, code)
+            };
+            results.push((out, code, files(&dir)));
+        }
+        assert_eq!(results[0], results[1], "{name}");
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).expect("can make the folder");
+    for e in std::fs::read_dir(from).expect("readable").flatten() {
+        let target = to.join(e.file_name());
+        if e.path().is_dir() {
+            copy(&e.path(), &target);
+        } else {
+            std::fs::copy(e.path(), target).expect("can copy");
+        }
+    }
+}
+
+/// Every file below `dir`, relative, with its text.
+fn files(dir: &Path) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).expect("readable").flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let rel = p.strip_prefix(dir).unwrap().to_string_lossy().into_owned();
+                out.push((rel, std::fs::read_to_string(&p).unwrap_or_default()));
+            }
+        }
+    }
+    out.sort();
+    out
 }

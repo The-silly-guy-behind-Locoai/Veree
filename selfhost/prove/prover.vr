@@ -22,6 +22,7 @@ pub fn prove(
     c: &state.Checker,
     srcs: [Untrusted[Str]],
     bases: [i64],
+    only: Str,
 ) -> [exec.Goal] ! proc:
     var x = exec.new_exec(smt.Session.new())
     x.srcs = srcs
@@ -45,12 +46,17 @@ pub fn prove(
     for k in 0..c.fns.len:
         # Generic functions are proved as their copies.
         if (
-            c.fns[k].generics.len == 0
+            starts(c.fns[k].name, only)
+            and c.fns[k].generics.len == 0
             and k < c.bodies.len
             and c.bodies[k].sig == k
         ): prove_fn(&c, &mut x, k)
-    for i in 0..c.laws.len: prove_law(&c, &mut x, i)
+    if only.len == 0:
+        for i in 0..c.laws.len: prove_law(&c, &mut x, i)
     dedupe(&x.goals)
+
+fn starts(name: Untrusted[Str], prefix: Str) -> bool:
+    name.len >= prefix.len and name[0..prefix.len] == prefix
 
 fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
     let f = c.fns[k].clone()
@@ -101,6 +107,7 @@ fn begin(
     x.scopes = []
     x.loops = []
     x.goals_on = true
+    x.inputs = []
     x.depth = 0
     x.steps_base = Untrusted("0")
     x.spec = 0
@@ -139,6 +146,31 @@ fn begin(
         held.push(refs)
         shared.push(mine)
         exec.set_local(&mut x, i, v)
+        x.inputs.push(input_of(&c, local.name, v, local.ty))
+
+# How a counterexample shows a parameter of type `t` whose value is
+# `term`: `Secret[T]` and `Untrusted[T]` wrapped as written, a distinct
+# type in its name, a refinement type as its base value.
+fn input_of(
+    c: &state.Checker,
+    name: Untrusted[Str],
+    term: Untrusted[Str],
+    t: Untrusted[Str],
+) -> exec.Input:
+    var wrap = Untrusted("")
+    if ty.wraps(t, "Secret"): wrap = Untrusted("Secret")
+    elif ty.wraps(t, "Untrusted"): wrap = Untrusted("Untrusted")
+    else:
+        let i = c.find_type(t)
+        if i >= 0 and c.types[i].kind == "distinct" and c.types[i].pred < 0:
+            wrap = c.types[i].name
+    let r = sorts.resolve(&c, t)
+    var kind = "other"
+    if r == "i64" or r == "i32": kind = "int"
+    elif r == "bool": kind = "bool"
+    elif r == "f64": kind = "float"
+    elif r == "Str": kind = "str"
+    exec.Input(name: name, term: term, kind: kind, wrap: wrap)
 
 # Every type the functions use, with the types inside them.
 fn used_types(c: &state.Checker) -> [Untrusted[Str]]:

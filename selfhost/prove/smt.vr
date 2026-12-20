@@ -21,6 +21,9 @@ pub type Session:
     # Whether Z3 could not be run (every answer is then `unknown`).
     broken: Untrusted[Str]
     asked: i64
+    # The formula of the last question answered `sat`, whose model
+    # `value` reads (Z3 gives the same model for the same input).
+    model: Untrusted[Str]
 
 impl Session:
     pub fn new() -> Session:
@@ -32,6 +35,7 @@ impl Session:
             ],
             broken: Untrusted(""),
             asked: 0,
+            model: Untrusted(""),
         )
 
     # A command that prints nothing.
@@ -44,7 +48,32 @@ impl Session:
     pub fn check(&mut self, formula: Untrusted[Str]) -> Str ! proc:
         self.asked += 1
         if self.broken.len > 0: return "unknown"
-        let script = "{Str.join(self.said.clone(), "\n")}\n(push 1)\n(assert {formula})\n(check-sat)\n"
+        let answer = self.ask(formula, Untrusted(""))
+        if answer == "unsat": return "unsat"
+        if answer == "sat":
+            self.model = formula
+            return "sat"
+        "unknown"
+
+    # The answer to `(get-value (term))` in the model of the last `sat`:
+    # `((term value))`, or "" when there is none.
+    pub fn value(&mut self, term: Untrusted[Str]) -> Untrusted[Str] ! proc:
+        if self.broken.len > 0 or self.model.len == 0: return Untrusted("")
+        let out = self.ask(self.model, "(get-value ({term}))")
+        # The first line is the answer to `(check-sat)`.
+        for i in 0..out.len:
+            if out.byte(i) == 10: return out[i + 1..out.len]
+        Untrusted("")
+
+    # Run Z3 on everything said, then `formula` after a `(push 1)`, then
+    # `(check-sat)` and `more`; its output, trimmed.
+    fn ask(
+        &mut self,
+        formula: Untrusted[Str],
+        more: Untrusted[Str],
+    ) -> Untrusted[Str]:
+        let said = Str.join(self.said.clone(), "\n")
+        let script = "{said}\n(push 1)\n(assert {formula})\n(check-sat)\n{more}\n"
         let args = ["-in", "-smt2", "-t:{timeout_ms()}"]
         match run_program("z3", args, script):
             Ok(done):
@@ -53,13 +82,10 @@ impl Session:
                 for end > 0 and out.byte(end - 1) <= 32:
                     decreases end
                     end -= 1
-                let answer = out[0..end]
-                if answer == "unsat": return "unsat"
-                if answer == "sat": return "sat"
-                "unknown"
+                out[0..end]
             Err(e):
                 self.broken = Untrusted(e)
-                "unknown"
+                Untrusted("")
 
 fn sent() -> i64:
     var s = Session.new()

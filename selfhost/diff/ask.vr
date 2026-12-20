@@ -1,0 +1,138 @@
+module diff.ask
+
+# Questions for the prover, as crates/veri-diff/src/ask.rs writes them.
+# Whether a contract got weaker or stronger is an implication between
+# the old and the new contract; each is asked as a small function whose
+# `ensures result` holds exactly when the implication does:
+#
+#     fn veri_diff_1(x: i64, veri_result: i64) -> bool:
+#         requires <what is assumed>
+#         ensures result
+#         <what must follow>
+#
+# An ask is one of `requires not stronger` (old requires imply new
+# requires), `requires not weaker`, `ensures not weaker` (under both
+# requires, new ensures imply old ensures) and `ensures not stronger`.
+
+use diff.spec
+
+pub type Question:
+    function: Untrusted[Str]
+    ask: Str
+    name: Untrusted[Str]
+    source: Untrusted[Str]
+
+# What the prover said: `holds`, `fails` (with the values that break it
+# in `detail`, or "") or `unknown` (why, in `detail`).
+pub type Answer:
+    word: Str
+    detail: Untrusted[Str]
+
+# Why the questions about a function cannot be asked, or "".
+pub fn unaskable(old: &spec.FnSpec, new: &spec.FnSpec) -> Str ! diverge:
+    if old.generic or new.generic: return "generic functions are not compared"
+    if spec.signature(&old) != spec.signature(&new):
+        return "the signature changed"
+    for l in new.lent:
+        if l: return "`&mut` parameters are not compared"
+    var all: [Untrusted[Str]] = []
+    for c in old.needs: all.push(c)
+    for c in old.gives: all.push(c)
+    for c in new.needs: all.push(c)
+    for c in new.gives: all.push(c)
+    for c in all:
+        let words = spec.idents(c)
+        for w in words:
+            if w == "old": return "contracts with `old(...)` are not compared"
+        for w in words:
+            if w == "steps": return "contracts about `steps` are not compared"
+    ""
+
+# The questions about the functions in both files whose contracts
+# changed.
+pub fn questions(old: &spec.Spec, new: &spec.Spec) -> [Question] ! diverge:
+    examples:
+        questions(&spec.specs(&[], Untrusted("")), &spec.specs(&[], Untrusted(""))).len == 0
+    var out: [Question] = []
+    for n in new.fns:
+        for o in old.fns:
+            if o.name == n.name and unaskable(&o, &n).len == 0:
+                var asks: [Str] = []
+                if o.needs != n.needs:
+                    asks.push("requires not stronger")
+                    asks.push("requires not weaker")
+                if o.gives != n.gives:
+                    asks.push("ensures not weaker")
+                    asks.push("ensures not stronger")
+                for a in asks:
+                    let q = question(&o, &n, a, out.len + 1)
+                    out.push(q)
+    out
+
+fn question(old: &spec.FnSpec, new: &spec.FnSpec, ask: Str, n: i64) -> Question:
+    var assume: [Untrusted[Str]] = []
+    var follow: [Untrusted[Str]] = []
+    if ask == "requires not stronger":
+        assume = old.needs.clone()
+        follow = new.needs.clone()
+    elif ask == "requires not weaker":
+        assume = new.needs.clone()
+        follow = old.needs.clone()
+    else:
+        for c in old.needs: assume.push(c)
+        for c in new.needs: assume.push(c)
+        if ask == "ensures not weaker":
+            for c in new.gives: assume.push(c)
+            follow = old.gives.clone()
+        else:
+            for c in old.gives: assume.push(c)
+            follow = new.gives.clone()
+    var params: [Untrusted[Str]] = []
+    for i in 0..new.params.len:
+        if new.types[i].len > 0:
+            var t = new.types[i]
+            for t.len > 0 and t.byte(0) == 38:
+                decreases t.len
+                t = t[1..t.len]
+            params.push("{new.params[i]}: {t}")
+        else:
+            var t = new.self_ty
+            if t.len == 0: t = Untrusted("()")
+            params.push("veri_self: {t}")
+    let about_result = (
+        ask == "ensures not weaker"
+        or ask == "ensures not stronger"
+    )
+    if about_result and new.ret.len > 0: params.push("veri_result: {new.ret}")
+    let name = Untrusted("veri_diff_{n}")
+    var lines = ["fn {name}({Str.join(params, ", ")}) -> bool:"]
+    for a in assume: lines.push("    requires {spec.rename(a)}")
+    lines.push(Untrusted("    ensures result"))
+    var body: [Untrusted[Str]] = []
+    for f in follow: body.push("({spec.rename(f)})")
+    var joined = Str.join(body, " and ")
+    if body.len == 0: joined = Untrusted("true")
+    lines.push("    {joined}")
+    lines.push(Untrusted(""))
+    Question(
+        function: new.name,
+        ask: ask,
+        name: name,
+        source: Str.join(lines, "\n"),
+    )
+
+# Counterexample inputs `veri_self = 1, veri_result = -1` as the report
+# shows them: `self = 1, result = -1`.
+pub fn example(inputs: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        example(Untrusted("x = 1, veri_result = 2")) == "x = 1, result = 2"
+    var out = Untrusted("")
+    var i = 0
+    for i < inputs.len:
+        decreases inputs.len - i
+        let start = i == 0 or i >= 2 and inputs[i - 2..i] == ", "
+        if start and i + 5 <= inputs.len and inputs[i..i + 5] == "veri_": i += 5
+        else:
+            out = "{out}{inputs[i..i + 1]}"
+            i += 1
+    out
