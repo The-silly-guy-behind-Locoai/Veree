@@ -9,6 +9,7 @@ module driver.commands
 
 use check.front
 use check.state
+use driver.explain
 use driver.home
 use driver.load
 use driver.tools
@@ -54,6 +55,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif command == "test": run_tests(path, src)
             elif command == "expand": expanded(path, src)
             elif command == "trust": trusted(path, src)
+            elif command == "explain": explained(path, src)
             else: usage()
         Err(e): fail(Untrusted(e))
 
@@ -117,7 +119,7 @@ fn run_tests(path: Str, src: Untrusted[Str]):
     if tally.failed > 0: exit(1)
 
 fn usage():
-    let commands = "tokens, ast, fmt, expand, check, trust, run, test, build or bundle"
+    let commands = "tokens, ast, fmt, expand, check, explain, trust, run, test, build or bundle"
     eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
     eprint("       veri fmt --check FILE")
     eprint("       veri build --depth N FILE")
@@ -236,6 +238,13 @@ fn check(path: Str, src: Untrusted[Str]):
     let k = checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     report(&k)
+
+# `veri explain FILE`: every contract of a checked program in English.
+fn explained(path: Str, src: Untrusted[Str]):
+    let k = checked(path, src)
+    report(&k)
+    let out = explain.explain(&k.c, &k.files, &k.parsed)
+    print(out[0..out.len - 1])
 
 # `veri trust FILE`: the `unsafe:` blocks of a checked program.
 fn trusted(path: Str, src: Untrusted[Str]):

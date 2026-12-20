@@ -75,3 +75,49 @@ fn driver_trusts_like_rust() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 8, "only {compared} files compared");
 }
+
+/// `selfhost/veri explain` says what `veri explain` says, on every file
+/// with a contract, a law or a refinement type that Rust can check.
+#[test]
+fn driver_explains_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    let words = [
+        "requires",
+        "ensures",
+        "invariant",
+        "assert",
+        "law ",
+        " where ",
+        "examples:",
+    ];
+    for path in programs() {
+        let file = load(&path);
+        if !words.iter().any(|w| file.text.contains(w)) || veri_cli::program_bundle(&file).is_none()
+        {
+            continue;
+        }
+        let (out, err, code) = run_all(exe, &["explain", path.to_str().unwrap()]);
+        if err.starts_with("error: outside") || err.starts_with("error: syntax") {
+            continue;
+        }
+        compared += 1;
+        let theirs = veri_cli::explain(&file);
+        let same = if theirs.code == 0 {
+            code == 0 && out == theirs.stdout
+        } else {
+            code == theirs.code
+        };
+        if !same {
+            wrong.push(format!(
+                "{}: code {code}, {out:?}; Rust: code {}, {:?}",
+                path.display(),
+                theirs.code,
+                theirs.stdout
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 40, "only {compared} files compared");
+}
