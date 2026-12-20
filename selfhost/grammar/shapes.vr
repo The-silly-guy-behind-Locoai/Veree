@@ -1,0 +1,310 @@
+module grammar.shapes
+
+# The schema of statements, expressions and views
+# (crates/veri-grammar/src/schema/code.rs).
+
+use grammar.json
+use grammar.schema
+
+fn r(def: Str) -> json.J: schema.r(def)
+
+fn req(name: Str, v: json.J) -> schema.F: schema.req(name, v)
+
+fn may(name: Str, v: json.J) -> schema.F: schema.may(name, v)
+
+fn boolean() -> json.J: schema.typed("boolean")
+
+pub fn stmts(defs: &mut json.J):
+    examples: schema.json_schema().len > 10000
+    let stmt = [
+        req("kind", r("StmtKind")),
+        may("blank_before", boolean()),
+        may("comment", schema.opt(r("Comment"))),
+    ]
+    schema.def(&mut defs, "Stmt", schema.obj(stmt))
+    let contract = schema.names([
+        "Requires",
+        "Ensures",
+        "Alloc",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+    ])
+    let binding = [
+        may("mutable", boolean()),
+        req("name", r("Name")),
+        may("ty", schema.opt(r("Type"))),
+        req("value", r("Expr")),
+    ]
+    let assign = [
+        req("target", r("Expr")),
+        req("op", schema.names(["Set", "Add", "Sub", "Mul"])),
+        req("value", r("Expr")),
+    ]
+    schema.def(
+        &mut defs,
+        "StmtKind",
+        schema.one_of([
+            schema.variant("Let", schema.obj(binding)),
+            schema.variant("Assign", schema.obj(assign)),
+            schema.variant("Expr", r("Expr")),
+            schema.variant("Return", schema.opt(r("Expr"))),
+            schema.unit("Break"),
+            schema.unit("Continue"),
+            schema.variant("Assert", r("Expr")),
+            schema.variant("Contract", schema.tuple([contract, r("Expr")])),
+            schema.variant("Examples", r("Block")),
+            schema.variant("Scope", r("Block")),
+            schema.variant("Spawn", r("Block")),
+            schema.variant("Comment", r("Comment")),
+        ]),
+    )
+
+pub fn exprs(defs: &mut json.J):
+    examples: schema.json_schema().len > 10000
+    let binop = schema.names([
+        "Add",
+        "Sub",
+        "Mul",
+        "Div",
+        "Rem",
+        "Eq",
+        "Ne",
+        "Lt",
+        "Le",
+        "Gt",
+        "Ge",
+        "And",
+        "Or",
+        "Implies",
+    ])
+    let e = r("Expr")
+    let text = schema.list(schema.one_of([
+        schema.variant("Text", schema.typed("string")),
+        schema.variant("Expr", e.clone()),
+    ]))
+    let arg = schema.obj([
+        may("name", schema.opt(r("Name"))),
+        req("value", e.clone()),
+    ])
+    let measure = [
+        req("base", r("Name")),
+        req("unit", r("UnitExpr")),
+        req("arg", e.clone()),
+    ]
+    let method = [
+        req("recv", e.clone()),
+        req("name", r("Name")),
+        may("type_args", schema.list(r("Type"))),
+        may("args", schema.list(e.clone())),
+    ]
+    let branches = may(
+        "branches",
+        schema.list(schema.tuple([e.clone(), r("Block")])),
+    )
+    let matching = [
+        req("scrutinee", e.clone()),
+        may("comment", schema.opt(r("Comment"))),
+        may("arms", schema.list(schema.member(r("Arm")))),
+    ]
+    let quantified = [
+        req("q", schema.names(["Forall", "Exists"])),
+        req("var", r("Name")),
+        req("lo", e.clone()),
+        req("hi", e.clone()),
+        req("body", e.clone()),
+    ]
+    let float = schema.tuple([schema.typed("number"), schema.typed("string")])
+    let call = [req("callee", r("Name")), may("args", schema.list(arg))]
+    schema.def(
+        &mut defs,
+        "ExprKind",
+        schema.one_of([
+            schema.variant("Int", schema.count()),
+            schema.variant("Float", float),
+            schema.variant("Bool", boolean()),
+            schema.variant("Str", text),
+            schema.unit("Unit"),
+            schema.variant("Name", schema.typed("string")),
+            schema.variant(
+                "Unary",
+                schema.tuple([schema.names(["Neg", "Not"]), e.clone()]),
+            ),
+            schema.variant(
+                "Borrow",
+                schema.obj([
+                    may("mutable", boolean()),
+                    req("inner", e.clone()),
+                ]),
+            ),
+            schema.variant(
+                "Binary",
+                schema.tuple([binop.clone(), e.clone(), e.clone()]),
+            ),
+            schema.variant(
+                "Chain",
+                schema.tuple([
+                    e.clone(),
+                    schema.list(schema.tuple([binop, e.clone()])),
+                ]),
+            ),
+            schema.variant("Call", schema.obj(call)),
+            schema.variant(
+                "MacroCall",
+                schema.obj([
+                    req("name", r("Name")),
+                    may("args", schema.list(e.clone())),
+                ]),
+            ),
+            schema.variant("Measure", schema.obj(measure)),
+            schema.variant("MethodCall", schema.obj(method)),
+            schema.variant("Field", schema.tuple([e.clone(), r("Name")])),
+            schema.variant("Index", schema.tuple([e.clone(), e.clone()])),
+            schema.variant(
+                "Slice",
+                schema.tuple([
+                    e.clone(),
+                    schema.opt(e.clone()),
+                    schema.opt(e.clone()),
+                ]),
+            ),
+            schema.variant("Is", schema.tuple([e.clone(), r("Name")])),
+            schema.variant("Array", schema.list(e.clone())),
+            schema.variant(
+                "If",
+                schema.obj([
+                    branches,
+                    may("else_block", schema.opt(r("Block"))),
+                ]),
+            ),
+            schema.variant("Match", schema.obj(matching)),
+            schema.variant(
+                "For",
+                schema.obj([
+                    req("kind", r("ForKind")),
+                    req("body", r("Block")),
+                ]),
+            ),
+            schema.variant("Unsafe", r("Block")),
+            schema.variant("Quantified", schema.obj(quantified)),
+        ]),
+    )
+    let range = [
+        req("var", r("Name")),
+        req("lo", e.clone()),
+        req("hi", e.clone()),
+    ]
+    schema.def(
+        &mut defs,
+        "ForKind",
+        schema.one_of([
+            schema.unit("Forever"),
+            schema.variant("While", e.clone()),
+            schema.variant(
+                "Each",
+                schema.obj([req("var", r("Name")), req("iter", e)]),
+            ),
+            schema.variant("Range", schema.obj(range)),
+        ]),
+    )
+    schema.def(
+        &mut defs,
+        "Arm",
+        schema.obj([req("pattern", r("Pattern")), req("body", r("Block"))]),
+    )
+    let binding = schema.obj([
+        req("field", r("Name")),
+        may("rename", schema.opt(r("Name"))),
+    ])
+    let variant = [
+        req("name", r("Name")),
+        may("bindings", schema.opt(schema.list(binding))),
+    ]
+    schema.def(
+        &mut defs,
+        "Pattern",
+        schema.one_of([
+            schema.variant("Variant", schema.obj(variant)),
+            schema.unit("Wildcard"),
+        ]),
+    )
+
+pub fn views(defs: &mut json.J):
+    examples: schema.json_schema().len > 10000
+    let prop = schema.obj([req("name", r("Name")), req("value", r("Expr"))])
+    schema.def(
+        &mut defs,
+        "StyleLine",
+        schema.one_of([
+            schema.variant("Prop", prop),
+            schema.variant("Comment", r("Comment")),
+        ]),
+    )
+    let states = schema.list(schema.obj([
+        req("name", r("Name")),
+        req("value", r("Expr")),
+    ]))
+    let decl = [
+        req("name", r("Name")),
+        may("params", schema.list(r("Param"))),
+        may("states", states),
+        may("body", schema.list(r("ViewNode"))),
+    ]
+    schema.def(&mut defs, "ViewDecl", schema.obj(decl))
+    schema.def(
+        &mut defs,
+        "ViewNode",
+        schema.obj([
+            req("kind", r("ViewNodeKind")),
+            may("blank_before", boolean()),
+        ]),
+    )
+    let style = may("style", schema.opt(r("Name")))
+    let nodes = schema.list(r("ViewNode"))
+    let button = [
+        req("label", r("Expr")),
+        style.clone(),
+        req("on_click", r("Block")),
+    ]
+    let link = [req("label", r("Expr")), req("to", r("Name")), style.clone()]
+    let stack = [
+        may("row", boolean()),
+        may("gap", schema.opt(r("Expr"))),
+        style.clone(),
+        may("children", nodes.clone()),
+    ]
+    let choice = [
+        may("branches", schema.list(schema.tuple([r("Expr"), nodes.clone()]))),
+        may("otherwise", schema.opt(nodes.clone())),
+    ]
+    let each = [
+        req("var", r("Name")),
+        req("items", r("Expr")),
+        may("hi", schema.opt(r("Expr"))),
+        may("body", nodes),
+    ]
+    schema.def(
+        &mut defs,
+        "ViewNodeKind",
+        schema.one_of([
+            schema.variant(
+                "Text",
+                schema.obj([req("value", r("Expr")), style]),
+            ),
+            schema.variant("Button", schema.obj(button)),
+            schema.variant(
+                "Image",
+                schema.obj([req("src", r("Expr")), req("alt", r("Expr"))]),
+            ),
+            schema.variant(
+                "Input",
+                schema.obj([req("label", r("Expr")), req("bind", r("Name"))]),
+            ),
+            schema.variant("Link", schema.obj(link)),
+            schema.variant("Stack", schema.obj(stack)),
+            schema.variant("If", schema.obj(choice)),
+            schema.variant("For", schema.obj(each)),
+            schema.variant("Use", r("Expr")),
+            schema.variant("Comment", r("Comment")),
+        ]),
+    )

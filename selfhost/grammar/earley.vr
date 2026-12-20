@@ -1,0 +1,337 @@
+module grammar.earley
+
+# An Earley recognizer for `gbnf.Grammar`, as
+# crates/veri-grammar/src/earley.rs: does a text match the grammar, and
+# if not, how far does it get? The grammar becomes plain productions over
+# symbols: a rule `r` is the symbol `r`, a character class `c` the symbol
+# `-1 - c`. Productions are kept flat (`syms` from `starts[p]`, `lens[p]`
+# long), the items of a set are found again through a hash table, and
+# the items waiting at each position for each rule are linked lists.
+
+use grammar.gbnf
+
+type Recognizer:
+    names: [Str]
+    lhs: [i64]
+    starts: [i64]
+    lens: [i64]
+    syms: [i64]
+    # The productions of each rule, as linked lists: first and next.
+    first: [i64]
+    next: [i64]
+    nullable: [bool]
+    # Classes: inclusive ranges of code points, `ranges[c]` pairs of them
+    # from `from[c]`.
+    from: [i64]
+    count: [i64]
+    ranges: [i64]
+    negated: [bool]
+    start: i64
+    longest: i64
+
+# Numbers (all 0 or more) and a value for each, found by hashing;
+# `stamps` marks the slots in use.
+type Table:
+    keys: [i64]
+    vals: [i64]
+    stamps: [i64]
+    stamp: i64
+    size: i64
+
+# Items waiting for a rule: under key `position * rules + rule` the
+# newest, then each one's `link`.
+type Waiting:
+    heads: Table
+    p: [i64]
+    dot: [i64]
+    origin: [i64]
+    link: [i64]
+
+# Where a text leaves the grammar: -1 if it matches, else the byte offset
+# of the first character it cannot get past.
+pub fn check(g: &gbnf.Grammar, text: Untrusted[Str]) -> i64 ! diverge:
+    examples: check(&tiny(), Untrusted("ab")) == -1
+    var rec = build(&g)
+    run(&rec, text)
+
+fn tiny() -> gbnf.Grammar:
+    var g = gbnf.Grammar.new()
+    g.rule("root", gbnf.seq([gbnf.lit("a"), gbnf.star(gbnf.r("b"))]))
+    g.rule("b", gbnf.class(["b", "c"]))
+    g
+
+fn build(g: &gbnf.Grammar) -> Recognizer:
+    var rec = Recognizer(
+        names: g.names.clone(),
+        lhs: [],
+        starts: [],
+        lens: [],
+        syms: [],
+        first: [],
+        next: [],
+        nullable: [],
+        from: [],
+        count: [],
+        ranges: [],
+        negated: [],
+        start: g.names.len,
+        longest: 0,
+    )
+    rec.names.push("start")
+    for i in 0..g.rules.len:
+        var out: [i64] = []
+        syms(&mut rec, &g.rules[i], &mut out)
+        add_prod(&mut rec, i, &out)
+    add_prod(&mut rec, g.names.len, &[0])
+    for i in 0..rec.names.len:
+        rec.first.push(-1)
+        rec.nullable.push(false)
+    for p in 0..rec.lhs.len: rec.next.push(-1)
+    # Each rule's productions in order: link them from the last.
+    var q = rec.lhs.len - 1
+    for q >= 0:
+        rec.next[q] = rec.first[rec.lhs[q]]
+        rec.first[rec.lhs[q]] = q
+        q -= 1
+    var changed = true
+    for changed:
+        changed = false
+        for p in 0..rec.lhs.len:
+            if not rec.nullable[rec.lhs[p]]:
+                var all = true
+                for k in 0..rec.lens[p]:
+                    let s = rec.syms[rec.starts[p] + k]
+                    if s < 0 or not rec.nullable[s]: all = false
+                if all:
+                    rec.nullable[rec.lhs[p]] = true
+                    changed = true
+    rec
+
+fn add_prod(rec: &mut Recognizer, lhs: i64, syms: &[i64]):
+    rec.lhs.push(lhs)
+    rec.starts.push(rec.syms.len)
+    rec.lens.push(syms.len)
+    if syms.len > rec.longest: rec.longest = syms.len
+    for s in syms: rec.syms.push(s)
+
+fn fresh(rec: &mut Recognizer) -> i64:
+    rec.names.push("_{rec.names.len}")
+    rec.names.len - 1
+
+# A class symbol of the ranges `pairs` (code points, low then high).
+fn class_sym(rec: &mut Recognizer, pairs: &[i64], negated: bool) -> i64:
+    rec.from.push(rec.ranges.len)
+    rec.count.push(pairs.len / 2)
+    for x in pairs: rec.ranges.push(x)
+    rec.negated.push(negated)
+    -rec.from.len
+
+# The symbols of `e`, added to `out`.
+fn syms(rec: &mut Recognizer, e: &gbnf.E, out: &mut [i64]):
+    let k = e.kind
+    if k == "Lit":
+        let codes = decode(Untrusted(e.text))
+        for c in codes.codes: out.push(class_sym(&mut rec, &[c, c], false))
+    elif k == "Class":
+        var pairs: [i64] = []
+        for i in 0..e.lo.len:
+            pairs.push(decode(Untrusted(e.lo[i])).codes[0])
+            pairs.push(decode(Untrusted(e.hi[i])).codes[0])
+        out.push(class_sym(&mut rec, &pairs, e.negated))
+    elif k == "Ref":
+        var found = -1
+        for i in 0..rec.start:
+            if found < 0 and rec.names[i] == e.text: found = i
+        # Every rule a grammar refers to is one of its own.
+        assert found >= 0
+        out.push(found)
+    elif k == "Seq":
+        for item in e.items: syms(&mut rec, &item, &mut out)
+    elif k == "Alt":
+        let r = fresh(&mut rec)
+        for item in e.items:
+            var s: [i64] = []
+            syms(&mut rec, &item, &mut s)
+            add_prod(&mut rec, r, &s)
+        out.push(r)
+    else:
+        let r = fresh(&mut rec)
+        var s: [i64] = []
+        syms(&mut rec, &e.items[0], &mut s)
+        if k == "Plus": add_prod(&mut rec, r, &s)
+        else: add_prod(&mut rec, r, &[])
+        if k == "Opt": add_prod(&mut rec, r, &s)
+        else:
+            var more = [r]
+            for x in s: more.push(x)
+            add_prod(&mut rec, r, &more)
+        out.push(r)
+
+fn accepts(rec: &Recognizer, s: i64, c: i64) -> bool:
+    let k = -1 - s
+    var inside = false
+    for i in 0..rec.count[k]:
+        let at = rec.from[k] + 2 * i
+        if rec.ranges[at] <= c and c <= rec.ranges[at + 1]: inside = true
+    inside != rec.negated[k]
+
+# A text's characters: their code points and byte offsets.
+type Decoded:
+    codes: [i64]
+    offsets: [i64]
+
+fn decode(text: Untrusted[Str]) -> Decoded:
+    examples: decode(Untrusted("añ")).codes == [97, 241]
+    var out = Decoded(codes: [], offsets: [])
+    var i = 0
+    for i < text.len:
+        let b = text.byte(i)
+        var n = 1
+        var c = b
+        if b >= 240:
+            n = 4
+            c = b - 240
+        elif b >= 224:
+            n = 3
+            c = b - 224
+        elif b >= 192:
+            n = 2
+            c = b - 192
+        for k in 1..n:
+            if i + k < text.len: c = c * 64 + text.byte(i + k) - 128
+        out.codes.push(c)
+        out.offsets.push(i)
+        i += n
+    out
+
+fn table() -> Table:
+    var t = Table(keys: [], vals: [], stamps: [], stamp: 1, size: 0)
+    for i in 0..64:
+        t.keys.push(0)
+        t.vals.push(0)
+        t.stamps.push(0)
+    t
+
+fn slot(t: &Table, key: i64) -> i64:
+    let cap = t.keys.len
+    var h = (key % 999983 * 1009 + key / 999983) % cap
+    for t.stamps[h] == t.stamp and t.keys[h] != key: h = (h + 1) % cap
+    h
+
+# The value under `key`, or -1.
+fn get(t: &Table, key: i64) -> i64:
+    let h = slot(&t, key)
+    if t.stamps[h] != t.stamp: return -1
+    t.vals[h]
+
+# Put `val` under `key`; whether the key was new.
+fn put(t: &mut Table, key: i64, val: i64) -> bool:
+    let h = slot(&t, key)
+    let fresh = t.stamps[h] != t.stamp
+    t.keys[h] = key
+    t.vals[h] = val
+    t.stamps[h] = t.stamp
+    if fresh: t.size += 1
+    if t.size * 2 > t.keys.len:
+        var keys: [i64] = []
+        var vals: [i64] = []
+        for i in 0..t.keys.len:
+            if t.stamps[i] == t.stamp:
+                keys.push(t.keys[i])
+                vals.push(t.vals[i])
+        let cap = t.keys.len * 2
+        t.keys = []
+        t.vals = []
+        t.stamps = []
+        for i in 0..cap:
+            t.keys.push(0)
+            t.vals.push(0)
+            t.stamps.push(0)
+        for i in 0..keys.len:
+            let at = slot(&t, keys[i])
+            t.keys[at] = keys[i]
+            t.vals[at] = vals[i]
+            t.stamps[at] = t.stamp
+    fresh
+
+# One Earley set: its items in order.
+type Set:
+    p: [i64]
+    dot: [i64]
+    origin: [i64]
+    seen: Table
+
+fn set() -> Set: Set(p: [], dot: [], origin: [], seen: table())
+
+fn add(s: &mut Set, rec: &Recognizer, n: i64, p: i64, dot: i64, origin: i64):
+    let key = (p * (rec.longest + 1) + dot) * (n + 1) + origin
+    if get(&s.seen, key) < 0:
+        put(&mut s.seen, key, 0)
+        s.p.push(p)
+        s.dot.push(dot)
+        s.origin.push(origin)
+
+fn run(rec: &Recognizer, text: Untrusted[Str]) -> i64:
+    let chars = decode(text)
+    let n = chars.codes.len
+    var w = Waiting(heads: table(), p: [], dot: [], origin: [], link: [])
+    var cur = set()
+    var q = rec.first[rec.start]
+    for q >= 0:
+        add(&mut cur, &rec, n, q, 0, 0)
+        q = rec.next[q]
+    var last = 0
+    var done = false
+    for i in 0..n + 1:
+        var after = set()
+        var j = 0
+        for j < cur.p.len:
+            let p = cur.p[j]
+            let dot = cur.dot[j]
+            let origin = cur.origin[j]
+            j += 1
+            if dot < rec.lens[p]:
+                let s = rec.syms[rec.starts[p] + dot]
+                if s >= 0:
+                    wait(&mut w, i * rec.names.len + s, p, dot, origin)
+                    var r = rec.first[s]
+                    for r >= 0:
+                        add(&mut cur, &rec, n, r, 0, i)
+                        r = rec.next[r]
+                    if rec.nullable[s]:
+                        add(&mut cur, &rec, n, p, dot + 1, origin)
+                elif i < n and accepts(&rec, s, chars.codes[i]):
+                    add(&mut after, &rec, n, p, dot + 1, origin)
+            else:
+                var at = get(&w.heads, origin * rec.names.len + rec.lhs[p])
+                # The newest first: gather, then add in the order they came.
+                var parents: [i64] = []
+                for at >= 0:
+                    parents.push(at)
+                    at = w.link[at]
+                var k = parents.len - 1
+                for k >= 0:
+                    let e = parents[k]
+                    add(&mut cur, &rec, n, w.p[e], w.dot[e] + 1, w.origin[e])
+                    k -= 1
+        if cur.p.len > 0: last = i
+        if i == n:
+            for k in 0..cur.p.len:
+                let p = cur.p[k]
+                if (
+                    cur.origin[k] == 0
+                    and rec.lhs[p] == rec.start
+                    and cur.dot[k] == rec.lens[p]
+                ): done = true
+        cur = after
+    if done: return -1
+    if last < n: return chars.offsets[last]
+    text.len
+
+# Record item `(p, dot, origin)` as waiting under `key`.
+fn wait(w: &mut Waiting, key: i64, p: i64, dot: i64, origin: i64):
+    w.link.push(get(&w.heads, key))
+    put(&mut w.heads, key, w.p.len)
+    w.p.push(p)
+    w.dot.push(dot)
+    w.origin.push(origin)

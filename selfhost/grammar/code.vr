@@ -1,0 +1,226 @@
+module grammar.code
+
+# The rules for simple statements, patterns, expressions, types, and
+# names, numbers, strings and comments (crates/veri-grammar/src/veri.rs).
+use grammar.canon
+use grammar.gbnf
+
+fn l(s: Str) -> gbnf.E: gbnf.lit(s)
+
+fn r(s: Str) -> gbnf.E: gbnf.r(s)
+
+# Rules used at every depth.
+pub fn shared_statements(g: &mut gbnf.Grammar):
+    examples: canon.veri().names.len > 50
+    let named = gbnf.seq([
+        gbnf.alt([l("let "), l("var ")]),
+        r("ident"),
+        gbnf.opt(gbnf.seq([l(": "), r("type")])),
+        l(" = "),
+        r("expr"),
+    ])
+    let contract = gbnf.alt([
+        l("requires "),
+        l("ensures "),
+        l("invariant "),
+        l("decreases "),
+        l("trusted ensures "),
+    ])
+    g.rule(
+        "simple",
+        gbnf.alt([
+            named,
+            gbnf.seq([l("return"), gbnf.opt(gbnf.seq([l(" "), r("expr")]))]),
+            l("break"),
+            l("continue"),
+            gbnf.seq([l("assert "), r("expr")]),
+            gbnf.seq([l("ensures alloc "), r("int")]),
+            gbnf.seq([contract, r("expr")]),
+            gbnf.seq([
+                r("expr"),
+                gbnf.opt(gbnf.seq([r("assign-op"), r("expr")])),
+            ]),
+        ]),
+    )
+    g.rule("assign-op", gbnf.alt([l(" = "), l(" += "), l(" -= "), l(" *= ")]))
+    let binding = gbnf.seq([
+        r("ident"),
+        gbnf.opt(gbnf.seq([l(": "), r("ident")])),
+    ])
+    let fields = gbnf.seq([
+        l("("),
+        binding.clone(),
+        gbnf.star(gbnf.seq([l(", "), binding])),
+        l(")"),
+    ])
+    g.rule(
+        "pattern",
+        gbnf.alt([l("_"), gbnf.seq([r("ident"), gbnf.opt(fields)])]),
+    )
+
+# Expressions; `f` is "" (flat) or "-n" (nested inside brackets).
+pub fn expressions(g: &mut gbnf.Grammar, f: Str):
+    examples: canon.veri().names.len > 50
+    var w = l(" ")
+    if f.len > 0:
+        w = gbnf.alt([l(" "), gbnf.seq([canon.nl(), gbnf.star(l(" "))])])
+    var ops: [gbnf.E] = []
+    let words = [
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "^",
+        "==",
+        "!=",
+        "<=",
+        ">=",
+        "<",
+        ">",
+        "and",
+        "or",
+        "implies",
+        "is",
+    ]
+    for op in words: ops.push(l(op))
+    let sep = gbnf.alt([gbnf.seq([w.clone(), gbnf.alt(ops), w]), l("..")])
+    g.rule(
+        "expr{f}",
+        gbnf.seq([r("unary{f}"), gbnf.star(gbnf.seq([sep, r("unary{f}")]))]),
+    )
+    let prefix = gbnf.star(gbnf.alt([l("-"), l("not "), l("&mut "), l("&")]))
+    g.rule(
+        "unary{f}",
+        gbnf.seq([prefix, r("primary{f}"), gbnf.star(r("suffix"))]),
+    )
+    let quant = gbnf.seq([
+        gbnf.alt([l("forall "), l("exists ")]),
+        r("ident"),
+        l(" in "),
+        r("expr{f}"),
+        l(": "),
+        r("expr{f}"),
+    ])
+    g.rule(
+        "primary{f}",
+        gbnf.alt([
+            r("number"),
+            r("string"),
+            quant,
+            r("ident"),
+            l("()"),
+            canon.list("(", r("expr-n"), ")"),
+            canon.list("[", r("expr-n"), "]"),
+        ]),
+    )
+    if f.len == 0:
+        let arg = gbnf.seq([
+            gbnf.opt(gbnf.seq([r("ident"), l(": ")])),
+            r("expr-n"),
+        ])
+        let index = gbnf.alt([
+            r("expr-n"),
+            gbnf.seq([l(".."), r("expr-n")]),
+            gbnf.seq([r("expr-n"), l("..")]),
+            l(".."),
+        ])
+        g.rule(
+            "suffix",
+            gbnf.alt([
+                gbnf.seq([l("."), r("ident")]),
+                gbnf.seq([l("["), index, l("]")]),
+                canon.list("(", arg, ")"),
+                gbnf.seq([l("!"), canon.list("(", r("expr-n"), ")")]),
+            ]),
+        )
+
+pub fn types(g: &mut gbnf.Grammar):
+    examples: canon.veri().names.len > 50
+    let targ = gbnf.alt([r("type"), r("unit"), r("int")])
+    let targs = gbnf.seq([
+        l("["),
+        targ.clone(),
+        gbnf.star(gbnf.seq([l(", "), targ])),
+        l("]"),
+    ])
+    g.rule(
+        "type",
+        gbnf.alt([
+            gbnf.seq([l("&"), gbnf.opt(l("mut ")), r("type")]),
+            l("()"),
+            gbnf.seq([l("["), r("type"), l("]")]),
+            gbnf.seq([
+                r("ident"),
+                gbnf.opt(gbnf.seq([l("."), r("ident")])),
+                gbnf.opt(targs),
+            ]),
+        ]),
+    )
+    let power = gbnf.opt(gbnf.seq([l("^"), gbnf.opt(l("-")), r("int")]))
+    let factor = gbnf.alt([
+        gbnf.seq([r("ident"), power]),
+        gbnf.seq([l("("), r("unit"), l(")")]),
+        l("1"),
+    ])
+    g.rule(
+        "unit",
+        gbnf.seq([
+            factor.clone(),
+            gbnf.star(gbnf.seq([gbnf.alt([l("*"), l("/")]), factor])),
+        ]),
+    )
+
+pub fn lexical(g: &mut gbnf.Grammar):
+    examples: canon.veri().names.len > 50
+    let first = gbnf.class(["a", "z", "A", "Z", "_", "_"])
+    g.rule(
+        "ident",
+        gbnf.seq([
+            first,
+            gbnf.star(gbnf.class(["a", "z", "A", "Z", "0", "9", "_", "_"])),
+        ]),
+    )
+    g.rule(
+        "dotted",
+        gbnf.seq([r("ident"), gbnf.star(gbnf.seq([l("."), r("ident")]))]),
+    )
+    let digits = gbnf.plus(gbnf.class(["0", "9"]))
+    g.rule("int", digits.clone())
+    let exponent = gbnf.seq([
+        gbnf.class(["e", "e", "E", "E"]),
+        gbnf.opt(gbnf.class(["+", "+", "-", "-"])),
+        digits.clone(),
+    ])
+    g.rule(
+        "number",
+        gbnf.seq([
+            digits.clone(),
+            gbnf.opt(gbnf.seq([l("."), digits])),
+            gbnf.opt(exponent),
+        ]),
+    )
+    let escaped = gbnf.class([
+        "n",
+        "n",
+        "t",
+        "t",
+        "r",
+        "r",
+        "\\",
+        "\\",
+        "\"",
+        "\"",
+        "\{",
+        "\{",
+        "\}",
+        "\}",
+    ])
+    let escape = gbnf.seq([l("\\"), escaped])
+    let part = gbnf.alt([
+        gbnf.none_of(["\"", "\\", "\{", "\}", "\n"]),
+        escape,
+        gbnf.seq([l("\{"), r("expr"), l("\}")]),
+    ])
+    g.rule("string", gbnf.seq([l("\""), gbnf.star(part), l("\"")]))
+    g.rule("comment", gbnf.seq([l("#"), gbnf.star(gbnf.none_of(["\n"]))]))

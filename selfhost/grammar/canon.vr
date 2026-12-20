@@ -1,0 +1,317 @@
+module grammar.canon
+
+# The grammar of Veri source in canonical layout, over characters, as
+# crates/veri-grammar/src/veri.rs writes it. Indentation is part of the
+# grammar: a statement at depth d starts with 4d spaces, so the rules for
+# statements and blocks come once per depth, up to `max_depth()`.
+# Expressions (grammar/code.vr) have no precedence: an operand, then any
+# number of operator and operand pairs.
+
+use grammar.code
+use grammar.gbnf
+use grammar.views
+
+# The deepest statement the grammar allows. A function body is depth 1.
+pub fn max_depth() -> i64:
+    examples: max_depth() == 8
+    8
+
+# The grammar; its first rule is `root`, a whole file.
+pub fn veri() -> gbnf.Grammar:
+    examples: veri().names[0] == "root"
+    var g = gbnf.Grammar.new()
+    items(&mut g)
+    views.views(&mut g)
+    for d in 0..max_depth() + 1: statements(&mut g, d)
+    code.expressions(&mut g, "")
+    code.expressions(&mut g, "-n")
+    code.types(&mut g)
+    code.lexical(&mut g)
+    g
+
+# The grammar as `veri grammar` prints it.
+pub fn text() -> Str:
+    examples: text().len > 1000
+    let head = "# The grammar of Veri source in canonical layout (`veri fmt`), as GBNF."
+    "{head}\n# Statements may be nested {max_depth()} deep.\n{veri().gbnf()}"
+
+pub fn ind(d: i64) -> gbnf.E:
+    examples: ind(2).text == "        "
+    var s = ""
+    for i in 0..d: s = "{s}    "
+    gbnf.lit(s)
+
+pub fn nl() -> gbnf.E:
+    examples: nl().text == "\n"
+    gbnf.lit("\n")
+
+pub fn trailing() -> gbnf.E:
+    examples: trailing().kind == "Opt"
+    gbnf.opt(gbnf.seq([gbnf.lit("  "), gbnf.r("comment")]))
+
+# `open items close`, where items are separated by `, ` or broken over
+# lines (with a trailing comma, as the formatter writes them).
+pub fn list(open: Str, item: gbnf.E, close: Str) -> gbnf.E:
+    examples: list("(", gbnf.r("x"), ")").items.len == 3
+    let spaces = gbnf.star(gbnf.lit(" "))
+    let lead = gbnf.opt(gbnf.seq([nl(), spaces.clone()]))
+    let sep = gbnf.alt([
+        gbnf.lit(", "),
+        gbnf.seq([gbnf.lit(","), nl(), spaces.clone()]),
+    ])
+    let trail = gbnf.opt(gbnf.seq([gbnf.opt(gbnf.lit(",")), nl(), spaces]))
+    let inside = gbnf.seq([
+        lead,
+        item.clone(),
+        gbnf.star(gbnf.seq([sep, item])),
+        trail,
+    ])
+    gbnf.seq([gbnf.lit(open), gbnf.opt(inside), gbnf.lit(close)])
+
+fn l(s: Str) -> gbnf.E: gbnf.lit(s)
+
+fn r(s: Str) -> gbnf.E: gbnf.r(s)
+
+# `[a, b]`, where each item is `item` and they are separated by `sep`.
+fn joined(open: Str, item: gbnf.E, sep: Str, close: Str) -> gbnf.E:
+    gbnf.seq([
+        l(open),
+        item.clone(),
+        gbnf.star(gbnf.seq([l(sep), item])),
+        l(close),
+    ])
+
+fn pub_word() -> gbnf.E: gbnf.opt(l("pub "))
+
+fn items(g: &mut gbnf.Grammar):
+    g.rule("root", gbnf.star(gbnf.alt([nl(), r("item")])))
+    let macro_rest = gbnf.alt([
+        gbnf.seq([l(" = "), r("expr"), trailing(), nl()]),
+        r("block-0"),
+    ])
+    g.rule(
+        "item",
+        gbnf.alt([
+            gbnf.seq([r("comment"), nl()]),
+            gbnf.seq([l("@level "), r("ident"), nl()]),
+            gbnf.seq([l("module "), r("dotted"), trailing(), nl()]),
+            gbnf.seq([l("use "), r("dotted"), trailing(), nl()]),
+            gbnf.seq([
+                gbnf.star(gbnf.seq([l("@"), r("ident"), nl()])),
+                pub_word(),
+                r("type-decl"),
+            ]),
+            gbnf.seq([pub_word(), r("fn-0")]),
+            gbnf.seq([l("test "), r("string"), r("block-0")]),
+            gbnf.seq([pub_word(), l("macro "), r("fn-0")]),
+            gbnf.seq([
+                pub_word(),
+                l("macro "),
+                r("ident"),
+                list("(", r("ident"), ")"),
+                macro_rest,
+            ]),
+            r("style-decl"),
+            r("view-decl"),
+            r("impl"),
+            r("trait"),
+        ]),
+    )
+    let field_text = gbnf.seq([r("ident"), l(": "), r("type"), trailing()])
+    let field_line = gbnf.seq([
+        gbnf.star(nl()),
+        ind(1),
+        gbnf.alt([r("comment"), field_text]),
+        nl(),
+    ])
+    let body = gbnf.alt([
+        gbnf.seq([l(":"), trailing(), nl(), gbnf.plus(field_line)]),
+        gbnf.seq([l(" = "), r("type-rhs"), trailing(), nl()]),
+    ])
+    g.rule(
+        "type-decl",
+        gbnf.seq([l("type "), r("ident"), gbnf.opt(r("state-params")), body]),
+    )
+    let state_param = gbnf.seq([
+        r("ident"),
+        gbnf.opt(gbnf.seq([
+            l(": "),
+            r("ident"),
+            gbnf.star(gbnf.seq([l(" or "), r("ident")])),
+        ])),
+    ])
+    g.rule("state-params", joined("[", state_param, ", ", "]"))
+    let field = gbnf.seq([r("ident"), l(": "), r("type")])
+    let variant = gbnf.seq([
+        r("ident"),
+        gbnf.opt(joined("(", field, ", ", ")")),
+    ])
+    g.rule(
+        "type-rhs",
+        gbnf.alt([
+            l("unit"),
+            gbnf.seq([l("distinct "), r("type")]),
+            gbnf.seq([r("type"), l(" where "), r("expr")]),
+            gbnf.seq([
+                variant.clone(),
+                gbnf.star(gbnf.seq([l(" or "), variant])),
+            ]),
+        ]),
+    )
+    let tparam = gbnf.seq([
+        r("ident"),
+        gbnf.opt(gbnf.seq([
+            l(": "),
+            r("ident"),
+            gbnf.star(gbnf.seq([l(" + "), r("ident")])),
+        ])),
+    ])
+    g.rule("type-params", joined("[", tparam, ", ", "]"))
+    let param = gbnf.alt([
+        l("&mut self"),
+        l("self"),
+        gbnf.seq([r("ident"), l(": "), r("type")]),
+    ])
+    g.rule("params", list("(", param, ")"))
+    let effects = gbnf.seq([
+        l(" ! "),
+        r("ident"),
+        gbnf.star(gbnf.seq([l(", "), r("ident")])),
+    ])
+    g.rule(
+        "fn-head",
+        gbnf.seq([
+            l("fn "),
+            r("ident"),
+            gbnf.opt(r("type-params")),
+            r("params"),
+            gbnf.opt(gbnf.seq([l(" -> "), r("type")])),
+            gbnf.opt(effects),
+        ]),
+    )
+    for d in 0..2: g.rule("fn-{d}", gbnf.seq([r("fn-head"), r("block-{d}")]))
+    let method = gbnf.seq([
+        gbnf.star(nl()),
+        ind(1),
+        gbnf.alt([
+            gbnf.seq([r("comment"), nl()]),
+            gbnf.seq([pub_word(), r("fn-1")]),
+        ]),
+    ])
+    g.rule(
+        "impl",
+        gbnf.seq([
+            l("impl "),
+            r("ident"),
+            gbnf.opt(gbnf.seq([l(" for "), r("ident")])),
+            gbnf.opt(r("type-params")),
+            l(":"),
+            trailing(),
+            nl(),
+            gbnf.plus(method),
+        ]),
+    )
+    let signature = gbnf.seq([
+        l("fn "),
+        r("ident"),
+        r("params"),
+        gbnf.opt(gbnf.seq([l(" -> "), r("type")])),
+        nl(),
+    ])
+    let rule = gbnf.seq([l("law "), r("ident"), r("params"), r("block-1")])
+    let member = gbnf.seq([
+        gbnf.star(nl()),
+        ind(1),
+        gbnf.alt([gbnf.seq([r("comment"), nl()]), signature, rule]),
+    ])
+    g.rule(
+        "trait",
+        gbnf.seq([
+            l("trait "),
+            r("ident"),
+            l(":"),
+            trailing(),
+            nl(),
+            gbnf.plus(member),
+        ]),
+    )
+
+# The statement rules for depth `d`: `block-d` (a `:` and the block that
+# follows a header at depth d), `stmt-d`, `if-d`, `match-d`, `for-d`.
+fn statements(g: &mut gbnf.Grammar, d: i64):
+    let inline = gbnf.seq([l(" "), r("simple"), trailing(), nl()])
+    if d < max_depth():
+        let line = gbnf.seq([
+            gbnf.star(nl()),
+            ind(d + 1),
+            gbnf.alt([gbnf.seq([r("comment"), nl()]), r("stmt-{d + 1}")]),
+        ])
+        let lines = gbnf.seq([trailing(), nl(), gbnf.plus(line)])
+        g.rule("block-{d}", gbnf.seq([l(":"), gbnf.alt([inline, lines])]))
+    else: g.rule("block-{d}", gbnf.seq([l(":"), inline]))
+    if d == 0: return
+    let block = r("block-{d}")
+    var kinds = [
+        r("if-{d}"),
+        r("for-{d}"),
+        gbnf.seq([l("unsafe"), block.clone()]),
+    ]
+    if d < max_depth(): kinds.push(r("match-{d}"))
+    let bexpr = gbnf.alt(kinds)
+    let binding = gbnf.seq([
+        gbnf.alt([l("let "), l("var ")]),
+        r("ident"),
+        gbnf.opt(gbnf.seq([l(": "), r("type")])),
+        l(" = "),
+    ])
+    let head = gbnf.alt([
+        binding,
+        l("return "),
+        gbnf.seq([r("expr"), r("assign-op")]),
+    ])
+    g.rule(
+        "stmt-{d}",
+        gbnf.alt([
+            gbnf.seq([r("simple"), trailing(), nl()]),
+            gbnf.seq([l("examples"), block.clone()]),
+            gbnf.seq([l("scope"), block.clone()]),
+            gbnf.seq([l("spawn"), block.clone()]),
+            gbnf.seq([gbnf.opt(head), bexpr]),
+        ]),
+    )
+    g.rule(
+        "if-{d}",
+        gbnf.seq([
+            l("if "),
+            r("expr"),
+            block.clone(),
+            gbnf.star(gbnf.seq([ind(d), l("elif "), r("expr"), block.clone()])),
+            gbnf.opt(gbnf.seq([ind(d), l("else"), block.clone()])),
+        ]),
+    )
+    if d < max_depth():
+        let arm = gbnf.seq([
+            gbnf.star(nl()),
+            ind(d + 1),
+            gbnf.alt([
+                gbnf.seq([r("comment"), nl()]),
+                gbnf.seq([r("pattern"), r("block-{d + 1}")]),
+            ]),
+        ])
+        g.rule(
+            "match-{d}",
+            gbnf.seq([
+                l("match "),
+                r("expr"),
+                l(":"),
+                trailing(),
+                nl(),
+                gbnf.plus(arm),
+            ]),
+        )
+    let header = gbnf.alt([
+        gbnf.seq([l(" "), r("ident"), l(" in "), r("expr")]),
+        gbnf.seq([l(" "), r("expr")]),
+    ])
+    g.rule("for-{d}", gbnf.seq([l("for"), gbnf.opt(header), block]))
+    if d == 1: code.shared_statements(&mut g)

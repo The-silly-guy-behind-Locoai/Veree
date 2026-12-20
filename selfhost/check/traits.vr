@@ -73,7 +73,8 @@ fn signature(c: &mut state.Checker, member: &tree.Node) -> state.TraitSig:
             if p.note == "mut": modes.push("mut")
             else: modes.push("shared")
         elif p.kids[0].kind == "TRef":
-            if p.kids[0].text[0..4] == "&mut": modes.push("mut")
+            if p.kids[0].text.len > 4 and p.kids[0].text[0..4] == "&mut":
+                modes.push("mut")
             else: modes.push("shared")
             params.push(decls.resolve(&mut c, &p.kids[0].kids[0]))
         else:

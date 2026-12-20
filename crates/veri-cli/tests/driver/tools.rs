@@ -180,3 +180,36 @@ fn driver_gives_context_like_rust() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 1000, "only {compared} cases compared");
 }
+
+/// `selfhost/veri grammar` prints the GBNF and the JSON Schema `veri
+/// grammar` prints, and
+/// `grammar --check` says what Rust's recognizer says on every program.
+#[test]
+fn driver_grammar_like_rust() {
+    let exe = driver();
+    let (out, _, code) = run_all(exe, &["grammar"]);
+    assert_eq!((code, out), (0, veri_grammar::gbnf()));
+    let (out, _, code) = run_all(exe, &["grammar", "--json-schema"]);
+    assert_eq!((code, out), (0, veri_grammar::json_schema()));
+    let mut wrong = Vec::new();
+    let mut compared = 0;
+    for path in programs() {
+        let file = load(&path);
+        let (out, err, code) = run_all(exe, &["grammar", "--check", path.to_str().unwrap()]);
+        let theirs = veri_cli::grammar_check(&file);
+        compared += 1;
+        if (out.as_str(), err.as_str(), code)
+            != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+        {
+            wrong.push(format!(
+                "{}: {code} {out:?} {err:?}; Rust: {} {:?} {:?}",
+                path.display(),
+                theirs.code,
+                theirs.stdout,
+                theirs.stderr
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 400, "only {compared} files compared");
+}

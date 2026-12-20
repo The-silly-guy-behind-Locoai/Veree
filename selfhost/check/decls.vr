@@ -473,7 +473,8 @@ fn declare_fn(
         elif p.kind == "Param":
             let written = p.kids[0].clone()
             if written.kind == "TRef":
-                if written.text[0..4] == "&mut": modes.push("mut")
+                if written.text.len > 4 and written.text[0..4] == "&mut":
+                    modes.push("mut")
                 else: modes.push("shared")
                 params.push(resolve(&mut c, &written.kids[0]))
             else:

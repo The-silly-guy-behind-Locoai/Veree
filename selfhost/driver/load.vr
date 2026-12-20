@@ -206,7 +206,7 @@ fn up(dir: Str) -> Str:
     let p = parent(dir)
     p
 
-fn base_name(path: Str) -> Str:
+pub fn base_name(path: Str) -> Str:
     examples: base_name("a/b.vr") == "b.vr"
     var cut = -1
     for i in 0..path.len:
