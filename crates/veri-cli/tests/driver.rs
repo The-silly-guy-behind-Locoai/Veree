@@ -126,7 +126,7 @@ fn driver_loads_like_rust() {
 /// The first diagnostic `veri check` reports, as the driver prints it:
 /// `FILE:LINE:COLUMN: CODE`, or nothing.
 fn rust_check(file: &SourceFile) -> String {
-    let Err((sources, mut diags)) = veri_cli::frontend_with(file, false) else {
+    let Err((sources, mut diags)) = veri_cli::frontend_with(file, true) else {
         return String::new();
     };
     diags.sort_by_key(|d| (d.span.start, d.span.end));

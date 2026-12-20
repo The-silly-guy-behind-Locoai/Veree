@@ -1,0 +1,289 @@
+module slop.text
+
+# The anti-slop rules that read the source text, as veri-slop's
+# comments.rs and shapes.rs: filler comments (V0144), copied bodies
+# (V0155) and unused `use` lines (V0142).
+
+use check.state
+use syntax.lex
+use syntax.tree
+
+# Whether `s` contains `part`.
+pub fn contains(s: Untrusted[Str], part: Str) -> bool:
+    examples: contains(Untrusted("Show for P"), " for ")
+    for i in 0..s.len - part.len + 1:
+        var all = true
+        for j in 0..part.len:
+            if s.byte(i + j) != part.byte(j): all = false
+        if all: return true
+    false
+
+# A function or method whose body has the same text as an earlier one's,
+# comments, blank lines and indentation left out, when it has at least
+# three lines.
+pub fn duplicates(
+    file: &[tree.Node],
+    src: Untrusted[Str],
+    base: i64,
+    out: &mut [state.Diag],
+) ! diverge:
+    examples: duplicated() == 1
+    var keys: [Untrusted[Str]] = []
+    for item in file:
+        if item.kind == "Fn": duplicate(&item, src, base, &mut keys, &mut out)
+        if item.kind == "Impl":
+            for m in item.kids:
+                if m.kind == "Fn" or m.kind == "Pub Fn":
+                    duplicate(&m, src, base, &mut keys, &mut out)
+
+fn duplicate(
+    f: &tree.Node,
+    src: Untrusted[Str],
+    base: i64,
+    keys: &mut [Untrusted[Str]],
+    out: &mut [state.Diag],
+):
+    let body = f.kids[0].clone()
+    var kept: [Untrusted[Str]] = []
+    for line in lines(src[body.start - base..body.end - base]):
+        let t = trim(line)
+        if t.len > 0 and t.byte(0) != 35: kept.push(t)
+    if kept.len < 3: return
+    var key = kept[0]
+    for i in 1..kept.len: key = "{key}\n{kept[i]}"
+    for k in keys:
+        if k == key:
+            return out.push(state.Diag(
+                code: "V0155",
+                start: f.info[0].start,
+                end: f.info[0].end,
+            ))
+    keys.push(key)
+
+fn duplicated() -> i64:
+    let body = "\n    let x = 1\n    let y = 2\n    x + y\n"
+    let src = "fn a() -> i64:{body}\nfn b() -> i64:{body}"
+    var out: [state.Diag] = []
+    duplicates(&state.parsed(src), Untrusted(src), 0, &mut out)
+    out.len
+
+# `use a.b` where `b` appears nowhere else in the file.
+pub fn unused_imports(
+    file: &[tree.Node],
+    src: Untrusted[Str],
+    base: i64,
+    out: &mut [state.Diag],
+) ! diverge:
+    examples: unused_import_count("use std.text\n\nfn main(): ()\n") == 1
+    var rest = src
+    for item in file:
+        if item.kind == "Use":
+            let from = item.start - base
+            let to = item.end - base
+            var pad = Untrusted("")
+            for i in from..to: pad = "{pad} "
+            rest = "{rest[0..from]}{pad}{rest[to..rest.len]}"
+    let used = idents(rest)
+    for item in file:
+        if item.kind == "Use":
+            var alias = item.text
+            for i in 0..item.text.len:
+                if item.text.byte(i) == 46:
+                    alias = item.text[i + 1..item.text.len]
+            var found = false
+            for u in used:
+                if u == alias: found = true
+            if not found:
+                out.push(state.Diag(
+                    code: "V0142",
+                    start: item.end - item.text.len,
+                    end: item.end,
+                ))
+
+fn unused_import_count(src: Str) -> i64:
+    var out: [state.Diag] = []
+    unused_imports(&state.parsed(src), Untrusted(src), 0, &mut out)
+    out.len
+
+# Every identifier of a source text, string interpolations included.
+fn idents(src: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    gather(&lex.lex(src), &mut out)
+    out
+
+fn gather(tokens: &[lex.Token], out: &mut [Untrusted[Str]]):
+    for t in tokens:
+        if t.kind == "Ident": out.push(t.text)
+        if t.parts.len > 0: gather(&t.parts, &mut out)
+
+# Words that carry no meaning of their own in a comment.
+fn stop_word(w: Untrusted[Str]) -> bool:
+    let words = [
+        "a",
+        "an",
+        "the",
+        "to",
+        "of",
+        "for",
+        "in",
+        "on",
+        "and",
+        "or",
+        "is",
+        "are",
+        "it",
+        "its",
+        "this",
+        "that",
+        "then",
+        "with",
+        "by",
+        "from",
+        "as",
+        "at",
+        "be",
+        "into",
+        "each",
+        "every",
+        "all",
+    ]
+    for s in words:
+        if w == s: return true
+    false
+
+# A one-line comment whose words all appear on the line after it, such as
+# `# add the item to items` above `items.push(item)`.
+pub fn filler(src: Untrusted[Str], base: i64, out: &mut [state.Diag]) ! diverge:
+    examples: filler_count("# push x\nxs.push(x)\n") == 1
+    let all = pieces(src)
+    var offset = 0
+    for i in 0..all.len:
+        let line = all[i]
+        let start = offset
+        offset += line.len
+        let first = i == 0 or not comment(all[i - 1])
+        let next_code = (
+            i + 1 < all.len
+            and not comment(all[i + 1])
+            and trim(all[i + 1]).len > 0
+        )
+        if comment(line) and first and next_code:
+            var said = trim(line)
+            var hashes = 0
+            for hashes < said.len and said.byte(hashes) == 35: hashes += 1
+            said = said[hashes..said.len]
+            var kept: [Untrusted[Str]] = []
+            for w in words(said):
+                if not stop_word(w): kept.push(w)
+            let next = words(all[i + 1])
+            var repeated = kept.len > 0
+            for w in kept:
+                if not echoed(&next, w): repeated = false
+            if repeated:
+                var indent = 0
+                for (
+                    indent < line.len
+                    and (line.byte(indent) == 32 or line.byte(indent) == 9)
+                ): indent += 1
+                let end = start + trim_end(line).len
+                out.push(state.Diag(
+                    code: "V0144",
+                    start: base + start + indent,
+                    end: base + end,
+                ))
+
+fn filler_count(src: Str) -> i64:
+    var out: [state.Diag] = []
+    filler(Untrusted(src), 0, &mut out)
+    out.len
+
+# Whether the words of the next line hold `w`, its plural or its
+# singular.
+fn echoed(next: &[Untrusted[Str]], w: Untrusted[Str]) -> bool:
+    for n in next:
+        if n == w or n == "{w}s": return true
+        if w.len > 1 and w.byte(w.len - 1) == 115 and n == w[0..w.len - 1]:
+            return true
+    false
+
+fn comment(line: Untrusted[Str]) -> bool:
+    let t = trim(line)
+    t.len > 0 and t.byte(0) == 35
+
+# The lines of a text, each with its line break.
+fn pieces(src: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..src.len:
+        if src.byte(i) == 10:
+            out.push(src[from..i + 1])
+            from = i + 1
+    if from < src.len: out.push(src[from..src.len])
+    out
+
+# The lines of a text without their line breaks.
+fn lines(src: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    for p in pieces(src): out.push(trim_end(p))
+    out
+
+fn space(b: i64) -> bool: b == 32 or b == 9 or b == 10 or b == 13
+
+fn trim(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: trim(Untrusted("  a b \n")) == "a b"
+    var from = 0
+    for from < s.len and space(s.byte(from)): from += 1
+    let t = trim_end(s)
+    if from >= t.len: return Untrusted("")
+    t[from..t.len]
+
+fn trim_end(s: Untrusted[Str]) -> Untrusted[Str]:
+    var to = s.len
+    for to > 0 and space(s.byte(to - 1)): to -= 1
+    s[0..to]
+
+# The lower-case words of a text: runs of letters and digits, with
+# `PascalCase` names split into their parts too.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("add ItemList")).len == 4
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or not alnum(s.byte(i)):
+            if i > from:
+                let run = s[from..i]
+                add(&mut out, lower(run))
+                var part = from
+                for j in from..i:
+                    if upper(s.byte(j)) and j > part:
+                        add(&mut out, lower(s[part..j]))
+                        part = j
+                add(&mut out, lower(s[part..i]))
+            from = i + 1
+    out
+
+fn add(out: &mut [Untrusted[Str]], w: Untrusted[Str]):
+    for o in out:
+        if o == w: return
+    out.push(w)
+
+fn alnum(b: i64) -> bool:
+    (
+        b >= 48 and b <= 57
+        or b >= 65 and b <= 90
+        or b >= 97 and b <= 122
+        or b >= 128
+    )
+
+fn upper(b: i64) -> bool: b >= 65 and b <= 90
+
+fn lower(s: Untrusted[Str]) -> Untrusted[Str]:
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..s.len:
+        if upper(s.byte(i)):
+            let letters = "abcdefghijklmnopqrstuvwxyz"
+            let k = s.byte(i) - 65
+            out = "{out}{s[from..i]}{letters[k..k + 1]}"
+            from = i + 1
+    "{out}{s[from..s.len]}"

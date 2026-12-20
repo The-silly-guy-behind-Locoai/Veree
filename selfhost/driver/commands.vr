@@ -18,6 +18,7 @@ use emit.text
 use fmt.layout
 use run.outside
 use run.start
+use slop.rules
 use syntax.items
 use syntax.lex
 use syntax.parse
@@ -155,7 +156,25 @@ fn checked(path: Str, src: Untrusted[Str]) -> Checked:
     if failed.len == 0 and c.diags.len == 0:
         front.check_all(&mut c, &parsed)
         for f in loaded.files: unformatted(&mut c, &f)
+        # The anti-slop rules apply only to a program with no other error.
+        if c.diags.len == 0: slop(&mut c, &loaded.files)
     Checked(c: c, files: loaded.files.clone(), parsed: parsed, failed: failed)
+
+# The anti-slop rules on each file as written (macros not expanded); a
+# `sketch` file is left alone (they would only be warnings).
+fn slop(c: &mut state.Checker, files: &[front.Given]):
+    var written: [[tree.Node]] = []
+    var theme: [Untrusted[Str]] = []
+    for f in files:
+        var p = parse.Parser.new(lex.lex(f.text))
+        var shifted: [tree.Node] = []
+        for n in items.file(&mut p): shifted.push(tree.shift(n.clone(), f.base))
+        for t in rules.theme_uses(&shifted): theme.push(t)
+        written.push(shifted)
+    for m in 0..files.len:
+        if c.modules[m].level != "sketch":
+            for d in rules.slop(&written[m], files[m].text, files[m].base, &theme):
+                c.diags.push(d)
 
 # V0200 for a file not in canonical layout, at its first line that
 # differs; a `sketch` file may be in any layout.

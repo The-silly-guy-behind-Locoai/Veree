@@ -1,0 +1,208 @@
+module slop.walk
+
+# A walk over one body, as veri-slop's walk.rs: the locals nobody reads,
+# and the functions and methods the body calls. Names resolve through a
+# stack of scopes; Veri has no shadowing, so a name means the innermost
+# local of that name, or something outside the function.
+
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# A local: its name and where it is declared; what declared it (`param`,
+# `let`, `binding`, `quantifier` or `loop`); whether it is read, and
+# whether it is assigned after its declaration.
+pub type Local:
+    name: Untrusted[Str]
+    start: i64
+    end: i64
+    kind: Str
+    read: bool
+    written: bool
+
+# What a walk found: the locals; the names of functions called (`f(x)`,
+# each once, with how many times in `counts`) and of methods (`x.f()`);
+# the spans of `todo()` calls.
+pub type Walk:
+    locals: [Local]
+    scopes: [[i64]]
+    calls: [Untrusted[Str]]
+    counts: [i64]
+    methods: [Untrusted[Str]]
+    todo_starts: [i64]
+    todo_ends: [i64]
+
+impl Walk:
+    pub fn new() -> Walk:
+        examples: Walk.new().scopes.len == 1
+        Walk(
+            locals: [],
+            scopes: [[]],
+            calls: [],
+            counts: [],
+            methods: [],
+            todo_starts: [],
+            todo_ends: [],
+        )
+
+    # Declare the local a `Name` node names.
+    pub fn declare(&mut self, name: &tree.Node, kind: Str):
+        examples: declared() == 1
+        self.locals.push(Local(
+            name: name.text,
+            start: name.start,
+            end: name.end,
+            kind: kind,
+            read: false,
+            written: false,
+        ))
+        let top = self.scopes.len - 1
+        self.scopes[top].push(self.locals.len - 1)
+
+    # The innermost local named `name`, or -1.
+    fn resolve(self, name: Untrusted[Str]) -> i64:
+        var s = self.scopes.len
+        for s > 0:
+            decreases s
+            s -= 1
+            var i = self.scopes[s].len
+            for i > 0:
+                decreases i
+                i -= 1
+                if self.locals[self.scopes[s][i]].name == name:
+                    return self.scopes[s][i]
+        -1
+
+    # Mark the local `name` as read.
+    pub fn read_name(&mut self, name: Untrusted[Str]):
+        examples: read_back() == 1
+        let i = self.resolve(name)
+        if i >= 0: self.locals[i].read = true
+
+    pub fn push_scope(&mut self):
+        examples: pushed() == 2
+        self.scopes.push([])
+
+    pub fn pop_scope(&mut self):
+        examples: popped() == 1
+        if self.scopes.pop() is None: ()
+
+    # A block: its statements in a scope of their own.
+    pub fn block(&mut self, n: &tree.Node):
+        examples: walked("fn f():\n    let x = 1\n    print(x)\n") == 0
+        self.push_scope()
+        for k in n.kids: self.node(&k)
+        self.pop_scope()
+
+    # Any statement or expression.
+    pub fn node(&mut self, n: &tree.Node):
+        examples: walked("fn f():\n    let x = 1\n") == 1
+        let k = n.kind
+        if k == "Block": return self.block(&n)
+        if k == "Name": return self.read_name(n.text)
+        if k == "Let" or k == "Var":
+            for kid in n.kids: self.node(&kid)
+            return self.declare(&n.info[0], "let")
+        if k == "Assign":
+            if n.kids[0].kind == "Name":
+                let i = self.resolve(n.kids[0].text)
+                if i >= 0: self.locals[i].written = true
+            else: self.node(&n.kids[0])
+            return self.node(&n.kids[1])
+        if k == "Call":
+            if n.text == "todo" and n.kids.len == 0:
+                self.todo_starts.push(n.start)
+                self.todo_ends.push(n.end)
+            self.called(n.text)
+        if k == "MethodCall": add(&mut self.methods, n.text)
+        if k == "For" and n.info.len > 0:
+            for i in 0..n.kids.len - 1: self.node(&n.kids[i])
+            self.push_scope()
+            self.declare(&n.info[0], "loop")
+            self.block(&n.kids[n.kids.len - 1])
+            return self.pop_scope()
+        if k == "Forall" or k == "Exists":
+            self.node(&n.kids[0])
+            self.node(&n.kids[1])
+            self.push_scope()
+            self.declare(&n.info[0], "quantifier")
+            self.node(&n.kids[2])
+            return self.pop_scope()
+        if k == "Arm": return self.arm(&n)
+        for kid in n.kids: self.node(&kid)
+
+    # A call of `name`: counted.
+    fn called(&mut self, name: Untrusted[Str]):
+        for i in 0..self.calls.len:
+            if self.calls[i] == name:
+                self.counts[i] += 1
+                return
+        self.calls.push(name)
+        self.counts.push(1)
+
+    # How many times function `name` is called.
+    pub fn count(self, name: Untrusted[Str]) -> i64:
+        examples: Walk.new().count(Untrusted("f")) == 0
+        for i in 0..self.calls.len:
+            if self.calls[i] == name: return self.counts[i]
+        0
+
+    # A `match` arm: the fields its pattern binds, then its body.
+    fn arm(&mut self, n: &tree.Node):
+        self.push_scope()
+        if n.info.len > 0:
+            for b in n.info[0].info:
+                if b.kind == "Bind":
+                    if b.info.len > 0: self.declare(&b.info[0], "binding")
+                    else: self.declare(&b, "binding")
+        for kid in n.kids: self.node(&kid)
+        self.pop_scope()
+
+# Add `name` to `names` once.
+pub fn add(names: &mut [Untrusted[Str]], name: Untrusted[Str]):
+    examples: added() == 1
+    for n in names:
+        if n == name: return
+    names.push(name)
+
+fn declared() -> i64:
+    var w = Walk.new()
+    w.declare(&tree.node("Name", Untrusted("x")), "let")
+    w.locals.len
+
+fn read_back() -> i64:
+    var w = Walk.new()
+    w.declare(&tree.node("Name", Untrusted("x")), "let")
+    w.read_name(Untrusted("x"))
+    var n = 0
+    for l in w.locals:
+        if l.read: n += 1
+    n
+
+fn pushed() -> i64:
+    var w = Walk.new()
+    w.push_scope()
+    w.scopes.len
+
+fn popped() -> i64:
+    var w = Walk.new()
+    w.push_scope()
+    w.pop_scope()
+    w.scopes.len
+
+fn added() -> i64:
+    var names = [Untrusted("a")]
+    add(&mut names, Untrusted("a"))
+    names.len
+
+# How many locals of the first function of `src` are never read.
+fn walked(src: Str) -> i64:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    let found = items.file(&mut p)
+    var w = Walk.new()
+    w.block(&found[0].kids[0])
+    var n = 0
+    for l in w.locals:
+        if not l.read: n += 1
+    n
