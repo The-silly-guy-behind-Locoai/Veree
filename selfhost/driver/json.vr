@@ -1,0 +1,315 @@
+module driver.json
+
+# JSON values, written as serde_json's pretty printer writes a
+# `serde_json::Value` (keys of an object in byte order, two spaces a
+# level), and read back.
+
+use driver.trace
+
+pub type Json = Null(none: bool) or Flag(b: bool) or Number(text: Untrusted[Str]) or Text(s: Untrusted[Str]) or List(items: [Json]) or Object(keys: [Untrusted[Str]], vals: [Json])
+
+pub fn null() -> Json:
+    examples: pretty(&null()) == "null"
+    Null(none: true)
+
+pub fn text(s: Untrusted[Str]) -> Json:
+    examples: pretty(&text(Untrusted("a"))) == "\"a\""
+    Text(s: s)
+
+pub fn int(n: i64) -> Json:
+    examples: pretty(&int(3)) == "3"
+    Number(text: Untrusted("{n}"))
+
+pub fn flag(b: bool) -> Json:
+    examples: pretty(&flag(true)) == "true"
+    Flag(b: b)
+
+pub fn list(items: [Json]) -> Json:
+    examples: pretty(&list([])) == "[]"
+    List(items: items)
+
+# An object of these keys and values.
+pub fn object(keys: [Str], vals: [Json]) -> Json:
+    examples:
+        pretty(&object(["b", "a"], [int(1), int(2)])) == "\{\n  \"a\": 2,\n  \"b\": 1\n\}"
+    var named: [Untrusted[Str]] = []
+    for k in keys: named.push(Untrusted(k))
+    Object(keys: named, vals: vals)
+
+# `{"key": value}`: how serde writes a variant of an enum with data.
+pub fn tagged(key: Str, value: Json) -> Json:
+    examples: pretty(&tagged("Int", int(1))) == "\{\n  \"Int\": 1\n\}"
+    object([key], [value])
+
+# The JSON text, without a line break at the end.
+pub fn pretty(j: &Json) -> Untrusted[Str]:
+    examples: pretty(&list([int(1), int(2)])) == "[\n  1,\n  2\n]"
+    var out: [Untrusted[Str]] = []
+    write(&j, "", &mut out)
+    Str.join(out, "")
+
+fn write(j: &Json, pad: Str, out: &mut [Untrusted[Str]]):
+    match j:
+        Null: out.push(Untrusted("null"))
+        Flag(b):
+            if b: out.push(Untrusted("true"))
+            else: out.push(Untrusted("false"))
+        Number(text): out.push(text)
+        Text(s): out.push(trace.quote(s))
+        List(items):
+            if items.len == 0: return out.push(Untrusted("[]"))
+            out.push(Untrusted("[\n"))
+            for i in 0..items.len:
+                if i > 0: out.push(Untrusted(",\n"))
+                out.push(Untrusted("{pad}  "))
+                write(&items[i], "{pad}  ", &mut out)
+            out.push(Untrusted("\n{pad}]"))
+        Object(keys, vals):
+            if keys.len == 0: return out.push(Untrusted("\{\}"))
+            out.push(Untrusted("\{\n"))
+            let order = sorted(&keys)
+            for i in 0..order.len:
+                if i > 0: out.push(Untrusted(",\n"))
+                out.push("{pad}  {trace.quote(keys[order[i]])}: ")
+                write(&vals[order[i]], "{pad}  ", &mut out)
+            out.push(Untrusted("\n{pad}\}"))
+
+# The places of the keys in byte order.
+fn sorted(keys: &[Untrusted[Str]]) -> [i64]:
+    var order: [i64] = []
+    for i in 0..keys.len:
+        var at = order.len
+        for at > 0 and less(keys[i], keys[order[at - 1]]):
+            decreases at
+            at -= 1
+        order.push(i)
+        var j = order.len - 1
+        for j > at:
+            decreases j
+            order[j] = order[j - 1]
+            j -= 1
+        order[at] = i
+    order
+
+fn less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
+
+# The value at `key` of an object, or null.
+pub fn get(j: &Json, key: Str) -> Json:
+    examples: is_null(&get(&int(1), "a"))
+    match j:
+        Object(keys, vals):
+            for i in 0..keys.len:
+                if keys[i] == key: return vals[i].clone()
+            null()
+        Null: null()
+        Flag: null()
+        Number: null()
+        Text: null()
+        List: null()
+
+pub fn is_null(j: &Json) -> bool:
+    examples: is_null(&null())
+    match j:
+        Null: true
+        Flag: false
+        Number: false
+        Text: false
+        List: false
+        Object: false
+
+# The items of a list, or none.
+pub fn items(j: &Json) -> [Json]:
+    examples: items(&list([int(1)])).len == 1
+    match j:
+        List(items): items.clone()
+        Null: []
+        Flag: []
+        Number: []
+        Text: []
+        Object: []
+
+# The text of a string, the digits of a number, or nothing.
+pub fn text_of(j: &Json) -> Untrusted[Str]:
+    examples: text_of(&int(4)) == "4"
+    match j:
+        Text(s): s
+        Number(text): text
+        Null: Untrusted("")
+        Flag: Untrusted("")
+        List: Untrusted("")
+        Object: Untrusted("")
+
+pub fn flag_of(j: &Json) -> bool:
+    examples: flag_of(&flag(true))
+    match j:
+        Flag(b): b
+        Null: false
+        Number: false
+        Text: false
+        List: false
+        Object: false
+
+# A unit variant's name (`"Unit"`), or the one key of a variant with
+# data (`{"Int": 3}`), or nothing.
+pub fn tag(j: &Json) -> Untrusted[Str]:
+    examples: tag(&tagged("Int", int(1))) == "Int"
+    match j:
+        Text(s): s
+        Object(keys):
+            if keys.len == 1: keys[0]
+            else: Untrusted("")
+        Null: Untrusted("")
+        Flag: Untrusted("")
+        Number: Untrusted("")
+        List: Untrusted("")
+
+# The data of a variant with data, or null.
+pub fn data(j: &Json) -> Json:
+    examples: text_of(&data(&tagged("Int", int(1)))) == "1"
+    match j:
+        Object(vals):
+            if vals.len == 1: vals[0].clone()
+            else: null()
+        Null: null()
+        Flag: null()
+        Number: null()
+        Text: null()
+        List: null()
+
+# What reading JSON gives: the value, or why the text is not JSON.
+pub type Read:
+    value: Json
+    why: Str
+
+pub fn read(s: Untrusted[Str]) -> Read ! diverge:
+    examples:
+        read(Untrusted("\{\"a\": [1, true, null, \"x\"]\}")).why.len == 0
+        read(Untrusted("[1,")).why.len > 0
+    var r = Reader(s: s, at: 0, bad: "")
+    r.skip()
+    let v = r.value(0)
+    r.skip()
+    if r.bad.len == 0 and r.at < s.len:
+        r.bad = "text after the value at byte {r.at}"
+    Read(value: v, why: r.bad)
+
+type Reader:
+    s: Untrusted[Str]
+    at: i64
+    bad: Str
+
+impl Reader:
+    fn peek(self) -> i64:
+        if self.at >= self.s.len: return -1
+        self.s.byte(self.at)
+
+    fn skip(&mut self):
+        for self.at < self.s.len and is_space(self.s.byte(self.at)):
+            self.at += 1
+
+    fn fail(&mut self, why: Str):
+        if self.bad.len == 0: self.bad = why
+
+    fn word(&mut self, w: Str) -> bool:
+        if (
+            self.at + w.len <= self.s.len
+            and self.s[self.at..self.at + w.len] == w
+        ):
+            self.at += w.len
+            return true
+        false
+
+    fn value(&mut self, depth: i64) -> Json:
+        if depth > 200:
+            self.fail("nested too deep")
+            return null()
+        let b = self.peek()
+        if b == 34: return Text(s: self.string())
+        if b == 91 or b == 123: return self.compound(b, depth)
+        if self.word("null"): return null()
+        if self.word("true"): return flag(true)
+        if self.word("false"): return flag(false)
+        let from = self.at
+        for self.at < self.s.len and is_number_byte(self.s.byte(self.at)):
+            self.at += 1
+        if self.at == from:
+            self.fail("expected a value at byte {from}")
+            return null()
+        Number(text: self.s[from..self.at])
+
+    fn compound(&mut self, open: i64, depth: i64) -> Json:
+        var close = 93
+        if open == 123: close = 125
+        self.at += 1
+        var keys: [Untrusted[Str]] = []
+        var vals: [Json] = []
+        self.skip()
+        if self.peek() == close: self.at += 1
+        else:
+            for self.bad.len == 0:
+                self.skip()
+                if open == 123:
+                    if self.peek() != 34: return self.failed("expected a key")
+                    keys.push(self.string())
+                    self.skip()
+                    if self.peek() != 58: return self.failed("expected `:`")
+                    self.at += 1
+                    self.skip()
+                vals.push(self.value(depth + 1))
+                self.skip()
+                if self.peek() == close:
+                    self.at += 1
+                    break
+                if self.peek() != 44: return self.failed("expected `,`")
+                self.at += 1
+        if open == 123: Object(keys: keys, vals: vals)
+        else: List(items: vals)
+
+    fn failed(&mut self, why: Str) -> Json:
+        self.fail("{why} at byte {self.at}")
+        null()
+
+    fn string(&mut self) -> Untrusted[Str]:
+        var out = Untrusted("")
+        self.at += 1
+        var from = self.at
+        for self.bad.len == 0:
+            let b = self.peek()
+            if b < 0:
+                self.fail("a string does not end")
+                return out
+            if b == 34:
+                out = "{out}{self.s[from..self.at]}"
+                self.at += 1
+                return out
+            if b == 92:
+                out = "{out}{self.s[from..self.at]}{self.escape()}"
+                from = self.at
+            else: self.at += 1
+        out
+
+    # The escape at `\`, as text; moves past it.
+    fn escape(&mut self) -> Str:
+        if self.at + 1 >= self.s.len:
+            self.fail("a string does not end")
+            return ""
+        let e = self.s.byte(self.at + 1)
+        self.at += 2
+        if e == 110: return "\n"
+        if e == 116: return "\t"
+        if e == 114: return "\r"
+        if e == 34: return "\""
+        if e == 92: return "\\"
+        if e == 47: return "/"
+        self.fail("an escape the driver does not read at byte {self.at}")
+        ""
+
+fn is_space(b: i64) -> bool: b == 32 or b == 10 or b == 13 or b == 9
+
+# A byte of a number: digits, sign, point and exponent.
+fn is_number_byte(b: i64) -> bool:
+    b >= 48 and b <= 57 or b == 45 or b == 43 or b == 46 or b == 101 or b == 69

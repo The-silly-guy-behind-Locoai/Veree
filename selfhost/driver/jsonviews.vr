@@ -1,0 +1,188 @@
+module driver.jsonviews
+
+# Styles, the theme and views as `veri ast --json` writes them.
+
+use driver.json
+use driver.jsoncode
+use driver.jsontypes
+use syntax.tree
+
+pub fn style_json(n: &tree.Node) -> json.Json:
+    examples: json.tag(&style_json(&tree.bare("Style"))) == "Style"
+    var lines: [json.Json] = []
+    for l in n.kids:
+        if jsoncode.is_comment(&l):
+            lines.push(json.tagged("Comment", jsoncode.comment_node(&l)))
+        else:
+            lines.push(json.tagged(
+                "Prop",
+                json.object(
+                    ["name", "value"],
+                    [jsontypes.name(l.text), jsoncode.expr(&l.kids[0])],
+                ),
+            ))
+    if n.parts.len > 0:
+        return json.tagged("Theme", json.object(["lines"], [json.list(lines)]))
+    json.tagged(
+        "Style",
+        json.object(
+            ["lines", "name"],
+            [json.list(lines), jsontypes.name(n.text)],
+        ),
+    )
+
+pub fn view_json(n: &tree.Node, params: [json.Json]) -> json.Json:
+    examples: json.tag(&view_json(&named("A"), [])) == "View"
+    var states: [json.Json] = []
+    var body: [tree.Node] = []
+    for k in n.kids:
+        if k.kind == "State":
+            states.push(json.object(
+                ["name", "value"],
+                [jsontypes.name(k.text), jsoncode.expr(&k.kids[0])],
+            ))
+        else: body.push(k.clone())
+    json.tagged(
+        "View",
+        json.object(
+            ["body", "name", "params", "states"],
+            [
+                view_nodes(&body),
+                jsontypes.name(n.info[0].text),
+                json.list(params),
+                json.list(states),
+            ],
+        ),
+    )
+
+# The lines of a view: `If`, `Elif` and `Else` nodes make one `If`.
+fn view_nodes(nodes: &[tree.Node]) -> json.Json:
+    var out: [json.Json] = []
+    var i = 0
+    for i < nodes.len:
+        decreases nodes.len - i
+        let n = nodes[i].clone()
+        i += 1
+        var kind = json.null()
+        if n.kind == "If":
+            var branches = [json.list([
+                jsoncode.expr(&n.kids[0]),
+                view_nodes(&n.kids[1..n.kids.len]),
+            ])]
+            var otherwise = json.null()
+            for (
+                i < nodes.len
+                and (nodes[i].kind == "Elif" or nodes[i].kind == "Else")
+            ):
+                decreases nodes.len - i
+                let more = nodes[i].clone()
+                if more.kind == "Elif":
+                    branches.push(json.list([
+                        jsoncode.expr(&more.kids[0]),
+                        view_nodes(&more.kids[1..more.kids.len]),
+                    ]))
+                else: otherwise = view_nodes(&more.kids)
+                i += 1
+            kind = json.tagged(
+                "If",
+                json.object(
+                    ["branches", "otherwise"],
+                    [json.list(branches), otherwise],
+                ),
+            )
+        else: kind = view_kind(&n)
+        out.push(json.object(
+            ["blank_before", "kind"],
+            [json.flag(n.blank), kind],
+        ))
+    json.list(out)
+
+fn view_kind(n: &tree.Node) -> json.Json:
+    let k = n.kind
+    var style = json.null()
+    if n.parts.len > 0 and n.parts[n.parts.len - 1].len > 0:
+        style = jsontypes.name(n.parts[n.parts.len - 1])
+    if k == "Text":
+        return json.tagged(
+            "Text",
+            json.object(["style", "value"], [style, jsoncode.expr(&n.kids[0])]),
+        )
+    if k == "Button":
+        return json.tagged(
+            "Button",
+            json.object(
+                ["label", "on_click", "style"],
+                [
+                    jsoncode.expr(&n.kids[0]),
+                    jsoncode.block(&n.kids[1].kids[0]),
+                    style,
+                ],
+            ),
+        )
+    if k == "Image":
+        return json.tagged(
+            "Image",
+            json.object(
+                ["alt", "src"],
+                [jsoncode.expr(&n.kids[1].kids[0]), jsoncode.expr(&n.kids[0])],
+            ),
+        )
+    if k == "Input":
+        return json.tagged(
+            "Input",
+            json.object(
+                ["bind", "label"],
+                [jsontypes.name(n.parts[0]), jsoncode.expr(&n.kids[0])],
+            ),
+        )
+    if k == "Link":
+        return json.tagged(
+            "Link",
+            json.object(
+                ["label", "style", "to"],
+                [jsoncode.expr(&n.kids[0]), style, jsontypes.name(n.parts[0])],
+            ),
+        )
+    if k == "Column" or k == "Row":
+        var gap = json.null()
+        var from = 0
+        if n.kids.len > 0 and n.kids[0].kind == "Gap":
+            gap = jsoncode.expr(&n.kids[0].kids[0])
+            from = 1
+        return json.tagged(
+            "Stack",
+            json.object(
+                ["children", "gap", "row", "style"],
+                [
+                    view_nodes(&n.kids[from..n.kids.len]),
+                    gap,
+                    json.flag(k == "Row"),
+                    style,
+                ],
+            ),
+        )
+    if k == "For":
+        var hi = json.null()
+        var from = 1
+        if n.kids.len > 1 and n.kids[1].kind == "To":
+            hi = jsoncode.expr(&n.kids[1].kids[0])
+            from = 2
+        return json.tagged(
+            "For",
+            json.object(
+                ["body", "hi", "items", "var"],
+                [
+                    view_nodes(&n.kids[from..n.kids.len]),
+                    hi,
+                    jsoncode.expr(&n.kids[0]),
+                    jsontypes.name(n.text),
+                ],
+            ),
+        )
+    if k == "Use": return json.tagged("Use", jsoncode.expr(&n.kids[0]))
+    json.tagged("Comment", jsoncode.comment_node(&n))
+
+fn named(name: Str) -> tree.Node:
+    var n = tree.node("View", Untrusted("{name}()"))
+    n.info = [tree.node("Name", Untrusted(name))]
+    n

@@ -359,6 +359,12 @@ fn slice(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
     if has_hi: hi = expr(&mut w, &kid(&mut w, &t, next))
     "{atom(&mut w, &t.kids[0])}[{lo}..{hi}]"
 
+# The text a string as the dump quotes it holds.
+pub fn raw(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples: raw(Untrusted("\"a\\\"b\"")) == "a\"b"
+    var w = Writer(lines: [], ok: true)
+    unquote(&mut w, text, false)
+
 # The text of a string as the dump quotes it (Rust's escapes), written
 # as a Veri string's inside when `veri`, else as it is. Characters a Veri
 # string cannot hold (`\0`, `\u{...}`) make the tree not code.

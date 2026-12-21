@@ -1,0 +1,349 @@
+module driver.fromitems
+
+# Source lines from the items of a tree written as `veri ast --json`
+# writes it, for `veri fmt --from-json` (statements and expressions are
+# in driver/fromcode.vr).
+
+use driver.fromcode
+use driver.json
+
+# The kinds of item a tree may hold, as serde names them.
+pub fn item_kinds() -> [Str]:
+    examples: item_kinds()[0] == "Level"
+    [
+        "Level",
+        "Module",
+        "Use",
+        "Fn",
+        "Struct",
+        "Sum",
+        "Distinct",
+        "Unit",
+        "Trait",
+        "Impl",
+        "Style",
+        "Theme",
+        "View",
+        "Test",
+        "Macro",
+        "Comment",
+    ]
+
+# The first item kind that is not one of `item_kinds`, or nothing.
+pub fn unknown_kind(tree: &json.Json) -> Untrusted[Str]:
+    examples: unknown_kind(&json.object(["items"], [json.list([])])) == ""
+    for item in json.items(&json.get(&tree, "items")):
+        let tag = json.tag(&json.get(&item, "kind"))
+        var known = false
+        for k in item_kinds():
+            if tag == k: known = true
+        if not known: return tag
+    Untrusted("")
+
+# The lines of a whole file.
+pub fn file(tree: &json.Json) -> [Untrusted[Str]]:
+    examples: file(&json.object(["items"], [json.list([])])).len == 0
+    var out = fromcode.Out(lines: [])
+    for item in json.items(&json.get(&tree, "items")):
+        if json.flag_of(&json.get(&item, "blank_before")):
+            out.lines.push(Untrusted(""))
+        for a in json.items(&json.get(&item, "attrs")):
+            out.lines.push("@{fromcode.name(&a)}")
+        var public = ""
+        if json.flag_of(&json.get(&item, "public")): public = "pub "
+        item_lines(&mut out, &json.get(&item, "kind"), public)
+    out.lines.clone()
+
+fn item_lines(out: &mut fromcode.Out, kind: &json.Json, public: Str):
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    let name = fromcode.name(&fromcode.field(&d, "name"))
+    if tag == "Level": out.lines.push("@level {fromcode.name(&d)}")
+    elif tag == "Module" or tag == "Use":
+        let path = fromcode.name(&fromcode.field(&d, "path"))
+        out.lines.push(
+            "{lower(tag)} {path}{fromcode.trailing(&fromcode.field(&d, "comment"))}",
+        )
+    elif tag == "Fn": fn_lines(&mut out, &d, Untrusted("{public}fn"), 0)
+    elif tag == "Struct":
+        let head = params(
+            &fromcode.field(&d, "params"),
+            &fromcode.field(&d, "states"),
+            " or ",
+        )
+        let note = fromcode.trailing(&fromcode.field(&d, "comment"))
+        out.lines.push("{public}type {name}{head}:{note}")
+        for m in json.items(&fromcode.field(&d, "fields")):
+            member(&mut out, &m, 1)
+            let f = json.data(&m)
+            if json.tag(&m) == "Item":
+                let text = field_text(&fromcode.field(&f, "item"))
+                out.lines.push(
+                    "    {text}{fromcode.trailing(&fromcode.field(&f, "comment"))}",
+                )
+    elif tag == "Sum":
+        var variants: [Untrusted[Str]] = []
+        for v in json.items(&fromcode.field(&d, "variants")):
+            let fields = fromcode.field(&v, "fields")
+            let vname = fromcode.name(&fromcode.field(&v, "name"))
+            if json.is_null(&fields): variants.push(vname)
+            else:
+                var parts: [Untrusted[Str]] = []
+                for f in json.items(&fields): parts.push(field_text(&f))
+                variants.push("{vname}({Str.join(parts, ", ")})")
+        let head = params(&fromcode.field(&d, "params"), &json.null(), "")
+        out.lines.push(
+            "{public}type {name}{head} = {Str.join(variants, " or ")}",
+        )
+    elif tag == "Distinct":
+        let base = fromcode.type_text(&fromcode.field(&d, "base"))
+        let pred = fromcode.field(&d, "pred")
+        if json.is_null(&pred):
+            out.lines.push("{public}type {name} = distinct {base}")
+        else:
+            out.lines.push(
+                "{public}type {name} = {base} where {fromcode.expr(&pred)}",
+            )
+    elif tag == "Unit": out.lines.push("{public}type {name} = unit")
+    elif tag == "Trait":
+        out.lines.push(
+            "{public}trait {name}:{fromcode.trailing(&fromcode.field(&d, "comment"))}",
+        )
+        for m in json.items(&fromcode.field(&d, "members")):
+            trait_member(&mut out, &m)
+    elif tag == "Impl":
+        let trait_name = fromcode.field(&d, "trait_name")
+        var head = Untrusted("impl ")
+        if not json.is_null(&trait_name):
+            head = "impl {fromcode.name(&trait_name)} for "
+        let target = fromcode.name(&fromcode.field(&d, "target"))
+        let types = params(&fromcode.field(&d, "params"), &json.null(), "")
+        out.lines.push(
+            "{head}{target}{types}:{fromcode.trailing(&fromcode.field(&d, "comment"))}",
+        )
+        for m in json.items(&fromcode.field(&d, "fns")):
+            member(&mut out, &m, 1)
+            if json.tag(&m) == "Item":
+                let f = json.data(&m)
+                fn_lines(
+                    &mut out,
+                    &fromcode.field(&f, "item"),
+                    Untrusted("fn"),
+                    1,
+                )
+    elif tag == "Style" or tag == "Theme":
+        if tag == "Theme": out.lines.push(Untrusted("{public}theme:"))
+        else: out.lines.push("{public}style {name}:")
+        for l in json.items(&fromcode.field(&d, "lines")):
+            let ld = json.data(&l)
+            if json.tag(&l) == "Comment":
+                out.lines.push("    {fromcode.comment_text(&ld)}")
+            else:
+                let prop = fromcode.name(&fromcode.field(&ld, "name"))
+                out.lines.push(
+                    "    {prop}: {fromcode.expr(&fromcode.field(&ld, "value"))}",
+                )
+    elif tag == "View": view_lines(&mut out, &d, public)
+    elif tag == "Test":
+        out.lines.push("test \"{json.text_of(&fromcode.field(&d, "name"))}\":")
+        fromcode.block(&mut out, &fromcode.field(&d, "body"), 1)
+    elif tag == "Macro": macro_lines(&mut out, &d, public)
+    elif tag == "Comment": out.lines.push(fromcode.comment_text(&d))
+    else: out.lines.push(Untrusted("?"))
+
+fn lower(tag: Untrusted[Str]) -> Str:
+    if tag == "Module": return "module"
+    "use"
+
+# The start of a member of a struct, trait or impl: a blank line, and
+# the line of a comment member.
+fn member(out: &mut fromcode.Out, m: &json.Json, depth: i64):
+    let d = json.data(&m)
+    if json.flag_of(&fromcode.field(&d, "blank_before")):
+        out.lines.push(Untrusted(""))
+    if json.tag(&m) == "Comment":
+        out.lines.push(
+            "{fromcode.pad(depth)}{fromcode.comment_text(&fromcode.field(&d, "comment"))}",
+        )
+
+fn field_text(f: &json.Json) -> Untrusted[Str]:
+    "{fromcode.name(&fromcode.field(&f, "name"))}: {fromcode.type_text(&fromcode.field(&f, "ty"))}"
+
+# Type parameters `[A, S: X or Y]` from their names and, for each, the
+# names after `: ` joined by `word`; nothing when there are none.
+fn params(names: &json.Json, after: &json.Json, word: Str) -> Untrusted[Str]:
+    let list = json.items(&names)
+    if list.len == 0: return Untrusted("")
+    let more = json.items(&after)
+    var parts: [Untrusted[Str]] = []
+    for i in 0..list.len:
+        var each: [Untrusted[Str]] = []
+        if i < more.len:
+            for b in json.items(&more[i]): each.push(fromcode.name(&b))
+        if each.len == 0: parts.push(fromcode.name(&list[i]))
+        else: parts.push("{fromcode.name(&list[i])}: {Str.join(each, word)}")
+    "[{Str.join(parts, ", ")}]"
+
+fn param_text(p: &json.Json) -> Untrusted[Str]:
+    let ty = fromcode.field(&p, "ty")
+    let pname = fromcode.name(&fromcode.field(&p, "name"))
+    if json.is_null(&ty) and json.flag_of(&fromcode.field(&p, "mut_self")):
+        return "&mut {pname}"
+    if json.is_null(&ty): return pname
+    "{pname}: {fromcode.type_text(&ty)}"
+
+fn param_list(ps: &json.Json) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for p in json.items(&ps): parts.push(param_text(&p))
+    Str.join(parts, ", ")
+
+# `fn name[T: A](params) -> R ! effects:` and the body, after `word`.
+fn fn_lines(
+    out: &mut fromcode.Out,
+    d: &json.Json,
+    word: Untrusted[Str],
+    depth: i64,
+):
+    let types = params(
+        &fromcode.field(&d, "type_params"),
+        &fromcode.field(&d, "bounds"),
+        " + ",
+    )
+    var ret = Untrusted("")
+    let r = fromcode.field(&d, "ret")
+    if not json.is_null(&r): ret = " -> {fromcode.type_text(&r)}"
+    var effects: [Untrusted[Str]] = []
+    for e in json.items(&fromcode.field(&d, "effects")):
+        effects.push(fromcode.name(&e))
+    var bang = Untrusted("")
+    if effects.len > 0: bang = " ! {Str.join(effects, ", ")}"
+    var head = word
+    if json.flag_of(&fromcode.field(&d, "public")) and word == "fn":
+        head = Untrusted("pub fn")
+    let fname = fromcode.name(&fromcode.field(&d, "name"))
+    let ps = param_list(&fromcode.field(&d, "params"))
+    out.lines.push(
+        "{fromcode.pad(depth)}{head} {fname}{types}({ps}){ret}{bang}:",
+    )
+    fromcode.block(&mut out, &fromcode.field(&d, "body"), depth + 1)
+
+fn trait_member(out: &mut fromcode.Out, m: &json.Json):
+    member(&mut out, &m, 1)
+    if json.tag(&m) != "Item": return
+    let f = json.data(&m)
+    let item = fromcode.field(&f, "item")
+    let d = json.data(&item)
+    let mname = fromcode.name(&fromcode.field(&d, "name"))
+    let ps = param_list(&fromcode.field(&d, "params"))
+    let note = fromcode.trailing(&fromcode.field(&f, "comment"))
+    if json.tag(&item) == "Sig":
+        var ret = Untrusted("")
+        let r = fromcode.field(&d, "ret")
+        if not json.is_null(&r): ret = " -> {fromcode.type_text(&r)}"
+        out.lines.push("    fn {mname}({ps}){ret}{note}")
+    else:
+        out.lines.push("    law {mname}({ps}):{note}")
+        fromcode.block(&mut out, &fromcode.field(&d, "body"), 2)
+
+fn macro_lines(out: &mut fromcode.Out, d: &json.Json, public: Str):
+    let body = fromcode.field(&d, "body")
+    let how = json.tag(&body)
+    let code = json.data(&body)
+    if how == "Code":
+        fn_lines(&mut out, &code, Untrusted("{public}macro fn"), 0)
+        return
+    var names: [Untrusted[Str]] = []
+    for p in json.items(&fromcode.field(&d, "params")):
+        names.push(fromcode.name(&p))
+    let head = "{public}macro {fromcode.name(&fromcode.field(&d, "name"))}({Str.join(names, ", ")})"
+    let note = fromcode.trailing(&fromcode.field(&d, "comment"))
+    if how == "Expr": out.lines.push("{head} = {fromcode.expr(&code)}{note}")
+    else:
+        out.lines.push("{head}:{note}")
+        fromcode.block(&mut out, &code, 1)
+
+fn view_lines(out: &mut fromcode.Out, d: &json.Json, public: Str):
+    let vname = fromcode.name(&fromcode.field(&d, "name"))
+    out.lines.push(
+        "{public}view {vname}({param_list(&fromcode.field(&d, "params"))}):",
+    )
+    for s in json.items(&fromcode.field(&d, "states")):
+        let sname = fromcode.name(&fromcode.field(&s, "name"))
+        out.lines.push(
+            "    state {sname} = {fromcode.expr(&fromcode.field(&s, "value"))}",
+        )
+    nodes(&mut out, &fromcode.field(&d, "body"), 1)
+
+fn nodes(out: &mut fromcode.Out, list: &json.Json, depth: i64):
+    for n in json.items(&list):
+        if json.flag_of(&fromcode.field(&n, "blank_before")):
+            out.lines.push(Untrusted(""))
+        node(&mut out, &fromcode.field(&n, "kind"), depth)
+
+fn style_part(d: &json.Json) -> Untrusted[Str]:
+    let s = fromcode.field(&d, "style")
+    if json.is_null(&s): return Untrusted("")
+    " style: {fromcode.name(&s)}"
+
+fn node(out: &mut fromcode.Out, kind: &json.Json, depth: i64):
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    let p = fromcode.pad(depth)
+    if tag == "Text":
+        out.lines.push(
+            "{p}text {fromcode.expr(&fromcode.field(&d, "value"))}{style_part(&d)}",
+        )
+    elif tag == "Image":
+        out.lines.push(
+            "{p}image {fromcode.expr(&fromcode.field(&d, "src"))} alt: {fromcode.expr(&fromcode.field(&d, "alt"))}",
+        )
+    elif tag == "Input":
+        out.lines.push(
+            "{p}input {fromcode.expr(&fromcode.field(&d, "label"))} bind: {fromcode.name(&fromcode.field(&d, "bind"))}",
+        )
+    elif tag == "Link":
+        let to = fromcode.name(&fromcode.field(&d, "to"))
+        out.lines.push(
+            "{p}link {fromcode.expr(&fromcode.field(&d, "label"))} to: {to}{style_part(&d)}",
+        )
+    elif tag == "Button":
+        out.lines.push(
+            "{p}button {fromcode.expr(&fromcode.field(&d, "label"))}{style_part(&d)} on click:",
+        )
+        fromcode.block(&mut out, &fromcode.field(&d, "on_click"), depth + 1)
+    elif tag == "Stack":
+        var word = "column"
+        if json.flag_of(&fromcode.field(&d, "row")): word = "row"
+        var inside: [Untrusted[Str]] = []
+        let gap = fromcode.field(&d, "gap")
+        if not json.is_null(&gap): inside.push("gap: {fromcode.expr(&gap)}")
+        let style = fromcode.field(&d, "style")
+        if not json.is_null(&style):
+            inside.push("style: {fromcode.name(&style)}")
+        var shown = Untrusted("")
+        if inside.len > 0: shown = "({Str.join(inside, ", ")})"
+        out.lines.push("{p}{word}{shown}:")
+        nodes(&mut out, &fromcode.field(&d, "children"), depth + 1)
+    elif tag == "For":
+        var range = fromcode.expr(&fromcode.field(&d, "items"))
+        let hi = fromcode.field(&d, "hi")
+        if not json.is_null(&hi): range = "{range}..{fromcode.expr(&hi)}"
+        out.lines.push(
+            "{p}for {fromcode.name(&fromcode.field(&d, "var"))} in {range}:",
+        )
+        nodes(&mut out, &fromcode.field(&d, "body"), depth + 1)
+    elif tag == "If":
+        let branches = json.items(&fromcode.field(&d, "branches"))
+        for i in 0..branches.len:
+            let pair = json.items(&branches[i])
+            var word = "elif"
+            if i == 0: word = "if"
+            out.lines.push("{p}{word} {fromcode.expr(&pair[0])}:")
+            nodes(&mut out, &pair[1], depth + 1)
+        let other = fromcode.field(&d, "otherwise")
+        if not json.is_null(&other):
+            out.lines.push(Untrusted("{p}else:"))
+            nodes(&mut out, &other, depth + 1)
+    elif tag == "Use": out.lines.push("{p}{fromcode.expr(&d)}")
+    elif tag == "Comment": out.lines.push("{p}{fromcode.comment_text(&d)}")
+    else: out.lines.push(Untrusted("{p}?"))

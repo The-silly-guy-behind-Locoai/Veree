@@ -1,7 +1,8 @@
 //! The driver's tools beside the compiler stages: `ast`, `expand`,
-//! `trust`, `explain`, `context`, `grammar` and `check --explore`.
+//! `trust`, `explain`, `context`, `grammar`, `check --explore` and the
+//! JSON trees of `ast --json` and `fmt --from-json`.
 
-use super::{driver, load, programs, run_all};
+use super::{driver, load, programs, repo_root, run_all, work};
 
 /// `veri ast` and `veri ast --spans` print Rust's trees for every file
 /// that parses.
@@ -29,6 +30,59 @@ fn driver_prints_trees_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 400, "only {compared} files compared");
+}
+
+/// `veri ast --json` prints Rust's JSON for every canonical file, and
+/// `veri fmt --from-json` reads Rust's JSON back into the file; the trees
+/// of tests/golden/json give Rust's results (diagnostics on one line).
+#[test]
+fn driver_writes_json_trees_like_rust() {
+    let exe = driver();
+    let dir = work("json");
+    let tree = dir.join("tree.json");
+    let printed = dir.join("tree.vr");
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in programs() {
+        let file = load(&path);
+        if veri_fmt::format_source(&file.text).ok().as_ref() != Some(&file.text) {
+            continue;
+        }
+        compared += 1;
+        let theirs = veri_cli::ast_json(&file).stdout;
+        let (out, err, _) = run_all(exe, &["ast", "--json", path.to_str().unwrap()]);
+        if out != theirs {
+            wrong.push(format!("{}: ast --json: {err}", path.display()));
+        }
+        std::fs::write(&tree, &theirs).unwrap();
+        let _ = std::fs::remove_file(&printed);
+        let (_, err, code) = run_all(exe, &["fmt", "--from-json", tree.to_str().unwrap()]);
+        if code != 0 || std::fs::read_to_string(&printed).ok().as_ref() != Some(&file.text) {
+            wrong.push(format!("{}: fmt --from-json: {err}", path.display()));
+        }
+    }
+    let golden = repo_root().join("tests/golden/json");
+    for name in ["hello", "err_bad_name", "err_not_tree"] {
+        let given = golden.join(format!("{name}.json"));
+        std::fs::copy(&given, &tree).unwrap();
+        let file = load(&tree);
+        let (out, err, code) = run_all(exe, &["fmt", "--from-json", tree.to_str().unwrap()]);
+        let same = match veri_cli::from_json(&file) {
+            Ok(text) => code == 0 && std::fs::read_to_string(&printed).unwrap() == text,
+            Err(o) if o.stderr.starts_with("error:") => {
+                code == 1
+                    && err
+                        == o.stderr
+                            .replace("error: tree.json", &format!("error: {}", tree.display()))
+            }
+            Err(o) => code == 1 && o.stderr.contains("[V0010]") && err.contains(": V0010"),
+        };
+        if !same {
+            wrong.push(format!("{name}.json: {out}{err}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 500, "only {compared} files compared");
 }
 
 /// `veri expand` on every program with a macro prints what Rust prints,

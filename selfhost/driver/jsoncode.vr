@@ -1,0 +1,404 @@
+module driver.jsoncode
+
+# Statements, expressions, blocks, types and patterns as `veri ast
+# --json` writes them (crates/veri-ast json.rs): an expression as
+# `{"expr": KIND}`, a block as `{"block": {...}}`, a type as
+# `{"type": KIND}`, each KIND as serde writes the enum.
+
+use check.rules
+use check.unparse
+use driver.json
+use driver.jsontypes
+use syntax.tree
+
+# The comment a node's note holds (`# text` as printed), or null.
+pub fn comment(note: Untrusted[Str]) -> json.Json:
+    examples:
+        json.is_null(&comment(Untrusted("")))
+        json.flag_of(&json.get(&comment(Untrusted("## a")), "doc"))
+    if note.len == 0: return json.null()
+    var doc = false
+    var from = 1
+    if note.len >= 2 and note.byte(1) == 35:
+        doc = true
+        from = 2
+    if note.len > from and note.byte(from) == 32: from += 1
+    json.object(
+        ["doc", "text"],
+        [json.flag(doc), json.text(note[from..note.len])],
+    )
+
+# A comment node (`Comment "text"`).
+pub fn comment_node(n: &tree.Node) -> json.Json:
+    examples:
+        json.text_of(&json.get(&comment_node(&tree.node("Comment", Untrusted("\"a\""))), "text")) == "a"
+    let doc = n.kind == "DocComment"
+    json.object(
+        ["doc", "text"],
+        [json.flag(doc), json.text(unparse.raw(n.text))],
+    )
+
+pub fn is_comment(n: &tree.Node) -> bool:
+    examples: is_comment(&tree.bare("DocComment"))
+    n.kind == "Comment" or n.kind == "DocComment"
+
+pub fn block(n: &tree.Node) -> json.Json:
+    examples: json.tag(&block(&tree.bare("Block"))) == "block"
+    var stmts: [json.Json] = []
+    for s in n.kids: stmts.push(stmt(&s))
+    let body = json.object(
+        ["header_comment", "stmts"],
+        [comment(n.note), json.list(stmts)],
+    )
+    json.tagged("block", body)
+
+fn stmt(n: &tree.Node) -> json.Json:
+    # A comment line's note is the comment itself.
+    var note = comment(n.note)
+    if is_comment(&n): note = json.null()
+    json.object(
+        ["blank_before", "comment", "kind"],
+        [json.flag(n.blank), note, stmt_kind(&n)],
+    )
+
+fn stmt_kind(n: &tree.Node) -> json.Json:
+    let k = n.kind
+    if k == "Let" or k == "Var":
+        var ty = json.null()
+        if n.info.len > 1: ty = jsontypes.type_json(&n.info[1])
+        return json.tagged(
+            "Let",
+            json.object(
+                ["mutable", "name", "ty", "value"],
+                [
+                    json.flag(k == "Var"),
+                    jsontypes.name(n.info[0].text),
+                    ty,
+                    expr(&n.kids[0]),
+                ],
+            ),
+        )
+    if k == "Assign":
+        var op = "Set"
+        if n.text == "+=": op = "Add"
+        if n.text == "-=": op = "Sub"
+        if n.text == "*=": op = "Mul"
+        return json.tagged(
+            "Assign",
+            json.object(
+                ["op", "target", "value"],
+                [json.text(Untrusted(op)), expr(&n.kids[0]), expr(&n.kids[1])],
+            ),
+        )
+    if k == "Return":
+        if n.kids.len == 0: return json.tagged("Return", json.null())
+        return json.tagged("Return", expr(&n.kids[0]))
+    if k == "Break" or k == "Continue": return json.text(Untrusted(k))
+    if k == "Assert": return json.tagged("Assert", expr(&n.kids[0]))
+    if (
+        k == "Requires"
+        or k == "Ensures"
+        or k == "Invariant"
+        or k == "Decreases"
+        or k == "Trusted"
+    ):
+        var which = k
+        if k == "Ensures" and n.text == "alloc": which = "Alloc"
+        return json.tagged(
+            "Contract",
+            json.list([json.text(Untrusted(which)), expr(&n.kids[0])]),
+        )
+    if k == "Examples" or k == "Scope" or k == "Spawn":
+        return json.tagged(k, block(&n.kids[0]))
+    if is_comment(&n): return json.tagged("Comment", comment_node(&n))
+    json.tagged("Expr", expr(&n))
+
+pub fn expr(n: &tree.Node) -> json.Json:
+    examples: json.tag(&expr(&tree.node("Name", Untrusted("x")))) == "expr"
+    json.tagged("expr", expr_kind(&n))
+
+fn exprs(kids: &[tree.Node], from: i64) -> json.Json:
+    var out: [json.Json] = []
+    for i in from..kids.len: out.push(expr(&kids[i]))
+    json.list(out)
+
+fn op_name(op: Untrusted[Str]) -> Str:
+    let ops = [
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "and",
+        "or",
+        "implies",
+    ]
+    let names = [
+        "Add",
+        "Sub",
+        "Mul",
+        "Div",
+        "Rem",
+        "Eq",
+        "Ne",
+        "Lt",
+        "Le",
+        "Gt",
+        "Ge",
+        "And",
+        "Or",
+        "Implies",
+    ]
+    for i in 0..ops.len:
+        if op == ops[i]: return names[i]
+    "?"
+
+fn expr_kind(n: &tree.Node) -> json.Json:
+    let k = n.kind
+    let kids = n.kids.clone()
+    if k == "Int": return json.tagged("Int", json.Number(text: n.text))
+    if k == "Float":
+        return json.tagged(
+            "Float",
+            json.list([
+                json.Number(text: jsontypes.float_json(n.text)),
+                json.text(n.text),
+            ]),
+        )
+    if k == "Bool": return json.tagged("Bool", json.flag(n.text == "true"))
+    if k == "Unit": return json.text(Untrusted("Unit"))
+    if k == "Name": return json.tagged("Name", json.text(n.text))
+    if k == "Str":
+        var pieces: [json.Json] = []
+        for p in kids:
+            if p.kind == "Text":
+                pieces.push(json.tagged("Text", json.text(unparse.raw(p.text))))
+            else: pieces.push(json.tagged("Expr", expr(&p)))
+        return json.tagged("Str", json.list(pieces))
+    if k == "Neg" or k == "Not":
+        return json.tagged(
+            "Unary",
+            json.list([json.text(Untrusted(k)), expr(&kids[0])]),
+        )
+    if k == "Borrow":
+        return json.tagged(
+            "Borrow",
+            json.object(
+                ["inner", "mutable"],
+                [expr(&kids[0]), json.flag(n.text.len > 0)],
+            ),
+        )
+    if k == "Binary":
+        let op = json.text(Untrusted(op_name(n.text)))
+        return json.tagged(
+            "Binary",
+            json.list([op, expr(&kids[0]), expr(&kids[1])]),
+        )
+    if k == "Chain":
+        let ops = rules.words(n.text)
+        var rest: [json.Json] = []
+        for i in 0..ops.len:
+            rest.push(json.list([
+                json.text(Untrusted(op_name(ops[i]))),
+                expr(&kids[i + 1]),
+            ]))
+        return json.tagged(
+            "Chain",
+            json.list([expr(&kids[0]), json.list(rest)]),
+        )
+    if k == "Call":
+        var args: [json.Json] = []
+        for a in kids:
+            if a.kind == "Arg":
+                args.push(json.object(
+                    ["name", "value"],
+                    [jsontypes.name(a.text), expr(&a.kids[0])],
+                ))
+            else:
+                args.push(json.object(
+                    ["name", "value"],
+                    [json.null(), expr(&a)],
+                ))
+        return json.tagged(
+            "Call",
+            json.object(
+                ["args", "callee"],
+                [json.list(args), jsontypes.name(n.text)],
+            ),
+        )
+    if k == "MacroCall":
+        return json.tagged(
+            "MacroCall",
+            json.object(
+                ["args", "name"],
+                [exprs(&kids, 0), jsontypes.name(n.text)],
+            ),
+        )
+    if k == "Measure":
+        let at = jsontypes.bracket(n.text)
+        return json.tagged(
+            "Measure",
+            json.object(
+                ["arg", "base", "unit"],
+                [
+                    expr(&kids[0]),
+                    jsontypes.name(n.text[0..at]),
+                    jsontypes.unit_json(n.text[at + 1..n.text.len - 1]),
+                ],
+            ),
+        )
+    if k == "MethodCall":
+        var targs: [json.Json] = []
+        for i in 1..n.info.len: targs.push(jsontypes.type_json(&n.info[i]))
+        return json.tagged(
+            "MethodCall",
+            json.object(
+                ["args", "name", "recv", "type_args"],
+                [
+                    exprs(&kids, 1),
+                    jsontypes.name(n.info[0].text),
+                    expr(&kids[0]),
+                    json.list(targs),
+                ],
+            ),
+        )
+    if k == "Field":
+        return json.tagged(
+            "Field",
+            json.list([expr(&kids[0]), jsontypes.name(n.text)]),
+        )
+    if k == "Index":
+        return json.tagged("Index", json.list([expr(&kids[0]), expr(&kids[1])]))
+    if k == "Slice":
+        var next = 1
+        var lo = json.null()
+        if n.text.len > 0 and n.text.byte(0) == 108:
+            lo = expr(&kids[next])
+            next += 1
+        var hi = json.null()
+        if n.text.len > 0 and n.text.byte(n.text.len - 1) == 105:
+            hi = expr(&kids[next])
+        return json.tagged("Slice", json.list([expr(&kids[0]), lo, hi]))
+    if k == "Is":
+        return json.tagged(
+            "Is",
+            json.list([expr(&kids[0]), jsontypes.name(n.text)]),
+        )
+    if k == "Array": return json.tagged("Array", exprs(&kids, 0))
+    if k == "If": return if_json(&n)
+    if k == "Match": return match_json(&n)
+    if k == "For": return for_json(&n)
+    if k == "Unsafe" or k == "Quote": return json.tagged(k, block(&kids[0]))
+    if k == "Splice": return json.tagged("Splice", expr(&kids[0]))
+    if k == "Forall" or k == "Exists":
+        return json.tagged(
+            "Quantified",
+            json.object(
+                ["body", "hi", "lo", "q", "var"],
+                [
+                    expr(&kids[2]),
+                    expr(&kids[1]),
+                    expr(&kids[0]),
+                    json.text(Untrusted(k)),
+                    jsontypes.name(n.text),
+                ],
+            ),
+        )
+    json.text(Untrusted("?"))
+
+fn if_json(n: &tree.Node) -> json.Json:
+    var branches: [json.Json] = []
+    var otherwise = json.null()
+    var i = 0
+    for i < n.kids.len:
+        decreases n.kids.len - i
+        if n.kids[i].kind == "Cond":
+            branches.push(json.list([
+                expr(&n.kids[i].kids[0]),
+                block(&n.kids[i + 1]),
+            ]))
+            i += 2
+        else:
+            otherwise = block(&n.kids[i].kids[0])
+            i += 1
+    json.tagged(
+        "If",
+        json.object(
+            ["branches", "else_block"],
+            [json.list(branches), otherwise],
+        ),
+    )
+
+fn match_json(n: &tree.Node) -> json.Json:
+    var arms: [json.Json] = []
+    for j in 1..n.kids.len:
+        let arm = n.kids[j].clone()
+        if is_comment(&arm): arms.push(member_comment(&arm))
+        else:
+            let item = json.object(
+                ["body", "pattern"],
+                [block(&arm.kids[0]), jsontypes.pattern(arm.text)],
+            )
+            arms.push(member(item, &arm))
+    json.tagged(
+        "Match",
+        json.object(
+            ["arms", "comment", "scrutinee"],
+            [json.list(arms), comment(n.note), expr(&n.kids[0])],
+        ),
+    )
+
+# `Member::Item`: a member with its blank line and trailing comment.
+pub fn member(item: json.Json, n: &tree.Node) -> json.Json:
+    examples: json.tag(&member(json.null(), &tree.bare("Field"))) == "Item"
+    json.tagged(
+        "Item",
+        json.object(
+            ["blank_before", "comment", "item"],
+            [json.flag(n.blank), comment(n.note), item],
+        ),
+    )
+
+# `Member::Comment`: a comment line among members.
+pub fn member_comment(n: &tree.Node) -> json.Json:
+    examples:
+        json.tag(&member_comment(&tree.node("Comment", Untrusted("\"a\"")))) == "Comment"
+    json.tagged(
+        "Comment",
+        json.object(
+            ["blank_before", "comment"],
+            [json.flag(n.blank), comment_node(&n)],
+        ),
+    )
+
+fn for_json(n: &tree.Node) -> json.Json:
+    let words = rules.words(n.text)
+    let how = words[0]
+    var kind = json.text(Untrusted("Forever"))
+    if how == "while": kind = json.tagged("While", expr(&n.kids[0]))
+    if how == "each":
+        kind = json.tagged(
+            "Each",
+            json.object(
+                ["iter", "var"],
+                [expr(&n.kids[0]), jsontypes.name(words[1])],
+            ),
+        )
+    if how == "range":
+        kind = json.tagged(
+            "Range",
+            json.object(
+                ["hi", "lo", "var"],
+                [expr(&n.kids[1]), expr(&n.kids[0]), jsontypes.name(words[1])],
+            ),
+        )
+    json.tagged(
+        "For",
+        json.object(["body", "kind"], [block(&n.kids[n.kids.len - 1]), kind]),
+    )

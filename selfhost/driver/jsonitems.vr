@@ -1,0 +1,353 @@
+module driver.jsonitems
+
+# The items of a file, views and styles as `veri ast --json` writes them:
+# `{"items": [...]}`, each item with its attributes, blank line, `pub`
+# and kind.
+
+use check.unparse
+use driver.json
+use driver.jsoncode
+use driver.jsontypes
+use driver.jsonviews
+use syntax.tree
+
+# The tree of a parsed file, as JSON.
+pub fn file(nodes: &[tree.Node]) -> json.Json:
+    examples: json.items(&json.get(&file(&[]), "items")).len == 0
+    var items: [json.Json] = []
+    var attrs: [json.Json] = []
+    var public = false
+    for n in nodes:
+        if n.kind == "Attr":
+            attrs.push(jsontypes.name(n.text))
+            continue
+        if n.kind == "Pub":
+            public = true
+            continue
+        items.push(json.object(
+            ["attrs", "blank_before", "kind", "public"],
+            [
+                json.list(attrs.clone()),
+                json.flag(n.blank),
+                item_kind(&n),
+                json.flag(public),
+            ],
+        ))
+        attrs = []
+        public = false
+    json.object(["items"], [json.list(items)])
+
+fn item_kind(n: &tree.Node) -> json.Json:
+    let k = n.kind
+    if k == "Level": return json.tagged("Level", jsontypes.name(n.text))
+    if k == "Module" or k == "Use":
+        return json.tagged(
+            k,
+            json.object(
+                ["comment", "path"],
+                [jsoncode.comment(n.note), jsontypes.name(n.text)],
+            ),
+        )
+    if k == "Fn" or k == "Pub Fn": return json.tagged("Fn", fn_decl(&n))
+    if k == "Struct":
+        let head = generics(n.text, " or ")
+        var fields: [json.Json] = []
+        for f in n.kids:
+            if jsoncode.is_comment(&f): fields.push(jsoncode.member_comment(&f))
+            else: fields.push(jsoncode.member(field(&f), &f))
+        return json.tagged(
+            "Struct",
+            json.object(
+                ["comment", "fields", "name", "params", "states"],
+                [
+                    jsoncode.comment(n.note),
+                    json.list(fields),
+                    jsontypes.name(n.info[0].text),
+                    head.names.clone(),
+                    head.bounds.clone(),
+                ],
+            ),
+        )
+    if k == "Sum":
+        var variants: [json.Json] = []
+        for v in n.kids:
+            var fields = json.null()
+            if v.text.len > v.info[0].text.len:
+                var list: [json.Json] = []
+                for i in 1..v.info.len: list.push(field(&v.info[i]))
+                fields = json.list(list)
+            variants.push(json.object(
+                ["fields", "name"],
+                [fields, jsontypes.name(v.info[0].text)],
+            ))
+        let head = generics(n.text, " or ")
+        return json.tagged(
+            "Sum",
+            json.object(
+                ["name", "params", "variants"],
+                [
+                    jsontypes.name(n.info[0].text),
+                    head.names.clone(),
+                    json.list(variants),
+                ],
+            ),
+        )
+    if k == "Distinct" or k == "Refined":
+        var pred = json.null()
+        if k == "Refined": pred = jsoncode.expr(&n.kids[0].kids[0])
+        return json.tagged(
+            "Distinct",
+            json.object(
+                ["base", "name", "pred"],
+                [
+                    jsontypes.type_json(&n.info[1]),
+                    jsontypes.name(n.info[0].text),
+                    pred,
+                ],
+            ),
+        )
+    if k == "Unit":
+        return json.tagged(
+            "Unit",
+            json.object(["name"], [jsontypes.name(n.text)]),
+        )
+    if k == "Trait": return trait_json(&n)
+    if k == "Impl": return impl_json(&n)
+    if k == "Style": return jsonviews.style_json(&n)
+    if k == "View": return jsonviews.view_json(&n, params(&n))
+    if k == "Test":
+        return json.tagged(
+            "Test",
+            json.object(
+                ["body", "name"],
+                [jsoncode.block(&n.kids[0]), json.text(unparse.raw(n.text))],
+            ),
+        )
+    if k == "Macro": return macro_json(&n)
+    json.tagged("Comment", jsoncode.comment_node(&n))
+
+# `name: T` from a `Field` node (info: the name and the type).
+fn field(f: &tree.Node) -> json.Json:
+    json.object(
+        ["name", "ty"],
+        [jsontypes.name(f.info[0].text), jsontypes.type_json(&f.info[1])],
+    )
+
+# A function: its parts are `pub ` or nothing, the name with its type
+# parameters, the return type and the effects; its info the name, the
+# return type (`TUnit` without a span when none is written), `Effect`
+# nodes and `Param` nodes.
+pub fn fn_decl(n: &tree.Node) -> json.Json:
+    examples: json.is_null(&json.get(&fn_decl(&tree.bare("Fn")), "ret"))
+    if n.info.len < 2: return json.null()
+    let head = generics(n.parts[1], " + ")
+    var effects: [json.Json] = []
+    var params: [json.Json] = []
+    for i in 2..n.info.len:
+        if n.info[i].kind == "Effect":
+            effects.push(jsontypes.name(n.info[i].text))
+        else: params.push(param(&n.info[i]))
+    json.object(
+        [
+            "body",
+            "bounds",
+            "effects",
+            "name",
+            "params",
+            "public",
+            "ret",
+            "type_params",
+        ],
+        [
+            jsoncode.block(&n.kids[0]),
+            head.bounds.clone(),
+            json.list(effects),
+            jsontypes.name(n.info[0].text),
+            json.list(params),
+            json.flag(n.parts[0].len > 0),
+            ret(&n.info[1]),
+            head.names.clone(),
+        ],
+    )
+
+# The `Param` nodes in the info of a view, after its name, as JSON.
+fn params(n: &tree.Node) -> [json.Json]:
+    var out: [json.Json] = []
+    for i in 1..n.info.len: out.push(param(&n.info[i]))
+    out
+
+# A return type, or null when none is written.
+fn ret(t: &tree.Node) -> json.Json:
+    if t.kind == "TUnit" and t.start < 0: return json.null()
+    jsontypes.type_json(&t)
+
+# A `Param` node: the name as its info, the type as its child (none for
+# `self`, whose note is `mut` for `&mut self`).
+fn param(p: &tree.Node) -> json.Json:
+    var ty = json.null()
+    if p.kids.len > 0: ty = jsontypes.type_json(&p.kids[0])
+    json.object(
+        ["mut_self", "name", "ty"],
+        [json.flag(p.note == "mut"), jsontypes.name(p.info[0].text), ty],
+    )
+
+# The type parameters after a name, `[A, B: X + Y]`: their names, and
+# what follows each after `: ` split at `word` (bounds or states).
+type Generics:
+    names: json.Json
+    bounds: json.Json
+
+fn generics(text: Untrusted[Str], word: Str) -> Generics:
+    var names: [json.Json] = []
+    var bounds: [json.Json] = []
+    var open = -1
+    for i in 0..text.len:
+        if open < 0 and text.byte(i) == 91: open = i
+    if open >= 0:
+        var close = text.len - 1
+        for close > open and text.byte(close) != 93:
+            decreases close
+            close -= 1
+        for part in jsontypes.parts(text[open + 1..close]):
+            var colon = -1
+            for i in 0..part.len:
+                if colon < 0 and part.byte(i) == 58: colon = i
+            if colon < 0:
+                names.push(jsontypes.name(part))
+                bounds.push(json.list([]))
+            else:
+                names.push(jsontypes.name(part[0..colon]))
+                var each: [json.Json] = []
+                for b in split(part[colon + 2..part.len], word):
+                    each.push(jsontypes.name(b))
+                bounds.push(json.list(each))
+    Generics(names: json.list(names), bounds: json.list(bounds))
+
+# The pieces of `text` between each `word`.
+fn split(text: Untrusted[Str], word: Str) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    var i = 0
+    for i + word.len <= text.len:
+        decreases text.len - i
+        if text[i..i + word.len] == word:
+            out.push(text[from..i])
+            i += word.len
+            from = i
+        else: i += 1
+    out.push(text[from..text.len])
+    out
+
+fn trait_json(n: &tree.Node) -> json.Json:
+    var members: [json.Json] = []
+    for m in n.kids:
+        if jsoncode.is_comment(&m):
+            members.push(jsoncode.member_comment(&m))
+            continue
+        var params: [json.Json] = []
+        var last = m.info.len
+        if m.kind == "Sig": last -= 1
+        for i in 1..last: params.push(param(&m.info[i]))
+        var item = json.null()
+        if m.kind == "Sig":
+            item = json.tagged(
+                "Sig",
+                json.object(
+                    ["name", "params", "ret"],
+                    [
+                        jsontypes.name(m.info[0].text),
+                        json.list(params),
+                        ret(&m.info[last]),
+                    ],
+                ),
+            )
+        else:
+            item = json.tagged(
+                "Law",
+                json.object(
+                    ["body", "name", "params"],
+                    [
+                        jsoncode.block(&m.kids[0]),
+                        jsontypes.name(m.info[0].text),
+                        json.list(params),
+                    ],
+                ),
+            )
+        members.push(jsoncode.member(item, &m))
+    json.tagged(
+        "Trait",
+        json.object(
+            ["comment", "members", "name"],
+            [
+                jsoncode.comment(n.note),
+                json.list(members),
+                jsontypes.name(n.text),
+            ],
+        ),
+    )
+
+fn impl_json(n: &tree.Node) -> json.Json:
+    var fns: [json.Json] = []
+    for m in n.kids:
+        if jsoncode.is_comment(&m): fns.push(jsoncode.member_comment(&m))
+        else: fns.push(jsoncode.member(fn_decl(&m), &m))
+    var trait_name = json.null()
+    let pieces = split(n.text, " for ")
+    if pieces.len > 1: trait_name = jsontypes.name(pieces[0])
+    let head = generics(n.text, " + ")
+    json.tagged(
+        "Impl",
+        json.object(
+            ["comment", "fns", "params", "target", "trait_name"],
+            [
+                jsoncode.comment(n.note),
+                json.list(fns),
+                head.names.clone(),
+                jsontypes.name(n.info[0].text),
+                trait_name,
+            ],
+        ),
+    )
+
+fn macro_json(n: &tree.Node) -> json.Json:
+    if n.text == "fn":
+        let f = n.kids[0].clone()
+        var params: [json.Json] = []
+        for i in 2..f.info.len:
+            if f.info[i].kind == "Param":
+                params.push(jsontypes.name(f.info[i].info[0].text))
+        return json.tagged(
+            "Macro",
+            json.object(
+                ["body", "comment", "name", "params"],
+                [
+                    json.tagged("Code", fn_decl(&f)),
+                    json.null(),
+                    jsontypes.name(f.info[0].text),
+                    json.list(params),
+                ],
+            ),
+        )
+    let open = jsontypes.paren_at(n.text)
+    var close = n.text.len - 1
+    for close > open and n.text.byte(close) != 41:
+        decreases close
+        close -= 1
+    var params: [json.Json] = []
+    for p in jsontypes.parts(n.text[open + 1..close]):
+        params.push(jsontypes.name(p))
+    var body = json.tagged("Block", jsoncode.block(&n.kids[0]))
+    if n.kids[0].kind != "Block":
+        body = json.tagged("Expr", jsoncode.expr(&n.kids[0]))
+    json.tagged(
+        "Macro",
+        json.object(
+            ["body", "comment", "name", "params"],
+            [
+                body,
+                jsoncode.comment(n.note),
+                jsontypes.name(n.text[0..open]),
+                json.list(params),
+            ],
+        ),
+    )

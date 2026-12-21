@@ -13,7 +13,10 @@ use driver.building
 use driver.compare
 use driver.context
 use driver.explain
+use driver.fromitems
 use driver.home
+use driver.json
+use driver.jsonitems
 use driver.load
 use driver.manifest
 use driver.orders
@@ -76,15 +79,15 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
         record.replay(args[1])
         return
     if args.len >= 3 and args.len <= 4 and args[0] == "prove":
-        var json = false
+        var as_json = false
         var save = false
         for flag in args[1..args.len - 1]:
-            if flag == "--json": json = true
+            if flag == "--json": as_json = true
             elif flag == "--save": save = true
             else: usage()
         let path = args[args.len - 1]
         match read_file(path):
-            Ok(src): proofs.prove(path, src, json, save)
+            Ok(src): proofs.prove(path, src, as_json, save)
             Err(e): fail(Untrusted(e))
         return
     if args.len >= 4 and args[0] == "run" and args[1] == "--record":
@@ -92,8 +95,14 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             Ok(src): record.record(args[3], src, args[2], args[4..args.len])
             Err(e): fail(Untrusted(e))
         return
+    if args.len == 3 and args[0] == "fmt" and args[1] == "--from-json":
+        match read_file(args[2]):
+            Ok(src): from_json(args[2], src)
+            Err(e): fail(Untrusted(e))
+        return
     let check_only = args.len == 3 and args[0] == "fmt" and args[1] == "--check"
     let spans = args.len == 3 and args[0] == "ast" and args[1] == "--spans"
+    let ast_json = args.len == 3 and args[0] == "ast" and args[1] == "--json"
     let trust_json = (
         args.len == 3
         and args[0] == "trust"
@@ -105,6 +114,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
         args.len != 2
         and not check_only
         and not spans
+        and not ast_json
         and not trust_json
         and not running
         and not symbol
@@ -117,6 +127,8 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     match read_file(path):
         Ok(src):
             if command == "tokens": lex.print_tokens(lex.lex(src), "")
+            elif command == "ast" and ast_json:
+                print(json.pretty(&jsonitems.file(&parsed(path, src))))
             elif command == "ast": ast(path, src, spans)
             elif command == "fmt": format(path, src, check_only)
             elif command == "check": check(path, src)
@@ -221,8 +233,9 @@ fn run_tests(path: Str, src: Untrusted[Str]):
 pub fn usage() ! io:
     let commands = "tokens, ast, fmt, expand, check, prove, explain, trust, context, run, test, build or bundle"
     eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
-    eprint("       veri fmt --check FILE")
-    eprint("       veri ast --spans FILE")
+    eprint("       veri fmt [--check] FILE")
+    eprint("       veri fmt --from-json TREE")
+    eprint("       veri ast [--spans|--json] FILE")
     eprint("       veri prove [--json] [--save] FILE")
     eprint("       veri trust [--json] FILE")
     eprint(
@@ -273,6 +286,34 @@ fn format(path: Str, src: Untrusted[Str], check_only: bool):
     match write_file(path, formatted):
         Ok(done):
             if done == (): print("formatted {path}")
+        Err(e): fail(Untrusted(e))
+
+# `veri fmt --from-json tree.json`: the program of a JSON syntax tree
+# written to `tree.vr` in the canonical layout.
+fn from_json(path: Str, src: Untrusted[Str]):
+    let r = json.read(src)
+    if r.why.len > 0: fail(Untrusted("{path}: not JSON: {r.why}"))
+    let tag = fromitems.unknown_kind(&r.value)
+    if tag.len > 0:
+        var known: [Str] = []
+        for k in fromitems.item_kinds(): known.push("`{k}`")
+        let expected = Str.join(known, ", ")
+        fail(
+            "{path}: not a Veri tree: unknown variant `{tag}`, expected one of {expected}",
+        )
+    var out = path
+    if path.len > 5 and path[path.len - 5..path.len] == ".json":
+        out = path[0..path.len - 5]
+    out = "{out}.vr"
+    let lines = fromitems.file(&r.value)
+    var rough = Untrusted("")
+    for l in lines: rough = "{rough}{l}\n"
+    let formatted = layout.file(parsed(out, rough))
+    if layout.file(parsed(out, formatted)) != formatted:
+        fail(Untrusted("{path}: the tree does not print as canonical Veri"))
+    match write_file(out, formatted):
+        Ok(done):
+            if done == (): print("wrote {out}")
         Err(e): fail(Untrusted(e))
 
 # The program checked: the checker with its diagnostics, or what went
@@ -528,11 +569,11 @@ fn explained(path: Str, src: Untrusted[Str]):
     print(out[0..out.len - 1])
 
 # `veri trust FILE`: the `unsafe:` blocks of a checked program.
-fn trusted(path: Str, src: Untrusted[Str], json: bool):
+fn trusted(path: Str, src: Untrusted[Str], as_json: bool):
     let k = checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     report(&k)
-    if json: print(tools.trust_json(&k.c, &k.files, &k.parsed))
+    if as_json: print(tools.trust_json(&k.c, &k.files, &k.parsed))
     else:
         let out = tools.trust(&k.c, &k.files, &k.parsed)
         print(out[0..out.len - 1])

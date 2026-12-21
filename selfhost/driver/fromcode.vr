@@ -1,0 +1,417 @@
+module driver.fromcode
+
+# Source code from statements, expressions, blocks and types written as
+# `veri ast --json` writes them, for `veri fmt --from-json`: lines the
+# formatter then puts in canonical layout. Operands that are operations
+# are put in parentheses, which the parser drops again; a node of a kind
+# no tree has makes the lines `?`, which do not parse.
+
+use driver.json
+
+# Lines being written, four spaces a level.
+pub type Out:
+    lines: [Untrusted[Str]]
+
+pub fn pad(depth: i64) -> Str:
+    examples: pad(1) == "    "
+    var s = ""
+    for i in 0..depth: s = "{s}    "
+    s
+
+pub fn field(j: &json.Json, key: Str) -> json.Json:
+    examples: json.is_null(&field(&json.null(), "a"))
+    json.get(&j, key)
+
+# The text of a `{"text": ...}` name.
+pub fn name(j: &json.Json) -> Untrusted[Str]:
+    examples: name(&json.object(["text"], [json.text(Untrusted("x"))])) == "x"
+    json.text_of(&json.get(&j, "text"))
+
+# `  # text` after a line, or nothing.
+pub fn trailing(c: &json.Json) -> Untrusted[Str]:
+    examples: trailing(&json.null()) == ""
+    if json.is_null(&c): return Untrusted("")
+    "  {comment_text(&c)}"
+
+# A comment as written: `# text`, `## text`, or the marker alone.
+pub fn comment_text(c: &json.Json) -> Untrusted[Str]:
+    examples:
+        comment_text(&json.object(["doc", "text"], [json.flag(true), json.text(Untrusted(""))])) == "##"
+    var marker = "#"
+    if json.flag_of(&json.get(&c, "doc")): marker = "##"
+    let text = json.text_of(&json.get(&c, "text"))
+    if text.len == 0: return Untrusted(marker)
+    "{marker} {text}"
+
+# The lines of a block after a header ending in `:`; the header comment
+# goes on the header line, already written as `out`'s last line.
+pub fn block(out: &mut Out, b: &json.Json, depth: i64):
+    examples: block_text(&json.null())[0] == "    ?"
+    let body = json.get(&b, "block")
+    let header = json.get(&body, "header_comment")
+    if not json.is_null(&header):
+        let last = out.lines.len - 1
+        out.lines[last] = "{out.lines[last]}{trailing(&header)}"
+    let stmts = json.items(&json.get(&body, "stmts"))
+    for s in stmts: stmt(&mut out, &s, depth)
+    if stmts.len == 0: out.lines.push(Untrusted("{pad(depth)}?"))
+
+fn block_text(b: &json.Json) -> [Untrusted[Str]]:
+    var out = Out(lines: [Untrusted("")])
+    block(&mut out, &b, 1)
+    out.lines[1..out.lines.len]
+
+fn value_text(e: &json.Json) -> [Untrusted[Str]]:
+    var out = Out(lines: [])
+    value(&mut out, &e, Untrusted(""), 0)
+    out.lines.clone()
+
+fn stmt(out: &mut Out, s: &json.Json, depth: i64):
+    if json.flag_of(&json.get(&s, "blank_before")):
+        out.lines.push(Untrusted(""))
+    let first = out.lines.len
+    let kind = json.get(&s, "kind")
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    let p = pad(depth)
+    if tag == "Let":
+        var word = "let"
+        if json.flag_of(&field(&d, "mutable")): word = "var"
+        var ty = Untrusted("")
+        let t = field(&d, "ty")
+        if not json.is_null(&t): ty = ": {type_text(&t)}"
+        value(
+            &mut out,
+            &field(&d, "value"),
+            "{p}{word} {name(&field(&d, "name"))}{ty} = ",
+            depth,
+        )
+    elif tag == "Assign":
+        let op = json.tag(&field(&d, "op"))
+        var sym = "="
+        if op == "Add": sym = "+="
+        if op == "Sub": sym = "-="
+        if op == "Mul": sym = "*="
+        value(
+            &mut out,
+            &field(&d, "value"),
+            "{p}{expr(&field(&d, "target"))} {sym} ",
+            depth,
+        )
+    elif tag == "Expr": value(&mut out, &d, Untrusted(p), depth)
+    elif tag == "Return" and json.is_null(&d):
+        out.lines.push(Untrusted("{p}return"))
+    elif tag == "Return": value(&mut out, &d, Untrusted("{p}return "), depth)
+    elif tag == "Assert": value(&mut out, &d, Untrusted("{p}assert "), depth)
+    elif tag == "Break" or tag == "Continue":
+        out.lines.push(Untrusted("{p}{lower(tag)}"))
+    elif tag == "Contract":
+        let parts = json.items(&d)
+        let which = json.tag(&parts[0])
+        var word = Untrusted(lower(which))
+        if which == "Alloc": word = Untrusted("ensures alloc")
+        if which == "Trusted": word = Untrusted("trusted ensures")
+        value(&mut out, &parts[1], "{p}{word} ", depth)
+    elif tag == "Examples" or tag == "Scope" or tag == "Spawn":
+        out.lines.push(Untrusted("{p}{lower(tag)}:"))
+        block(&mut out, &d, depth + 1)
+    elif tag == "Comment": out.lines.push("{p}{comment_text(&d)}")
+    else: out.lines.push(Untrusted("{p}?"))
+    let c = json.get(&s, "comment")
+    if not json.is_null(&c) and out.lines.len > first:
+        out.lines[first] = "{out.lines[first]}{trailing(&c)}"
+
+# The lower-case word of a statement kind.
+pub fn lower(tag: Untrusted[Str]) -> Str:
+    examples: lower(Untrusted("Requires")) == "requires"
+    let tags = [
+        "Break",
+        "Continue",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Examples",
+        "Scope",
+        "Spawn",
+        "Forall",
+        "Exists",
+    ]
+    let words = [
+        "break",
+        "continue",
+        "requires",
+        "ensures",
+        "invariant",
+        "decreases",
+        "examples",
+        "scope",
+        "spawn",
+        "forall",
+        "exists",
+    ]
+    for i in 0..tags.len:
+        if tag == tags[i]: return words[i]
+    "?"
+
+# An expression after `head`: a block expression gives its header there
+# and its blocks on the lines after.
+pub fn value(out: &mut Out, e: &json.Json, head: Untrusted[Str], depth: i64):
+    examples:
+        value_text(&json.object(["expr"], [json.tagged("Name", json.text(Untrusted("x")))]))[0] == "x"
+    let kind = json.get(&e, "expr")
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    if tag == "If":
+        let branches = json.items(&field(&d, "branches"))
+        for i in 0..branches.len:
+            let pair = json.items(&branches[i])
+            if i == 0: out.lines.push("{head}if {expr(&pair[0])}:")
+            else: out.lines.push("{pad(depth)}elif {expr(&pair[0])}:")
+            block(&mut out, &pair[1], depth + 1)
+        let other = field(&d, "else_block")
+        if not json.is_null(&other):
+            out.lines.push(Untrusted("{pad(depth)}else:"))
+            block(&mut out, &other, depth + 1)
+    elif tag == "Match":
+        out.lines.push(
+            "{head}match {expr(&field(&d, "scrutinee"))}:{trailing(&field(&d, "comment"))}",
+        )
+        for m in json.items(&field(&d, "arms")):
+            let md = json.data(&m)
+            if json.flag_of(&field(&md, "blank_before")):
+                out.lines.push(Untrusted(""))
+            if json.tag(&m) == "Comment":
+                out.lines.push(
+                    "{pad(depth + 1)}{comment_text(&field(&md, "comment"))}",
+                )
+            else:
+                let arm = field(&md, "item")
+                out.lines.push(
+                    "{pad(depth + 1)}{pattern(&field(&arm, "pattern"))}:{trailing(&field(&md, "comment"))}",
+                )
+                block(&mut out, &field(&arm, "body"), depth + 2)
+    elif tag == "For":
+        let k = field(&d, "kind")
+        let how = json.tag(&k)
+        let kd = json.data(&k)
+        var header = Untrusted("for")
+        if how == "While": header = "for {expr(&kd)}"
+        if how == "Each":
+            header = "for {name(&field(&kd, "var"))} in {expr(&field(&kd, "iter"))}"
+        if how == "Range":
+            let lo = atom(&field(&kd, "lo"))
+            header = "for {name(&field(&kd, "var"))} in {lo}..{atom(&field(&kd, "hi"))}"
+        out.lines.push("{head}{header}:")
+        block(&mut out, &field(&d, "body"), depth + 1)
+    elif tag == "Unsafe" or tag == "Quote":
+        var word = "unsafe"
+        if tag == "Quote": word = "quote"
+        out.lines.push("{head}{word}:")
+        block(&mut out, &d, depth + 1)
+    else: out.lines.push("{head}{expr(&e)}")
+
+# An operand: in parentheses when it is an operation itself.
+fn atom(e: &json.Json) -> Untrusted[Str]:
+    let tag = json.tag(&json.get(&e, "expr"))
+    let loose = (
+        tag == "Binary"
+        or tag == "Chain"
+        or tag == "Is"
+        or tag == "Unary"
+        or tag == "Borrow"
+        or tag == "Quantified"
+    )
+    if loose: "({expr(&e)})"
+    else: expr(&e)
+
+fn list(items: &[json.Json]) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for x in items: parts.push(expr(&x))
+    Str.join(parts, ", ")
+
+fn op_text(op: Untrusted[Str]) -> Str:
+    let names = [
+        "Add",
+        "Sub",
+        "Mul",
+        "Div",
+        "Rem",
+        "Eq",
+        "Ne",
+        "Lt",
+        "Le",
+        "Gt",
+        "Ge",
+        "And",
+        "Or",
+        "Implies",
+    ]
+    let ops = [
+        "+",
+        "-",
+        "*",
+        "/",
+        "%",
+        "==",
+        "!=",
+        "<",
+        "<=",
+        ">",
+        ">=",
+        "and",
+        "or",
+        "implies",
+    ]
+    for i in 0..ops.len:
+        if op == names[i]: return ops[i]
+    "?"
+
+# One expression on one line.
+pub fn expr(e: &json.Json) -> Untrusted[Str]:
+    examples:
+        expr(&json.object(["expr"], [json.tagged("Int", json.int(3))])) == "3"
+    let kind = json.get(&e, "expr")
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    let parts = json.items(&d)
+    if tag == "Int": return json.text_of(&d)
+    if tag == "Bool" and json.flag_of(&d): return Untrusted("true")
+    if tag == "Bool": return Untrusted("false")
+    if tag == "Float": return json.text_of(&parts[1])
+    if tag == "Unit": return Untrusted("()")
+    if tag == "Name": return json.text_of(&d)
+    if tag == "Str":
+        var s = Untrusted("\"")
+        for piece in parts:
+            if json.tag(&piece) == "Text":
+                s = "{s}{escape(json.text_of(&json.data(&piece)))}"
+            else: s = "{s}\{{expr(&json.data(&piece))}\}"
+        return "{s}\""
+    if tag == "Unary":
+        if json.tag(&parts[0]) == "Neg": return "-{atom(&parts[1])}"
+        return "not {atom(&parts[1])}"
+    if tag == "Borrow":
+        if json.flag_of(&field(&d, "mutable")):
+            return "&mut {atom(&field(&d, "inner"))}"
+        return "&{atom(&field(&d, "inner"))}"
+    if tag == "Binary":
+        return "{atom(&parts[1])} {op_text(json.tag(&parts[0]))} {atom(&parts[2])}"
+    if tag == "Chain":
+        var s = atom(&parts[0])
+        for pair in json.items(&parts[1]):
+            let p = json.items(&pair)
+            s = "{s} {op_text(json.tag(&p[0]))} {atom(&p[1])}"
+        return s
+    if tag == "Call":
+        var args: [Untrusted[Str]] = []
+        for a in json.items(&field(&d, "args")):
+            let n = field(&a, "name")
+            if json.is_null(&n): args.push(expr(&field(&a, "value")))
+            else: args.push("{name(&n)}: {expr(&field(&a, "value"))}")
+        return "{name(&field(&d, "callee"))}({Str.join(args, ", ")})"
+    if tag == "MacroCall":
+        return "{name(&field(&d, "name"))}!({list(&json.items(&field(&d, "args")))})"
+    if tag == "Measure":
+        let unit = unit_text(&field(&d, "unit"))
+        return "{name(&field(&d, "base"))}[{unit}]({expr(&field(&d, "arg"))})"
+    if tag == "MethodCall":
+        var targs: [Untrusted[Str]] = []
+        for t in json.items(&field(&d, "type_args")): targs.push(type_text(&t))
+        var shown = Untrusted("")
+        if targs.len > 0: shown = "[{Str.join(targs, ", ")}]"
+        let recv = atom(&field(&d, "recv"))
+        return "{recv}.{name(&field(&d, "name"))}{shown}({list(&json.items(&field(&d, "args")))})"
+    if tag == "Field": return "{atom(&parts[0])}.{name(&parts[1])}"
+    if tag == "Index": return "{atom(&parts[0])}[{expr(&parts[1])}]"
+    if tag == "Slice":
+        var lo = Untrusted("")
+        if not json.is_null(&parts[1]): lo = expr(&parts[1])
+        var hi = Untrusted("")
+        if not json.is_null(&parts[2]): hi = expr(&parts[2])
+        return "{atom(&parts[0])}[{lo}..{hi}]"
+    if tag == "Is": return "{atom(&parts[0])} is {name(&parts[1])}"
+    if tag == "Array": return "[{list(&parts)}]"
+    if tag == "Splice": return "\{{expr(&d)}\}"
+    if tag == "Quantified":
+        let q = lower(json.tag(&field(&d, "q")))
+        let lo = atom(&field(&d, "lo"))
+        let hi = atom(&field(&d, "hi"))
+        return "{q} {name(&field(&d, "var"))} in {lo}..{hi}: {expr(&field(&d, "body"))}"
+    Untrusted("?")
+
+# Text as a Veri string literal writes it.
+fn escape(text: Untrusted[Str]) -> Untrusted[Str]:
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        var put = ""
+        if b == 92: put = "\\\\"
+        elif b == 34: put = "\\\""
+        elif b == 123: put = "\\\{"
+        elif b == 125: put = "\\\}"
+        elif b == 10: put = "\\n"
+        elif b == 9: put = "\\t"
+        elif b == 13: put = "\\r"
+        if put.len > 0:
+            out = "{out}{text[from..i]}{put}"
+            from = i + 1
+    "{out}{text[from..text.len]}"
+
+# A type as written.
+pub fn type_text(t: &json.Json) -> Untrusted[Str]:
+    examples:
+        type_text(&json.object(["type"], [json.text(Untrusted("Unit"))])) == "()"
+    let kind = json.get(&t, "type")
+    let tag = json.tag(&kind)
+    let d = json.data(&kind)
+    if tag == "Unit": return Untrusted("()")
+    if tag == "Number": return json.text_of(&d)
+    if tag == "Array": return "[{type_text(&d)}]"
+    if tag == "Ref":
+        if json.flag_of(&field(&d, "mutable")):
+            return "&mut {type_text(&field(&d, "inner"))}"
+        return "&{type_text(&field(&d, "inner"))}"
+    if tag == "Measure":
+        return "{name(&field(&d, "base"))}[{unit_text(&field(&d, "unit"))}]"
+    if tag == "Named":
+        var args: [Untrusted[Str]] = []
+        for a in json.items(&field(&d, "args")): args.push(type_text(&a))
+        if args.len == 0: return name(&field(&d, "name"))
+        return "{name(&field(&d, "name"))}[{Str.join(args, ", ")}]"
+    Untrusted("?")
+
+# Units from their factors, in the order given: `kg*m/s^2`, `1/s`.
+fn unit_text(u: &json.Json) -> Untrusted[Str]:
+    var out = Untrusted("")
+    for f in json.items(&json.get(&u, "factors")):
+        let pair = json.items(&f)
+        let unit = name(&pair[0])
+        var power = json.text_of(&pair[1])
+        var down = false
+        if power.len > 0 and power.byte(0) == 45:
+            down = true
+            power = power[1..power.len]
+        var part = unit
+        if power != "1": part = "{unit}^{power}"
+        if out.len == 0 and down: out = "1/{part}"
+        elif out.len == 0: out = part
+        elif down: out = "{out}/{part}"
+        else: out = "{out}*{part}"
+    out
+
+# A pattern as written: `_`, `None`, `Some(x)`, `Circle(radius: r)`.
+pub fn pattern(p: &json.Json) -> Untrusted[Str]:
+    examples: pattern(&json.text(Untrusted("Wildcard"))) == "_"
+    if json.tag(&p) == "Wildcard": return Untrusted("_")
+    let d = json.data(&p)
+    let bindings = field(&d, "bindings")
+    let n = name(&field(&d, "name"))
+    if json.is_null(&bindings): return n
+    var parts: [Untrusted[Str]] = []
+    for b in json.items(&bindings):
+        let rename = field(&b, "rename")
+        if json.is_null(&rename): parts.push(name(&field(&b, "field")))
+        else: parts.push("{name(&field(&b, "field"))}: {name(&rename)}")
+    "{n}({Str.join(parts, ", ")})"
