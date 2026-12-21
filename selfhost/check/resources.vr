@@ -23,9 +23,19 @@ pub fn alloc_line(
         code.first_code("fn f() -> i64:\n    ensures alloc 8\n    1\n") == "V0140"
     let v = line.kids[0].clone()
     if v.kind != "Int" or v.text != "0":
-        c.error("V0140", v.start, v.end)
+        c.say(
+            "V0140",
+            v.start,
+            v.end,
+            Untrusted(
+                "only `ensures alloc 0` is supported: a function allocates nothing, or it is not limited",
+            ),
+            Untrusted(""),
+        )
         return seen
-    if seen: c.error("V0140", line.start, line.end)
+    if seen:
+        let message = Untrusted("`ensures alloc 0` is written twice")
+        c.say("V0140", line.start, line.end, message, Untrusted(""))
     if not has(&c.no_alloc, k): c.no_alloc.push(k)
     true
 
@@ -39,8 +49,27 @@ fn has(list: &[i64], x: i64) -> bool:
 pub fn steps(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     examples:
         code.first_code("fn f(n: i64) -> i64:\n    requires steps == 0\n    n\n") == "V0140"
-    if c.lookup(Untrusted("steps")) >= 0 or c.no_steps:
-        c.error("V0140", e.start, e.end)
+    if c.lookup(Untrusted("steps")) >= 0:
+        c.say(
+            "V0140",
+            e.start,
+            e.end,
+            Untrusted(
+                "in a contract, `steps` is the work the function has done, so a variable named `steps` cannot appear there",
+            ),
+            Untrusted("rename the variable"),
+        )
+        return state.error_node(e.start, e.end)
+    if c.no_steps:
+        c.say(
+            "V0140",
+            e.start,
+            e.end,
+            Untrusted(
+                "`steps` counts the work done so far, so it means nothing in `requires` or `decreases`",
+            ),
+            Untrusted("bound it in `ensures` or in a loop `invariant`"),
+        )
         return state.error_node(e.start, e.end)
     state.made("Steps", Untrusted("i64"), &e, [])
 
@@ -54,28 +83,50 @@ pub fn check_allocs(c: &mut state.Checker):
     # Where each function first allocates, directly or by a call.
     var starts: [i64] = []
     var ends: [i64] = []
+    var whats: [Untrusted[Str]] = []
     for i in 0..c.fns.len:
         starts.push(-1)
         ends.push(-1)
+        whats.push(Untrusted(""))
     # Each round finds at least one more function, or stops.
     for round in 0..c.fns.len + 1:
         var changed = false
         for b in c.bodies:
             if b.sig >= 0 and starts[b.sig] < 0:
                 let site = first_alloc(&c, &b.body, &starts)
-                if site.len > 0:
-                    starts[b.sig] = site[0]
-                    ends[b.sig] = site[1]
+                if site.start >= 0:
+                    starts[b.sig] = site.start
+                    ends[b.sig] = site.end
+                    whats[b.sig] = site.what
                     changed = true
         if not changed: break
     var reported: [i64] = []
     for k in c.no_alloc:
         if starts[k] >= 0 and not has(&reported, starts[k]):
-            c.error("V0140", starts[k], ends[k])
+            c.say(
+                "V0140",
+                starts[k],
+                ends[k],
+                "`{name(&c, k)}` promises `alloc 0`, but {whats[k]}",
+                Untrusted(
+                    "remove the allocation, or the `ensures alloc 0` line",
+                ),
+            )
             reported.push(starts[k])
 
-# The span of the first place in `n` that allocates, or nothing.
-fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> [i64]:
+# A function's name as messages give it.
+fn name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
+    c.fns[k].name
+
+# Where something allocates (`start` -1 for nowhere), and what it is.
+type Site:
+    start: i64
+    end: i64
+    what: Untrusted[Str]
+
+# The first place in `n` that allocates.
+fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> Site:
     let k = n.kind
     # Contracts are a specification; `--proved` builds leave them out.
     let spec = (
@@ -85,19 +136,26 @@ fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> [i64]:
         or k == "Invariant"
         or k == "Decreases"
     )
-    if spec: return []
-    let allocates = (
-        k == "Array"
-        or k == "Push"
-        or k == "Slice" and ty.is_array(n.ty)
-        or k == "Interp"
-        or k == "Join"
-        or k == "ReadLine"
-        or k == "Clone" and not c.is_copy(n.ty)
-        or k == "Call" and starts[n.local] >= 0
-    )
-    if allocates: return [n.start, n.end]
+    if spec: return Site(start: -1, end: -1, what: Untrusted(""))
+    var what = Untrusted("")
+    if k == "Array": what = Untrusted("this array literal allocates")
+    if k == "Push": what = Untrusted("`push` may allocate to grow the array")
+    if k == "Slice" and ty.is_array(n.ty):
+        what = Untrusted("this slice copies into a new array")
+    if k == "Interp": what = Untrusted("building this string allocates")
+    if k == "Join": what = Untrusted("`join` allocates the joined string")
+    if k == "ReadLine": what = Untrusted("`read_line` allocates the line")
+    if k == "SafeText" and n.text != "check_path":
+        var op = "ShellArg.quote"
+        if n.text == "escape_html": op = "Html.escape"
+        if n.text == "quote_sql": op = "Sql.quote"
+        what = Untrusted("`{op}` allocates the new text")
+    if k == "Clone" and not c.is_copy(n.ty):
+        what = Untrusted("`.clone()` allocates new arrays")
+    if k == "Call" and starts[n.local] >= 0:
+        what = "it calls `{name(&c, n.local)}`, which allocates"
+    if what.len > 0: return Site(start: n.start, end: n.end, what: what)
     for kid in n.kids:
         let site = first_alloc(&c, &kid, &starts)
-        if site.len > 0: return site
-    []
+        if site.start >= 0: return site
+    Site(start: -1, end: -1, what: Untrusted(""))

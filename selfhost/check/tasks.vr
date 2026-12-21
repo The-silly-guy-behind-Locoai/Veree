@@ -31,7 +31,17 @@ pub fn scope_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
 pub fn spawn_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     examples: code.first_code("fn f():\n    spawn: print(1)\n") == "V0148"
     if c.conc.len == 0 or c.conc[c.conc.len - 1] != -1:
-        c.error("V0148", s.start, s.end)
+        c.say(
+            "V0148",
+            s.start,
+            s.end,
+            Untrusted(
+                "`spawn` is only allowed directly inside a `scope:` block",
+            ),
+            Untrusted(
+                "put the tasks in a `scope:` block, which waits for all of them",
+            ),
+        )
     c.conc.push(c.locals.len)
     # `break` and `continue` cannot reach a loop outside the task.
     let loops = c.loops.clone()
@@ -124,7 +134,15 @@ pub fn shared_type(
     examples: code.first_code("fn f(s: Shared[[i64]]):\n    ()\n") == "V0150"
     if ty.is_bottom(inner): return Untrusted("?")
     if not c.is_copy(inner):
-        c.error("V0150", start, end)
+        c.say(
+            "V0150",
+            start,
+            end,
+            "a shared cell cannot hold {ty.shown(inner)}, which has an array",
+            Untrusted(
+                "share numbers, text or structs of them; collect results by adding them to a cell",
+            ),
+        )
         return Untrusted("?")
     "Shared[{inner}]"
 
@@ -170,21 +188,47 @@ pub fn task_call(
     let args = e.kids[1..e.kids.len]
     let fail = state.error_node(e.start, e.end)
     if name.text != "new":
-        c.error("V0121", name.start, name.end)
+        var example = "Shared.new(0)"
+        if t == "Lock": example = "Lock.new()"
+        if t == "Channel": example = "Channel.new()"
+        c.say(
+            "V0121",
+            name.start,
+            name.end,
+            "`{t}` has no function `{name.text}`",
+            Untrusted("make one with `{example}`"),
+        )
         return fail
     if t == "Channel":
-        if args.len != 0: c.error("V0121", e.start, e.end)
+        if args.len != 0:
+            let message = Untrusted(
+                "`Channel.new()` takes no arguments, found {args.len}",
+            )
+            c.say("V0121", e.start, e.end, message, Untrusted(""))
         if not ty.wraps(hint, "Shared"):
-            c.error("V0116", e.start, e.end)
+            c.say(
+                "V0116",
+                e.start,
+                e.end,
+                Untrusted("cannot tell what `Channel.new()` carries"),
+                Untrusted(
+                    "say the type: `let results: Channel[i64] = Channel.new()`",
+                ),
+            )
             return fail
         let items = ty.first(hint)
         if not ty.is_array(items):
-            c.error("V0103", e.start, e.end)
+            let message = "`Channel.new()` makes a channel, not {ty.shown(hint)}"
+            c.say("V0103", e.start, e.end, message, Untrusted(""))
             return fail
         let empty = state.made("Array", items, &e, [])
         return op(state.made("Task", hint, &e, [empty]), Untrusted("new"))
     if t == "Lock":
-        if args.len != 0: c.error("V0121", e.start, e.end)
+        if args.len != 0:
+            let message = Untrusted(
+                "`Lock.new()` takes no arguments, found {args.len}",
+            )
+            c.say("V0121", e.start, e.end, message, Untrusted(""))
         var free = state.made("Bool", Untrusted("bool"), &e, [])
         free.text = Untrusted("false")
         let cell = op(
@@ -196,12 +240,16 @@ pub fn task_call(
         if not is_lock(hint): lock = lock_type(&mut c)
         return state.made("Wrap", lock, &e, [cell])
     if args.len != 1:
-        c.error("V0121", e.start, e.end)
+        let message = Untrusted(
+            "`Shared.new` takes the first value, found {args.len} arguments",
+        )
+        c.say("V0121", e.start, e.end, message, Untrusted(""))
         return fail
     var want = Untrusted("")
     if ty.wraps(hint, "Shared"): want = ty.first(hint)
     var v = exprs.expr(&mut c, &rules.arg_value(&args[0]), want)
-    if want.len > 0: v = rules.coerce(&mut c, v, want)
+    if want.len > 0:
+        v = rules.coerce(&mut c, v, want, Untrusted("the first value"))
     let st = shared_type(&mut c, v.ty, e.start, e.end)
     if ty.is_bottom(st): return fail
     op(state.made("Task", st, &e, [v]), Untrusted("new"))
@@ -232,9 +280,15 @@ pub fn task_method(
     let fail = state.error_node(e.start, e.end)
     if is_lock(r.ty):
         if m != "acquire" and m != "release":
-            c.error("V0121", name.start, name.end)
+            c.say(
+                "V0121",
+                name.start,
+                name.end,
+                "Lock has no method `{m}`",
+                Untrusted("a lock has `acquire()` and `release()`"),
+            )
             return fail
-        if args.len != 0: c.error("V0121", e.start, e.end)
+        no_args(&mut c, &e, m, args.len)
         let cell = state.made("Unwrap", Untrusted("Shared[bool]"), &e, [r])
         return op(state.made("Task", Untrusted("()"), &e, [cell]), m)
     let inner = ty.first(r.ty)
@@ -247,16 +301,42 @@ pub fn task_method(
         set = "send"
         t = ty.elem(inner)
     if m == get:
-        if args.len != 0: c.error("V0121", e.start, e.end)
+        no_args(&mut c, &e, m, args.len)
         var out = inner
         if get == "receive": out = "Option[{t}]"
         return op(state.made("Task", out, &e, [r]), m)
     if m == set:
         if args.len != 1:
-            c.error("V0121", e.start, e.end)
+            var what = "the new value"
+            if set == "send": what = "the value to send"
+            let message = "`{m}` takes {what}, found {args.len} arguments"
+            c.say("V0121", e.start, e.end, message, Untrusted(""))
             return fail
         var v = exprs.expr(&mut c, &rules.arg_value(&args[0]), t)
-        v = rules.coerce(&mut c, v, t)
+        var context = "the new value"
+        if set == "send": context = "the value sent"
+        v = rules.coerce(&mut c, v, t, Untrusted(context))
         return op(state.made("Task", Untrusted("()"), &e, [r, v]), m)
-    c.error("V0121", name.start, name.end)
+    if set == "send":
+        c.say(
+            "V0121",
+            name.start,
+            name.end,
+            "a channel has no method `{m}`",
+            Untrusted("a channel has `send(v)` and `receive()`"),
+        )
+    else:
+        c.say(
+            "V0121",
+            name.start,
+            name.end,
+            "{ty.shown(r.ty)} has no method `{m}`",
+            Untrusted("a shared cell has `get()` and `set(v)`"),
+        )
     fail
+
+# `x.get()` and the others take nothing.
+fn no_args(c: &mut state.Checker, e: &tree.Node, m: Untrusted[Str], n: i64):
+    if n > 0:
+        let message = "`{m}()` takes no arguments, found {n}"
+        c.say("V0121", e.start, e.end, message, Untrusted(""))

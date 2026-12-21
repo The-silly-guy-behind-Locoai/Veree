@@ -33,6 +33,7 @@ type Walk:
     report: bool
     starts: [i64]
     ends: [i64]
+    messages: [Untrusted[Str]]
 
 pub fn check_lock_order(c: &mut state.Checker):
     examples:
@@ -50,6 +51,7 @@ pub fn check_lock_order(c: &mut state.Checker):
                     report: false,
                     starts: [],
                     ends: [],
+                    messages: [],
                 )
                 let end = walk(&c, &mut w, &b.body, empty())
                 let next = Summary(
@@ -63,9 +65,20 @@ pub fn check_lock_order(c: &mut state.Checker):
                     sums[b.sig] = next
                     changed = true
         if not changed: break
-    var w = Walk(sums: sums, takes: [], report: true, starts: [], ends: [])
+    var w = Walk(
+        sums: sums,
+        takes: [],
+        report: true,
+        starts: [],
+        ends: [],
+        messages: [],
+    )
     for b in c.bodies: walk(&c, &mut w, &b.body, empty())
-    for i in 0..w.starts.len: c.error("V0157", w.starts[i], w.ends[i])
+    let hint = Untrusted(
+        "take locks in increasing order of level, or release the higher one first; the order rules out two tasks each waiting for the other's lock",
+    )
+    for i in 0..w.starts.len:
+        c.say("V0157", w.starts[i], w.ends[i], w.messages[i], hint)
 
 fn empty() -> Held: Held(levels: [], starts: [], ends: [])
 
@@ -102,14 +115,20 @@ fn walk(c: &state.Checker, w: &mut Walk, n: &state.TNode, given: Held) -> Held:
         held = walk(&c, &mut w, &n.kids[0], held)
         let level = level_of(&n.kids[0])
         if level >= 0 and n.text == "acquire":
-            take(&mut w, level, &held, n.start, n.end)
+            let what = "this takes a level-{level} lock"
+            take(&c, &mut w, level, &held, n.start, n.end, Untrusted(what))
             add(&mut held, level, n.start, n.end)
         elif level >= 0: remove(&mut held, level)
         return held
     if k == "Call":
         for a in n.kids: held = walk(&c, &mut w, &a, held)
         let sum = w.sums[n.local].clone()
-        for level in sum.takes: take(&mut w, level, &held, n.start, n.end)
+        var callee = c.fns[n.local].name
+        if c.fns[n.local].owner.len > 0:
+            callee = "{c.fns[n.local].owner}.{callee}"
+        for level in sum.takes:
+            let what = "`{callee}` may take a level-{level} lock"
+            take(&c, &mut w, level, &held, n.start, n.end, what)
         for level in sum.leaves: add(&mut held, level, n.start, n.end)
         return held
     if k == "If":
@@ -153,17 +172,35 @@ fn level_of(cell: &state.TNode) -> i64:
     tasks.lock_level(t)
 
 # Taking a lock of `level` at a span, directly or in a call.
-fn take(w: &mut Walk, level: i64, held: &Held, start: i64, end: i64):
+fn take(
+    c: &state.Checker,
+    w: &mut Walk,
+    level: i64,
+    held: &Held,
+    start: i64,
+    end: i64,
+    what: Untrusted[Str],
+):
     var known = false
     for l in w.takes:
         if l == level: known = true
     if not known: w.takes.push(level)
     if not w.report: return
-    var higher = false
-    for l in held.levels:
-        if l >= level: higher = true
-    if not higher: return
+    var high = -1
+    for i in 0..held.levels.len:
+        if (
+            held.levels[i] >= level
+            and (high < 0 or held.levels[i] > held.levels[high])
+        ): high = i
+    if high < 0: return
     for s in w.starts:
         if s == start: return
     w.starts.push(start)
     w.ends.push(end)
+    let taken = c.text(held.starts[high], held.ends[high])
+    var lines = false
+    for i in 0..taken.len:
+        if taken.byte(i) == 10: lines = true
+    var message = "{what} while a level-{held.levels[high]} lock is held"
+    if not lines and taken.len > 0: message = "{message}, taken by `{taken}`"
+    w.messages.push(message)

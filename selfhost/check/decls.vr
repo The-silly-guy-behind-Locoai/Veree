@@ -56,7 +56,8 @@ fn declare_attrs(c: &mut state.Checker, attrs: &[tree.Node], item: &tree.Node):
     if attrs.len == 0: return
     if item.kind != "Struct" and item.kind != "Sum":
         let a = attrs[0].info[0].clone()
-        c.error("V0138", a.start, a.end)
+        let message = "`@{attrs[0].text}` marks a struct or sum type"
+        c.say("V0138", a.start, a.end, message, Untrusted(""))
         return
     let key = c.key(item.info[0].text)
     for a in attrs:
@@ -70,22 +71,36 @@ pub fn check_linear_holders(c: &mut state.Checker):
     for t in c.types.clone():
         let template = t.params.len > 0 and t.origin < 0
         if t.kind != "distinct" and not template:
-            var bad = false
             var fields = t.fields.clone()
             for v in t.variants:
                 for f in v.fields: fields.push(f)
             let linear = c.is_linear(t.name)
-            for f in fields:
-                if (
-                    linear_in_array(&c, f.ty)
-                    or not linear and c.is_linear(f.ty)
-                ): bad = true
             var start = t.start
             var end = t.end
+            var base = t.name
             if t.origin >= 0:
                 start = c.types[t.origin].start
                 end = c.types[t.origin].end
-            if bad: c.error("V0138", start, end)
+                base = c.types[t.origin].stem
+            for f in fields:
+                if linear_in_array(&c, f.ty):
+                    c.say(
+                        "V0138",
+                        start,
+                        end,
+                        "the field `{f.name}` is an array of linear values, but `{base}` is not linear",
+                        Untrusted(
+                            "an array can drop its elements; keep linear values in their own variables",
+                        ),
+                    )
+                elif not linear and c.is_linear(f.ty):
+                    c.say(
+                        "V0138",
+                        start,
+                        end,
+                        "the field `{f.name}` holds a linear value, but `{base}` is not linear",
+                        "mark `{base}` with `@linear` too, so it is used up as well",
+                    )
 
 # Whether `t` has an array of linear values somewhere.
 fn linear_in_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
@@ -162,7 +177,9 @@ fn declare_predicate(
         or base == "?"
         or ty.is_array(base)
     )
-    if not fits: c.error("V0101", pred.start, pred.end)
+    if not fits:
+        let message = "a refinement type must refine a number, bool, Str or an array, not {ty.shown(base)}"
+        c.say("V0101", pred.start, pred.end, message, Untrusted(""))
     c.types[t].pred = c.fns.len
     c.fns.push(state.Sig(
         name: Untrusted("where"),
@@ -192,8 +209,13 @@ fn name_is_free(c: &mut state.Checker, name: &tree.Node) -> bool:
         or c.find_generic(key) >= 0
         or c.variant_owner(key) >= 0
     )
-    if ty.is_builtin_name(name.text) or taken:
-        c.error("V0102", name.start, name.end)
+    if ty.is_builtin_name(name.text):
+        let message = "`{name.text}` is a built-in name"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
+        return false
+    if taken:
+        let message = "`{name.text}` is defined more than once"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
         return false
     true
 
@@ -219,7 +241,15 @@ fn fill_type(c: &mut state.Checker, item: &tree.Node, index: i64):
             or base == "Str"
             or base == "?"
         )
-        if not fits: c.error("V0101", item.info[1].start, item.info[1].end)
+        if not fits:
+            let message = "a distinct type must wrap i32, i64, f64, bool or Str, not {ty.shown(base)}"
+            c.say(
+                "V0101",
+                item.info[1].start,
+                item.info[1].end,
+                message,
+                Untrusted(""),
+            )
         c.types[index].base = base
 
 # The fields of a struct or variant; a name used twice is reported and
@@ -231,7 +261,9 @@ fn field_defs(c: &mut state.Checker, fields: &[tree.Node]) -> [state.Field]:
         var seen = false
         for d in out:
             if d.name == name.text: seen = true
-        if seen: c.error("V0102", name.start, name.end)
+        if seen:
+            let message = "`{name.text}` is defined more than once"
+            c.say("V0102", name.start, name.end, message, Untrusted(""))
         else:
             let t = resolve(&mut c, &f.info[1])
             out.push(state.Field(name: name.text, ty: t))
@@ -244,11 +276,27 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if t.kind == "TUnit": return Untrusted("()")
     if t.kind == "TArray": return "[{resolve(&mut c, &t.kids[0])}]"
     if t.kind == "TRef":
-        c.error("V0136", t.start, t.end)
+        c.say(
+            "V0136",
+            t.start,
+            t.end,
+            Untrusted("a borrowed type can only be the type of a parameter"),
+            Untrusted(
+                "borrows are lent to one call and cannot be stored; use the type without `&` here",
+            ),
+        )
         return Untrusted("?")
     if t.kind == "TMeasure": return units.measure_type(&mut c, t.text, t.start)
     if t.kind != "TNamed":
-        c.error("V0101", t.start, t.end)
+        c.say(
+            "V0101",
+            t.start,
+            t.end,
+            Untrusted("a number is not a type"),
+            Untrusted(
+                "a number is a type argument only as a lock's level: `Lock[2]`",
+            ),
+        )
         return Untrusted("?")
     let name = t.note
     # `Lock[2]`: a lock of level 2.
@@ -290,7 +338,14 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     let g = c.find_generic(key)
     if g >= 0:
         if args.len != c.types[g].params.len:
-            c.error("V0101", t.start, t.end)
+            let params = c.types[g].params.clone()
+            c.say(
+                "V0101",
+                t.start,
+                t.end,
+                "`{name}` takes {params.len} type argument(s), found {args.len}",
+                "write `{name}[{Str.join(params, ", ")}]`",
+            )
             return Untrusted("?")
         for a in args:
             if a == "?": return Untrusted("?")
@@ -300,7 +355,8 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if one or name == "Shared" or name == "Channel": want = 1
     if name == "Result": want = 2
     if args.len != want:
-        c.error("V0101", t.start, t.end)
+        let message = "`{name}` takes {want} type argument(s), found {args.len}"
+        c.say("V0101", t.start, t.end, message, Untrusted(""))
         return Untrusted("?")
     let plain = (
         name == "i32"
@@ -315,7 +371,15 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         # Text from outside: `Untrusted` holds a Str.
         if args[0] == "?": return Untrusted("?")
         if args[0] == "Str": return Untrusted("Untrusted[Str]")
-        c.error("V0103", t.start, t.end)
+        c.say(
+            "V0103",
+            t.start,
+            t.end,
+            "`Untrusted` holds a Str, not {ty.shown(args[0])}",
+            Untrusted(
+                "text from outside is a Str; read a number from it with `x.to_i64()`",
+            ),
+        )
         return Untrusted("?")
     if name == "Secret":
         return secrets.secret_type(&mut c, args[0], t.start, t.end)
@@ -331,7 +395,12 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
         if ty.is_bottom(args[0]): return Untrusted("?")
         return "Shared[[{args[0]}]]"
     if c.find_type(key) >= 0: return key
-    c.error("V0101", t.start, t.end)
+    var hint = Untrusted(
+        "phase 1 types are i32, i64, f64, bool, Str, (), [T], Option[T], Result[T, E] and your own types",
+    )
+    if c.variant_owner(key) >= 0:
+        hint = "`{name}` is a variant; use the name of its sum type"
+    c.say("V0101", t.start, t.end, "unknown type `{name}`", hint)
     Untrusted("?")
 
 # Declare every function and method: its signature, and whether calls
@@ -366,11 +435,32 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
         return
     if g >= 0:
         if written != c.types[g].params:
-            c.error("V0101", target.start, target.end)
+            c.say(
+                "V0101",
+                target.start,
+                target.end,
+                "`{owner}` has type parameters",
+                "write `impl {owner}[{Str.join(c.types[g].params, ", ")}]:`",
+            )
             return
         self_ty = c.types[g].name
-    elif c.find_type(owner) < 0 or written.len > 0:
-        c.error("V0101", target.start, target.end)
+    elif c.find_type(owner) < 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "unknown type `{target.text}`",
+            Untrusted("`impl` adds functions to a type declared in this file"),
+        )
+        return
+    elif written.len > 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "`{owner}` has no type parameters",
+            "write `impl {owner}:`",
+        )
         return
     # `impl Show for Point:` is checked against `Show` later.
     let named = trait_named(item.text)
@@ -453,7 +543,9 @@ fn declare_fn(
         var twice = false
         for n in names:
             if n == g: twice = true
-        if twice: c.error("V0102", name.start, name.end)
+        if twice:
+            let message = "`{g}` is defined more than once"
+            c.say("V0102", name.start, name.end, message, Untrusted(""))
         names.push(g)
         if g.len < written.len:
             let needs = bound_traits(&mut c, item.parts[1], written, name.start)
@@ -507,10 +599,23 @@ fn declare_fn(
     var is_builtin = false
     for b in builtin:
         if name.text == b and owner.len == 0: is_builtin = true
-    if is_builtin or not known: c.error("V0102", name.start, name.end)
+    if is_builtin:
+        let message = "`{name.text}` is a built-in function"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
+    elif not known:
+        var shown = full
+        if owner.len > 0: shown = "{owner}.{name.text}"
+        let message = "`{shown}` is defined more than once"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
     let main = owner.len == 0 and name.text == "main" and c.current == 0
     if main and (params.len > 0 or ret != "()" or names.len > 0):
-        c.error("V0120", name.start, name.end)
+        c.say(
+            "V0120",
+            name.start,
+            name.end,
+            Untrusted("`main` must take no parameters and return nothing"),
+            Untrusted("write `fn main():`"),
+        )
     c.fns.push(state.Sig(
         name: full,
         owner: owner,
@@ -539,7 +644,17 @@ fn check_recursion(c: &mut state.Checker, start: i64):
         stack = stack[0..stack.len - 1]
         if t == start:
             let at = c.find_type(c.types[start].name)
-            if at >= 0: c.error("V0119", c.types[at].start, c.types[at].end)
+            let name = c.types[start].name
+            if at >= 0:
+                c.say(
+                    "V0119",
+                    c.types[at].start,
+                    c.types[at].end,
+                    "type `{ty.shown(name)}` contains itself, so it would have infinite size",
+                    Untrusted(
+                        "store the recursive part in an array, like `children: [Tree]`",
+                    ),
+                )
             return
         var known = false
         for s in seen:

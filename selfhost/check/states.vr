@@ -51,7 +51,14 @@ pub fn declare(
                 if i == list.len or list.byte(i) == 32:
                     let word = list[start..i]
                     if word != "or" and has(&seen, word):
-                        c.error("V0102", base + start, base + i)
+                        let message = "the state `{word}` is listed twice"
+                        c.say(
+                            "V0102",
+                            base + start,
+                            base + i,
+                            message,
+                            Untrusted(""),
+                        )
                     seen.push(word)
                     start = i + 1
     if any: c.states.push(state.States(key: key, lists: lists))
@@ -86,12 +93,19 @@ pub fn resolve(
     if s < 0: return Untrusted("")
     let lists = c.states[s].lists.clone()
     if t.kids.len != lists.len:
-        c.error("V0101", t.start, t.end)
+        let params = c.types[c.find_generic(key)].params.clone()
+        c.say(
+            "V0101",
+            t.start,
+            t.end,
+            "`{t.note}` takes {lists.len} type argument(s), found {t.kids.len}",
+            "write `{t.note}[{Str.join(params, ", ")}]`",
+        )
         return Untrusted("?")
     var args: [Untrusted[Str]] = []
     for i in 0..lists.len:
         if lists[i].len == 0: args.push(decls.resolve(&mut c, &t.kids[i]))
-        else: args.push(state_arg(&mut c, &t.kids[i], lists[i]))
+        else: args.push(state_arg(&mut c, &t.kids[i], lists[i], t.note))
     for a in args:
         if a == "?": return Untrusted("?")
     generics.instance(&mut c, c.find_generic(key), &args)
@@ -102,8 +116,11 @@ fn state_arg(
     c: &mut state.Checker,
     k: &tree.Node,
     list: Untrusted[Str],
+    owner: Untrusted[Str],
 ) -> Untrusted[Str]:
     let states = names(list)
+    let message = "`{c.text(k.start, k.end)}` is not a state of `{owner}`"
+    let hint = "the states of `{owner}` are {Str.join(states, ", ")}"
     if k.kind == "TNamed" and k.kids.len == 0:
         var i = c.env.len - 1
         for i >= 0:
@@ -112,11 +129,11 @@ fn state_arg(
                 let t = c.env[i].ty
                 if t.len > 0 and t.byte(0) == 36: return t
                 if has(&states, t): return t
-                c.error("V0101", k.start, k.end)
+                c.say("V0101", k.start, k.end, message, hint)
                 return Untrusted("?")
             i -= 1
         if has(&states, k.note): return k.note
-    c.error("V0101", k.start, k.end)
+    c.say("V0101", k.start, k.end, message, hint)
     Untrusted("?")
 
 # No field of a state type may have a state as its type: a state holds
@@ -127,12 +144,21 @@ pub fn check_fields(c: &mut state.Checker):
         let g = c.find_generic(s.key)
         if g >= 0:
             let t = c.types[g].clone()
-            var bad = false
-            for i in 0..s.lists.len:
-                if s.lists[i].len > 0:
-                    for f in t.fields:
-                        if mentions(f.ty, "${t.params[i]}"): bad = true
-            if bad: c.error("V0101", t.start, t.end)
+            for f in t.fields:
+                var bad = false
+                for i in 0..s.lists.len:
+                    if s.lists[i].len > 0 and mentions(f.ty, "${t.params[i]}"):
+                        bad = true
+                if bad:
+                    c.say(
+                        "V0101",
+                        t.start,
+                        t.end,
+                        "the field `{f.name}` has a state as its type",
+                        Untrusted(
+                            "a state names what a value can do, and holds no data; give the field a data type",
+                        ),
+                    )
 
 # Whether type text `t` names the parameter `p` (written `$S`).
 fn mentions(t: Untrusted[Str], p: Untrusted[Str]) -> bool:
@@ -169,7 +195,15 @@ pub fn one_state(
             if text[i..i + a.len] == a and place < i: place = i
         for list in c.states[s].lists:
             if has(&names(list), a):
-                c.error("V0101", at + place, at + place + a.len)
+                let params = c.types[c.find_generic(key)].params.clone()
+                let shown = Str.join(params, ", ")
+                c.say(
+                    "V0101",
+                    at + place,
+                    at + place + a.len,
+                    "`impl` cannot add methods for the one state `{a}`",
+                    "write `impl {key}[{shown}]:` for every state, and a function like `fn f(x: {key}[{a}])` for one",
+                )
                 return true
     false
 

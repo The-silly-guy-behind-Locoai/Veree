@@ -23,8 +23,17 @@ pub fn declare_units(c: &mut state.Checker, files: &[[tree.Node]]):
         for item in files[m]:
             if item.kind == "Unit" and item.text.len > 0:
                 let start = item.start + 5
+                var message = "the unit `{item.text}` is declared twice"
+                if is_builtin(item.text):
+                    message = "`{item.text}` is a built-in unit"
                 if is_builtin(item.text) or has(&c.units, item.text):
-                    c.error("V0102", start, start + item.text.len)
+                    c.say(
+                        "V0102",
+                        start,
+                        start + item.text.len,
+                        message,
+                        Untrusted(""),
+                    )
                 else: c.units.push(item.text)
 
 # The seven SI base units.
@@ -97,7 +106,13 @@ pub fn measure_type(
             let name = unit[from..i]
             let known = name == "1" or is_builtin(name) or has(&c.units, name)
             if not known:
-                c.error("V0101", at + from, at + i)
+                c.say(
+                    "V0101",
+                    at + from,
+                    at + i,
+                    "unknown unit `{name}`",
+                    "the built-in units are m, s, kg, A, K, mol, cd; declare others with `type {name} = unit`",
+                )
                 ok = false
         if i < unit.len and unit.byte(i) == 94: skip = true
         if end:
@@ -112,7 +127,13 @@ pub fn measure_type(
             if p.names[j] == p.names[i]: sum += p.powers[j]
         if sum != 0: total += 1
     if total == 0:
-        c.error("V0122", at, at + unit.len)
+        c.say(
+            "V0122",
+            at,
+            at + unit.len,
+            "the unit `{unit}` cancels out",
+            Untrusted("a number without a unit is written without brackets"),
+        )
         return Untrusted("?")
     t
 
@@ -156,12 +177,27 @@ pub fn arith(
     examples:
         first_error("fn f(d: f64[m], t: f64[s]) -> f64[m]:\n    d + t\n") == "V0122"
     if ty.plain(l) != ty.plain(r):
-        c.error("V0110", start, end)
+        c.say(
+            "V0110",
+            start,
+            end,
+            "`{op}` needs numbers of the same type, found {ty.shown(l)} and {ty.shown(r)}",
+            Untrusted("convert one side first"),
+        )
         return Untrusted("?")
     if op == "*": return combine(ty.plain(l), l, r, 1)
     if op == "/": return combine(ty.plain(l), l, r, -1)
     if l == r: return l
-    c.error("V0122", start, end)
+    var verb = "take the remainder of"
+    if op == "+": verb = "add"
+    if op == "-": verb = "subtract"
+    var hint = "both sides of `{op}` need the same unit"
+    if not ty.is_measure(l) or not ty.is_measure(r):
+        var m = r
+        if ty.is_measure(l): m = l
+        hint = "one side has no unit; give it one with `{ty.shown(m)}(x)`, or write a literal where the unit is known"
+    let message = "cannot {verb} {ty.shown(l)} and {ty.shown(r)}"
+    c.say("V0122", start, end, message, hint)
     Untrusted("?")
 
 # `f64[m](x)`: a plain number of the base type gets the unit.
@@ -172,7 +208,13 @@ pub fn measure_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let t = measure_type(&mut c, e.text, e.start)
     if ty.is_bottom(t): return state.error_node(e.start, e.end)
     if v.ty != base and not ty.is_bottom(v.ty):
-        c.error("V0103", e.start, e.end)
+        var hint = "convert it first: `{base}({c.text(e.kids[0].start, e.kids[0].end)})`"
+        if ty.is_measure(v.ty):
+            hint = Untrusted(
+                "it has a unit already; take it away with `.raw` first",
+            )
+        let message = "`{ty.shown(t)}` needs a plain {base}, found {ty.shown(v.ty)}"
+        c.say("V0103", e.start, e.end, message, hint)
         return state.error_node(e.start, e.end)
     state.made("Unwrap", t, &e, [v])
 

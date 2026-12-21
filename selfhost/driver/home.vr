@@ -2837,3 +2837,8 @@ pub fn std_module(path: Untrusted[Str]) -> [Str]:
     if path == "std.math": return std_math()
     if path == "std.text": return std_text()
     []
+
+# The modules of the standard library, as messages list them.
+pub fn std_paths() -> Str:
+    examples: std_paths().len > 0
+    "std.collections, std.math, std.text"

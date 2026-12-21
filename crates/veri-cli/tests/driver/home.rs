@@ -183,6 +183,17 @@ fn home_text() -> String {
     }
     dispatch.push_str("    []\n");
     out.push_str(&dispatch);
+    let paths: Vec<String> = veri_std::MODULES
+        .iter()
+        .map(|(p, _)| p.to_string())
+        .collect();
+    out.push_str(&format!(
+        "\n# The modules of the standard library, as messages list them.\n\
+         pub fn std_paths() -> Str:\n    \
+         examples: std_paths().len > 0\n    \
+         \"{}\"\n",
+        paths.join(", ")
+    ));
     veri_fmt::format_source(&out).expect("the generated module is Veri")
 }
 

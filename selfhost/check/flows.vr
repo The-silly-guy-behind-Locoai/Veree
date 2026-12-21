@@ -1,0 +1,253 @@
+module check.flows
+
+# The state the ownership pass (check/owner.vr) follows through a body:
+# the locals moved and the linear values live on the paths to a point,
+# the loops around it, and where each local's value lives.
+
+use check.state
+use check.ty
+
+# Where a local's value lives: `OWNED` by it, `BORROWED`, or part of the
+# local with that index (a binding of `match l:`).
+pub fn owned() -> i64:
+    ensures result == -1
+    -1
+
+pub fn borrowed() -> i64:
+    ensures result == -2
+    -2
+
+# The locals moved on some path to here, with where; the locals holding
+# a linear value not yet used up, with where it came; and whether any
+# path reaches here at all.
+pub type Flow:
+    moved: [i64]
+    starts: [i64]
+    ends: [i64]
+    live: [i64]
+    live_starts: [i64]
+    live_ends: [i64]
+    dead: bool
+
+pub type Loop:
+    outer: [i64]
+    before: [i64]
+    exits: [Flow]
+
+pub type Pass:
+    origin: [i64]
+    parent: [i64]
+    flow: Flow
+    loops: [Loop]
+    declared: [i64]
+    # The locals of the function, and the type whose `impl` block it is
+    # in (its functions may use up values of that type).
+    locals: [state.Local]
+    owner: Untrusted[Str]
+
+pub fn live() -> Flow:
+    examples: not live().dead
+    Flow(
+        moved: [],
+        starts: [],
+        ends: [],
+        live: [],
+        live_starts: [],
+        live_ends: [],
+        dead: false,
+    )
+
+pub fn dead() -> Flow:
+    examples: dead().dead
+    var f = live()
+    f.dead = true
+    f
+
+pub fn find(f: &Flow, l: i64) -> i64:
+    examples: find(&live(), 3) == -1
+    for i in 0..f.moved.len:
+        if f.moved[i] == l: return i
+    -1
+
+# Mark `l` moved at a span, replacing an earlier span.
+pub fn insert(f: &mut Flow, l: i64, start: i64, end: i64):
+    examples: inserted() == 1
+    let i = find(&f, l)
+    if i >= 0:
+        f.starts[i] = start
+        f.ends[i] = end
+        return
+    f.moved.push(l)
+    f.starts.push(start)
+    f.ends.push(end)
+
+pub fn remove(f: &mut Flow, l: i64):
+    examples: removed() == 0
+    let i = find(&f, l)
+    if i < 0: return
+    var out = f.clone()
+    out.moved = []
+    out.starts = []
+    out.ends = []
+    for k in 0..f.moved.len:
+        if k != i:
+            out.moved.push(f.moved[k])
+            out.starts.push(f.starts[k])
+            out.ends.push(f.ends[k])
+    f = out
+
+# What holds after either of two paths.
+pub fn join(a: Flow, b: Flow) -> Flow:
+    examples: not join(dead(), live()).dead
+    if a.dead: return b
+    if b.dead: return a
+    var out = a
+    for k in 0..b.moved.len:
+        if find(&out, b.moved[k]) < 0:
+            out.moved.push(b.moved[k])
+            out.starts.push(b.starts[k])
+            out.ends.push(b.ends[k])
+    for k in 0..b.live.len:
+        if live_at(&out, b.live[k]) < 0:
+            out.live.push(b.live[k])
+            out.live_starts.push(b.live_starts[k])
+            out.live_ends.push(b.live_ends[k])
+    out
+
+pub fn live_at(f: &Flow, l: i64) -> i64:
+    examples: live_at(&live(), 0) == -1
+    for i in 0..f.live.len:
+        if f.live[i] == l: return i
+    -1
+
+pub fn unlive(f: &mut Flow, l: i64):
+    examples: removed() == 0
+    let i = live_at(&f, l)
+    if i < 0: return
+    var out = f.clone()
+    out.live = []
+    out.live_starts = []
+    out.live_ends = []
+    for k in 0..f.live.len:
+        if k != i:
+            out.live.push(f.live[k])
+            out.live_starts.push(f.live_starts[k])
+            out.live_ends.push(f.live_ends[k])
+    f = out
+
+pub fn contains(list: &[i64], x: i64) -> bool:
+    examples: contains(&[1, 2], 2)
+    for y in list:
+        if y == x: return true
+    false
+
+pub fn sort(xs: &mut [i64]):
+    examples: sorted() == [1, 2, 3]
+    for i in 0..xs.len:
+        for j in i + 1..xs.len:
+            if xs[j] < xs[i]:
+                let t = xs[i]
+                xs[i] = xs[j]
+                xs[j] = t
+
+# In one call, a value lent with `&mut`, or moved, does not also reach
+# the call through another argument.
+pub fn exclusive(
+    c: &mut state.Checker,
+    p: &Pass,
+    args: &[state.TNode],
+    modes: &[Str],
+):
+    examples: no_root() == -1
+    var holds: [i64] = []
+    for i in 0..args.len:
+        if modes[i] == "mut": holds.push(2)
+        elif modes[i] == "shared": holds.push(1)
+        elif c.is_copy(args[i].ty): holds.push(0)
+        else: holds.push(2)
+    for i in 0..args.len:
+        for j in 0..i:
+            let a = path(&p, &args[i])
+            let b = path(&p, &args[j])
+            if a.len > 0 and b.len > 0 and a[0] == b[0]:
+                var apart = false
+                for s in 1..a.len:
+                    if s < b.len and a[s] >= 0 and b[s] >= 0 and a[s] != b[s]:
+                        apart = true
+                var most = holds[i]
+                if holds[j] > most: most = holds[j]
+                var least = holds[i]
+                if holds[j] < least: least = holds[j]
+                if not apart and most == 2 and least >= 1:
+                    c.say(
+                        "V0136",
+                        args[i].start,
+                        args[i].end,
+                        "`{p.locals[a[0]].name}` is passed twice in the same call, and one of them changes or takes it",
+                        Untrusted(
+                            "while a call may change or own a value, nothing else can see it; pass a copy with `.clone()`",
+                        ),
+                    )
+
+# A place as its root local, then a field's index or -1 for an element at
+# each step; empty if it is not a place.
+fn path(p: &Pass, n: &state.TNode) -> [i64]:
+    if n.kind == "Field" or n.kind == "Index":
+        var out = path(&p, &n.kids[0])
+        if out.len == 0: return out
+        if n.kind == "Field": out.push(n.local)
+        else: out.push(-1)
+        return out
+    if n.kind == "Unwrap": return path(&p, &n.kids[0])
+    let r = root(&p, &n)
+    if r < 0: return []
+    [r]
+
+# The local a place belongs to, following loop variables and `match`
+# bindings to what they are part of; -1 if it is not a place.
+pub fn root(p: &Pass, n: &state.TNode) -> i64:
+    examples: no_root() == -1
+    if n.kind == "Field" or n.kind == "Index" or n.kind == "Unwrap":
+        return root(&p, &n.kids[0])
+    if n.kind != "Local": return -1
+    var l = n.local
+    for p.parent[l] >= 0:
+        decreases l
+        l = p.parent[l]
+    l
+
+fn inserted() -> i64:
+    var f = live()
+    insert(&mut f, 4, 0, 1)
+    insert(&mut f, 4, 2, 3)
+    f.moved.len
+
+fn removed() -> i64:
+    var f = live()
+    insert(&mut f, 4, 0, 1)
+    remove(&mut f, 4)
+    f.live.push(4)
+    f.live_starts.push(0)
+    f.live_ends.push(1)
+    unlive(&mut f, 4)
+    f.moved.len + f.live.len
+
+fn sorted() -> [i64]:
+    var xs = [3, 1, 2]
+    sort(&mut xs)
+    xs
+
+fn no_root() -> i64:
+    let p = Pass(
+        origin: [],
+        parent: [],
+        flow: live(),
+        loops: [],
+        declared: [],
+        locals: [],
+        owner: Untrusted(""),
+    )
+    var c = state.Checker.new()
+    let n = state.node("Int", Untrusted("i64"), 0, 1)
+    exclusive(&mut c, &p, &[n.clone(), n.clone()], &["owned", "owned"])
+    root(&p, &n) - c.diags.len

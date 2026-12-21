@@ -29,18 +29,32 @@ pub fn duplicates(
 ) ! diverge:
     examples: duplicated() == 1
     var keys: [Untrusted[Str]] = []
+    var names: [Untrusted[Str]] = []
     for item in file:
-        if item.kind == "Fn": duplicate(&item, src, base, &mut keys, &mut out)
+        if item.kind == "Fn":
+            let name = item.info[0].text
+            duplicate(&item, name, src, base, &mut keys, &mut names, &mut out)
         if item.kind == "Impl":
             for m in item.kids:
                 if m.kind == "Fn" or m.kind == "Pub Fn":
-                    duplicate(&m, src, base, &mut keys, &mut out)
+                    let name = "{item.info[0].text}.{m.info[0].text}"
+                    duplicate(
+                        &m,
+                        name,
+                        src,
+                        base,
+                        &mut keys,
+                        &mut names,
+                        &mut out,
+                    )
 
 fn duplicate(
     f: &tree.Node,
+    name: Untrusted[Str],
     src: Untrusted[Str],
     base: i64,
     keys: &mut [Untrusted[Str]],
+    names: &mut [Untrusted[Str]],
     out: &mut [state.Diag],
 ):
     let body = f.kids[0].clone()
@@ -51,14 +65,18 @@ fn duplicate(
     if kept.len < 3: return
     var key = kept[0]
     for i in 1..kept.len: key = "{key}\n{kept[i]}"
-    for k in keys:
-        if k == key:
-            return out.push(state.Diag(
-                code: "V0155",
-                start: f.info[0].start,
-                end: f.info[0].end,
+    for i in 0..keys.len:
+        if keys[i] == key:
+            let first = names[i]
+            return out.push(said(
+                "V0155",
+                f.info[0].start,
+                f.info[0].end,
+                "`{name}` has the same body as `{first}`",
+                "keep one of them and call it; if only the types differ, make `{first}` generic",
             ))
     keys.push(key)
+    names.push(name)
 
 fn duplicated() -> i64:
     let body = "\n    let x = 1\n    let y = 2\n    x + y\n"
@@ -94,10 +112,12 @@ pub fn unused_imports(
             for u in used:
                 if u == alias: found = true
             if not found:
-                out.push(state.Diag(
-                    code: "V0142",
-                    start: item.end - item.text.len,
-                    end: item.end,
+                out.push(said(
+                    "V0142",
+                    item.end - item.text.len,
+                    item.end,
+                    "nothing from module `{item.text}` is used",
+                    Untrusted("remove the `use` line"),
                 ))
 
 fn unused_import_count(src: Str) -> i64:
@@ -186,10 +206,14 @@ pub fn filler(src: Untrusted[Str], base: i64, out: &mut [state.Diag]) ! diverge:
                     and (line.byte(indent) == 32 or line.byte(indent) == 9)
                 ): indent += 1
                 let end = start + trim_end(line).len
-                out.push(state.Diag(
-                    code: "V0144",
-                    start: base + start + indent,
-                    end: base + end,
+                out.push(said(
+                    "V0144",
+                    base + start + indent,
+                    base + end,
+                    Untrusted("this comment only repeats the next line"),
+                    Untrusted(
+                        "remove it, or say why the code does what it does",
+                    ),
                 ))
 
 fn filler_count(src: Str) -> i64:
@@ -287,3 +311,17 @@ fn lower(s: Untrusted[Str]) -> Untrusted[Str]:
             out = "{out}{s[from..i]}{letters[k..k + 1]}"
             from = i + 1
     "{out}{s[from..s.len]}"
+
+# A finding with its words.
+pub fn said(
+    code: Str,
+    start: i64,
+    end: i64,
+    message: Untrusted[Str],
+    hint: Untrusted[Str],
+) -> state.Diag:
+    examples: said("V0142", 0, 1, Untrusted("m"), Untrusted("")).message == "m"
+    var d = state.diag(code, start, end)
+    d.message = message
+    d.hint = hint
+    d

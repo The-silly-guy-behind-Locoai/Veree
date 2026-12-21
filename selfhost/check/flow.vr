@@ -22,7 +22,14 @@ pub fn if_expr(
     let has_else = e.kids[e.kids.len - 1].kind == "Else"
     let open = hint.len > 0 and hint != "()" and not ty.is_bottom(hint)
     let missing = not discard and not has_else and open
-    if missing: c.error("V0103", e.start, e.end)
+    if missing:
+        c.say(
+            "V0103",
+            e.start,
+            e.end,
+            "this `if` has no `else`, so it has no {ty.shown(hint)} value",
+            Untrusted("add an `else:` branch"),
+        )
     let has_value = not discard and has_else
     var h = Untrusted("")
     if has_value: h = hint
@@ -32,7 +39,12 @@ pub fn if_expr(
     for k in e.kids:
         if k.kind == "Cond":
             let cond = exprs.expr(&mut c, &k.kids[0], Untrusted("bool"))
-            rules.require(&mut c, &cond, Untrusted("bool"))
+            rules.require(
+                &mut c,
+                &cond,
+                Untrusted("bool"),
+                Untrusted("an `if` condition"),
+            )
             n.kids.push(cond)
         else:
             var b = k.clone()
@@ -58,9 +70,16 @@ pub fn match_expr(
     if s.ty == "?": return state.error_node(e.start, e.end)
     let all = rules.cases(&c, s.ty)
     if all.len == 0:
-        c.error("V0126", e.start, e.end)
+        c.say(
+            "V0126",
+            e.start,
+            e.end,
+            "`match` works on sum types, Option and Result, not {ty.shown(s.ty)}",
+            Untrusted("use `if`/`elif`/`else` to branch on other values"),
+        )
         return state.error_node(e.start, e.end)
-    let own_sum = not ty.wraps(s.ty, "Option") and not ty.wraps(s.ty, "Result")
+    let sty = s.ty
+    let own_sum = not ty.wraps(sty, "Option") and not ty.wraps(sty, "Result")
     var covered: [bool] = []
     for cs in all: covered.push(false)
     var wildcard = false
@@ -77,6 +96,7 @@ pub fn match_expr(
                 &mut covered,
                 &mut wildcard,
                 own_sum,
+                sty,
             )
             let b = code.block(&mut c, &k.kids[0], discard, joined.ty, tail)
             c.pop_scope()
@@ -88,10 +108,27 @@ pub fn match_expr(
             arm.kids.push(b)
             n.kids.push(arm)
             arms += 1
-    var missing = false
-    for cov in covered:
-        if not cov: missing = true
-    if not wildcard and missing: c.error("V0106", e.start, e.kids[0].end)
+    var missing: [Untrusted[Str]] = []
+    var examples: [Untrusted[Str]] = []
+    for i in 0..covered.len:
+        if not covered[i]:
+            let name = all[i].name
+            missing.push(name)
+            if all[i].fields.len == 0: examples.push("`{name}: ...`")
+            elif name == "Some" or name == "Ok" or name == "Err":
+                examples.push("`{name}(x): ...`")
+            else:
+                var fields: [Untrusted[Str]] = []
+                for f in all[i].fields: fields.push(f.name)
+                examples.push("`{name}({Str.join(fields, ", ")}): ...`")
+    if not wildcard and missing.len > 0:
+        c.say(
+            "V0106",
+            e.start,
+            e.kids[0].end,
+            "`match` does not cover {Str.join(missing, ", ")}",
+            "add an arm for each: {Str.join(examples, ", ")}",
+        )
     if joined.all_never and arms > 0: n.ty = Untrusted("!")
     elif not discard and joined.ty.len > 0: n.ty = joined.ty
     n
@@ -105,7 +142,12 @@ pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     n.text = kind
     if kind == "while":
         let cond = exprs.expr(&mut c, &e.kids[0], Untrusted("bool"))
-        rules.require(&mut c, &cond, Untrusted("bool"))
+        rules.require(
+            &mut c,
+            &cond,
+            Untrusted("bool"),
+            Untrusted("a loop condition"),
+        )
         n.kids.push(cond)
     var elem = Untrusted("?")
     if kind == "each":
@@ -113,7 +155,14 @@ pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         let secret = ty.wraps(a.ty, "Secret") and ty.is_array(ty.first(a.ty))
         if ty.is_array(a.ty): elem = ty.elem(a.ty)
         elif secret: elem = "Secret[{ty.elem(ty.first(a.ty))}]"
-        elif a.ty != "?": c.error("V0103", e.kids[0].start, e.kids[0].end)
+        elif a.ty != "?":
+            c.say(
+                "V0103",
+                e.kids[0].start,
+                e.kids[0].end,
+                "`for x in ...` needs an array, found {ty.shown(a.ty)}",
+                Untrusted("to count, write `for i in 0..n:`"),
+            )
         n.kids.push(a)
     if kind == "range":
         n.kids = range_bounds(&mut c, &e.kids[0], &e.kids[1])
@@ -165,17 +214,28 @@ fn range_bounds(
     let l = both[0].ty
     let h = both[1].ty
     if not ty.is_bottom(l) and not ty.is_int(l):
-        c.error("V0103", lo.start, lo.end)
-    else: rules.require(&mut c, &both[1], l)
+        let message = "a range needs integers, found {ty.shown(l)}"
+        c.say("V0103", lo.start, lo.end, message, Untrusted(""))
+    else: rules.require(&mut c, &both[1], l, Untrusted("the end of the range"))
     if ty.is_bottom(l) and not ty.is_bottom(h) and not ty.is_int(h):
-        c.error("V0103", hi.start, hi.end)
+        let message = "a range needs integers, found {ty.shown(h)}"
+        c.say("V0103", hi.start, hi.end, message, Untrusted(""))
     both
 
 # `forall i in lo..hi: cond` and `exists`, only in contracts.
 pub fn quantified(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     examples:
         code.first_code("fn f() -> bool:\n    forall i in 0..3: i > 0\n") == "V0117"
-    if not c.in_contract: c.error("V0117", e.start, e.end)
+    if not c.in_contract:
+        var word = "exists"
+        if e.kind == "Forall": word = "forall"
+        c.say(
+            "V0117",
+            e.start,
+            e.end,
+            Untrusted("`{word}` is only allowed in contracts and `assert`"),
+            Untrusted("use a `for` loop to compute the value in ordinary code"),
+        )
     var n = state.made(
         e.kind,
         Untrusted("bool"),
@@ -186,7 +246,12 @@ pub fn quantified(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let v = e.info[0].clone()
     n.locals.push(c.declare(v.text, n.kids[0].ty, false, v.start, v.end))
     let b = exprs.expr(&mut c, &e.kids[2], Untrusted("bool"))
-    rules.require(&mut c, &b, Untrusted("bool"))
+    rules.require(
+        &mut c,
+        &b,
+        Untrusted("bool"),
+        Untrusted("a quantifier's condition"),
+    )
     c.pop_scope()
     n.kids.push(b)
     n
@@ -200,5 +265,6 @@ fn measure(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     c.no_steps = false
     c.in_contract = was_contract
     if not ty.is_int(v.ty) and not ty.is_bottom(v.ty):
-        c.error("V0103", e.start, e.end)
+        let message = "`decreases` needs an integer, found {ty.shown(v.ty)}"
+        c.say("V0103", e.start, e.end, message, Untrusted(""))
     v

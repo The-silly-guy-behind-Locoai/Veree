@@ -21,11 +21,26 @@ pub fn check_styles(c: &mut state.Checker, files: &[[tree.Node]]):
         for i in 0..files[m].len:
             let item = files[m][i].clone()
             if item.kind == "Style" and item.parts.len > 0 and m != 0:
-                c.error("V0151", item.start, item.end)
+                c.say(
+                    "V0151",
+                    item.start,
+                    item.end,
+                    Untrusted("a module has no `theme:`"),
+                    Untrusted(
+                        "the theme belongs to the program: put it in the main file, and use `theme.name` in any module's styles",
+                    ),
+                )
             elif item.kind == "Style" and item.parts.len == 0:
                 let key = c.key(item.text)
                 if has(&c.styles, key):
-                    c.error("V0102", item.info[0].start, item.info[0].end)
+                    let message = "style `{item.text}` is defined twice"
+                    c.say(
+                        "V0102",
+                        item.info[0].start,
+                        item.info[0].end,
+                        message,
+                        Untrusted(""),
+                    )
                 if i > 0 and files[m][i - 1].kind == "Pub":
                     c.ui_public.push(key)
                 c.styles.push(key)
@@ -44,14 +59,29 @@ fn theme_of(c: &mut state.Checker, items: &[tree.Node]) -> [tree.Node]:
     var seen = false
     for item in items:
         if item.kind == "Style" and item.parts.len > 0:
-            if seen: c.error("V0102", item.start, item.end)
+            if seen:
+                c.say(
+                    "V0102",
+                    item.start,
+                    item.end,
+                    Untrusted("a program has one `theme:`"),
+                    Untrusted("put every value in the first `theme:`"),
+                )
             seen = true
             for p in item.kids:
                 if p.kind == "Prop":
                     var known = false
                     for t in theme:
                         if t.text == p.text: known = true
-                    if known: c.error("V0102", p.info[0].start, p.info[0].end)
+                    if known:
+                        let message = "`theme.{p.text}` is set twice"
+                        c.say(
+                            "V0102",
+                            p.info[0].start,
+                            p.info[0].end,
+                            message,
+                            Untrusted(""),
+                        )
                     else: theme.push(p.clone())
     theme
 
@@ -104,11 +134,22 @@ fn style(
         if p.kind == "Prop":
             let name = p.info[0].clone()
             let kind = kind_of(p.text)
-            if kind.len == 0: c.error("V0151", name.start, name.end)
-            elif has(&seen, p.text): c.error("V0102", name.start, name.end)
+            if kind.len == 0:
+                c.say(
+                    "V0151",
+                    name.start,
+                    name.end,
+                    "`{p.text}` is not a style property",
+                    Untrusted(
+                        "a style sets padding, margin, gap, radius, font_size, width, max_width, border, color, background, border_color, bold, italic, align",
+                    ),
+                )
+            elif has(&seen, p.text):
+                let message = "`{p.text}` is set twice in this style"
+                c.say("V0102", name.start, name.end, message, Untrusted(""))
             else:
                 seen.push(p.text)
-                match value(&mut c, kind, &p.kids[0], &theme):
+                match value(&mut c, p.text, kind, &p.kids[0], &theme):
                     Some(text):
                         if p.text == "color": color = rgb(text)
                         if p.text == "background": background = rgb(text)
@@ -119,16 +160,36 @@ fn style(
                         css.push("{css_name(p.text)}: {shown};")
                     None: ()
     if color.len == 0 and background.len == 0: return css
+    let one = color.len == 0 or background.len == 0
     if color.len == 0: color = [0, 0, 0]
     if background.len == 0: background = [255, 255, 255]
-    if contrast(&color, &background) < 4.5:
-        c.error("V0152", item.start, item.end)
+    let ratio = contrast(&color, &background)
+    if ratio < 4.5:
+        # Hundredths, rounded down.
+        var n: i32 = 0
+        for n < 2200 and f64(n + 1) <= ratio * 100.0:
+            decreases 2200 - n
+            n += 1
+        var cents = "{n % 100}"
+        if n % 100 < 10: cents = "0{cents}"
+        var black = ""
+        if one: black = " (the page's text is black on white)"
+        c.say(
+            "V0152",
+            item.start,
+            item.end,
+            "style `{item.text}` has text that is hard to read: contrast {n / 100}.{cents} to 1",
+            Untrusted(
+                "text and its background need a contrast of at least 4.5 to 1; make one darker or the other lighter{black}",
+            ),
+        )
     css
 
 # The CSS text of a value written out, maybe taken from the theme; None
 # after an error.
 fn value(
     c: &mut state.Checker,
+    prop: Untrusted[Str],
     kind: Str,
     written: &tree.Node,
     theme: &[tree.Node],
@@ -146,7 +207,20 @@ fn value(
                 v = t.kids[0].clone()
                 found = true
         if not found:
-            c.error("V0151", written.info[0].start, written.info[0].end)
+            var names: [Untrusted[Str]] = []
+            for t in theme: names.push("`{t.text}`")
+            var hint = Untrusted(
+                "declare values in a `theme:` block, such as `text: \"#1a1a1a\"`",
+            )
+            if names.len > 0: hint = "the theme has {Str.join(names, ", ")}"
+            let message = "the theme has no `{written.text}`"
+            c.say(
+                "V0151",
+                written.info[0].start,
+                written.info[0].end,
+                message,
+                hint,
+            )
             return None
     let text = literal(&v)
     var ok = false
@@ -166,8 +240,28 @@ fn value(
         if v.text == "false": return Some(Untrusted("normal"))
         return Some(Untrusted("on"))
     if ok: return Some(text)
-    if from_theme: c.error("V0151", written.start, written.end)
-    else: c.error("V0151", v.start, v.end)
+    var want = "`\"left\"`, `\"center\"` or `\"right\"`"
+    if kind == "size": want = "a whole number of pixels, such as `16`"
+    if kind == "flag": want = "`true` or `false`"
+    if kind == "color": want = "a color written `\"#rrggbb\"` or `\"#rgb\"`"
+    if from_theme:
+        c.say(
+            "V0151",
+            written.start,
+            written.end,
+            "`{prop}` needs {want}, and `theme.{written.text}` is not one",
+            Untrusted(
+                "use a theme value of the right kind, or write the value here",
+            ),
+        )
+    else:
+        c.say(
+            "V0151",
+            v.start,
+            v.end,
+            "`{prop}` needs {want}",
+            Untrusted("a style's values are written out, not computed"),
+        )
     None
 
 # The text of a string with no interpolation, without its quotes.

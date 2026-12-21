@@ -39,7 +39,7 @@ pub fn call(
         var h = Untrusted("")
         if generics.all_bound(pat, &s.generics, &bound):
             h = generics.subst(&mut c, pat, &s.generics, &bound)
-        let arg = rules.argument(&mut c, &a, s.modes[k])
+        let arg = rules.argument(&mut c, &a, s.modes[k], s.name)
         let v = exprs.expr(&mut c, &arg, h)
         generics.unify(pat, v.ty, &s.generics, &mut bound)
         values.push(v)
@@ -50,14 +50,23 @@ pub fn call(
         s.bounds.len > 0
         and not traits.check_bounds(&mut c, f, &bound, e.start, e.end)
     ): return state.error_node(e.start, e.end)
-    for b in bound:
-        if b.len == 0:
-            c.error("V0116", e.start, e.end)
+    for i in 0..bound.len:
+        if bound[i].len == 0:
+            c.say(
+                "V0116",
+                e.start,
+                e.end,
+                "cannot tell what `{ty.shown(s.generics[i])}` is in this call to `{s.name}`",
+                Untrusted(
+                    "add a type annotation to the variable that holds the result",
+                ),
+            )
             return state.error_node(e.start, e.end)
     var kids: [state.TNode] = []
+    let context = "an argument of `{s.name}`"
     for i in 0..values.len:
         let want = generics.subst(&mut c, s.params[i], &s.generics, &bound)
-        kids.push(rules.coerce(&mut c, values[i].clone(), want))
+        kids.push(rules.coerce(&mut c, values[i].clone(), want, context))
     let ret = generics.subst(&mut c, s.ret, &s.generics, &bound)
     for b in bound:
         if ty.has_param(b) or ty.is_bottom(b):
@@ -88,13 +97,31 @@ pub fn construct(
         return calls.variant(&mut c, &e, h)
     let d = c.types[g].clone()
     var fields = d.fields.clone()
-    if tag >= 0: fields = d.variants[tag].fields.clone()
+    var what = d.stem
+    if tag >= 0:
+        fields = d.variants[tag].fields.clone()
+        what = d.variants[tag].name
     if fields.len == 0:
-        c.error("V0115", e.start, e.end)
+        c.say(
+            "V0115",
+            e.start,
+            e.end,
+            "variant `{what}` has no fields",
+            "write `{what}` without parentheses",
+        )
         return state.error_node(e.start, e.end)
+    var expected: [Untrusted[Str]] = []
+    for f in fields: expected.push("{f.name}: ...")
+    let form = "write `{what}({Str.join(expected, ", ")})`"
     for a in e.kids:
         if a.kind != "Arg":
-            c.error("V0115", e.start, e.end)
+            c.say(
+                "V0115",
+                e.start,
+                e.end,
+                "`{what}` is created with named fields",
+                form,
+            )
             return state.error_node(e.start, e.end)
     var bound: [Untrusted[Str]] = []
     for p in d.params: bound.push(Untrusted(""))
@@ -112,21 +139,40 @@ pub fn construct(
                     &mut c,
                     &v,
                     generics.subst(&mut c, pat, &d.params, &bound),
+                    "field `{fields[i].name}`",
                 )
             values.push(v)
         else:
             var elsewhere = false
             for f in fields:
                 if f.name == n.text: elsewhere = true
-            if elsewhere: c.error("V0115", n.start, n.end)
-            else: c.error("V0114", n.start, n.end)
+            if elsewhere:
+                let message = "fields of `{what}` must be written in declaration order"
+                c.say("V0115", n.start, n.end, message, form)
+            else:
+                c.say(
+                    "V0114",
+                    n.start,
+                    n.end,
+                    "`{what}` has no field `{n.text}`",
+                    form,
+                )
             return state.error_node(e.start, e.end)
     if e.kids.len < fields.len:
-        c.error("V0115", e.start, e.end)
+        var missing: [Untrusted[Str]] = []
+        for i in e.kids.len..fields.len: missing.push(fields[i].name)
+        let message = "missing field(s) of `{what}`: {Str.join(missing, ", ")}"
+        c.say("V0115", e.start, e.end, message, form)
         return state.error_node(e.start, e.end)
-    for b in bound:
-        if b.len == 0:
-            c.error("V0116", e.start, e.end)
+    for i in 0..bound.len:
+        if bound[i].len == 0:
+            c.say(
+                "V0116",
+                e.start,
+                e.end,
+                "cannot tell what `{ty.shown(d.params[i])}` is in this `{what}`",
+                "add a type annotation, like `let x: {d.stem}[{ty.shown(Str.join(d.params, ", "))}] = ...`",
+            )
             return state.error_node(e.start, e.end)
     let t = generics.instance(&mut c, g, &bound)
     if tag < 0: return state.made("Struct", t, &e, values)
@@ -143,11 +189,28 @@ pub fn unit_variant(
 ) -> state.TNode:
     examples:
         code.first_code("type B[T] = N or S(x: T)\n\nfn g():\n    let b = N\n") == "V0116"
-    if c.types[g].variants[tag].fields.len > 0:
-        c.error("V0115", e.start, e.end)
-        return state.error_node(e.start, e.end)
+    let d = c.types[g].clone()
+    let name = d.variants[tag].name
     let h = c.find_type(hint)
-    if h < 0 or c.types[h].origin != g:
-        c.error("V0116", e.start, e.end)
+    let fits = h >= 0 and c.types[h].origin == g
+    if d.variants[tag].fields.len > 0:
+        var fields: [Untrusted[Str]] = []
+        for f in d.variants[tag].fields: fields.push("{f.name}: ...")
+        c.say(
+            "V0115",
+            e.start,
+            e.end,
+            "variant `{name}` needs its fields",
+            "write `{name}({Str.join(fields, ", ")})`",
+        )
+        return state.error_node(e.start, e.end)
+    if not fits:
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            "cannot tell which `{d.stem}` type this `{name}` has",
+            "add a type annotation, like `let x: {d.stem}[{ty.shown(Str.join(d.params, ", "))}] = {name}`",
+        )
         return state.error_node(e.start, e.end)
     exprs.tagged(state.made("Variant", hint, &e, []), tag)

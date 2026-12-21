@@ -42,6 +42,7 @@ pub fn prove(
                 start: g.start,
                 end: g.end,
                 hint: Untrusted(""),
+                warning: false,
             )
             if g.status == "failed":
                 var hint = Untrusted("it can fail")

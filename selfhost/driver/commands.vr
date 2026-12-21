@@ -17,12 +17,15 @@ use driver.fromitems
 use driver.home
 use driver.json
 use driver.jsonitems
+use driver.kinds
 use driver.load
 use driver.manifest
 use driver.orders
+use driver.packages
 use driver.proofs
 use driver.publish
 use driver.record
+use driver.report
 use driver.saved
 use driver.tools
 use emit.text
@@ -108,6 +111,11 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
         and args[0] == "trust"
         and args[1] == "--json"
     )
+    let check_json = (
+        args.len == 3
+        and args[0] == "check"
+        and args[1] == "--json"
+    )
     let running = args.len >= 2 and args[0] == "run"
     let symbol = args.len == 3 and args[0] == "context"
     if (
@@ -116,6 +124,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
         and not spans
         and not ast_json
         and not trust_json
+        and not check_json
         and not running
         and not symbol
     ):
@@ -131,6 +140,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
                 print(json.pretty(&jsonitems.file(&parsed(path, src))))
             elif command == "ast": ast(path, src, spans)
             elif command == "fmt": format(path, src, check_only)
+            elif command == "check" and check_json: check_as_json(path, src)
             elif command == "check": check(path, src)
             elif command == "prove": proofs.prove(path, src, false, false)
             elif command == "bundle": bundle(path, src)
@@ -350,9 +360,13 @@ pub fn checked_with(
         )
     front.parse_all(&mut c, &loaded.files, &mut parsed)
     # Syntax errors and errors in macros are in `c.diags`; they stop the
-    # program before it is checked, as in Rust.
+    # program before it is checked, as in Rust. Rust sorts these and the
+    # checker's by span; the loader's and the later ones stay in the
+    # order they are found.
+    if c.diags.len > 0: sort(&mut c.diags)
     if c.diags.len == 0:
         front.check_all(&mut c, &parsed)
+        sort(&mut c.diags)
         let checked_well = c.diags.len == 0
         for f in loaded.files: unformatted(&mut c, &f)
         if checked_well: permissions(&mut c, &loaded)
@@ -403,14 +417,24 @@ fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
                         for a in d.effects:
                             if a == e: allowed = true
                         if not allowed:
-                            c.diags.push(state.Diag(
-                                code: "V0145",
-                                start: base + d.start,
-                                end: base + d.end,
+                            let pkg = loaded.packages.list[p].clone()
+                            let q = packages.package(&loaded.packages, d.name)
+                            var version = Untrusted("")
+                            if q >= 0 and loaded.packages.list[q].manifest.ok:
+                                version = " {loaded.packages.list[q].manifest.version}"
+                            var folder = pkg.dir
+                            if folder.len == 0 or folder == ".":
+                                folder = Untrusted("this folder")
+                            c.diags.push(state.worded(
+                                "V0145",
+                                base + d.start,
+                                base + d.end,
+                                "package `{d.name}`{version} uses the effect `{e}`, which {packages.manifest_name(&pkg)} does not allow",
+                                "if that is expected, run `veri approve {d.name} {e}` in {folder}",
                             ))
 
-# The anti-slop rules on each file as written (macros not expanded); a
-# `sketch` file is left alone (they would only be warnings).
+# The anti-slop rules on each file as written (macros not expanded); in
+# a `sketch` file they are only warnings.
 fn slop(c: &mut state.Checker, files: &[front.Given]):
     var written: [[tree.Node]] = []
     var theme: [Untrusted[Str]] = []
@@ -421,9 +445,11 @@ fn slop(c: &mut state.Checker, files: &[front.Given]):
         for t in rules.theme_uses(&shifted): theme.push(t)
         written.push(shifted)
     for m in 0..files.len:
-        if c.modules[m].level != "sketch":
-            for d in rules.slop(&written[m], files[m].text, files[m].base, &theme):
-                c.diags.push(d)
+        for d in rules.slop(&written[m], files[m].text, files[m].base, &theme):
+            if c.modules[m].level != "sketch": c.diags.push(d)
+            else: c.warnings.push(d)
+    sort(&mut c.diags)
+    sort(&mut c.warnings)
 
 # V0200 for a file not in canonical layout, at its first line that
 # differs; a `sketch` file may be in any layout.
@@ -445,13 +471,47 @@ fn unformatted(c: &mut state.Checker, f: &front.Given):
             elif b == 10: at = i + 1
     end = at
     for end < f.text.len and f.text.byte(end) != 10: end += 1
-    c.error("V0200", f.base + at, f.base + end)
+    var line = 1
+    for i in 0..at:
+        if f.text.byte(i) == 10: line += 1
+    let name = f.file.file
+    c.say(
+        "V0200",
+        f.base + at,
+        f.base + end,
+        "{name} is not in canonical format (first difference on line {line})",
+        "run `veri fmt {name}`",
+    )
 
 # `veri check`: every diagnostic, in the order of the source.
 fn check(path: Str, src: Untrusted[Str]):
     let k = checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     report(&k)
+
+# `veri check --json`: every diagnostic as JSON on the standard output.
+fn check_as_json(path: Str, src: Untrusted[Str]):
+    let k = checked(path, src)
+    if k.failed.len > 0: fail(k.failed)
+    var diags = k.c.diags.clone()
+    # Warnings are shown only when there is no error.
+    let warned = diags.len == 0
+    if warned: diags = k.c.warnings.clone()
+    var places = k.files.clone()
+    for m in k.manifests: places.push(m.clone())
+    var shown: [report.Item] = []
+    for d in diags:
+        shown.push(report.Item(
+            code: d.code,
+            kind: kinds.kind(d.code),
+            message: d.message,
+            start: d.start,
+            end: d.end,
+            hint: d.hint,
+            warning: warned,
+        ))
+    print(report.json(&places, &shown))
+    if not warned: exit(1)
 
 # `veri approve DEP EFFECT`: allow dependency DEP the effect in
 # ./veri.toml.
@@ -588,8 +648,7 @@ fn stop_on(loaded: &load.Loaded):
     )
 
 pub fn report(k: &Checked) ! io:
-    var diags = k.c.diags.clone()
-    sort(&mut diags)
+    let diags = k.c.diags.clone()
     var places = k.files.clone()
     for m in k.manifests: places.push(m.clone())
     for d in diags: eprint("{tools.place(&places, d.start)}: {d.code}")

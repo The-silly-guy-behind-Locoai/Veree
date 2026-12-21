@@ -17,7 +17,14 @@ pub fn expr(p: &mut parse.Parser) -> tree.Node ! diverge:
         let n = tree.pair("Binary", Untrusted("implies"), left, expr(&mut p))
         left = p.spanned(n, m)
     # Veri has no `c ? a : b`.
-    if p.at("Punct", "?"): p.fail_here("V0020")
+    if p.at("Punct", "?"):
+        p.say_here(
+            "V0020",
+            Untrusted("Veri has no `?` operator in phase 1"),
+            Untrusted(
+                "to choose a value, write `if cond: a` and `else: b` on separate lines",
+            ),
+        )
     left
 
 fn or_expr(p: &mut parse.Parser) -> tree.Node:
@@ -89,7 +96,12 @@ fn multiplicative(p: &mut parse.Parser) -> tree.Node:
         let n = tree.pair("Binary", op, left, unary(&mut p))
         left = p.spanned(n, m)
     # `^` writes powers only in units.
-    if p.at("Punct", "^"): p.fail_here("V0003")
+    if p.at("Punct", "^"):
+        p.say_here(
+            "V0003",
+            Untrusted("bitwise operators are not part of Veri yet"),
+            Untrusted("`^` only writes powers in units, like `f64[m/s^2]`"),
+        )
     left
 
 fn unary(p: &mut parse.Parser) -> tree.Node:
@@ -105,7 +117,11 @@ fn unary(p: &mut parse.Parser) -> tree.Node:
         let n = tree.one("Neg", Untrusted(""), unary(&mut p))
         return p.spanned(n, m)
     if p.at("Punct", "++") or p.at("Punct", "--"):
-        p.fail_here("V0019")
+        p.say_here(
+            "V0019",
+            Untrusted("Veri has no `++` or `--` operators"),
+            Untrusted("write `x += 1` or `x -= 1` as a statement"),
+        )
         return tree.bare("?")
     postfix(&mut p)
 
@@ -201,7 +217,13 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
     if k == "Punct" and t == "\{":
         # `{x}` puts a tree into a `quote:` block, and only there.
         if p.quotes == 0:
-            p.fail_here("V0010")
+            p.say_here(
+                "V0010",
+                Untrusted(
+                    "`\{x\}` puts a tree into the code of a `quote:` block, so it is only written there",
+                ),
+                Untrusted("Veri marks blocks by indentation, not braces"),
+            )
             return tree.bare("?")
         p.bump()
         let inner = expr(&mut p)
@@ -224,9 +246,16 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
         and (t == "if" or t == "match" or t == "for" or t == "unsafe")
     ):
         # A block expression must start a statement or follow `=`.
-        p.fail_here("V0015")
+        p.say_here(
+            "V0015",
+            Untrusted(
+                "`if`, `match`, `for` and `unsafe` must start a statement or follow `=` or `return`",
+            ),
+            Untrusted("bind the value with `let` first, then use the name"),
+        )
     elif k == "Keyword" and (t == "lemma" or t == "ghost" or t == "by"):
-        p.fail_here("V0013")
+        let message = "`{t}` is reserved for a later version of Veri"
+        p.say_here("V0013", message, Untrusted(""))
     p.fail("an expression")
     tree.bare("?")
 
@@ -239,7 +268,15 @@ fn mixed(
     value: &tree.Node,
 ):
     if call.kids.len > 0 and (call.kids[0].kind == "Arg") != named:
-        p.fail_at("V0018", value.start, value.end)
+        p.say(
+            "V0018",
+            value.start,
+            value.end,
+            Untrusted("mixed named and positional arguments"),
+            Untrusted(
+                "name every field, like `Point(x: 1, y: 2)`, or none of them",
+            ),
+        )
 
 fn string(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()
@@ -254,7 +291,15 @@ fn string(p: &mut parse.Parser) -> tree.Node:
             toks.push(lex.eof(part.end))
             var inner = parse.Parser.new(toks)
             n.kids.push(expr(&mut inner))
-            if inner.error.len > 0 and p.error.len == 0: p.error = inner.error
+            if inner.error.len > 0 and p.error.len == 0:
+                p.say(
+                    inner.code,
+                    inner.err_start,
+                    inner.err_end,
+                    inner.message,
+                    inner.hint,
+                )
+                p.error = inner.error
             elif inner.kind(0) != "Eof":
                 p.fail("`\}` after the interpolated expression")
     n

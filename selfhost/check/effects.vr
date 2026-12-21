@@ -39,6 +39,7 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
                     if not has(&all[i], e):
                         all[i].push(e)
                         changed = true
+    for i in 0..all.len: all[i] = ordered(&all[i])
     # A generic function is judged by its first copy: they all have the
     # same body. One without copies is not judged.
     for k in 0..c.fns.len:
@@ -55,13 +56,55 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
     # A refinement's predicate must be pure.
     for k in 0..c.fns.len:
         if c.fns[k].member == -2 and all[k].len > 0:
-            c.error("V0133", c.fns[k].start, c.fns[k].end)
+            var name = c.fns[k].owner
+            if name.len == 0: name = c.fns[k].name
+            c.say(
+                "V0133",
+                c.fns[k].start,
+                c.fns[k].end,
+                "the refinement of `{state.last_part(name)}` must be pure, but it has the effect `{all[k][0]}`",
+                Untrusted(
+                    "a refinement states a fact and is checked wherever a value is made; call only pure functions in it",
+                ),
+            )
     for f in found:
-        for cell in f.cells: c.error("V0133", cell.start, cell.end)
+        for cell in f.cells: impure(&mut c, &cell)
     for f in found:
         for call in f.contract_calls:
-            if all[call.local].len > 0: c.error("V0133", call.start, call.end)
+            if all[call.local].len > 0:
+                c.say(
+                    "V0133",
+                    call.start,
+                    call.end,
+                    "a contract can only call pure functions, but `{c.fns[call.local].name}` has the effect `{all[call.local][0]}`",
+                    Untrusted(
+                        "a contract states a fact and must not change what the program does, and `--proved` builds leave it out; call the function from the body instead",
+                    ),
+                )
     c.effects = all
+
+# `list` in the order effects are listed.
+fn ordered(list: &[Str]) -> [Str]:
+    var out: [Str] = []
+    for e in ["clock", "diverge", "fs", "io", "proc", "rand", "task"]:
+        if has(&list, e): out.push(e)
+    out
+
+# V0133 for what a contract cannot do.
+fn impure(c: &mut state.Checker, n: &state.TNode):
+    var message = "a contract cannot read or change a shared cell or lock"
+    var hint = "another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead"
+    let same = "a contract must say the same thing every time it is checked; "
+    if n.kind == "Random":
+        message = "a contract cannot draw a random number"
+        hint = "{same}draw the number in the body and state what holds for it"
+    elif n.kind == "Now":
+        message = "a contract cannot read the clock"
+        hint = "{same}read the time in the body and pass it in"
+    elif n.kind == "System":
+        message = "a contract cannot read files, write them, run programs, read the command line, print errors or exit"
+        hint = "{same}do it in the body and pass the result in"
+    c.say("V0133", n.start, n.end, Untrusted(message), Untrusted(hint))
 
 fn total(all: &[[Str]]) -> i64:
     var n = 0
@@ -139,20 +182,52 @@ fn signature(
             var twice = false
             for d in declared:
                 if d == e.text: twice = true
-            if not known: c.error("V0129", e.start, e.end)
-            elif twice: c.error("V0102", e.start, e.end)
+            if not known:
+                c.say(
+                    "V0129",
+                    e.start,
+                    e.end,
+                    "`{e.text}` is not an effect",
+                    Untrusted(
+                        "the effects are `clock`, `diverge`, `io`, `rand` and `task`",
+                    ),
+                )
+            elif twice:
+                let message = "`{e.text}` is defined more than once"
+                c.say("V0102", e.start, e.end, message, Untrusted(""))
             else: declared.push(e.text)
+    let name = state.last_part(c.fns[k].name)
     if not c.fns[k].public:
-        if written.len > 0: c.error("V0132", written[0].start, written[0].end)
+        if written.len > 0:
+            c.say(
+                "V0132",
+                written[0].start,
+                written[0].end,
+                "the effects of the private function `{name}` are inferred, so they are not written",
+                Untrusted(
+                    "remove the `!` clause; only a `pub fn` lists its effects",
+                ),
+            )
         return
     if not judged: return
-    var missing = false
+    var missing: [Str] = []
     for e in effects:
         var said = false
         for d in declared:
             if d == e: said = true
-        if not said: missing = true
-    if missing: c.error("V0130", c.fns[k].start, c.fns[k].end)
+        if not said: missing.push(e)
+    if missing.len > 0:
+        var s = ""
+        if missing.len > 1: s = "s"
+        c.say(
+            "V0130",
+            c.fns[k].start,
+            c.fns[k].end,
+            "`{name}` has the effect{s} `{Str.join(missing, "`, `")}`, but its signature does not say so",
+            Untrusted(
+                "a `pub fn` lists its effects: add `! {Str.join(effects, ", ")}` before the `:`",
+            ),
+        )
     for e in written:
         var had = false
         for x in effects:
@@ -160,7 +235,23 @@ fn signature(
         var known = false
         for d in declared:
             if d == e.text: known = true
-        if known and not had: c.error("V0131", e.start, e.end)
+        if known and not had:
+            var hint = "every loop in it (and in what it calls) has a `decreases` or a fixed range; remove `diverge`"
+            if e.text == "io":
+                hint = "nothing in it or in what it calls prints; remove `io`"
+            if e.text == "fs":
+                hint = "nothing in it or in what it calls reads or writes a file; remove `fs`"
+            if e.text == "proc":
+                hint = "nothing in it or in what it calls runs a program; remove `proc`"
+            if e.text == "task":
+                hint = "nothing in it or in what it calls reads or changes a shared cell or lock; remove `task`"
+            c.say(
+                "V0131",
+                e.start,
+                e.end,
+                "`{name}` declares the effect `{e.text}` but does not have it",
+                Untrusted(hint),
+            )
 
 fn undeclared() -> Str:
     var c = state.Checker.new()

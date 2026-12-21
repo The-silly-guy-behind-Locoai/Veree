@@ -76,7 +76,15 @@ fn expr_inner(
     if k == "Neg" or k == "Not": return unary(&mut c, &e, hint)
     if k == "Binary": return binary(&mut c, &e, hint)
     if k == "Borrow":
-        c.error("V0136", e.start, e.end)
+        c.say(
+            "V0136",
+            e.start,
+            e.end,
+            Untrusted("a borrow can only be an argument of a call"),
+            Untrusted(
+                "`&x` lends `x` to one call; elsewhere use `x`, or `x.clone()` for a copy",
+            ),
+        )
         return expr(&mut c, &e.kids[0], hint)
     if k == "Chain": return chain(&mut c, &e)
     if k == "Call": return calls.call(&mut c, &e, hint)
@@ -106,7 +114,7 @@ fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             parts.push(piece)
         else:
             let v = expr(&mut c, &k, Untrusted(""))
-            rules.require_printable(&mut c, &v)
+            rules.require_printable(&mut c, &v, "interpolation")
             for p in units.shown(v): parts.push(p.clone())
     # Text with untrusted text in it is untrusted too.
     var t = Untrusted("Str")
@@ -129,26 +137,75 @@ fn name_expr(
     if e.text == "None":
         if ty.wraps(hint, "Option"):
             return tagged(state.made("Variant", hint, &e, []), 0)
-        c.error("V0116", e.start, e.end)
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            Untrusted("cannot tell which Option type this `None` has"),
+            Untrusted(
+                "add a type annotation, like `let x: Option[i32] = None`",
+            ),
+        )
         return state.error_node(e.start, e.end)
     let key = c.resolve(e.text, e.start, e.end)
     if key.len == 0: return state.error_node(e.start, e.end)
     let owner = c.variant_owner(key)
     if owner < 0:
-        c.error("V0100", e.start, e.end)
+        unknown_name(&mut c, &e, key)
         return state.error_node(e.start, e.end)
     if c.types[owner].origin == owner:
         let tag = calls.tag_of(&c, owner, state.last_part(e.text))
         return infer.unit_variant(&mut c, &e, owner, tag, hint)
     for v in c.types[owner].variants:
         if v.name == state.last_part(e.text) and v.fields.len > 0:
-            c.error("V0115", e.start, e.end)
+            var fields: [Untrusted[Str]] = []
+            for f in v.fields: fields.push("{f.name}: ...")
+            c.say(
+                "V0115",
+                e.start,
+                e.end,
+                "variant `{e.text}` needs its fields",
+                "write `{e.text}({Str.join(fields, ", ")})`",
+            )
             return state.error_node(e.start, e.end)
     var n = state.made("Variant", c.types[owner].name, &e, [])
     for i in 0..c.types[owner].variants.len:
         if c.types[owner].variants[i].name == state.last_part(e.text):
             n.local = i
     n
+
+# A name that is not a value: a function, a type, or nothing known.
+fn unknown_name(c: &mut state.Checker, e: &tree.Node, key: Untrusted[Str]):
+    let name = e.text
+    var message = "unknown name `{name}`"
+    var hint = Untrusted("declare it with `let` or `var` first")
+    if c.find_fn(key) >= 0:
+        message = "`{name}` is a function, not a value"
+        hint = "call it: `{name}(...)`"
+    elif c.find_type(key) >= 0 or c.find_generic(key) >= 0:
+        message = "`{name}` is a type, not a value"
+        hint = "create a value with `{name}(...)`"
+    elif name == "result" or name == "old":
+        message = "`{name}` is only available in `ensures`"
+        hint = Untrusted(
+            "`result` and `old(x)` describe a function's return value in its `ensures` lines",
+        )
+    elif name == "True": hint = Untrusted("booleans are written `true`")
+    elif name == "False": hint = Untrusted("booleans are written `false`")
+    elif (
+        name == "null"
+        or name == "nil"
+        or name == "NULL"
+        or name == "undefined"
+    ):
+        hint = Untrusted(
+            "Veri has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`",
+        )
+    elif name == "self" or name == "this":
+        hint = Untrusted(
+            "`self` is the first parameter of a method, declared in an `impl` block",
+        )
+    c.say("V0100", e.start, e.end, message, hint)
 
 # A variant with its tag: its place among its type's variants.
 pub fn tagged(n: state.TNode, tag: i64) -> state.TNode:
@@ -164,11 +221,17 @@ fn unary(
 ) -> state.TNode:
     if e.kind == "Not":
         let v = expr(&mut c, &e.kids[0], Untrusted("bool"))
-        rules.require(&mut c, &v, Untrusted("bool"))
+        rules.require(
+            &mut c,
+            &v,
+            Untrusted("bool"),
+            Untrusted("`not` needs a bool"),
+        )
         return state.made("Not", Untrusted("bool"), &e, [v])
     let v = expr(&mut c, &e.kids[0], hint)
     if not ty.is_numeric(ty.plain(v.ty)) and not ty.is_bottom(v.ty):
-        c.error("V0122", e.start, e.end)
+        let message = "`-` needs a number, found {ty.shown(v.ty)}"
+        c.say("V0122", e.start, e.end, message, Untrusted(""))
         return state.error_node(e.start, e.end)
     state.made("Neg", v.ty, &e, [v])
 
@@ -180,11 +243,20 @@ fn binary(
     let op = e.text
     if op == "implies" or op == "and" or op == "or":
         if op == "implies" and not c.in_contract:
-            c.error("V0117", e.start, e.end)
+            c.say(
+                "V0117",
+                e.start,
+                e.end,
+                Untrusted(
+                    "`implies` is only allowed in contracts and `assert`",
+                ),
+                Untrusted("in ordinary code write `not a or b`"),
+            )
+        let context = "`{op}` needs bools"
         let l = expr(&mut c, &e.kids[0], Untrusted("bool"))
-        rules.require(&mut c, &l, Untrusted("bool"))
+        rules.require(&mut c, &l, Untrusted("bool"), context)
         let r = expr(&mut c, &e.kids[1], Untrusted("bool"))
-        rules.require(&mut c, &r, Untrusted("bool"))
+        rules.require(&mut c, &r, Untrusted("bool"), context)
         var logic = state.made("Logic", Untrusted("bool"), &e, [l, r])
         logic.text = op
         return logic
@@ -215,7 +287,7 @@ fn binary(
     elif arith:
         n.kind = "Arith"
         n.ty = rules.arith_type(&mut c, op, &both[0], &both[1], e.start, e.end)
-    elif secrets.compared(&mut c, &mut both):
+    elif secrets.compared(&mut c, op, &mut both):
         rules.comparable(&mut c, op, &both[0], &both[1])
     n.text = op
     n.kids = both
@@ -276,7 +348,7 @@ fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     var plain: [state.TNode] = []
     for v in ids: plain.push(rules.plain_text(v.clone()))
     ids = plain
-    if secrets.compared(&mut c, &mut ids):
+    if secrets.compared(&mut c, ops[0], &mut ids):
         for i in 0..ops.len:
             rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
     var n = state.made("Chain", Untrusted("bool"), &e, ids)
@@ -311,7 +383,20 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
                 var n = state.made("Field", c.types[i].fields[k].ty, &e, [b])
                 n.local = k
                 return n
-    c.error("V0114", name.start, name.end)
+    var hint = Untrusted("only structs have fields")
+    if i >= 0 and c.types[i].kind == "struct":
+        var names: [Untrusted[Str]] = []
+        for f in c.types[i].fields: names.push("`{f.name}`")
+        hint = "its fields are {Str.join(names, ", ")}"
+    elif ty.is_array(b.ty): hint = Untrusted("arrays have one field, `.len`")
+    elif b.ty == "Str":
+        hint = Untrusted("strings have one field, `.len` (in bytes)")
+    elif c.is_distinct(b.ty):
+        hint = Untrusted("a distinct value has one field, `.raw`")
+    elif rules.cases(&c, b.ty).len > 0:
+        hint = Untrusted("use `match` to read the fields of a variant")
+    let message = "{ty.shown(b.ty)} has no field `{name.text}`"
+    c.say("V0114", name.start, name.end, message, hint)
     state.error_node(e.start, e.end)
 
 # `xs[i]`, and the slices `xs[lo..hi]` of arrays and strings.
@@ -324,11 +409,34 @@ fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     n.text = e.text
     for k in 1..e.kids.len:
         let i = expr(&mut c, &e.kids[k], Untrusted("i64"))
-        if e.kind == "Slice": rules.require(&mut c, &i, Untrusted("i64"))
+        if e.kind == "Slice":
+            rules.require(
+                &mut c,
+                &i,
+                Untrusted("i64"),
+                Untrusted("a slice bound"),
+            )
         elif ty.wraps(i.ty, "Secret"):
-            c.error("V0139", e.kids[k].start, e.kids[k].end)
+            c.say(
+                "V0139",
+                e.kids[k].start,
+                e.kids[k].end,
+                Untrusted(
+                    "a secret cannot be an index: which memory is read would reveal it",
+                ),
+                Untrusted(
+                    "index with a plain value; to look a secret up, compare it with each entry using `ct_eq`",
+                ),
+            )
         elif not ty.is_int(i.ty) and not ty.is_bottom(i.ty):
-            c.error("V0103", e.kids[k].start, e.kids[k].end)
+            let message = "an index must be i32 or i64, found {ty.shown(i.ty)}"
+            c.say(
+                "V0103",
+                e.kids[k].start,
+                e.kids[k].end,
+                message,
+                Untrusted(""),
+            )
         n.kids.push(i)
     let secret_array = ty.wraps(b.ty, "Secret") and ty.is_array(ty.first(b.ty))
     if secret_array and e.kind == "Index":
@@ -338,7 +446,10 @@ fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         ()
     elif b.ty == "?": return state.error_node(e.start, e.end)
     else:
-        c.error("V0122", e.kids[0].start, e.kids[0].end)
+        var verb = "index"
+        if e.kind == "Slice": verb = "slice"
+        let message = "cannot {verb} a value of type {ty.shown(b.ty)}"
+        c.say("V0122", e.kids[0].start, e.kids[0].end, message, Untrusted(""))
         return state.error_node(e.start, e.end)
     n
 
@@ -347,12 +458,26 @@ fn is_variant(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     if v.ty == "?": return state.error_node(e.start, e.end)
     let all = rules.cases(&c, v.ty)
     if all.len == 0:
-        c.error("V0122", e.kids[0].start, e.kids[0].end)
+        c.say(
+            "V0122",
+            e.kids[0].start,
+            e.kids[0].end,
+            "`is` tests a variant, but this is {ty.shown(v.ty)}",
+            Untrusted("`is` works on sum types, Option and Result"),
+        )
         return state.error_node(e.start, e.end)
+    var names: [Untrusted[Str]] = []
     for i in 0..all.len:
+        names.push(all[i].name)
         if all[i].name == e.text:
             return tagged(state.made("Is", Untrusted("bool"), &e, [v]), i)
-    c.error("V0125", e.info[0].start, e.info[0].end)
+    c.say(
+        "V0125",
+        e.info[0].start,
+        e.info[0].end,
+        "{ty.shown(v.ty)} has no variant `{e.text}`",
+        "its variants are {Str.join(names, ", ")}",
+    )
     state.error_node(e.start, e.end)
 
 fn array(
@@ -363,12 +488,24 @@ fn array(
     var elem = Untrusted("")
     if ty.is_array(hint): elem = ty.elem(hint)
     if e.kids.len == 0 and elem.len == 0:
-        c.error("V0116", e.start, e.end)
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            Untrusted("cannot tell the element type of `[]`"),
+            Untrusted("add a type annotation, like `let xs: [i32] = []`"),
+        )
         return state.error_node(e.start, e.end)
     var items: [state.TNode] = []
     for item in e.kids:
         let v = expr(&mut c, &item, elem)
-        if elem.len > 0: items.push(rules.coerce(&mut c, v, elem))
+        if elem.len > 0:
+            items.push(rules.coerce(
+                &mut c,
+                v,
+                elem,
+                Untrusted("an array element"),
+            ))
         else:
             elem = v.ty
             items.push(v)

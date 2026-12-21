@@ -32,7 +32,12 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     let start = p.mark()
     if p.at("Punct", "@") and p.kind(1) == "Ident" and p.text(1) == "level":
         # `@level` is the first line of the file, above comments too.
-        if out.len > 0: p.fail_here("V0010")
+        if out.len > 0:
+            p.say_here(
+                "V0010",
+                Untrusted("`@level` must be the first line of the file"),
+                Untrusted("move it above everything else, comments too"),
+            )
         p.bump()
         p.bump()
         out.push(p.spanned(tree.node("Level", p.name()), start))
@@ -46,7 +51,17 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         var twice = false
         for i in attrs..out.len:
             if out[i].kind == "Attr" and out[i].text == named.text: twice = true
-        if not known or twice: p.fail_at("V0010", named.start, named.end)
+        if not known:
+            p.say(
+                "V0010",
+                named.start,
+                named.end,
+                "unknown attribute `@{named.text}`",
+                Untrusted("the attributes are `@linear` and `@must_use`"),
+            )
+        if twice:
+            let message = "`@{named.text}` is written twice"
+            p.say("V0010", named.start, named.end, message, Untrusted(""))
         var attr = tree.node("Attr", named.text)
         attr.info = [named]
         out.push(attr)
@@ -72,7 +87,11 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     elif p.at("Ident", "macro") and is_macro(&p):
         let n = macro_decl(&mut p)
         out.push(p.spanned(n, start))
-    else: p.fail("`fn` or `type`")
+    else:
+        p.fail_hint(
+            "`fn` or `type`",
+            "statements must be inside a function, such as `fn main():`",
+        )
 
 # Whether `macro` starts a macro: `macro name(` or `macro fn`.
 fn is_macro(p: &parse.Parser) -> bool:
@@ -98,7 +117,11 @@ fn macro_decl(p: &mut parse.Parser) -> tree.Node:
         var n = tree.one("Macro", "{head} =", code.expr(&mut p))
         n.note = p.end_line()
         return n
-    if not p.at("Punct", ":"): p.fail("`=` or `:`")
+    if not p.at("Punct", ":"):
+        p.fail_hint(
+            "`=` or `:`",
+            "write `macro name(x) = expr`, or `macro name(x):` and a block",
+        )
     p.bump()
     tree.one("Macro", head, stmts.block(&mut p))
 
@@ -111,17 +134,36 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     if w == "test":
         p.bump()
         var name = Untrusted("")
-        if p.kind(0) != "Str": p.fail("the test's name in quotes")
+        if p.kind(0) != "Str":
+            p.fail_hint(
+                "the test's name in quotes",
+                "write `test \"what it shows\":`",
+            )
         var plain = true
         for part in p.parts():
             if part.kind == "Text": name = part.text
             else: plain = false
         # The name is plain text, and not empty.
-        if not plain or blank(name): p.fail_here("V0010")
+        if not plain:
+            p.say_here(
+                "V0010",
+                Untrusted("a test's name is plain text"),
+                Untrusted("leave `\{...\}` out of the name"),
+            )
+        if plain and blank(name):
+            p.say_here(
+                "V0010",
+                Untrusted("a test needs a name"),
+                Untrusted("say what the test shows: `test \"pops in order\":`"),
+            )
         p.bump()
         p.expect(":")
         return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
-    if w != "module" and w != "use": p.fail("`fn` or `type`")
+    if w != "module" and w != "use":
+        p.fail_hint(
+            "`fn` or `type`",
+            "statements must be inside a function, such as `fn main():`",
+        )
     var kind = "Module"
     if w == "use": kind = "Use"
     p.bump()
@@ -183,7 +225,22 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
 fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
     n.note = p.end_line()
     p.leading(&mut n.kids)
-    if not p.eat("Indent", ""): p.fail("indented lines")
+    if not p.eat("Indent", ""):
+        if what == "impl":
+            p.fail_hint(
+                "indented methods",
+                "put each `fn` of the `impl` block on its own indented lines",
+            )
+        elif what == "struct":
+            p.fail_hint(
+                "indented fields",
+                "list each field on its own line, like `x: i32`",
+            )
+        else:
+            p.fail_hint(
+                "indented signatures",
+                "put each `fn` and `law` of the trait on its own indented lines",
+            )
     for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
         for p.kind(0) == "Newline": p.bump()
         if p.kind(0) == "Dedent": break
@@ -197,7 +254,8 @@ fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
                     p.at("Keyword", "fn")
                     or p.at("Keyword", "pub") and p.text(1) == "fn"
                 )
-                if what == "impl" and not starts_fn: p.fail("`fn`")
+                if what == "impl" and not starts_fn:
+                    p.fail_hint("`fn`", "an `impl` block holds only functions")
                 var m = member(&mut p, what)
                 m.blank = blank
                 n.kids.push(m)
@@ -283,7 +341,20 @@ fn placed(p: &mut parse.Parser, out: &[tree.Node], w: Untrusted[Str]):
         let k = o.kind
         var fine = k == "Comment" or k == "DocComment" or k == "Level"
         if w == "use": fine = fine or k == "Module" or k == "Use"
-        if not fine: return p.fail_here("V0010")
+        if not fine and w == "use":
+            return p.say_here(
+                "V0010",
+                Untrusted("`use` must come before every declaration"),
+                Untrusted(
+                    "put all `use` lines at the top of the file, after `module`",
+                ),
+            )
+        if not fine:
+            return p.say_here(
+                "V0010",
+                Untrusted("`module` must be the first line of the file"),
+                Untrusted("move it above every `use` and declaration"),
+            )
 
 fn type_decl(p: &mut parse.Parser) -> tree.Node:
     let unit = p.kind(1) == "Ident" and p.text(2) == "=" and p.text(3) == "unit"
@@ -306,7 +377,15 @@ fn type_decl(p: &mut parse.Parser) -> tree.Node:
     # Only struct types have states: V0010 at the first one.
     for i in first..p.pos:
         if p.error.len == 0 and p.toks[i].text == ":" and i + 1 < p.toks.len:
-            p.fail_at("V0010", p.toks[i + 1].start, p.toks[i + 1].end)
+            p.say(
+                "V0010",
+                p.toks[i + 1].start,
+                p.toks[i + 1].end,
+                Untrusted("only struct types have states"),
+                Untrusted(
+                    "declare the fields after `:`, like `type Conn[S: Closed or Open]:`",
+                ),
+            )
     p.expect("=")
     if p.at("Ident", "distinct"):
         p.bump()

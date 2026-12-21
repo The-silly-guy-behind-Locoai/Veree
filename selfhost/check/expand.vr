@@ -77,10 +77,13 @@ pub fn expand_all(
                 if mac.code: start += 3
                 if find_in(&macs, m, mac.name) >= 0:
                     let end = start + mac.name.len
-                    diags.push(state.Diag(
-                        code: "V0102",
-                        start: start,
-                        end: end,
+                    let message = "the macro `{mac.name}` is defined more than once"
+                    diags.push(state.worded(
+                        "V0102",
+                        start,
+                        end,
+                        message,
+                        Untrusted(""),
                     ))
                 else: macs.push(mac)
             public = n.kind == "Pub"
@@ -188,14 +191,33 @@ fn find(e: &mut Expander, call: &tree.Node) -> i64:
     let name = own_name(call.text)
     let end = call.start + call.text.len
     if m < 0:
-        e.diags.push(state.Diag(code: "V0159", start: call.start, end: end))
+        let message = "unknown module `{call.text[0..dot(call.text)]}`"
+        e.diags.push(state.worded(
+            "V0159",
+            call.start,
+            end,
+            message,
+            Untrusted(""),
+        ))
         return -1
     let i = find_in(&e.macs, m, name)
     if i < 0:
-        e.diags.push(state.Diag(code: "V0159", start: call.start, end: end))
+        e.diags.push(state.worded(
+            "V0159",
+            call.start,
+            end,
+            "unknown macro `{call.text}!`",
+            Untrusted("declare it with `macro name(params) = expr`"),
+        ))
         return -1
     if m != e.here and not e.macs[i].public:
-        e.diags.push(state.Diag(code: "V0127", start: call.start, end: end))
+        e.diags.push(state.worded(
+            "V0127",
+            call.start,
+            end,
+            "the macro `{name}` is not `pub`",
+            Untrusted("write `pub macro` to use it from other modules"),
+        ))
         return -1
     i
 
@@ -225,11 +247,23 @@ fn usable(e: &mut Expander, call: &tree.Node, depth: i64) -> i64:
     let i = find(&mut e, &call)
     if i < 0: return -1
     # Macros expand at most 32 deep inside each other.
-    if e.macs[i].params.len != call.kids.len or depth + 1 > 32:
-        e.diags.push(state.Diag(
-            code: "V0160",
-            start: call.start,
-            end: call.end,
+    if e.macs[i].params.len != call.kids.len:
+        let message = "`{call.text}!` takes {e.macs[i].params.len} argument(s), found {call.kids.len}"
+        e.diags.push(state.worded(
+            "V0160",
+            call.start,
+            call.end,
+            message,
+            Untrusted(""),
+        ))
+        return -1
+    if depth + 1 > 32:
+        e.diags.push(state.worded(
+            "V0160",
+            call.start,
+            call.end,
+            Untrusted("macros expand more than 32 deep here"),
+            Untrusted("a macro probably calls itself"),
         ))
         return -1
     i
@@ -239,7 +273,15 @@ fn call(e: &mut Expander, n: tree.Node, depth: i64) -> tree.Node:
     let args = arguments(&mut e, &n, depth)
     let found = peek(&e, &n)
     if found >= 0 and e.macs[found].block:
-        e.diags.push(state.Diag(code: "V0160", start: n.start, end: n.end))
+        e.diags.push(state.worded(
+            "V0160",
+            n.start,
+            n.end,
+            "`{n.text}!` stands for statements, so it is called on a line of its own",
+            Untrusted(
+                "write `macro name(...) = expr` for a macro that gives a value",
+            ),
+        ))
         return unit(&n)
     let i = usable(&mut e, &n, depth)
     if i < 0: return unit(&n)
@@ -252,7 +294,13 @@ fn call(e: &mut Expander, n: tree.Node, depth: i64) -> tree.Node:
             and not code_macros.statement(g.block.kids[0].kind)
         )
         if not one:
-            e.diags.push(state.Diag(code: "V0160", start: n.start, end: n.end))
+            e.diags.push(state.worded(
+                "V0160",
+                n.start,
+                n.end,
+                "`{mac.name}!` gave statements where a value is wanted",
+                Untrusted("call it on a line of its own"),
+            ))
             return unit(&n)
         let made = copy_of(&mut e, &template(&mac, &g.block), [], &n)
         return expand(&mut e, made.kids[0].clone(), depth + 1)

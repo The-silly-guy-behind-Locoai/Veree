@@ -9,6 +9,36 @@ pub fn is_bottom(t: Untrusted[Str]) -> bool:
     examples: is_bottom(Untrusted("?"))
     t == "!" or t == "?"
 
+# A type as veri-check names it in messages: type parameters without
+# their `$`, and a channel as `Channel[T]`.
+pub fn shown(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        shown(Untrusted("Pair[$A, i64]")) == "Pair[A, i64]"
+        shown(Untrusted("Shared[[i64]]")) == "Channel[i64]"
+    var out = Untrusted("")
+    var i = 0
+    for i < t.len:
+        decreases t.len - i
+        if t.len - i > 8 and t[i..i + 8] == "Shared[[":
+            let inner = close_of(t, i + 7)
+            out = "{out}Channel[{shown(t[i + 8..inner])}]"
+            i = inner + 2
+        elif t.byte(i) == 36: i += 1
+        else:
+            out = "{out}{t[i..i + 1]}"
+            i += 1
+    out
+
+# Where the `]` that closes the `[` at `open` is.
+fn close_of(t: Untrusted[Str], open: i64) -> i64:
+    var depth = 0
+    for i in open..t.len:
+        if t.byte(i) == 91: depth += 1
+        if t.byte(i) == 93:
+            depth -= 1
+            if depth == 0: return i
+    t.len - 1
+
 pub fn is_int(t: Untrusted[Str]) -> bool:
     examples: is_int(Untrusted("i32"))
     t == "i32" or t == "i64"

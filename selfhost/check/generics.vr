@@ -247,7 +247,13 @@ pub fn report_depth(c: &mut state.Checker):
     examples: code.first_code("type B[T]:\n    x: [B[T]]\n") == "ok"
     if c.too_deep < 0: return
     let d = c.types[c.too_deep].clone()
-    c.error("V0119", d.start, d.end)
+    c.say(
+        "V0119",
+        d.start,
+        d.end,
+        Untrusted("generic types are nested more than {deepest()} deep"),
+        "`{d.stem}` probably contains itself with a larger type argument",
+    )
     c.too_deep = -1
 
 # The copy of generic function `f` for `args`, made on first use and
@@ -269,7 +275,19 @@ pub fn instance_fn(
     for a in args:
         if ty.nesting(a) > deepest(): deep = true
     if deep or copies >= most_fns():
-        if not c.too_many: c.error("V0121", at.start, at.end)
+        var message = "too many copies of generic functions (more than {most_fns()})"
+        if deep:
+            message = "a copy of a generic function nests types more than {deepest()} deep"
+        if not c.too_many:
+            c.say(
+                "V0121",
+                at.start,
+                at.end,
+                Untrusted(message),
+                Untrusted(
+                    "a generic function probably calls itself with a larger type each time",
+                ),
+            )
         c.too_many = true
         return -1
     var s = c.fns[f].clone()

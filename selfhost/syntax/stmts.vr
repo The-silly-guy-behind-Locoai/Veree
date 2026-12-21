@@ -18,7 +18,13 @@ pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
     if (p.kind(0) != "Keyword" or not block) and not quoted:
         return code.expr(&mut p)
     if inline:
-        p.fail_here("V0015")
+        p.say_here(
+            "V0015",
+            Untrusted(
+                "a block written on its header line cannot contain `if`, `match`, `for`, `unsafe` or `quote`",
+            ),
+            Untrusted("move the block to its own indented lines"),
+        )
         return tree.bare("?")
     if quoted: return quote_expr(&mut p)
     if w == "if": return if_expr(&mut p)
@@ -33,7 +39,18 @@ pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
     for s in body.kids:
         if first.len == 0 and s.kind != "Comment" and s.kind != "DocComment":
             first = s.kind
-    if first != "Trusted": p.fail_at("V0010", p.toks[m].start, p.toks[m].end)
+    if first != "Trusted":
+        p.say(
+            "V0010",
+            p.toks[m].start,
+            p.toks[m].end,
+            Untrusted(
+                "an `unsafe:` block starts with what it promises: `trusted ensures`",
+            ),
+            Untrusted(
+                "write `trusted ensures cond` as its first line; the prover assumes it, and `veri trust` lists it",
+            ),
+        )
     p.spanned(tree.one("Unsafe", Untrusted(""), body), m)
 
 # `quote:` and the block of code it makes a tree of, where `{x}` puts in
@@ -42,7 +59,13 @@ fn quote_expr(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()
     if p.quotes > 0:
         # A `quote:` block cannot hold another.
-        p.fail_here("V0010")
+        p.say_here(
+            "V0010",
+            Untrusted("a `quote:` block cannot hold another `quote:`"),
+            Untrusted(
+                "build the inner tree in a function and splice it in with `\{x\}`",
+            ),
+        )
         return tree.bare("?")
     p.bump()
     p.expect(":")
@@ -62,6 +85,12 @@ fn if_expr(p: &mut parse.Parser) -> tree.Node:
         n.kids.push(block(&mut p))
         more = p.eat("Keyword", "elif")
     if p.eat("Keyword", "else"):
+        if p.at("Keyword", "if"):
+            p.say_here(
+                "V0010",
+                Untrusted("Veri writes `else if` as `elif`"),
+                Untrusted("write `elif cond:`"),
+            )
         p.expect(":")
         n.kids.push(tree.one("Else", Untrusted(""), block(&mut p)))
     p.spanned(n, m)
@@ -179,7 +208,15 @@ fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
             p.end_line()
             # A comment between an `if` block and its `elif` or `else`.
             if p.at("Keyword", "elif") or p.at("Keyword", "else"):
-                p.fail_at("V0016", c.start, c.end)
+                p.say(
+                    "V0016",
+                    c.start,
+                    c.end,
+                    Untrusted(
+                        "comment between an `if` block and its `elif` or `else`",
+                    ),
+                    Untrusted("move the comment inside one of the blocks"),
+                )
             return c
         None: ()
     let m = p.mark()
@@ -194,7 +231,8 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
     let k = p.kind(0)
     let w = p.text(0)
     if k == "Keyword" and (w == "lemma" or w == "ghost" or w == "by"):
-        p.fail_here("V0013")
+        let message = "`{w}` is reserved for a later version of Veri"
+        p.say_here("V0013", message, Untrusted(""))
     let after = p.text(1)
     let used = (
         p.kind(1) == "Punct"
@@ -202,8 +240,21 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
     )
     if k == "Ident" and (w == "while" or w == "loop" or w == "do") and not used:
         # `for` is the only loop.
-        p.fail_here("V0011")
-    if k == "Indent": p.fail_at("V0002", p.start(), p.start())
+        p.say_here(
+            "V0011",
+            "Veri has no `{w}` loop",
+            Untrusted(
+                "`for` is the only loop: `for cond:` repeats while cond is true, `for:` repeats forever",
+            ),
+        )
+    if k == "Indent":
+        p.say(
+            "V0002",
+            p.start(),
+            p.start(),
+            Untrusted("unexpected indentation"),
+            Untrusted("this line is indented more than the line before it"),
+        )
     if k == "Keyword" and (w == "let" or w == "var"):
         p.bump()
         let name = p.value_named()
@@ -253,8 +304,20 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         return tree.one(section, Untrusted(""), block_in(&mut p, ctx))
     let target = rhs(&mut p, inline)
     let op = p.text(0)
-    if p.kind(0) == "Punct" and (op == "/=" or op == "%="): p.fail_here("V0010")
-    if p.kind(0) == "Punct" and (op == "++" or op == "--"): p.fail_here("V0019")
+    if p.kind(0) == "Punct" and (op == "/=" or op == "%="):
+        p.say_here(
+            "V0010",
+            "`{op}` is not a Veri operator",
+            "write `x = x {op[0..1]} e`",
+        )
+    if p.kind(0) == "Punct" and (op == "++" or op == "--"):
+        var fix = "+= 1"
+        if op == "--": fix = "-= 1"
+        p.say_here(
+            "V0019",
+            "Veri has no `{op}` operator",
+            Untrusted("write `x {fix}`"),
+        )
     if (
         p.kind(0) == "Punct"
         and (op == "=" or op == "+=" or op == "-=" or op == "*=")
@@ -270,7 +333,15 @@ fn place(p: &mut parse.Parser, n: &tree.Node):
     if n.kind == "Name": return
     if (n.kind == "Field" or n.kind == "Index") and n.kids.len > 0:
         return place(&mut p, &n.kids[0])
-    p.fail_at("V0017", n.start, n.end)
+    p.say(
+        "V0017",
+        n.start,
+        n.end,
+        Untrusted("cannot assign to this expression"),
+        Untrusted(
+            "assign to a variable, a field like `p.x`, or an element like `xs[i]`",
+        ),
+    )
 
 # `Requires` for the keyword `requires`, and so on; empty for other words.
 fn contract_kind(w: Untrusted[Str]) -> Str:

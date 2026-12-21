@@ -51,12 +51,27 @@ pub fn key(
         if dot < 0 and text.byte(i) == 46: dot = i
     if dot < 0: return c.key(text)
     let m = c.alias(text[0..dot])
+    let alias = text[0..dot]
     if m < 0:
-        c.error("V0100", written.start, written.end)
+        c.say(
+            "V0100",
+            written.start,
+            written.end,
+            "unknown module `{alias}`",
+            "add `use {alias}` at the top of the file",
+        )
         return Untrusted("")
-    let key = c.key_in(m, text[dot + 1..text.len])
+    let rest = text[dot + 1..text.len]
+    let key = c.key_in(m, rest)
     if not has(&c.ui_public, key) and has(&known, key):
-        c.error("V0127", written.start, written.end)
+        let home = c.modules[m].name
+        c.say(
+            "V0127",
+            written.start,
+            written.end,
+            "`{rest}` is private to module `{home}`",
+            "declare it with `pub` in `{home}`, or use it only there",
+        )
     key
 
 # Whether `s` is in `list`.

@@ -130,24 +130,38 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         t = Untrusted("Result[Untrusted[Str], Str]")
     elif name == "write_file":
         kids.push(path(&mut c, &e.kids[0]))
-        kids.push(outside_text(&mut c, &e.kids[1]))
+        kids.push(outside_text(&mut c, &e.kids[1], "the text written"))
         t = Untrusted("Result[(), Str]")
     elif name == "run_program":
         let program = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
-        rules.require(&mut c, &program, Untrusted("Str"))
+        rules.require(
+            &mut c,
+            &program,
+            Untrusted("Str"),
+            Untrusted("the program's name"),
+        )
         let list = exprs.expr(&mut c, &e.kids[1], Untrusted("[Str]"))
-        rules.require(&mut c, &list, Untrusted("[Str]"))
+        rules.require(
+            &mut c,
+            &list,
+            Untrusted("[Str]"),
+            Untrusted("the program's arguments"),
+        )
         kids.push(program)
         kids.push(list)
-        kids.push(outside_text(&mut c, &e.kids[2]))
+        kids.push(outside_text(&mut c, &e.kids[2], "the program's input"))
         t = "Result[{exit_type(&mut c)}, Str]"
     elif name == "eprint":
         kids.push(printed(&mut c, &e.kids[0]))
         t = Untrusted("()")
     elif name == "exit":
         let status = exprs.expr(&mut c, &e.kids[0], Untrusted("i64"))
-        rules.require(&mut c, &status, Untrusted("i64"))
-        kids.push(status)
+        kids.push(rules.coerce(
+            &mut c,
+            status,
+            Untrusted("i64"),
+            Untrusted("the exit code"),
+        ))
         t = Untrusted("!")
     var n = state.made("System", t, &e, kids)
     n.text = name
@@ -157,7 +171,7 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
 # out as interpolation would (a measure with its unit).
 fn printed(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
     let v = exprs.expr(&mut c, &a, Untrusted(""))
-    rules.require_printable(&mut c, &v)
+    rules.require_printable(&mut c, &v, "eprint")
     if v.ty == "Str" or ty.is_bottom(v.ty): return v
     if v.ty == "Untrusted[Str]": return rules.plain_text(v)
     var n = state.node("Interp", Untrusted("Str"), v.start, v.end)
@@ -171,11 +185,11 @@ fn path(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
         var n = state.node("Unwrap", Untrusted("Str"), v.start, v.end)
         n.kids.push(v)
         return n
-    rules.require(&mut c, &v, Untrusted("Str"))
+    rules.require(&mut c, &v, Untrusted("Str"), Untrusted("the path"))
     v
 
 # Text that may come from outside, read as a plain Str.
-fn outside_text(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
+fn outside_text(c: &mut state.Checker, a: &tree.Node, what: Str) -> state.TNode:
     let v = rules.plain_text(exprs.expr(&mut c, &a, Untrusted("Str")))
-    rules.require(&mut c, &v, Untrusted("Str"))
+    rules.require(&mut c, &v, Untrusted("Str"), Untrusted(what))
     v

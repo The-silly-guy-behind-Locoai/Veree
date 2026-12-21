@@ -250,7 +250,15 @@ pub fn param_nodes(
             let name = p.value_named()
             # `self` is only the first parameter of a method.
             if not methods or out.len > 0:
-                p.fail_at("V0010", name.start, name.end)
+                p.say(
+                    "V0010",
+                    name.start,
+                    name.end,
+                    Untrusted(
+                        "`self` can only be the first parameter of a method",
+                    ),
+                    Untrusted("methods are declared inside an `impl` block"),
+                )
             var n = name.clone()
             n.kind = "Param"
             n.info = [name]

@@ -18,7 +18,17 @@ pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
     if ctx == "examples":
         for s in kids:
             if not expression(s.kind) and not comment(s.kind):
-                return p.fail_at("V0010", s.start, s.end)
+                return p.say(
+                    "V0010",
+                    s.start,
+                    s.end,
+                    Untrusted(
+                        "each line of `examples:` is a `bool` expression",
+                    ),
+                    Untrusted(
+                        "write a call and its expected result, such as `double(2) == 4`",
+                    ),
+                )
         return
     var leading = true
     var last = ""
@@ -27,23 +37,75 @@ pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
         let kind = contract(&s)
         if comment(s.kind): ()
         elif s.kind == "Examples":
-            if ctx != "fn" or not leading or examples:
-                return p.fail_at("V0014", s.start, s.end)
+            if ctx != "fn":
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`examples:` is only allowed at the start of a function body",
+                )
+            if not leading or examples:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`examples:` comes once, after `requires` and `ensures` and before the other statements",
+                )
             examples = true
         elif kind.len > 0:
-            if examples: return p.fail_at("V0014", s.start, s.end)
+            let name = written(kind)
+            if examples:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before `examples:`",
+                )
             var allowed = ctx == "loop"
+            var place = "a `for` loop body"
             if kind == "requires" or kind == "ensures" or kind == "alloc":
                 allowed = ctx == "fn"
-            if kind == "trusted": allowed = ctx == "unsafe"
-            if not allowed or not leading:
-                return p.fail_at("V0014", s.start, s.end)
+                place = "a function body"
+            if kind == "trusted":
+                allowed = ctx == "unsafe"
+                place = "an `unsafe:` block"
+            if not allowed:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` is only allowed at the start of {place}",
+                )
+            if not leading:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before the other statements of the block",
+                )
             # `ensures` (and `alloc`) after `requires`, `decreases` after
             # `invariant`.
             if late(last) and not late(kind):
-                return p.fail_at("V0014", s.start, s.end)
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before `{written(last)}`",
+                )
             last = kind
         else: leading = false
+
+# V0014 at a contract line out of place.
+fn misplaced(p: &mut parse.Parser, s: &tree.Node, message: Str):
+    p.say(
+        "V0014",
+        s.start,
+        s.end,
+        Untrusted(message),
+        Untrusted(
+            "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
+        ),
+    )
+
+# A contract as it is written.
+fn written(kind: Str) -> Str:
+    if kind == "alloc": "ensures alloc"
+    elif kind == "trusted": "trusted ensures"
+    else: kind
 
 # The contract a statement is (`requires`, `ensures`, `alloc`,
 # `invariant`, `decreases`, `trusted`), or "".

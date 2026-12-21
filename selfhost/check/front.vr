@@ -41,16 +41,16 @@ pub fn parse_all(
         let found = items.file(&mut p)
         let d = first_error(&lexed, &p, f.text)
         if d.code.len > 0:
-            c.diags.push(state.Diag(
-                code: d.code,
-                start: d.start + f.base,
-                end: d.end + f.base,
-            ))
+            var shifted = d
+            shifted.start += f.base
+            shifted.end += f.base
+            c.diags.push(shifted)
             return Untrusted("syntax")
         var shifted: [tree.Node] = []
         for item in found: shifted.push(tree.shift(item.clone(), f.base))
         parsed.push(shifted)
         c.modules.push(f.file.clone())
+        c.texts.push(f.text)
     expand.expand_all(&mut c, &mut parsed, &files)
     Untrusted("")
 
@@ -65,9 +65,13 @@ pub fn first_error(
 ) -> state.Diag:
     examples:
         first_error(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).code == ""
-    let parsed = state.Diag(code: p.code, start: p.err_start, end: p.err_end)
+    var parsed = state.diag(p.code, p.err_start, p.err_end)
+    parsed.message = p.message
+    parsed.hint = p.hint
     if lexed.code.len == 0: return parsed
-    let lexer = state.Diag(code: lexed.code, start: lexed.start, end: lexed.end)
+    var lexer = state.diag(lexed.code, lexed.start, lexed.end)
+    lexer.message = lexed.message
+    lexer.hint = lexed.hint
     var line = lexed.start
     for line > 0 and text.byte(line - 1) != 10:
         decreases line

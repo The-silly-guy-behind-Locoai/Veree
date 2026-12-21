@@ -3,7 +3,7 @@ module driver.report
 # Diagnostics as JSON, as veri-diagnostics' `render_json` writes them
 # with serde_json's pretty printer: for each, its code and kind, the
 # message, the place as `FILE:LINE:COLUMN`, the span within its file and
-# the hint when there is one.
+# the hint when there is one, and whether it is a warning.
 
 use check.front
 use driver.trace
@@ -15,6 +15,8 @@ pub type Item:
     start: i64
     end: i64
     hint: Untrusted[Str]
+    # A warning says so (`"severity": "warning"`); errors do not.
+    warning: bool
 
 # The JSON array of the diagnostics, without a final line break.
 pub fn json(files: &[front.Given], items: &[Item]) -> Untrusted[Str]:
@@ -53,9 +55,12 @@ pub fn json(files: &[front.Given], items: &[Item]) -> Untrusted[Str]:
             Untrusted("      \"line\": {line},"),
             Untrusted("      \"column\": {column}"),
         ]
-        if d.hint.len > 0:
+        var more: [Untrusted[Str]] = []
+        if d.hint.len > 0: more.push("    \"hint\": {trace.quote(d.hint)}")
+        if d.warning: more.push(Untrusted("    \"severity\": \"warning\""))
+        if more.len > 0:
             lines.push(Untrusted("    \},"))
-            lines.push("    \"hint\": {trace.quote(d.hint)}")
+            lines.push(Str.join(more, ",\n"))
         else: lines.push(Untrusted("    \}"))
         parts.push("  \{\n{Str.join(lines, "\n")}\n  \}")
     "[\n{Str.join(parts, ",\n")}\n]"

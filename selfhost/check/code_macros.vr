@@ -135,9 +135,23 @@ fn examples_hold(w: &value.World, diags: &mut [state.Diag]) -> bool:
             var m = value.Machine.testing(steps())
             let at = w.c.bodies[i].body.start
             let done = calls.invoke(&w, &mut m, i, [], at)
-            if m.flow == 4 or not value.flag_of(&done.result):
+            var why = Untrusted("")
+            if m.stop == 1: why = "runtime error at {m.place}: {m.said}"
+            elif m.stop == 2:
+                why = Untrusted("it runs for more than {steps()} steps")
+            elif m.stop == 3: why = Untrusted("it exits with code {m.code}")
+            elif not value.flag_of(&done.result): why = Untrusted("it is false")
+            if why.len > 0:
+                let label = w.c.bodies[i].label
                 let end = w.c.bodies[i].body.end
-                diags.push(state.Diag(code: "V0160", start: at, end: end))
+                let message = "an example of the code macro `{label[8..label.len]}` fails: {why}"
+                diags.push(state.worded(
+                    "V0160",
+                    at,
+                    end,
+                    message,
+                    Untrusted(""),
+                ))
                 held = false
     held
 
@@ -161,11 +175,6 @@ pub fn generate(
 ) -> Generated ! clock, diverge, io, rand:
     examples:
         not generate(&Programs(worlds: [], homes: [], diags: []), 0, Untrusted("m"), &[], 0, 1).ok
-    let bad = Generated(
-        ok: false,
-        block: tree.bare("Block"),
-        diags: [state.Diag(code: "V0160", start: from, end: to)],
-    )
     var wi = -1
     for i in 0..p.homes.len:
         if p.homes[i] == home: wi = i
@@ -177,10 +186,18 @@ pub fn generate(
             and p.worlds[wi].c.fns[j].owner.len == 0
         )
         if k < 0 and same and p.worlds[wi].c.fns[j].home == 0: k = j
-    if k < 0: return bad
+    if k < 0:
+        return failed(from, to, "the code macro `{name}` was not checked", "")
+    var code = is_code(p.worlds[wi].c.fns[k].ret)
     for t in p.worlds[wi].c.fns[k].params:
-        if not is_code(t): return bad
-    if not is_code(p.worlds[wi].c.fns[k].ret): return bad
+        if not is_code(t): code = false
+    if not code:
+        return failed(
+            from,
+            to,
+            "`{name}!` is called as a macro, so it must take `Str` or `Syntax` arguments and give a `Str` or a `Syntax`",
+            "its arguments are the call's arguments as source text or as trees, and it gives code",
+        )
     var m = value.Machine.testing(steps())
     var values: [value.Value] = []
     let params = p.worlds[wi].c.fns[k].params.clone()
@@ -188,22 +205,75 @@ pub fn generate(
         if params[i] == "Str": values.push(value.Text(s: exprs.expr(&args[i])))
         else: values.push(tree_value(&mut m, &args[i]))
     let done = calls.invoke(&p.worlds[wi], &mut m, k, values, from)
-    if m.flow == 4: return bad
+    if m.stop == 1:
+        return failed(
+            from,
+            to,
+            "`{name}!` stopped: runtime error at {m.place}: {m.said}",
+            "",
+        )
+    if m.stop == 2:
+        return failed(
+            from,
+            to,
+            "`{name}!` ran for more than {steps()} steps",
+            "a code macro must finish quickly",
+        )
+    if m.stop == 3:
+        return failed(from, to, "`{name}!` exited with code {m.code}", "")
     var text = value.text_of(&done.result)
     if p.worlds[wi].c.fns[k].ret != "Str":
-        let code = unparse.unparse(&value_tree(&m, &done.result))
-        if not code.ok: return bad
-        text = code.text
+        let tree_code = unparse.unparse(&value_tree(&m, &done.result))
+        if not tree_code.ok:
+            let message = "`{name}!` gave a tree that is not code: {tree_code.message}"
+            return failed(from, to, message, "")
+        text = tree_code.text
     var src = Untrusted("fn veri_macro():\n")
     for line in lines(text):
         if line.len > 0: src = "{src}    {line}\n"
         else: src = "{src}\n"
     if blank(text): src = "{src}    ()\n"
-    var parser = parse.Parser.new(lex.lex(src))
+    let lexed = lex.lexed(src)
+    var parser = parse.Parser.new(lexed.toks.clone())
     let found = items.file(&mut parser)
-    if parser.error.len > 0 or found.len != 1 or found[0].kind != "Fn":
-        return bad
+    let shown = one_line(text)
+    let first = front.first_error(&lexed, &parser, src)
+    if first.code.len > 0:
+        let message = "`{name}!` gave `{shown}`, which does not parse: {first.message}"
+        return failed(from, to, message, "")
+    if found.len != 1 or found[0].kind != "Fn":
+        return failed(
+            from,
+            to,
+            "`{name}!` gave `{shown}`, which is not code for a body",
+            "",
+        )
     Generated(ok: true, block: found[0].kids[0].clone(), diags: [])
+
+# A call that could not be expanded, with its error.
+fn failed(from: i64, to: i64, message: Untrusted[Str], hint: Str) -> Generated:
+    Generated(
+        ok: false,
+        block: tree.bare("Block"),
+        diags: [state.worded("V0160", from, to, message, Untrusted(hint))],
+    )
+
+# Text trimmed, its line breaks written `\n`, for messages.
+fn one_line(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: one_line(Untrusted(" a\nb\n")) == "a\\nb"
+    var from = 0
+    var to = s.len
+    for from < to and blank(s[from..from + 1]):
+        decreases to - from
+        from += 1
+    for to > from and blank(s[to - 1..to]):
+        decreases to - from
+        to -= 1
+    var out = Untrusted("")
+    for i in from..to:
+        if s.byte(i) == 10: out = "{out}\\n"
+        else: out = "{out}{s[i..i + 1]}"
+    out
 
 # Whether a code macro may take or give values of type `t`: text, or
 # trees.

@@ -77,7 +77,12 @@ fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
                 Untrusted("bool"),
                 true,
             )
-            rules.require(&mut c, &v, Untrusted("bool"))
+            rules.require(
+                &mut c,
+                &v,
+                Untrusted("bool"),
+                Untrusted("an example"),
+            )
             c.pop_scope()
             c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
             let locals = c.locals.clone()
@@ -190,7 +195,8 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     if discard: hint = Untrusted("")
     let rest = block.kids[start..block.kids.len]
     var b = stmts(&mut c, rest, discard, hint, true, block.start, block.end)
-    if not discard: b = rules.coerce(&mut c, b, ret)
+    if not discard:
+        b = rules.coerce(&mut c, b, ret, Untrusted("the function's result"))
     c.pop_scope()
     for o in c.olds: contracts.push(o.clone())
     let locals = c.locals.clone()
@@ -218,7 +224,7 @@ pub fn contract(
     c.in_contract = true
     c.in_ensures = after
     let cond = exprs.expr(&mut c, &e, Untrusted("bool"))
-    rules.require(&mut c, &cond, Untrusted("bool"))
+    rules.require(&mut c, &cond, Untrusted("bool"), Untrusted("a condition"))
     c.in_contract = was_contract
     c.in_ensures = was_ensures
     cond
@@ -272,11 +278,36 @@ fn stmt(
     if k == "Assign": return assign(&mut c, &s)
     if k == "Return": return return_stmt(&mut c, &s, tail)
     if k == "Break" or k == "Continue":
+        var word = "continue"
+        if k == "Break": word = "break"
         if c.loops.len == 0 and c.unsafe_depth > 0:
-            c.error("V0158", s.start, s.end)
+            c.say(
+                "V0158",
+                s.start,
+                s.end,
+                Untrusted("`{word}` cannot leave an `unsafe:` block"),
+                Untrusted(
+                    "its `trusted ensures` lines are checked where it ends; put the loop inside the block, or leave the loop after it",
+                ),
+            )
         elif c.loops.len == 0 and tasks.task_start(&c) >= 0:
-            c.error("V0149", s.start, s.end)
-        elif c.loops.len == 0: c.error("V0118", s.start, s.end)
+            c.say(
+                "V0149",
+                s.start,
+                s.end,
+                Untrusted("`{word}` cannot leave a task"),
+                Untrusted(
+                    "a task ends at the end of its block; put the loop inside the task",
+                ),
+            )
+        elif c.loops.len == 0:
+            c.say(
+                "V0118",
+                s.start,
+                s.end,
+                Untrusted("`{word}` outside a loop"),
+                Untrusted(""),
+            )
         elif k == "Break": c.loops[c.loops.len - 1] = true
         return state.node(k, Untrusted("!"), s.start, s.end)
     if k == "Scope": return tasks.scope_stmt(&mut c, &s)
@@ -293,14 +324,40 @@ fn stmt(
         or k == "Examples"
     )
     if misplaced:
-        c.error("V0014", s.start, s.end)
+        var word = "examples:"
+        if k == "Requires": word = "requires"
+        if k == "Ensures": word = "ensures"
+        if k == "Invariant": word = "invariant"
+        if k == "Decreases": word = "decreases"
+        if k == "Ensures" and s.text == "alloc": word = "ensures alloc"
+        let message = Untrusted("`{word}` is not allowed here")
+        c.say("V0014", s.start, s.end, message, Untrusted(""))
         return state.error_node(s.start, s.end)
     if not discard: return exprs.expr_mode(&mut c, &s, false, hint, tail)
     let v = exprs.expr_mode(&mut c, &s, true, Untrusted(""), tail)
     if ty.wraps(v.ty, "Option") or ty.wraps(v.ty, "Result"):
-        c.error("V0112", s.start, s.end)
+        var kind = "Result"
+        if ty.wraps(v.ty, "Option"): kind = "Option"
+        c.say(
+            "V0112",
+            s.start,
+            s.end,
+            Untrusted("this {kind} is ignored"),
+            Untrusted(
+                "handle it with `match`, or bind it with `let` and use it; Option and Result values must not be dropped",
+            ),
+        )
     elif c.is_linear(v.ty) or c.is_must_use(v.ty):
-        c.error("V0112", s.start, s.end)
+        var what = "must-use"
+        if c.is_linear(v.ty): what = "linear"
+        let message = "this {ty.shown(v.ty)} is ignored, and {what} values must not be dropped"
+        c.say(
+            "V0112",
+            s.start,
+            s.end,
+            message,
+            Untrusted("bind it with `let` and use it"),
+        )
     v
 
 fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
@@ -308,27 +365,63 @@ fn let_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     var declared = Untrusted("")
     if s.info.len > 1: declared = decls.resolve(&mut c, &s.info[1])
     var v = exprs.expr(&mut c, &s.kids[0], declared)
-    if declared.len > 0: v = rules.coerce(&mut c, v, declared)
+    if declared.len > 0:
+        v = rules.coerce(&mut c, v, declared, Untrusted("the declared type"))
     var t = declared
     if t.len == 0: t = v.ty
     let local = c.declare(name.text, t, s.kind == "Var", name.start, name.end)
     if declared.len == 0 and rules.is_int_literal(&s.kids[0]):
         c.literal_locals.push(local)
+        c.literal_inits.push(c.text(s.kids[0].start, s.kids[0].end))
     var n = state.node("Let", Untrusted("()"), s.start, s.end)
     n.local = local
     n.kids.push(v)
     n
 
 fn return_stmt(c: &mut state.Checker, s: &tree.Node, tail: bool) -> state.TNode:
-    if c.unsafe_depth > 0: c.error("V0158", s.start, s.end)
-    if tasks.task_start(&c) >= 0: c.error("V0149", s.start, s.end)
-    if tail: c.error("V0108", s.start, s.end)
+    if c.unsafe_depth > 0:
+        c.say(
+            "V0158",
+            s.start,
+            s.end,
+            Untrusted("`return` cannot leave an `unsafe:` block"),
+            Untrusted(
+                "its `trusted ensures` lines are checked where it ends; let the block end with its value",
+            ),
+        )
+    if tasks.task_start(&c) >= 0:
+        c.say(
+            "V0149",
+            s.start,
+            s.end,
+            Untrusted("`return` cannot leave a task"),
+            Untrusted(
+                "a task ends at the end of its block; pass a result out through a `Shared` cell",
+            ),
+        )
+    if tail:
+        c.say(
+            "V0108",
+            s.start,
+            s.end,
+            Untrusted("`return` on the last line is not needed"),
+            Untrusted(
+                "remove `return`: the last expression of a block is its value",
+            ),
+        )
     let ret = c.ret
     var n = state.node("Return", Untrusted("!"), s.start, s.end)
     if s.kids.len > 0:
         let v = exprs.expr(&mut c, &s.kids[0], ret)
-        n.kids.push(rules.coerce(&mut c, v, ret))
-    elif ret != "()" and not ty.is_bottom(ret): c.error("V0103", s.start, s.end)
+        n.kids.push(rules.coerce(
+            &mut c,
+            v,
+            ret,
+            Untrusted("the returned value"),
+        ))
+    elif ret != "()" and not ty.is_bottom(ret):
+        let message = "this function must return a value of type {ty.shown(ret)}"
+        c.say("V0103", s.start, s.end, message, Untrusted(""))
     n
 
 fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
@@ -340,8 +433,9 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     rules.check_not_lent(&mut c, &t)
     let k = t.kind
     if k != "Local" and k != "Field" and k != "Index" and k != "Error":
-        c.error("V0017", target.start, target.end)
-    rules.check_mutable(&mut c, &target)
+        let message = Untrusted("cannot assign to this expression")
+        c.say("V0017", target.start, target.end, message, Untrusted(""))
+    rules.check_mutable(&mut c, &target, "assign to")
     let arith = s.text != "="
     if arith and ty.wraps(t.ty, "Secret"):
         let sv = exprs.expr(&mut c, &s.kids[1], t.ty)
@@ -356,8 +450,19 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     var want = t.ty
     if arith: want = c.unrefined(t.ty)
     if arith and not ty.is_numeric(ty.plain(want)) and not ty.is_bottom(want):
-        if want == "Str": c.error("V0109", target.start, target.end)
-        else: c.error("V0122", target.start, target.end)
+        if want == "Str":
+            c.say(
+                "V0109",
+                target.start,
+                target.end,
+                "`{s.text}` does not work on strings",
+                Untrusted(
+                    "build strings with interpolation: `s = \"\{s\}more\"`",
+                ),
+            )
+        else:
+            let message = "`{s.text}` needs a number, found {ty.shown(want)}"
+            c.say("V0122", target.start, target.end, message, Untrusted(""))
     # `d *= 2.0` scales a measure by a plain number.
     if s.text == "*=": want = ty.plain(want)
     var v = exprs.expr(&mut c, &s.kids[1], want)
@@ -366,8 +471,10 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
         and not ty.is_bottom(v.ty)
         and not ty.is_bottom(want)
     )
-    if clash and rules.literal_hint(&c, &t): c.error("V0103", v.start, v.end)
-    else: v = rules.coerce(&mut c, v, want)
+    if clash and rules.literal_hint(&c, &t):
+        let message = "the assigned value: expected {ty.shown(want)}, found {ty.shown(v.ty)}"
+        c.say("V0103", v.start, v.end, message, rules.literal_text(&c, &t))
+    else: v = rules.coerce(&mut c, v, want, Untrusted("the assigned value"))
     var n = state.node("Assign", Untrusted("()"), s.start, s.end)
     n.flag = arith
     n.text = s.text

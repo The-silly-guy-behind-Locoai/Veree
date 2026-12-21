@@ -1,6 +1,6 @@
 //! The driver's tools beside the compiler stages: `ast`, `expand`,
-//! `trust`, `explain`, `context`, `grammar`, `check --explore` and the
-//! JSON trees of `ast --json` and `fmt --from-json`.
+//! `trust`, `explain`, `context`, `grammar`, `check --explore`, the
+//! JSON trees of `ast --json` and `fmt --from-json`, and `check --json`.
 
 use super::{driver, load, programs, repo_root, run_all, work};
 
@@ -338,4 +338,37 @@ fn driver_explores_like_rust() {
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 20, "only {compared} runs compared");
+}
+
+/// `veri check --json` prints Rust's diagnostics, words and places
+/// included, and exits as Rust does. Rust's parser goes on after a
+/// syntax error and may report more; the driver's stops at the first, so
+/// there only the first is compared.
+#[test]
+fn driver_checks_json_like_rust() {
+    let exe = driver();
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in programs() {
+        let theirs = veri_cli::check(&load(&path), true);
+        let (out, err, code) = run_all(exe, &["check", "--json", path.to_str().unwrap()]);
+        let first = |text: &str| match serde_json::from_str::<serde_json::Value>(text) {
+            Ok(serde_json::Value::Array(list)) => list.first().cloned(),
+            _ => None,
+        };
+        let same = if out == theirs.stdout {
+            true
+        } else {
+            let syntax = first(&theirs.stdout)
+                .and_then(|d| d["code"].as_str().map(|c| c < "V0100"))
+                .unwrap_or(false);
+            syntax && first(&out).is_some() && first(&out) == first(&theirs.stdout)
+        };
+        if !same || code != theirs.code {
+            wrong.push(format!("{}: exit {code}: {err}", path.display()));
+        }
+        compared += 1;
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 400, "only {compared} files compared");
 }

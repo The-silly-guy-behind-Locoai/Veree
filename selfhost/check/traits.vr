@@ -41,7 +41,8 @@ fn declare(
     if public: start += 4
     let taken = c.find_trait(key) >= 0 or c.find_type(key) >= 0
     if taken or c.find_generic(key) >= 0:
-        c.error("V0102", start, start + item.text.len)
+        let message = "`{item.text}` is defined more than once"
+        c.say("V0102", start, start + item.text.len, message, Untrusted(""))
         return
     c.env = [state.Field(name: Untrusted("Self"), ty: Untrusted("$Self"))]
     var sigs: [state.TraitSig] = []
@@ -51,7 +52,9 @@ fn declare(
             var twice = false
             for s in sigs:
                 if s.name == name.text: twice = true
-            if twice: c.error("V0102", name.start, name.end)
+            if twice:
+                let message = "`{name.text}` is defined more than once"
+                c.say("V0102", name.start, name.end, message, Untrusted(""))
             else: sigs.push(signature(&mut c, &member))
     c.env = []
     c.traits.push(state.Trait(
@@ -65,9 +68,11 @@ fn declare(
 # A signature: its info is the name, the parameters and the return type.
 fn signature(c: &mut state.Checker, member: &tree.Node) -> state.TraitSig:
     var params: [Untrusted[Str]] = []
+    var names: [Untrusted[Str]] = []
     var modes: [Str] = []
     for j in 1..member.info.len - 1:
         let p = member.info[j].clone()
+        names.push(p.info[0].text)
         if p.kids.len == 0:
             params.push(Untrusted("$Self"))
             if p.note == "mut": modes.push("mut")
@@ -86,6 +91,7 @@ fn signature(c: &mut state.Checker, member: &tree.Node) -> state.TraitSig:
     let first = member.info.len > 2 and member.info[1].kids.len == 0
     state.TraitSig(
         name: member.info[0].text,
+        names: names,
         has_self: first,
         params: params,
         modes: modes,
@@ -104,7 +110,7 @@ pub fn trait_key(
     let key = c.resolve(name, start, end)
     if key.len == 0: return key
     if c.find_trait(key) >= 0: return key
-    c.error("V0101", start, end)
+    c.say("V0101", start, end, "unknown trait `{name}`", Untrusted(""))
     Untrusted("")
 
 # Each `impl Trait for Type:` has exactly the trait's functions, with its
@@ -114,10 +120,16 @@ pub fn check_impls(c: &mut state.Checker):
     for imp in c.pending.clone():
         c.enter(imp.home)
         let key = trait_key(&mut c, imp.name, imp.start, imp.end)
+        let short = state.last_part(imp.owner)
         if key.len == 0: ()
-        elif imp.generic: c.error("V0101", imp.start, imp.end)
+        elif imp.generic:
+            let message = Untrusted(
+                "an `impl` of a trait for a generic type is not supported yet",
+            )
+            c.say("V0101", imp.start, imp.end, message, Untrusted(""))
         elif has(&c.impls, "{key} for {imp.owner}"):
-            c.error("V0102", imp.start, imp.end)
+            let message = "`{short}` already implements `{imp.name}`"
+            c.say("V0102", imp.start, imp.end, message, Untrusted(""))
         else:
             c.impls.push("{key} for {imp.owner}")
             check_impl(&mut c, &imp, key)
@@ -129,29 +141,74 @@ fn check_impl(
     key: Untrusted[Str],
 ):
     let sigs = c.traits[c.find_trait(key)].sigs.clone()
-    var missing = false
+    let short = state.last_part(imp.owner)
+    var missing: [Untrusted[Str]] = []
     for sig in sigs:
         var src = -1
         for f in imp.fns:
             if f.text == sig.name: src = c.find_method(imp.owner, sig.name)
-        if src < 0: missing = true
+        var params: [Untrusted[Str]] = []
+        for p in sig.params: params.push(selfed(&mut c, p, imp.owner))
+        let ret = selfed(&mut c, sig.ret, imp.owner)
+        let text = sig_text(&sig, &params, ret)
+        if src < 0: missing.push("`{text}`")
         else:
-            var params: [Untrusted[Str]] = []
-            for p in sig.params: params.push(selfed(&mut c, p, imp.owner))
             let s = c.fns[src].clone()
             let same = (
                 s.has_self == sig.has_self
                 and s.params == params
-                and s.ret == selfed(&mut c, sig.ret, imp.owner)
+                and s.ret == ret
                 and s.modes == sig.modes
             )
-            if not same: c.error("V0103", s.start, s.end)
-    if missing: c.error("V0134", imp.start, imp.end)
+            if not same:
+                c.say(
+                    "V0103",
+                    s.start,
+                    s.end,
+                    "`{sig.name}` does not match its signature in `{imp.name}`",
+                    "write `{text}`",
+                )
+    if missing.len > 0:
+        c.say(
+            "V0134",
+            imp.start,
+            imp.end,
+            "`{short}` is missing functions of `{imp.name}`",
+            "add {Str.join(missing, ", ")} to the `impl`",
+        )
     for f in imp.fns:
         var known = false
         for sig in sigs:
             if sig.name == f.text: known = true
-        if not known: c.error("V0121", f.start, f.end)
+        if not known:
+            c.say(
+                "V0121",
+                f.start,
+                f.end,
+                "`{f.text}` is not a function of `{imp.name}`",
+                "put other functions in a separate `impl {short}:` block",
+            )
+
+# A signature as written: `fn combine(a: Sum, b: Sum) -> Sum`.
+fn sig_text(
+    sig: &state.TraitSig,
+    params: &[Untrusted[Str]],
+    ret: Untrusted[Str],
+) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for i in 0..params.len:
+        var lent = ""
+        if sig.modes[i] == "shared": lent = "&"
+        if sig.modes[i] == "mut": lent = "&mut "
+        var name = Untrusted("")
+        if i < sig.names.len: name = sig.names[i]
+        if i == 0 and sig.has_self and sig.modes[i] == "mut":
+            parts.push(Untrusted("&mut self"))
+        elif i == 0 and sig.has_self: parts.push(name)
+        else: parts.push("{name}: {lent}{ty.shown(params[i])}")
+    var shown = Untrusted("")
+    if ret != "()": shown = " -> {ty.shown(ret)}"
+    "fn {sig.name}({Str.join(parts, ", ")}){shown}"
 
 # `t` with `Self` standing for `to`.
 fn selfed(
@@ -192,6 +249,7 @@ pub fn trait_call(
     var found = false
     var sig = state.TraitSig(
         name: at.text,
+        names: [],
         has_self: false,
         params: [],
         modes: [],
@@ -203,22 +261,45 @@ pub fn trait_call(
                 found = true
                 sig = s.clone()
     if not found:
-        c.error("V0121", at.start, at.end)
+        var hint = "add a bound to the type parameter, like `[{param}: Show]`, naming a trait with `{at.text}`"
+        if traits.len > 0:
+            var shown: [Untrusted[Str]] = []
+            for t in traits: shown.push(state.last_part(t))
+            hint = "its traits ({Str.join(shown, ", ")}) do not declare `{at.text}`"
+        let message = "`{param}` has no function `{at.text}`"
+        c.say("V0121", at.start, at.end, message, hint)
         exprs.check_args(&mut c, args)
         return state.error_node(e.start, e.end)
     if sig.has_self != (recv.len > 0):
-        c.error("V0121", e.start, e.end)
+        if sig.has_self:
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                "`{sig.name}` is a method",
+                "call it on a value: `x.{sig.name}(...)`",
+            )
+        else:
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                "`{sig.name}` has no `self`",
+                "call it on the type: `{param}.{sig.name}(...)`",
+            )
         return state.error_node(e.start, e.end)
     let skip = recv.len
     if args.len + skip != sig.params.len:
-        c.error("V0104", e.start, e.end)
+        let message = "`{sig.name}` takes {sig.params.len - skip} argument(s), found {args.len}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
         return state.error_node(e.start, e.end)
     let open = "${param}"
+    let context = "an argument of `{sig.name}`"
     for i in 0..args.len:
         let want = selfed(&mut c, sig.params[skip + i], open)
-        let a = rules.argument(&mut c, &args[i], sig.modes[skip + i])
+        let a = rules.argument(&mut c, &args[i], sig.modes[skip + i], sig.name)
         let v = exprs.expr(&mut c, &a, want)
-        rules.require(&mut c, &v, want)
+        rules.require(&mut c, &v, want, context)
     state.node("Open", selfed(&mut c, sig.ret, open), e.start, e.end)
 
 # Before a call makes a copy of generic function `f` with `values` for
@@ -246,7 +327,20 @@ pub fn check_bounds(
                         done = true
             elif has(&c.impls, "{need} for {c.stem_of(t)}"): done = true
             if not done:
-                c.error("V0134", start, end)
+                let short = state.last_part(need)
+                let shown = ty.shown(t)
+                let p = ty.shown(b.param)
+                var hint = "add `impl {short} for {shown}:` with the trait's functions"
+                if is_param(t):
+                    hint = "add the bound to the type parameter: `[{shown}: {short}]`"
+                let fname = state.last_part(c.fns[f].name)
+                c.say(
+                    "V0134",
+                    start,
+                    end,
+                    "`{shown}` does not implement `{short}`, which `{fname}` needs for `{p}`",
+                    hint,
+                )
                 ok = false
     ok
 
@@ -289,7 +383,7 @@ fn check_law(
         if p.kids.len > 0: pt = decls.resolve(&mut c, &p.kids[0])
         c.declare(p.info[0].text, pt, false, p.info[0].start, p.info[0].end)
     let v = code.block(&mut c, &member.kids[0], false, Untrusted("bool"), true)
-    rules.require(&mut c, &v, Untrusted("bool"))
+    rules.require(&mut c, &v, Untrusted("bool"), Untrusted("a law"))
     c.pop_scope()
     c.in_contract = false
     c.env = []

@@ -76,10 +76,12 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
         last = g
     for w in l.packages.errors:
         let base = manifests[w.pkg].base
-        l.diags.push(state.Diag(
-            code: "V0146",
-            start: base + w.start,
-            end: base + w.end,
+        l.diags.push(state.worded(
+            "V0146",
+            base + w.start,
+            base + w.end,
+            w.message,
+            Untrusted(""),
         ))
     Loaded(
         files: l.files.clone(),
@@ -136,7 +138,15 @@ fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
             for u in l.files[i].file.uses:
                 if u.alias == alias: twice = true
             if twice:
-                l.diags.push(state.Diag(code: "V0102", start: start, end: end))
+                l.diags.push(state.worded(
+                    "V0102",
+                    start,
+                    end,
+                    "a module called `{alias}` is already used",
+                    Untrusted(
+                        "use each module once; two modules used by one file need different last names",
+                    ),
+                ))
             else:
                 let m = find(&mut l, n.text, start, end)
                 if m >= 0:
@@ -155,7 +165,18 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
         let m = l.stack[k]
         if l.files[m].file.name == path:
             if l.owners[m] == owner: return m
-            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+            var cycle: [Untrusted[Str]] = []
+            for j in k..l.depth: cycle.push(l.files[l.stack[j]].file.name)
+            cycle.push(path)
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                "modules of different packages use each other in a cycle: {Str.join(cycle, " -> ")}",
+                Untrusted(
+                    "packages cannot depend on each other in a cycle; move what both need into a third package",
+                ),
+            ))
             return -1
     var package = Untrusted("")
     for i in 0..l.files.len:
@@ -166,25 +187,44 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
     if std:
         let lines = home.std_module(path)
         if lines.len == 0:
-            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                "the standard library has no module `{path}`",
+                Untrusted("its modules are {home.std_paths()}"),
+            ))
             return -1
         rel = "std/{last_name(path)}.vr"
         text = Untrusted("{Str.join(lines, "\n")}\n")
     else:
         let found = packages.locate(&l.packages, owner, path)
         if not found.ok:
-            l.diags.push(state.Diag(code: "V0128", start: start, end: end))
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                found.message,
+                found.hint,
+            ))
             return -1
         rel = found.rel
         package = found.package
         match packages.open(l.dir, rel):
             Ok(read): text = read
             Err(e):
+                var hint = Untrusted(
+                    "a module `a.b` lives in `a/b.vr`, next to the program's main file",
+                )
+                if package.len > 0:
+                    hint = "a module `{package}.a` lives in `a.vr` in the folder of package `{package}`"
                 if e.len >= 0:
-                    l.diags.push(state.Diag(
-                        code: "V0128",
-                        start: start,
-                        end: end,
+                    l.diags.push(state.worded(
+                        "V0128",
+                        start,
+                        end,
+                        "cannot find module `{path}`: there is no file {rel}",
+                        hint,
                     ))
                 return -1
     let last = l.files[l.files.len - 1].clone()
@@ -206,7 +246,13 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
             seen = true
             if n.kind == "Module": declared = n.text
     if declared != path:
-        l.diags.push(state.Diag(code: "V0128", start: base, end: base))
+        l.diags.push(state.worded(
+            "V0128",
+            base,
+            base,
+            "{rel} must start with `module {path}`",
+            "put `module {path}` on its first line, after `@level` if it has one",
+        ))
     uses_of(&mut l, m, &lines)
     m
 

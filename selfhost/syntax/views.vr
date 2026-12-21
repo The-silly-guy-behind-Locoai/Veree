@@ -68,7 +68,8 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
 
 fn open_lines(p: &mut parse.Parser):
     if not p.eat("Newline", ""): p.fail("end of line")
-    if not p.eat("Indent", ""): p.fail("an indented block")
+    if not p.eat("Indent", ""):
+        p.fail_hint("an indented block", "indent the block's lines by 4 spaces")
 
 fn view_lines(p: &mut parse.Parser, out: &mut [tree.Node]):
     for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
@@ -127,8 +128,8 @@ fn word_colon(p: &mut parse.Parser, word: Str) -> bool:
         p.bump()
     here
 
-fn expect_word(p: &mut parse.Parser, word: Str):
-    if not word_colon(&mut p, word): p.fail("`{word}:`")
+fn expect_word(p: &mut parse.Parser, word: Str, hint: Str):
+    if not word_colon(&mut p, word): p.fail_hint("`{word}:`", hint)
 
 # One line of a view, added to `out`.
 fn view_line(p: &mut parse.Parser, out: &mut [tree.Node]):
@@ -172,7 +173,7 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         p.end_line()
         return
     if p.kind(0) != "Ident":
-        p.fail("a line of a view")
+        p.fail_hint("a line of a view", lines_hint())
         return
     p.bump()
     if w == "column" or w == "row": out.push(stack(&mut p, w == "row"))
@@ -189,18 +190,30 @@ fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
         text.kids.push(value)
         return text
     if w == "image":
-        expect_word(&mut p, "alt")
+        expect_word(
+            &mut p,
+            "alt",
+            "every image says what it shows: `image \"cat.png\" alt: \"A cat\"`",
+        )
         let alt = tree.one("Alt", Untrusted(""), code.expr(&mut p))
         return tree.pair("Image", Untrusted(""), value, alt)
     if w == "input":
-        expect_word(&mut p, "bind")
+        expect_word(
+            &mut p,
+            "bind",
+            "an input names the state it changes: `input \"Name\" bind: name`",
+        )
         let bind = p.value_named()
         var input = tree.one("Input", "bind {bind.text}", value)
         input.parts = [bind.text]
         input.info = [bind]
         return input
-    if w != "link": p.fail("a line of a view")
-    expect_word(&mut p, "to")
+    if w != "link": p.fail_hint("a line of a view", lines_hint())
+    expect_word(
+        &mut p,
+        "to",
+        "a link names the view it shows: `link \"Help\" to: Help`",
+    )
     let to = ui_ref(&mut p, "To")
     let style = style_ref(&mut p)
     var text = "to {to.text}"
@@ -215,7 +228,10 @@ fn button(p: &mut parse.Parser) -> tree.Node:
     let label = code.expr(&mut p)
     var n = with_style("Button", style_ref(&mut p))
     if not (p.at("Ident", "on") and p.kind(1) == "Ident" and p.text(1) == "click"):
-        p.fail("`on click:`")
+        p.fail_hint(
+            "`on click:`",
+            "a button says what a click does: `button \"Add\" on click: n += 1`",
+        )
     p.bump()
     p.bump()
     p.expect(":")
@@ -260,3 +276,6 @@ fn view_if(p: &mut parse.Parser, out: &mut [tree.Node]):
         var n = tree.bare("Else")
         view_block(&mut p, &mut n.kids)
         out.push(n)
+
+fn lines_hint() -> Str:
+    "a view shows `text`, `button`, `input`, `image`, `link`, `column`, `row`, `if`, `for` or another view"

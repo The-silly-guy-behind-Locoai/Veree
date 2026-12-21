@@ -24,6 +24,7 @@ pub type Wrong:
     pkg: i64
     start: i64
     end: i64
+    message: Untrusted[Str]
 
 pub type Packages:
     list: [Package]
@@ -36,6 +37,27 @@ pub type Located:
     ok: bool
     package: Untrusted[Str]
     rel: Untrusted[Str]
+    # Why it was not found.
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+
+fn missing(message: Untrusted[Str], hint: Untrusted[Str]) -> Located:
+    Located(
+        ok: false,
+        package: Untrusted(""),
+        rel: Untrusted(""),
+        message: message,
+        hint: hint,
+    )
+
+fn found(package: Untrusted[Str], rel: Untrusted[Str]) -> Located:
+    Located(
+        ok: true,
+        package: package,
+        rel: rel,
+        message: Untrusted(""),
+        hint: Untrusted(""),
+    )
 
 # The manifests reachable from `dir/veri.toml`; none without that file.
 pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
@@ -55,7 +77,12 @@ pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
                 if not p.list[k].own and p.list[k].name == d.name: known = k
             if known >= 0:
                 if p.list[known].dir != sub:
-                    p.errors.push(Wrong(pkg: i, start: d.start, end: d.end))
+                    p.errors.push(Wrong(
+                        pkg: i,
+                        start: d.start,
+                        end: d.end,
+                        message: "two dependencies are called `{d.name}`: {p.list[known].dir} and {sub}",
+                    ))
             else:
                 match open(dir, join(sub, Untrusted("veri.toml"))):
                     Ok(text):
@@ -66,6 +93,7 @@ pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
                                 pkg: i,
                                 start: d.start,
                                 end: d.end,
+                                message: "the package in {d.path} is called `{m.name}`, not `{d.name}`",
                             ))
                     Err(e):
                         if e.len >= 0:
@@ -73,6 +101,7 @@ pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
                                 pkg: i,
                                 start: d.start,
                                 end: d.end,
+                                message: "dependency `{d.name}` has no veri.toml in {d.path}",
                             ))
         i += 1
     p
@@ -86,7 +115,13 @@ fn add(
 ) -> i64:
     let i = p.list.len
     let m = manifest.parse(text)
-    if not m.ok: p.errors.push(Wrong(pkg: i, start: m.start, end: m.end))
+    if not m.ok:
+        p.errors.push(Wrong(
+            pkg: i,
+            start: m.start,
+            end: m.end,
+            message: m.message,
+        ))
     p.list.push(Package(
         own: own,
         name: name,
@@ -98,7 +133,8 @@ fn add(
 
 # The package called `name`, or with `name` empty the program's own; -1
 # if there is none.
-fn package(p: &Packages, name: Untrusted[Str]) -> i64:
+pub fn package(p: &Packages, name: Untrusted[Str]) -> i64:
+    examples: package(&Packages(list: [], errors: []), Untrusted("a")) == -1
     for i in 0..p.list.len:
         let k = p.list[i].clone()
         if (
@@ -135,17 +171,26 @@ pub fn locate(
     elif has(&deps, first): target = package(&p, first)
     if target >= 0:
         if rest.len == 0:
-            return Located(
-                ok: false,
-                package: Untrusted(""),
-                rel: Untrusted(""),
+            return missing(
+                "`{path}` is a package, not a module",
+                "use one of its modules: `use {path}.NAME`",
             )
         let pkg = p.list[target].clone()
         let rel = "{join(pkg.dir, slashed(rest))}.vr"
-        return Located(ok: true, package: pkg.name, rel: rel)
-    if package(&p, first) >= 0 or from.len > 0:
-        return Located(ok: false, package: Untrusted(""), rel: Untrusted(""))
-    Located(ok: true, package: Untrusted(""), rel: "{slashed(path)}.vr")
+        return found(pkg.name, rel)
+    var place = Untrusted("this program")
+    if from.len > 0: place = "package `{from}`"
+    if package(&p, first) >= 0:
+        return missing(
+            "{place} does not list `{first}` as a dependency",
+            "add `{first}` under `[deps]` in its veri.toml",
+        )
+    if from.len > 0:
+        return missing(
+            "package `{from}` can use only its own modules and its dependencies",
+            "name a module `{from}.NAME`, or add a dependency to its veri.toml",
+        )
+    found(Untrusted(""), "{slashed(path)}.vr")
 
 # The manifest's file name, as diagnostics show it.
 pub fn manifest_name(k: &Package) -> Untrusted[Str]:

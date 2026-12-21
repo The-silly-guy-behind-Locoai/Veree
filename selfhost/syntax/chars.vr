@@ -147,6 +147,17 @@ pub fn is_punct(c: i64, next: i64) -> bool:
 
 # Whether a number literal is one Veri reads: no leading zero, an integer
 # up to 2^64 - 1, a float that is finite.
+# Whether the whole part of a number starts with a zero and has more
+# digits.
+pub fn leading_zero(text: Untrusted[Str]) -> bool:
+    examples:
+        leading_zero(Untrusted("01.5")) and not leading_zero(Untrusted("0.5"))
+    var int_end = text.len
+    for i in 0..text.len:
+        let c = text.byte(i)
+        if int_end == text.len and (c == 46 or c == 101 or c == 69): int_end = i
+    int_end > 1 and text.byte(0) == 48
+
 pub fn number_fits(text: Untrusted[Str], float: bool) -> bool:
     examples:
         (

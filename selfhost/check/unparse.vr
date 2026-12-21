@@ -13,20 +13,33 @@ use syntax.tree
 pub type Code:
     text: Untrusted[Str]
     ok: bool
+    message: Untrusted[Str]
 
 type Writer:
     lines: [Untrusted[Str]]
     ok: bool
+    # Why the tree is not code: the first node that is not.
+    message: Untrusted[Str]
+
+# The node `t` is not code.
+fn fail(w: &mut Writer, t: &tree.Node):
+    w.ok = false
+    if w.message.len > 0: return
+    var line = Untrusted(t.kind)
+    if t.text.len > 0: line = "{t.kind} {t.text}"
+    var kids = "{t.kids.len} kids"
+    if t.kids.len == 1: kids = "1 kid"
+    w.message = "the node `{line}` with {kids} is not code"
 
 pub fn unparse(t: &tree.Node) -> Code:
     examples:
         unparse(&tree.pair("Binary", Untrusted("+"), name("a"), name("b"))).text == "a + b\n"
         not unparse(&tree.one("Binary", Untrusted("+"), name("a"))).ok
-    var w = Writer(lines: [], ok: true)
+    var w = Writer(lines: [], ok: true, message: Untrusted(""))
     if t.kind == "Block":
         for s in t.kids: stmt(&mut w, &s, 0)
     else: stmt(&mut w, &t, 0)
-    Code(text: "{Str.join(w.lines, "\n")}\n", ok: w.ok)
+    Code(text: "{Str.join(w.lines, "\n")}\n", ok: w.ok, message: w.message)
 
 fn name(s: Str) -> tree.Node: tree.node("Name", Untrusted(s))
 
@@ -99,12 +112,12 @@ fn pad(depth: i64) -> Str:
 # code).
 fn kid(w: &mut Writer, t: &tree.Node, i: i64) -> tree.Node:
     if i < t.kids.len: return t.kids[i].clone()
-    w.ok = false
+    fail(&mut w, &t)
     tree.bare("Unit")
 
 fn one(w: &mut Writer, t: &tree.Node) -> tree.Node:
     if t.kids.len == 1: return t.kids[0].clone()
-    w.ok = false
+    fail(&mut w, &t)
     tree.bare("Unit")
 
 # The word a statement kind is written with.
@@ -152,7 +165,7 @@ fn word(kind: Str) -> Str:
 # A block's lines after a header that ends with `:`.
 fn block(w: &mut Writer, t: &tree.Node, depth: i64):
     if t.kind != "Block" or t.kids.len == 0:
-        w.ok = false
+        fail(&mut w, &t)
         return
     for s in t.kids: stmt(&mut w, &s, depth)
 
@@ -189,7 +202,7 @@ fn stmt(w: &mut Writer, t: &tree.Node, depth: i64):
     elif k == "Comment" or k == "DocComment":
         var hashes = "#"
         if k == "DocComment": hashes = "##"
-        let text = unquote(&mut w, t.text, false)
+        let text = unquote(&mut w, &t, t.text, false)
         w.lines.push(trim_end("{p}{hashes} {text}"))
     else: value(&mut w, &t, Untrusted(p), depth)
 
@@ -219,9 +232,9 @@ fn value(w: &mut Writer, t: &tree.Node, head: Untrusted[Str], depth: i64):
                 block(&mut w, &b, inner)
                 i += 1
             else:
-                w.ok = false
+                fail(&mut w, &t)
                 i = t.kids.len
-        if said == "if": w.ok = false
+        if said == "if": fail(&mut w, &t)
     elif k == "Match":
         let subject = expr(&mut w, &kid(&mut w, &t, 0))
         w.lines.push("{head}match {subject}:")
@@ -249,7 +262,7 @@ fn value(w: &mut Writer, t: &tree.Node, head: Untrusted[Str], depth: i64):
             let hi = atom(&mut w, &t.kids[1])
             header = "for {var_name} in {lo}..{hi}"
         else:
-            w.ok = false
+            fail(&mut w, &t)
             return
         w.lines.push("{head}{header}:")
         block(&mut w, &t.kids[n - 1], inner)
@@ -294,7 +307,7 @@ fn expr(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
         var s = Untrusted("\"")
         for piece in t.kids:
             if piece.kind == "Text":
-                s = "{s}{unquote(&mut w, piece.text, true)}"
+                s = "{s}{unquote(&mut w, &piece, piece.text, true)}"
             else: s = "{s}\{{expr(&mut w, &piece)}\}"
         return "{s}\""
     if k == "Neg" and n == 1: return "-{atom(&mut w, &t.kids[0])}"
@@ -308,7 +321,7 @@ fn expr(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
     if k == "Chain" and n >= 2:
         let ops = rules.words(t.text)
         if ops.len != n - 1:
-            w.ok = false
+            fail(&mut w, &t)
             return Untrusted("")
         var s = atom(&mut w, &t.kids[0])
         for i in 0..ops.len: s = "{s} {ops[i]} {atom(&mut w, &t.kids[i + 1])}"
@@ -336,7 +349,7 @@ fn expr(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
         let lo = atom(&mut w, &t.kids[0])
         let hi = atom(&mut w, &t.kids[1])
         return "{word(k)} {t.text} in {lo}..{hi}: {expr(&mut w, &t.kids[2])}"
-    w.ok = false
+    fail(&mut w, &t)
     Untrusted("")
 
 # `xs[lo..hi]`, its text saying which bounds it has: `lo..hi`, `_..hi`.
@@ -362,20 +375,25 @@ fn slice(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
 # The text a string as the dump quotes it holds.
 pub fn raw(text: Untrusted[Str]) -> Untrusted[Str]:
     examples: raw(Untrusted("\"a\\\"b\"")) == "a\"b"
-    var w = Writer(lines: [], ok: true)
-    unquote(&mut w, text, false)
+    var w = Writer(lines: [], ok: true, message: Untrusted(""))
+    unquote(&mut w, &tree.bare("Str"), text, false)
 
 # The text of a string as the dump quotes it (Rust's escapes), written
 # as a Veri string's inside when `veri`, else as it is. Characters a Veri
 # string cannot hold (`\0`, `\u{...}`) make the tree not code.
-fn unquote(w: &mut Writer, text: Untrusted[Str], veri: bool) -> Untrusted[Str]:
+fn unquote(
+    w: &mut Writer,
+    at: &tree.Node,
+    text: Untrusted[Str],
+    veri: bool,
+) -> Untrusted[Str]:
     let quoted = (
         text.len >= 2
         and text.byte(0) == 34
         and text.byte(text.len - 1) == 34
     )
     if not quoted:
-        w.ok = false
+        fail(&mut w, &at)
         return Untrusted("")
     var out = Untrusted("")
     var i = 1
@@ -398,10 +416,10 @@ fn unquote(w: &mut Writer, text: Untrusted[Str], veri: bool) -> Untrusted[Str]:
             elif (e == 92 or e == 34) and veri: out = "{out}{text[i..i + 2]}"
             elif e == 92 or e == 34 or e == 39:
                 out = "{out}{text[i + 1..i + 2]}"
-            else: w.ok = false
+            else: fail(&mut w, &at)
             i += 2
         elif b == 92:
-            w.ok = false
+            fail(&mut w, &at)
             i += 1
         elif special:
             out = "{out}\\{text[i..i + 1]}"

@@ -6,6 +6,7 @@ module syntax.parse
 
 use syntax.lex
 use syntax.tree
+use syntax.wording
 
 pub type Parser:
     toks: [lex.Token]
@@ -15,6 +16,8 @@ pub type Parser:
     code: Str
     err_start: i64
     err_end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
     # The line of the last token read other than a line break, indentation
     # or the end, or -1 before the first; and where that token ends.
     last_line: i64
@@ -32,6 +35,8 @@ impl Parser:
             code: "",
             err_start: 0,
             err_end: 0,
+            message: Untrusted(""),
+            hint: Untrusted(""),
             last_line: -1,
             last_end: 0,
             quotes: 0,
@@ -129,25 +134,68 @@ impl Parser:
     # Record the first error: what was expected, and what was found; its
     # span is the token found (V0010, unexpected token).
     pub fn fail(&mut self, what: Str):
-        examples: failed("x\n").error.len > 0
-        if self.error.len == 0:
-            let at = if self.pos < self.toks.len: self.toks[self.pos].start
-            else: 0
-            var end = at
-            if self.pos < self.toks.len: end = self.toks[self.pos].end
-            self.error = "error at {at}: expected {what}, found {self.kind(0)} {self.text(0)}"
-            self.code = "V0010"
-            self.err_start = at
-            self.err_end = end
+        examples: failed("x\n").message == "expected a test, found name `x`"
+        let k = self.kind(0)
+        var hint = ""
+        if k == "Newline" and what == "an expression":
+            hint = "to continue an expression on the next line, wrap it in parentheses"
+        if k == "Indent":
+            hint = "this line is indented more than the line before it"
+        if k == "Keyword" and self.text(0) == "fn" and what == "an expression":
+            hint = "Veri has no anonymous functions; declare a named `fn` at the top level"
+        self.fail_hint(what, hint)
 
-    # Record the first error with its code and span.
-    pub fn fail_at(&mut self, code: Str, start: i64, end: i64):
+    # Like `fail`, with words that say how to fix it.
+    pub fn fail_hint(&mut self, what: Str, hint: Str):
+        examples: failed("x\n").hint == ""
+        if self.error.len > 0: return
+        let at = if self.pos < self.toks.len: self.toks[self.pos].start
+        else: 0
+        var end = at
+        if self.pos < self.toks.len: end = self.toks[self.pos].end
+        let found = wording.describe(self.kind(0), self.text(0))
+        self.say(
+            "V0010",
+            at,
+            end,
+            "expected {what}, found {found}",
+            Untrusted(hint),
+        )
+
+    # Record the first error with its code, span and words.
+    pub fn say(
+        &mut self,
+        code: Str,
+        start: i64,
+        end: i64,
+        message: Untrusted[Str],
+        hint: Untrusted[Str],
+    ):
         examples: failed_at("x\n").code == "V0012"
         if self.error.len == 0:
             self.error = Untrusted("error at {start}: {code}")
             self.code = code
             self.err_start = start
             self.err_end = end
+            self.message = message
+            self.hint = hint
+
+    # `say` at the token here.
+    pub fn say_here(
+        &mut self,
+        code: Str,
+        message: Untrusted[Str],
+        hint: Untrusted[Str],
+    ):
+        examples: failed_here("x\n").code == "V0013"
+        let s = self.start()
+        let e = self.end()
+        self.say(code, s, e, message, hint)
+
+    # Record the first error with its code and span.
+    pub fn fail_at(&mut self, code: Str, start: i64, end: i64):
+        examples: failed_at("x\n").code == "V0012"
+        self.say(code, start, end, Untrusted(""), Untrusted(""))
 
     # Where the token here starts, and ends.
     pub fn start(self) -> i64:
@@ -171,7 +219,11 @@ impl Parser:
     pub fn name(&mut self) -> Untrusted[Str]:
         examples: first_name("x y\n") == "x"
         if self.kind(0) == "Keyword":
-            self.fail_here("V0013")
+            self.say_here(
+                "V0013",
+                "`{self.text(0)}` is a keyword and cannot be used as a name",
+                Untrusted("choose a different name"),
+            )
             return Untrusted("?")
         if self.kind(0) != "Ident":
             self.fail("a name")
@@ -208,8 +260,23 @@ impl Parser:
         let e = self.end()
         let t = self.name()
         if self.error.len > 0: return t
-        if snake and not is_snake(t) or not snake and not is_pascal(t):
-            self.fail_at("V0012", s, e)
+        if snake and not is_snake(t):
+            self.say(
+                "V0012",
+                s,
+                e,
+                "`{t}` must be written in snake_case",
+                "rename it to `{wording.snake(t)}`",
+            )
+        if not snake and not is_pascal(t):
+            let to = wording.pascal(t)
+            self.say(
+                "V0012",
+                s,
+                e,
+                "type and variant names must be PascalCase, like `{to}`",
+                "rename `{t}` to `{to}`",
+            )
         t
 
     # `value_name` and `type_name` as `Name` nodes with their spans.
