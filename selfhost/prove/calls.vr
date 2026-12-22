@@ -11,6 +11,7 @@ use prove.control
 use prove.exec
 use prove.exprs
 use prove.heap
+use prove.obligations
 use prove.sorts
 
 # How deeply callee contracts that call other functions are read.
@@ -104,7 +105,7 @@ pub fn call(
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if v.len > 0:
                 let cond = line.kids[0].clone()
-                exec.goal_on(
+                obligations.goal_on(
                     &c,
                     &mut x,
                     "contract {cond.start} {cond.end} {k}",
@@ -224,7 +225,7 @@ pub fn refine_goal(
         if i >= 0 and c.types[i].pred >= 0:
             let p = c.fns[c.types[i].pred].clone()
             said = exec.said(&x, p.start, p.end)
-        exec.goal_on(
+        obligations.goal_on(
             &c,
             &mut x,
             "refine {start} {end} {x.f}",
@@ -249,7 +250,7 @@ pub fn check_ensures(
             let t = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if t.len > 0:
                 let cond = line.kids[0].clone()
-                exec.clause(
+                obligations.clause(
                     &c,
                     &mut x,
                     "contract {cond.start} {cond.end} {top}",

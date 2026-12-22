@@ -13,6 +13,7 @@ use prove.calls
 use prove.exec
 use prove.exprs
 use prove.heap
+use prove.obligations
 use prove.sorts
 use prove.walk
 
@@ -82,7 +83,7 @@ pub fn run(
     for d in decreases_line:
         let m = exprs.spec_exec(&c, &mut x, &d.kids[0])
         if m.len == 0: return m
-        exec.clause(
+        obligations.clause(
             &c,
             &mut x,
             "contract {d.kids[0].start} {d.kids[0].end} {x.f}",
@@ -150,7 +151,7 @@ pub fn run(
                     if m1.len > 0:
                         let goal = "(and (>= {m1} 0) (< {m1} {measure}))"
                         let said = exec.said(&x, d.kids[0].start, d.kids[0].end)
-                        exec.clause(
+                        obligations.clause(
                             &c,
                             &mut x,
                             "contract {d.kids[0].start} {d.kids[0].end} {x.f}",
@@ -212,7 +213,7 @@ fn check_line(
     let said = exec.said(&x, cond.start, cond.end)
     let check = "contract {cond.start} {cond.end} {x.f}"
     if v.len > 0:
-        exec.clause(
+        obligations.clause(
             &c,
             &mut x,
             check,

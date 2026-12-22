@@ -15,6 +15,7 @@ pub mod json;
 pub mod parts;
 pub mod syntax;
 pub mod tast;
+mod types;
 mod unparse;
 pub mod view;
 pub mod walk;

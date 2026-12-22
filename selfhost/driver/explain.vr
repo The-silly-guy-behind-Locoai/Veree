@@ -8,6 +8,7 @@ module driver.explain
 use check.front
 use check.state
 use check.ty
+use driver.phrases
 use driver.tools
 use syntax.tree
 
@@ -50,15 +51,15 @@ pub fn explain(
     # Trait laws, once per trait that has an `impl`.
     var said: [Untrusted[Str]] = []
     for imp in c.impls:
-        let trait_name = before_for(imp)
+        let trait_name = phrases.before_for(imp)
         for file in parsed:
             for item in file:
                 if item.kind == "Trait" and item.text == trait_name:
                     for rule in item.kids:
                         let key = "{trait_name} {rule.text}"
-                        if rule.kind == "Law" and not has(&said, key):
+                        if rule.kind == "Law" and not phrases.has(&said, key):
                             said.push(key)
-                            let every = join(&param_names(&rule), "and")
+                            let every = phrases.join(&param_names(&rule), "and")
                             let fact = sentence(&x, &rule.kids[0])
                             parts.push(
                                 "law {rule.info[0].text} of {trait_name}\n  For every {every}: {fact}.\n",
@@ -70,13 +71,13 @@ pub fn explain(
             var at = s.clone()
             if s.origin >= 0: at = c.fns[s.origin].clone()
             let name = display(&s)
-            if not has(&seen, name):
+            if not phrases.has(&seen, name):
                 seen.push(name)
                 var item = parsed[at.home][at.item].clone()
                 if at.member >= 0: item = item.kids[at.member].clone()
                 let lines = fn_lines(&mut x, &item, &s)
                 if lines.len > 0:
-                    var text = "{name}({join_plain(&param_names(&item), ", ")})\n"
+                    var text = "{name}({phrases.join_plain(&param_names(&item), ", ")})\n"
                     for l in lines: text = "{text}  {l}\n"
                     parts.push(text)
     if parts.len == 0: return Untrusted("no contracts to explain\n")
@@ -120,7 +121,7 @@ fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
     for i in 0..s.modes.len:
         if s.modes[i] == "mut" and i < names.len: changed.push(names[i])
     if out.len > 0 and changed.len > 0:
-        var with = ["Changes: {join(&changed, "and")}."]
+        var with = ["Changes: {phrases.join(&changed, "and")}."]
         for l in out: with.push(l)
         return with
     out
@@ -135,8 +136,8 @@ fn examples(x: &Ctx, f: &tree.Node, out: &mut [Untrusted[Str]]):
 
 # A function's name as veri-explain prints it.
 fn display(s: &state.Sig) -> Untrusted[Str]:
-    if s.owner.len > 0: return template_name("{s.owner}.{s.name}")
-    template_name(s.name)
+    if s.owner.len > 0: return phrases.template_name("{s.owner}.{s.name}")
+    phrases.template_name(s.name)
 
 # Loop contracts and assertions, in source order; an `unsafe:` block's
 # `trusted ensures` lines after its body, as the block runs them.
@@ -182,21 +183,21 @@ fn sentence(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
     let k = n.kind
     if k == "Block" and n.kids.len == 1: return sentence(&x, &n.kids[0])
     if k == "Bool": return n.text
-    if k == "Binary" and verb(n.text).len > 0:
-        return "{term(&x, &n.kids[0])} {verb(n.text)} {term(&x, &n.kids[1])}"
+    if k == "Binary" and phrases.verb(n.text).len > 0:
+        return "{term(&x, &n.kids[0])} {phrases.verb(n.text)} {term(&x, &n.kids[1])}"
     if k == "Chain": return chain(&x, &n)
     if k == "Binary" and n.text == "and":
-        return join(&flatten(&x, &n, "and"), "and")
+        return phrases.join(&flatten(&x, &n, "and"), "and")
     if k == "Binary" and n.text == "or":
-        return "either {join(&flatten(&x, &n, "or"), "or")}"
+        return "either {phrases.join(&flatten(&x, &n, "or"), "or")}"
     if k == "Binary" and n.text == "implies":
         return "if {sentence(&x, &n.kids[0])}, then {sentence(&x, &n.kids[1])}"
     if k == "Not":
         let a = n.kids[0].clone()
         if a.kind == "Is":
-            return "{term(&x, &a.kids[0])} is not {variant(a.text)}"
+            return "{term(&x, &a.kids[0])} is not {phrases.variant(a.text)}"
         return "it is not true that {sentence(&x, &a)}"
-    if k == "Is": return "{term(&x, &n.kids[0])} is {variant(n.text)}"
+    if k == "Is": return "{term(&x, &n.kids[0])} is {phrases.variant(n.text)}"
     if k == "MethodCall" and n.text == "ct_eq" and n.kids.len == 2:
         return "{term(&x, &n.kids[0])} equals {term(&x, &n.kids[1])} (compared in constant time)"
     if k == "MethodCall" and n.text == "near" and n.kids.len == 3:
@@ -222,7 +223,7 @@ fn sentence(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
 fn chain(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
     var t: [Untrusted[Str]] = []
     for k in n.kids: t.push(term(&x, &k))
-    let ops = words(n.text)
+    let ops = phrases.words(n.text)
     if ops.len == 2:
         if ops[0] == "<=" and ops[1] == "<=":
             return "{t[1]} is between {t[0]} and {t[2]}, inclusive"
@@ -232,8 +233,8 @@ fn chain(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
             return "{t[1]} is strictly between {t[0]} and {t[2]}"
         if ops[0] == "<" and ops[1] == "<=":
             return "{t[1]} is greater than {t[0]} and at most {t[2]}"
-    var out = "{t[0]} {verb(ops[0])} {t[1]}"
-    for i in 1..ops.len: out = "{out}, which {verb(ops[i])} {t[i + 1]}"
+    var out = "{t[0]} {phrases.verb(ops[0])} {t[1]}"
+    for i in 1..ops.len: out = "{out}, which {phrases.verb(ops[i])} {t[i + 1]}"
     out
 
 # The operands of a run of `and` (or of `or`), as clauses.
@@ -243,18 +244,6 @@ fn flatten(x: &Ctx, n: &tree.Node, op: Str) -> [Untrusted[Str]]:
         for s in flatten(&x, &n.kids[1], op): v.push(s)
         return v
     [sentence(&x, &n)]
-
-# How to say that a value is a variant.
-fn variant(name: Untrusted[Str]) -> Untrusted[Str]:
-    examples: variant(Untrusted("Some")) == "Some value"
-    var bare = name
-    for i in 0..name.len:
-        if name.byte(i) == 46: bare = name[i + 1..name.len]
-    if bare == "None": Untrusted("None")
-    elif bare == "Some": Untrusted("Some value")
-    elif bare == "Ok": Untrusted("Ok")
-    elif bare == "Err": Untrusted("an error (Err)")
-    else: "a {bare}"
 
 # Whether a name is a local: not `steps`, not a variant.
 fn local(n: &tree.Node) -> bool:
@@ -278,7 +267,7 @@ fn term(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
     if k == "Binary" and (n.text == "+" or n.text == "-"):
         let a = term(&x, &n.kids[0])
         let b = term(&x, &n.kids[1])
-        if plain(a) and plain(b):
+        if phrases.plain(a) and phrases.plain(b):
             var word = "minus"
             if n.text == "+": word = "plus"
             return "{a} {word} {b}"
@@ -293,15 +282,10 @@ fn term(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
         return "the result's {n.text}"
     code(&x, &n)
 
-fn plain(t: Untrusted[Str]) -> bool:
-    for i in 0..t.len:
-        if t.byte(i) == 96: return false
-    true
-
 # The source text of an expression: plain if it is a simple name, field
 # or element (`xs[j]`), in backticks otherwise.
 fn code(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
-    let text = squeeze(source(&x, n.start, n.end))
+    let text = phrases.squeeze(source(&x, n.start, n.end))
     var simple = true
     for i in 0..text.len:
         let b = text.byte(i)
@@ -335,7 +319,7 @@ fn statement(x: &Ctx, start: i64, end: i64) -> Untrusted[Str]:
         if more:
             from = a
             to = b + 1
-    squeeze(source(&x, from, to))
+    phrases.squeeze(source(&x, from, to))
 
 # The place of the first character that is not white space, going back
 # from before `at` (`step` -1) or forward from `at` (1); -1 if none.
@@ -369,87 +353,9 @@ fn source(x: &Ctx, start: i64, end: i64) -> Untrusted[Str]:
         return Untrusted("?")
     text[start - base..end - base]
 
-# Runs of white space as one space, none at the ends.
-fn squeeze(s: Untrusted[Str]) -> Untrusted[Str]:
-    examples: squeeze(Untrusted(" a \n  ñ ")) == "a ñ"
-    var out = Untrusted("")
-    var from = -1
-    for i in 0..s.len + 1:
-        let gap = (
-            i == s.len
-            or s.byte(i) == 32
-            or s.byte(i) == 10
-            or s.byte(i) == 9
-            or s.byte(i) == 13
-        )
-        if gap and from >= 0:
-            if out.len > 0: out = "{out} "
-            out = "{out}{s[from..i]}"
-            from = -1
-        elif not gap and from < 0: from = i
-    out
-
 # The names of a declaration's parameters (`self` too).
 fn param_names(n: &tree.Node) -> [Untrusted[Str]]:
     var out: [Untrusted[Str]] = []
     for p in n.info:
         if p.kind == "Param": out.push(p.info[0].text)
-    out
-
-# `Queue.put[Str]` as `Queue.put`, `first[i64]` as `first`.
-fn template_name(name: Untrusted[Str]) -> Untrusted[Str]:
-    examples: template_name(Untrusted("Queue[$T].put[Str]")) == "Queue.put"
-    var out = Untrusted("")
-    var depth = 0
-    for i in 0..name.len:
-        let b = name.byte(i)
-        if b == 91: depth += 1
-        elif b == 93: depth -= 1
-        elif depth == 0: out = "{out}{name[i..i + 1]}"
-    out
-
-# `Show for Point` as `Show`.
-fn before_for(imp: Untrusted[Str]) -> Untrusted[Str]:
-    for i in 0..imp.len - 4:
-        if imp[i..i + 5] == " for ": return imp[0..i]
-    imp
-
-fn verb(op: Untrusted[Str]) -> Str:
-    if op == "==": "equals"
-    elif op == "!=": "does not equal"
-    elif op == "<": "is less than"
-    elif op == "<=": "is at most"
-    elif op == ">": "is greater than"
-    elif op == ">=": "is at least"
-    else: ""
-
-fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
-    var out: [Untrusted[Str]] = []
-    var from = 0
-    for i in 0..s.len + 1:
-        if i == s.len or s.byte(i) == 32:
-            if i > from: out.push(s[from..i])
-            from = i + 1
-    out
-
-fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
-    for y in xs:
-        if y == x: return true
-    false
-
-# `a`, `a and b`, `a, b and c`; with `or`, `a, b, or c`.
-fn join(parts: &[Untrusted[Str]], word: Str) -> Untrusted[Str]:
-    if parts.len == 0: return Untrusted("")
-    if parts.len == 1: return parts[0]
-    if parts.len == 2: return "{parts[0]} {word} {parts[1]}"
-    var init = parts[0]
-    for i in 1..parts.len - 1: init = "{init}, {parts[i]}"
-    if word == "or": return "{init}, or {parts[parts.len - 1]}"
-    "{init} {word} {parts[parts.len - 1]}"
-
-fn join_plain(parts: &[Untrusted[Str]], sep: Str) -> Untrusted[Str]:
-    var out = Untrusted("")
-    for i in 0..parts.len:
-        if i > 0: out = "{out}{sep}"
-        out = "{out}{parts[i]}"
     out

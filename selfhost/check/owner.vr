@@ -9,6 +9,7 @@ module check.owner
 # moved after it, and a loop body must not move a local from outside.
 
 use check.flows
+use check.holders
 use check.state
 use check.ty
 use syntax.tree
@@ -61,7 +62,7 @@ pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
                 hold(&mut c, &mut p, i, sig.start, sig.end)
         # Reported at the whole function, as Rust does.
         for l in b.locals:
-            if linear_in_array(&c, l.ty) and b.sig >= 0:
+            if holders.linear_in_array(&c, l.ty) and b.sig >= 0:
                 let item = state.fn_node(&c, &files, b.sig)
                 c.say(
                     "V0138",
@@ -146,15 +147,6 @@ fn dropped(
         "`{name}` holds a linear {ty.shown(p.locals[l].ty)}, which is dropped {when}",
         "use it up exactly once: pass `{name}` to a function that takes it, or return it",
     )
-
-# Whether `t` has an array of linear values somewhere.
-fn linear_in_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
-    if ty.is_array(t):
-        return c.is_linear(ty.elem(t)) or linear_in_array(&c, ty.elem(t))
-    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
-        for a in ty.args(t):
-            if linear_in_array(&c, a): return true
-    false
 
 # Visit `n`; `moves` says whether its value is taken (bound, passed,
 # returned or stored) rather than only read.

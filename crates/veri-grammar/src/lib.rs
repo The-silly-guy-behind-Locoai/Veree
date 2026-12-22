@@ -3,6 +3,7 @@
 //! See veri.rs for what the grammar covers.
 
 mod earley;
+mod exprs;
 mod grammar;
 mod schema;
 mod veri;

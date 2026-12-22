@@ -11,9 +11,11 @@ use prove.exec
 use prove.exprs
 use prove.heap
 use prove.loops
+use prove.obligations
 use prove.paths
 use prove.smt
 use prove.sorts
+use prove.terms
 
 # A path through a branch that gets to its end: its own condition, the
 # whole condition for taking it, what was assumed on it, its state and
@@ -72,7 +74,7 @@ pub fn run(
         calls.check_ensures(&c, &mut x, v)
         return none
     if k == "Todo":
-        exec.goal(
+        obligations.goal(
             &c,
             &mut x,
             Untrusted("false"),
@@ -98,7 +100,7 @@ pub fn run(
         let v = exprs.spec_exec(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
         let cond = n.kids[0].clone()
-        exec.goal_on(
+        obligations.goal_on(
             &c,
             &mut x,
             "contract {cond.start} {cond.end} {x.f}",
@@ -116,7 +118,7 @@ pub fn run(
         return Untrusted("0")
     if k == "Spawn":
         let why = "the prover does not follow which task holds a lock"
-        exec.unsupported(
+        obligations.unsupported(
             &mut x,
             n.start,
             n.end,
@@ -323,7 +325,7 @@ fn assign(
     if v.len == 0: return v
     if p.local < 0:
         let goal = "(and (<= 0 {p.index}) (< {p.index} {heap.array_len(&x, p.reference)}))"
-        exec.goal_on(
+        obligations.goal_on(
             &c,
             &mut x,
             "op {p.start} {p.end} {x.f}",
@@ -337,7 +339,7 @@ fn assign(
         let old = read(&c, &x, &p, p.fields.len)
         let full = n.kids[0].ty
         let base = sorts.resolve(&c, full)
-        v = exprs.arith_term(
+        v = terms.arith_term(
             &c,
             &mut x,
             n.text[0..1],

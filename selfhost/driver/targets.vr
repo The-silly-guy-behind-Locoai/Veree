@@ -124,7 +124,7 @@ pub fn build_native(
         "-lm",
         "-lpthread",
     ]
-    match run_program("cc", args, "{Str.join(host, "\n")}\n"):
+    match run_program("sh", building.c_compiler(args), "{Str.join(host, "\n")}\n"):
         Ok(exit):
             if exit.code == 0: print(building.built(stem, &e))
             else: commands.fail("linking {asm_path} failed:\n{exit.err}")

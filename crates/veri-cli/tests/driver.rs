@@ -346,10 +346,18 @@ fn driver_builds_itself() {
     let first = std::fs::read_to_string(dir.join("veri.c")).expect("the C is written");
     let second_exe = dir.join("veri2");
     std::fs::rename(dir.join("veri"), &second_exe).expect("keep the first build");
-    let said = run(&second_exe, &["build", "--depth", &depth, source]);
+    // The driver it built writes the C again; compiling that C would give
+    // the same program once more, so `CC=true` leaves it out.
+    let out = Command::new(&second_exe)
+        .args(["build", "--depth", &depth, source])
+        .env("CC", "true")
+        .output()
+        .expect("the driver runs");
+    let said = String::from_utf8_lossy(&out.stdout);
     assert!(
         said.starts_with("built "),
-        "the second driver fails: {said}"
+        "the second driver fails: {said}{}",
+        String::from_utf8_lossy(&out.stderr)
     );
     let second = std::fs::read_to_string(dir.join("veri.c")).expect("the C is written");
     assert!(
@@ -358,8 +366,11 @@ fn driver_builds_itself() {
     );
     let gcd = dir.join("gcd.vr");
     std::fs::copy(repo_root().join("examples/gcd.vr"), &gcd).expect("copy gcd.vr");
-    let said = run(&dir.join("veri"), &["build", gcd.to_str().unwrap()]);
-    assert!(said.starts_with("built "), "the third driver fails: {said}");
+    let said = run(&second_exe, &["build", gcd.to_str().unwrap()]);
+    assert!(
+        said.starts_with("built "),
+        "the driver it built fails: {said}"
+    );
     let ours = run_built(&dir.join("gcd"), b"");
     let theirs = veri_cli::run_input(&load(&gcd), b"");
     assert_eq!(ours.0, theirs.stdout);

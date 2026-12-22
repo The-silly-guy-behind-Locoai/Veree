@@ -6,6 +6,7 @@ module emit.stmts
 use check.state
 use emit.exprs
 use emit.gen
+use emit.operators
 use emit.program
 use emit.text
 use emit.types
@@ -124,7 +125,7 @@ fn op_assign(
     if not g.keeps("op", n.start, n.end):
         return g.line("{place} = ({types.cname(t)})({place} {op} {v});")
     let at = g.loc(n.kids[0].start)
-    let call = "veri_{exprs.op_name(op)}_{exprs.suffix(t)}({place}, {v}, {at})"
+    let call = "veri_{operators.op_name(op)}_{exprs.suffix(t)}({place}, {v}, {at})"
     g.line("{place} = {call};")
 
 # The C lvalue of a local, a field or an element, with each index in a

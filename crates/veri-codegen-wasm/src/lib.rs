@@ -22,6 +22,7 @@ mod places;
 mod runtime;
 mod stmts;
 mod tasks;
+mod text;
 mod values;
 
 use data::Data;

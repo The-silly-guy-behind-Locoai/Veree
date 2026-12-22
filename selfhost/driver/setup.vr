@@ -1,0 +1,82 @@
+module driver.setup
+
+# The commands that write a package's files: `veri approve` changes its
+# manifest, `veri new` makes a new package.
+
+use driver.commands
+use driver.manifest
+
+# `veri approve DEP EFFECT`: allow dependency DEP the effect in
+# ./veri.toml.
+pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
+    let all = ["clock", "diverge", "fs", "io", "proc", "rand", "task"]
+    var known = false
+    var listed = ""
+    for e in all:
+        if e == effect: known = true
+        if listed.len > 0: listed = "{listed}, "
+        listed = "{listed}`{e}`"
+    if not known:
+        commands.fail(Untrusted(
+            "`{effect}` is not an effect; the effects are {listed}",
+        ))
+    match read_file("veri.toml"):
+        Ok(written):
+            let approved = manifest.approve(written, dep, effect)
+            if not approved.ok: commands.fail(approved.text)
+            match write_file("veri.toml", approved.text):
+                Ok(done):
+                    if done == ():
+                        print("veri.toml: `{dep}` may now use `{effect}`")
+                Err(e): commands.fail(Untrusted("cannot write veri.toml: {e}"))
+        Err(e): commands.fail(Untrusted("cannot read veri.toml: {e}"))
+
+# `veri new FOLDER`: a package with a manifest and a main file that
+# checks, runs and passes `veri test`.
+pub fn new_package(dir: Str) ! fs, io, proc:
+    var name = dir
+    for i in 0..dir.len:
+        if dir.byte(i) == 47 and i + 1 < dir.len: name = dir[i + 1..dir.len]
+    if not snake_case(name):
+        commands.fail(Untrusted(
+            "`{name}` is not a package name: use lower case and `_`, like `my_tool`",
+        ))
+    match run_program("test", ["-e", dir], ""):
+        Ok(found):
+            if found.code == 0: commands.fail(Untrusted("{dir} already exists"))
+        Err(e): commands.fail(Untrusted(e))
+    let manifest_text = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"
+    let lines = [
+        "# Run with `veri run main.vr`, test with `veri test main.vr`.",
+        "",
+        "## The line the program prints; keep the example in step with it.",
+        "fn greeting(who: Str) -> Str:",
+        "    examples: greeting(\"Veri\") == \"Hello, Veri!\"",
+        "    \"Hello, \{who\}!\"",
+        "",
+        "fn main(): print(greeting(\"world\"))",
+    ]
+    var made = false
+    match run_program("mkdir", ["-p", dir], ""):
+        Ok(done): made = done.code == 0
+        Err(e): commands.fail(Untrusted(e))
+    if made:
+        match write_file("{dir}/veri.toml", manifest_text):
+            Ok(done): made = done == ()
+            Err(e): made = e.len < 0
+    if made:
+        match write_file("{dir}/main.vr", "{Str.join(lines, "\n")}\n"):
+            Ok(done): made = done == ()
+            Err(e): made = e.len < 0
+    if not made: commands.fail(Untrusted("cannot create {dir}"))
+    print("created package `{name}` in {dir}")
+
+# Lower case letters, digits and `_`, starting with a letter.
+fn snake_case(s: Str) -> bool:
+    examples: snake_case("my_tool") and not snake_case("MyTool")
+    if s.len == 0 or s.byte(0) < 97 or s.byte(0) > 122: return false
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if not (b >= 97 and b <= 122 or b >= 48 and b <= 57 or b == 95):
+            return false
+    true

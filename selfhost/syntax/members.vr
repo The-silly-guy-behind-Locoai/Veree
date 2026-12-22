@@ -1,0 +1,126 @@
+module syntax.members
+
+# The members of `impl` blocks, traits and structs: methods, signatures,
+# laws and fields.
+
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.stmts
+use syntax.tree
+use syntax.types
+
+# The indented lines of an `impl` block, a trait or a struct, after the
+# header's `:`: comments, and the members `member` parses.
+pub fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str) ! diverge:
+    examples: kids("type P:\n    x: i64\n") == 1
+    n.note = p.end_line()
+    p.leading(&mut n.kids)
+    if not p.eat("Indent", ""):
+        if what == "impl":
+            p.fail_hint(
+                "indented methods",
+                "put each `fn` of the `impl` block on its own indented lines",
+            )
+        elif what == "struct":
+            p.fail_hint(
+                "indented fields",
+                "list each field on its own line, like `x: i32`",
+            )
+        else:
+            p.fail_hint(
+                "indented signatures",
+                "put each `fn` and `law` of the trait on its own indented lines",
+            )
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        for p.kind(0) == "Newline": p.bump()
+        if p.kind(0) == "Dedent": break
+        let blank = p.blank_before()
+        match p.comment():
+            Some(c):
+                p.end_line()
+                n.kids.push(c)
+            None:
+                let starts_fn = (
+                    p.at("Keyword", "fn")
+                    or p.at("Keyword", "pub") and p.text(1) == "fn"
+                )
+                if what == "impl" and not starts_fn:
+                    p.fail_hint("`fn`", "an `impl` block holds only functions")
+                var m = member(&mut p, what)
+                m.blank = blank
+                n.kids.push(m)
+    if p.kind(0) == "Dedent": p.bump()
+
+# A method, a field, or a trait's signature (parts: name, parameters,
+# return type; info: the name, each parameter as a `Param` node, and the
+# return type, `TUnit` without a span when none is written) or law
+# (parts: name, parameters; info: the name and each parameter).
+fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
+    if what == "impl": return items.fn_decl(&mut p, true)
+    if what == "struct":
+        var field = items.field_node(&mut p)
+        field.note = p.end_line()
+        return field
+    let is_law = p.at("Keyword", "law")
+    p.bump()
+    var asked = "a function name"
+    if is_law: asked = "a law name"
+    let named = p.value_named(asked)
+    let name = named.text
+    let param_nodes = types.param_nodes(&mut p, not is_law)
+    var texts: [Untrusted[Str]] = []
+    for param in param_nodes: texts.push(param.text)
+    let params = types.join(texts, ", ")
+    var info = [named]
+    for param in param_nodes: info.push(param.clone())
+    if is_law:
+        p.expect(":")
+        var rule = tree.one(
+            "Law",
+            "{name}({params})",
+            stmts.block_in(&mut p, "fn"),
+        )
+        rule.parts = [name, params]
+        rule.info = info
+        return rule
+    var ret = Untrusted("()")
+    var ret_node = tree.node("TUnit", Untrusted("()"))
+    if p.eat("Punct", "->"):
+        ret_node = types.type_node(&mut p)
+        ret = ret_node.text
+    info.push(ret_node)
+    var sig = tree.node("Sig", "{name}({params}) -> {ret}")
+    sig.note = p.end_line()
+    sig.parts = [name, params, ret]
+    sig.info = info
+    sig
+
+# An `impl` block; its info is the name of the type it is for.
+pub fn impl_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: kids("impl P:\n    fn f(self): ()\n") == 1
+    p.bump()
+    var target = p.type_named("a type name")
+    var of = Untrusted("")
+    if p.eat("Keyword", "for"):
+        of = "{target.text} for "
+        target = p.type_named("a type name")
+    var n = tree.node("Impl", "{of}{target.text}{types.params_text(&mut p)}")
+    n.info = [target]
+    p.expect(":")
+    members(&mut p, &mut n, "impl")
+    n
+
+# A trait: its signatures and laws.
+pub fn trait_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: kids("trait T:\n    fn f(self) -> i64\n") == 1
+    p.bump()
+    var n = tree.node("Trait", p.type_name("a trait name"))
+    p.expect(":")
+    members(&mut p, &mut n, "trait")
+    n
+
+# How many members the item declared first in `src` has.
+fn kids(src: Str) -> i64:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    items.file(&mut p)[0].kids.len

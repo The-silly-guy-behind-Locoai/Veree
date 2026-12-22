@@ -11,6 +11,7 @@ use prove.calls
 use prove.exec
 use prove.exprs
 use prove.heap
+use prove.obligations
 use prove.smt
 use prove.sorts
 use prove.walk
@@ -109,7 +110,7 @@ fn prove_law(c: &state.Checker, x: &mut exec.Exec, i: i64):
     let v = exprs.run(&c, &mut x, &rule.body)
     x.goals_on = true
     if v.len > 0:
-        exec.goal_on(
+        obligations.goal_on(
             &c,
             &mut x,
             "contract {rule.body.start} {rule.body.end} {x.top}",

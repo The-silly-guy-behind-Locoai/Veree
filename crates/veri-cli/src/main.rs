@@ -63,11 +63,23 @@ commands:
                               the views); --proved leaves out the checks Z3
                               proves; --depth N lets calls nest N deep in C
                               (default 10000)
+
+environment:
+  VERI_DRIVER=veri            run the command with the driver written in
+                              Veri (selfhost/veri.vr), built once and kept
+                              in ~/.cache/veri (or VERI_CACHE)
 ";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let outcome = dispatch(&args);
+    let outcome = match veri_cli::veri_driver_chosen() {
+        Ok(true) => match veri_cli::launch(&args) {
+            Ok(code) => return ExitCode::from(code.clamp(0, 255) as u8),
+            Err(o) => o,
+        },
+        Ok(false) => dispatch(&args),
+        Err(o) => o,
+    };
     print!("{}", outcome.stdout);
     eprint!("{}", outcome.stderr);
     ExitCode::from(outcome.code.clamp(0, 255) as u8)

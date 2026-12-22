@@ -8,6 +8,7 @@ module emit.exprs
 use check.state
 use check.ty
 use emit.gen
+use emit.operators
 use emit.program
 use emit.stmts
 use emit.system
@@ -30,15 +31,15 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Interp": return interp(&mut g, &n)
     if k == "Print": return print_value(&mut g, &n)
     if k == "Not": return "(!{expr(&mut g, &n.kids[0])})"
-    if k == "Neg": return neg(&mut g, &n)
+    if k == "Neg": return operators.neg(&mut g, &n)
     if k == "Convert":
         return "(({types.cname(n.ty)}){expr(&mut g, &n.kids[0])})"
-    if k == "Arith": return arith(&mut g, &n)
+    if k == "Arith": return operators.arith(&mut g, &n)
     if k == "Compare":
         let l = expr(&mut g, &n.kids[0])
         let r = expr(&mut g, &n.kids[1])
-        return compare(n.text, g.base(n.kids[0].ty), l, r)
-    if k == "Chain": return chain(&mut g, &n)
+        return operators.compare(n.text, g.base(n.kids[0].ty), l, r)
+    if k == "Chain": return operators.chain(&mut g, &n)
     if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
     if k == "CtEq": return ct_eq(&mut g, &n)
     # The work done since the function started.
@@ -118,7 +119,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
                 "((int64_t)(unsigned char){s}.ptr[{i}])",
             )
         return g.bind(Untrusted("i64"), "veri_byte({s}, {i}, {g.loc(n.start)})")
-    if k == "Logic": return logic(&mut g, &n)
+    if k == "Logic": return operators.logic(&mut g, &n)
     if k == "Call": return call(&mut g, &n)
     # The rest hold statements: give them a temporary to put their
     # value in.
@@ -312,92 +313,6 @@ pub fn suffix(t: Untrusted[Str]) -> Str:
     examples: suffix(Untrusted("i32")) == "i32"
     if t == "i32": return "i32"
     "i64"
-
-fn neg(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let v = expr(&mut g, &n.kids[0])
-    if n.ty == "f64": return "(-{v})"
-    if not g.keeps("op", n.start, n.end):
-        return g.bind(n.ty, "({types.cname(n.ty)})(-{v})")
-    g.bind(n.ty, "veri_neg_{suffix(n.ty)}({v}, {g.loc(n.start)})")
-
-fn arith(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let l = expr(&mut g, &n.kids[0])
-    let r = expr(&mut g, &n.kids[1])
-    if n.ty == "f64":
-        if n.text == "%": return "fmod({l}, {r})"
-        return "({l} {n.text} {r})"
-    # Proved in range: plain C arithmetic has no undefined behavior here.
-    if not g.keeps("op", n.start, n.end):
-        return g.bind(n.ty, "({types.cname(n.ty)})({l} {n.text} {r})")
-    g.bind(
-        n.ty,
-        "veri_{op_name(n.text)}_{suffix(n.ty)}({l}, {r}, {g.loc(n.start)})",
-    )
-
-# The runtime's name for an arithmetic operator.
-pub fn op_name(op: Untrusted[Str]) -> Str:
-    examples: op_name(Untrusted("%")) == "rem"
-    if op == "+": return "add"
-    if op == "-": return "sub"
-    if op == "*": return "mul"
-    if op == "/": return "div"
-    "rem"
-
-fn compare(
-    op: Untrusted[Str],
-    t: Untrusted[Str],
-    l: Untrusted[Str],
-    r: Untrusted[Str],
-) -> Untrusted[Str]:
-    if t == "Str" and op == "==": return "veri_str_eq({l}, {r})"
-    if t == "Str": return "(!veri_str_eq({l}, {r}))"
-    let plain = t == "i64" or t == "i32" or t == "f64" or t == "bool"
-    if plain: return "({l} {op} {r})"
-    if op == "==": return "veq_{types.mangle(t)}({l}, {r})"
-    "(!veq_{types.mangle(t)}({l}, {r}))"
-
-# `a < b <= c`: each operand once, the next only while the comparisons
-# hold.
-fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let ops = words(n.text)
-    let result = g.temp()
-    g.line("bool {result} = false;")
-    let t = n.kids[0].ty
-    var left = g.bind(t, expr(&mut g, &n.kids[0]))
-    let opened = g.depth
-    for i in 0..ops.len:
-        let right = g.bind(t, expr(&mut g, &n.kids[i + 1]))
-        g.open("if ({compare(ops[i], t, left, right)})")
-        left = right
-    g.line("{result} = true;")
-    for g.depth > opened:
-        decreases g.depth
-        g.close()
-    result
-
-# The words of a text separated by spaces.
-fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
-    var out: [Untrusted[Str]] = []
-    var from = 0
-    for i in 0..s.len:
-        if s.byte(i) == 32:
-            out.push(s[from..i])
-            from = i + 1
-    out.push(s[from..s.len])
-    out
-
-# `and`, `or` and `implies`: the right side runs only when needed.
-fn logic(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let l = expr(&mut g, &n.kids[0])
-    var start = l
-    if n.text == "implies": start = "(!{l})"
-    let t = g.bind(Untrusted("bool"), start)
-    if n.text == "and": g.open("if ({t})")
-    else: g.open("if (!{t})")
-    let r = expr(&mut g, &n.kids[1])
-    g.line("{t} = {r};")
-    g.close()
-    t
 
 # A call of a user function through its wrapper, which gets the call's
 # location; a `&mut` argument is passed as a pointer.

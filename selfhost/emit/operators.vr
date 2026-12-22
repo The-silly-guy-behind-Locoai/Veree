@@ -1,0 +1,106 @@
+module emit.operators
+
+# Arithmetic, negation, comparisons, comparison chains and `and`/`or` in
+# the C backend.
+
+use check.state
+use check.ty
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.text
+use emit.types
+
+pub fn neg(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: program.emitted("fn f(x: i64) -> i64:\n    -x\n").len > 3
+    let v = exprs.expr(&mut g, &n.kids[0])
+    if n.ty == "f64": return "(-{v})"
+    if not g.keeps("op", n.start, n.end):
+        return g.bind(n.ty, "({types.cname(n.ty)})(-{v})")
+    g.bind(n.ty, "veri_neg_{exprs.suffix(n.ty)}({v}, {g.loc(n.start)})")
+
+pub fn arith(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: program.emitted("fn f(x: i64) -> i64:\n    x % 7\n").len > 3
+    let l = exprs.expr(&mut g, &n.kids[0])
+    let r = exprs.expr(&mut g, &n.kids[1])
+    if n.ty == "f64":
+        if n.text == "%": return "fmod({l}, {r})"
+        return "({l} {n.text} {r})"
+    # Proved in range: plain C arithmetic has no undefined behavior here.
+    if not g.keeps("op", n.start, n.end):
+        return g.bind(n.ty, "({types.cname(n.ty)})({l} {n.text} {r})")
+    g.bind(
+        n.ty,
+        "veri_{op_name(n.text)}_{exprs.suffix(n.ty)}({l}, {r}, {g.loc(n.start)})",
+    )
+
+# The runtime's name for an arithmetic operator.
+pub fn op_name(op: Untrusted[Str]) -> Str:
+    examples: op_name(Untrusted("%")) == "rem"
+    if op == "+": return "add"
+    if op == "-": return "sub"
+    if op == "*": return "mul"
+    if op == "/": return "div"
+    "rem"
+
+pub fn compare(
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: Untrusted[Str],
+    r: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        compare(Untrusted("!="), Untrusted("Str"), Untrusted("a"), Untrusted("b")) == "(!veri_str_eq(a, b))"
+        compare(Untrusted("<"), Untrusted("i32"), Untrusted("a"), Untrusted("b")) == "(a < b)"
+    if t == "Str" and op == "==": return "veri_str_eq({l}, {r})"
+    if t == "Str": return "(!veri_str_eq({l}, {r}))"
+    let plain = t == "i64" or t == "i32" or t == "f64" or t == "bool"
+    if plain: return "({l} {op} {r})"
+    if op == "==": return "veq_{types.mangle(t)}({l}, {r})"
+    "(!veq_{types.mangle(t)}({l}, {r}))"
+
+# `a < b <= c`: each operand once, the next only while the comparisons
+# hold.
+pub fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: program.emitted("fn f(x: i64) -> bool:\n    0 <= x < 9\n").len > 3
+    let ops = words(n.text)
+    let result = g.temp()
+    g.line("bool {result} = false;")
+    let t = n.kids[0].ty
+    var left = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+    let opened = g.depth
+    for i in 0..ops.len:
+        let right = g.bind(t, exprs.expr(&mut g, &n.kids[i + 1]))
+        g.open("if ({compare(ops[i], t, left, right)})")
+        left = right
+    g.line("{result} = true;")
+    for g.depth > opened:
+        decreases g.depth
+        g.close()
+    result
+
+# The words of a text separated by spaces.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out.push(s[from..s.len])
+    out
+
+# `and`, `or` and `implies`: the right side runs only when needed.
+pub fn logic(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        program.emitted("fn f(a: bool) -> bool:\n    a and not a\n").len > 3
+    let l = exprs.expr(&mut g, &n.kids[0])
+    var start = l
+    if n.text == "implies": start = "(!{l})"
+    let t = g.bind(Untrusted("bool"), start)
+    if n.text == "and": g.open("if ({t})")
+    else: g.open("if (!{t})")
+    let r = exprs.expr(&mut g, &n.kids[1])
+    g.line("{t} = {r};")
+    g.close()
+    t
