@@ -74,7 +74,7 @@ fn blocks(prog: &TProgram, sources: &Sources) -> Vec<Block> {
             let block = Block {
                 at: sources.location(start),
                 function: f.name.clone(),
-                proved_level: f.level == Level::Proved,
+                proved_level: f.level >= Level::Proved,
                 trusted: trusted.iter().map(|c| c.text.clone()).collect(),
             };
             found.push((start, block));

@@ -1,0 +1,60 @@
+@level proved
+
+type Cents = distinct i64
+
+## The sum of 0, 1, ..., n - 1.
+fn triangle(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures result >= 0
+    ensures 2 * result == n * (n - 1)
+    var total = 0
+    for i in 0..n:
+        invariant 2 * total == i * (i - 1)
+        invariant total >= 0
+        total += i
+    total
+
+## How many times `step` fits in `x`, counted one step at a time.
+fn steps(x: i64, step: i64) -> i64:
+    requires 0 <= x <= 1000000 and 1 <= step <= 1000
+    ensures result >= 0
+    ensures result * step <= x
+    var left = x
+    var count = 0
+    for left >= step:
+        invariant 0 <= left <= x
+        invariant count * step + left == x
+        invariant count >= 0
+        decreases left
+        left -= step
+        count += 1
+    count
+
+## Whether `x` is between `lo` and `hi`.
+fn within(x: i64, lo: i64, hi: i64) -> bool:
+    ensures result == (lo <= x and x <= hi)
+    lo <= x <= hi
+
+## The larger of the two numbers' distances from zero.
+fn wider(a: i64, b: i64) -> i64:
+    requires -1000 <= a <= 1000 and -1000 <= b <= 1000
+    ensures result >= 0
+    var x = a
+    var y = b
+    if x < 0: x = -x
+    if y < 0: y = -y
+    if x > y: x
+    else: y
+
+## A price with tax added, rounded down.
+fn with_tax(price: Cents, rate: i64) -> Cents:
+    requires 0 <= price.raw <= 1000000 and 0 <= rate <= 100
+    ensures price.raw <= result.raw
+    Cents(price.raw + price.raw * rate / 100)
+
+fn main():
+    print(triangle(10))
+    print(steps(17, 5))
+    print(within(3, 1, 5))
+    print(wider(-7, 4))
+    print(with_tax(Cents(200), 10).raw)

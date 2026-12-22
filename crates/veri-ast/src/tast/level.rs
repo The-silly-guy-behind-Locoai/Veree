@@ -10,6 +10,9 @@ pub enum Level {
     Checked,
     /// Every runtime check must be proved, and proved checks are left out.
     Proved,
+    /// As `proved`, plus every function exported to Lean (veri-export)
+    /// and every proof of its contracts re-checked by Lean's kernel.
+    Certified,
 }
 
 impl Level {
@@ -18,12 +21,18 @@ impl Level {
             Level::Sketch => "sketch",
             Level::Checked => "checked",
             Level::Proved => "proved",
+            Level::Certified => "certified",
         }
     }
 
     pub fn parse(word: &str) -> Option<Level> {
-        [Level::Sketch, Level::Checked, Level::Proved]
-            .into_iter()
-            .find(|l| l.as_str() == word)
+        [
+            Level::Sketch,
+            Level::Checked,
+            Level::Proved,
+            Level::Certified,
+        ]
+        .into_iter()
+        .find(|l| l.as_str() == word)
     }
 }

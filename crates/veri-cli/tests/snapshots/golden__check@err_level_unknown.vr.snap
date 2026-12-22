@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 115
 expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_level_unknown.vr
 ---
@@ -12,6 +11,6 @@ input_file: tests/golden/check/err_level_unknown.vr
    │        ───┬──  
    │           ╰──── proof_level
    │ 
-   │ Help: the levels are `sketch`, `checked` and `proved`
+   │ Help: the levels are `sketch`, `checked`, `proved` and `certified`
 ───╯
 --- exit code 1 ---

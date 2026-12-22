@@ -74,7 +74,7 @@ The concurrency explorer waits for tasks; the rest of the AI tooling comes first
 
 - [x] **P6.1, the view layer:** `style` declarations (typed properties, written-out values, WCAG AA contrast) and `view` declarations (`state`, `text`, `button ... on click:`, `input ... bind:`, `image ... alt:`, `link ... to:`, `column`, `row`, `if`, `for`, other views), checked like any code and pure; `veri build --target web` writes one HTML page with scoped CSS, the program's functions as JavaScript and a small view runtime. A `theme:` of named values for styles came later. Later: views in modules, a differential test of views against the interpreter.
 - [x] **P6.3, standard library** (done before P6.2): `std.math` (proved) and `std.text`, written in Veri and built into the compiler, loaded with `use std.NAME`. Then `std.collections` (`Map`, `Set`, as lists searched with `==`). Later: hashed maps, more of `text` (case, parsing), `io` and `fs` with platform effects.
-- [ ] **P6.2, proof export:** export proved functions and their contracts to Lean, Rocq and Isabelle (none is installed here yet).
+- [x] **P6.2, proof export:** `veri export --lean` (crates/veri-export) writes the pure functions over integers and booleans as Lean 4 definitions, loops as recursive helpers with invariant lemmas, and each `ensures` as a theorem with a fixed tactic proof; Lean re-checks it, and refused proofs become `sorry`. `@level certified` needs every pure function exported and re-checked. Later: arrays and structs, recursion, Rocq and Isabelle, and validating the generated code.
 
 ## Long-term plan
 
@@ -84,7 +84,7 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
 - [x] **Phase 3, safety:** ownership, borrows, effects, refinement types, units of measure, state types, linear types, `Secret[T]`, `Untrusted[T]`, resource contracts, and the proof levels from `sketch` to `proved`.
 - [x] **Phase 4, more targets:** WebAssembly, then JavaScript, then native code with Cranelift (debug) and LLVM (release).
 - [x] **Phase 5, AI and package tooling:** `veri context`, `veri diff`, anti-slop rules, grammar export, effect permissions, automatic version numbers, record and replay, and the concurrency explorer.
-- [ ] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean, Rocq and Isabelle.
+- [x] **Phase 6, web and certified:** the `view` layer for HTML/CSS, and proof export to Lean (Rocq and Isabelle later).
 - [x] **Phase 7, self-hosting:** rewrite the compiler in Veri itself. The Rust compiler then becomes the bootstrap. Each stage is rewritten in selfhost/ and must give exactly the output of its Rust stage on every file in the repository.
   - [x] **P7.1, lexer:** selfhost/lexer.vr prints what `veri tokens` prints (crates/veri-cli/tests/selfhost.rs, built with the C backend).
   - [x] **P7.2, parser:** selfhost/parser.vr prints what `veri ast` prints (modules in selfhost/syntax: lex, tree, parse, types, code, views, items).

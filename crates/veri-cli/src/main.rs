@@ -27,6 +27,9 @@ commands:
   test <file>                 run examples, test blocks and property tests,
                               then the failing calls saved in tests/found/
   explain <file>              say every contract in plain English
+  export --lean <file>        write file.lean: the pure functions as Lean
+                              definitions, their ensures as theorems, which
+                              Lean re-checks if it is installed
   trust [--json] <file>       list what is trusted without proof: each
                               `unsafe:` block and its trusted ensures
   context <file> [symbol]     print the specs a task needs, without bodies:
@@ -250,6 +253,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
         "trust" => &["--json"],
+        "export" => &["--lean"],
         "build" => &[
             "--target=c",
             "--target=wasm",
@@ -279,6 +283,8 @@ fn dispatch(args: &[String]) -> Outcome {
         "prove" => veri_cli::prove_saving(&file, has("--json"), has("--save")),
         "test" => veri_cli::test_found(&file),
         "explain" => veri_cli::explain(&file),
+        "export" if has("--lean") => veri_cli::export_lean(&file),
+        "export" => usage("export needs `--lean`, the only format for now"),
         "trust" => veri_cli::trust(&file, has("--json")),
         "expand" => veri_cli::expand(&file),
         "context" => veri_cli::context(&file, second),

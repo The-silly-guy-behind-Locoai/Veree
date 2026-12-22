@@ -1,0 +1,27 @@
+# What the export leaves out, and why.
+
+fn total(xs: &[i64]) -> i64:
+    var t = 0
+    for x in xs: t += x
+    t
+
+fn first_negative(a: i64, b: i64) -> i64:
+    if a < 0: return a
+    b
+
+fn fact(n: i64) -> i64:
+    requires 0 <= n <= 20
+    if n == 0: 1
+    else: n * fact(n - 1)
+
+fn twice(n: i64) -> i64:
+    requires -1000 <= n <= 1000
+    ensures result == 2 * n
+    n + n
+
+fn uses_total(n: i64) -> i64: total(&[n, twice(n)])
+
+fn main():
+    print(uses_total(1))
+    print(first_negative(-1, 2))
+    print(fact(5))

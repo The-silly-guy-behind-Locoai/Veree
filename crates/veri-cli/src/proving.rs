@@ -67,9 +67,11 @@ pub fn require_proved(
     let diags: Vec<Diagnostic> = goals
         .iter()
         .filter(|g| at_level_proved(prog, &g.function))
-        .filter_map(|g| proof_diagnostic(g, None))
-        .map(|d| {
-            let note = "; this function is at `@level proved`, so the build needs every check in it proved";
+        .filter_map(|g| Some((proof_diagnostic(g, None)?, level_of(prog, &g.function))))
+        .map(|(d, level)| {
+            let note = format!(
+                "; this function is at `@level {level}`, so the build needs every check in it proved"
+            );
             let hint = format!("{}{note}", d.hint.clone().unwrap_or_default());
             d.with_hint(hint)
         })
@@ -95,10 +97,18 @@ pub fn proved_at_level(
         .collect()
 }
 
+/// The level of the function named `function`.
+fn level_of(prog: &veri_ast::tast::TProgram, function: &str) -> &'static str {
+    prog.fns
+        .iter()
+        .find(|f| f.name == function)
+        .map_or("proved", |f| f.level.as_str())
+}
+
 fn at_level_proved(prog: &veri_ast::tast::TProgram, function: &str) -> bool {
     prog.fns
         .iter()
-        .any(|f| f.name == function && f.level == veri_ast::tast::Level::Proved)
+        .any(|f| f.name == function && f.level >= veri_ast::tast::Level::Proved)
 }
 
 /// The error for a goal that was not proved.

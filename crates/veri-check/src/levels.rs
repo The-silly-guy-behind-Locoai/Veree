@@ -30,21 +30,13 @@ impl Checker<'_> {
             };
             match Level::parse(&word.text) {
                 Some(level) => self.levels[m] = level,
-                None if word.text == "certified" => self.diags.push(
-                    veri_diagnostics::Diagnostic::new(
-                        codes::PROOF_LEVEL,
-                        word.span,
-                        "level `certified` needs proofs re-checked by an independent kernel, which Veri does not have yet",
-                    )
-                    .with_hint("use `@level proved`"),
-                ),
                 None => self.diags.push(
                     veri_diagnostics::Diagnostic::new(
                         codes::PROOF_LEVEL,
                         word.span,
                         format!("unknown proof level `{}`", word.text),
                     )
-                    .with_hint("the levels are `sketch`, `checked` and `proved`"),
+                    .with_hint("the levels are `sketch`, `checked`, `proved` and `certified`"),
                 ),
             }
         }
@@ -59,13 +51,17 @@ impl Checker<'_> {
             }
             // Reported where the loop is, not at each caller.
             let diverges = |g: &TFn| g.effects.iter().any(|e| e == "diverge");
-            if f.level == Level::Proved
+            if f.level >= Level::Proved
                 && diverges(f)
                 && !calls_diverging_proved(&self.prog, f.body)
             {
                 errors.push((
                     f.span,
-                    format!("`{}` is at level `proved`, so it must finish, but it may run forever", f.name),
+                    format!(
+                        "`{}` is at level `{}`, so it must finish, but it may run forever",
+                        f.name,
+                        f.level.as_str()
+                    ),
                     "give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`".into(),
                 ));
             }
@@ -125,7 +121,7 @@ fn lower_calls(prog: &TProgram, id: TExprId, level: Level, out: &mut Vec<(Span, 
 fn calls_diverging_proved(prog: &TProgram, id: TExprId) -> bool {
     if let TExprKind::Call(g, _) = &prog.expr(id).kind {
         let g = prog.func(*g);
-        if g.level == Level::Proved && g.effects.iter().any(|e| e == "diverge") {
+        if g.level >= Level::Proved && g.effects.iter().any(|e| e == "diverge") {
             return true;
         }
     }

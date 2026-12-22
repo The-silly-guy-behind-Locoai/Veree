@@ -103,6 +103,7 @@ pub const BAD_MACRO: Code = code("V0160", "bad_macro");
 pub const NOT_PROVED: Code = code("V0300", "not_proved");
 pub const PROOF_UNKNOWN: Code = code("V0301", "proof_unknown");
 pub const SPEC_TOO_WEAK: Code = code("V0302", "spec_too_weak");
+pub const NOT_CERTIFIED: Code = code("V0303", "not_certified");
 
 // ---- Formatting ----
 pub const NOT_FORMATTED: Code = code("V0200", "not_formatted");

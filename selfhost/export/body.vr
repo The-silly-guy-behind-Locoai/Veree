@@ -1,0 +1,350 @@
+module export.body
+
+# Bodies as Lean terms, as crates/veri-export/src/body.rs writes them:
+# each assignment a new `let` of the same name, an `if` statement the
+# tuple of the variables it changes, a loop a recursive helper from the
+# variables it reads and changes to the values of those it changes.
+
+use check.state
+use export.fragment
+use export.terms
+use prove.exec
+
+# The `let`s of a block and its value.
+pub type Lines:
+    lets: [Untrusted[Str]]
+    value: Untrusted[Str]
+
+# `n` as one term. With `tail`, `n` runs for what it changes (`m`) and
+# the term's value is the tuple of those locals.
+pub fn block(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+    tail: bool,
+    m: &[i64],
+) -> Untrusted[Str]:
+    examples: unit_block() == "()"
+    let l = lines(&c, &mut w, &n, tail, &m)
+    if l.lets.len == 0: return l.value
+    "({joined(&l.lets, "; ")}; {l.value})"
+
+# The `let`s of `n` and its value (see `block`).
+pub fn lines(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+    tail: bool,
+    m: &[i64],
+) -> Lines:
+    examples: unit_block() == "()"
+    var stmts: [state.TNode] = []
+    if n.kind == "Block": stmts = n.kids.clone()
+    elif tail: stmts = [n.clone()]
+    elif n.kind == "If": return Lines(lets: [], value: if_value(&c, &mut w, &n))
+    else: return Lines(lets: [], value: terms.val(&c, &mut w, &n))
+    let valued = not tail and n.ty != "()" and n.ty != "!" and stmts.len > 0
+    var count = stmts.len
+    if valued: count -= 1
+    var lets: [Untrusted[Str]] = []
+    for i in 0..count:
+        let line = statement(&c, &mut w, &stmts[i])
+        if line.len > 0: lets.push(line)
+    var value = Untrusted("()")
+    if tail: value = tuple(&w, &m)
+    elif valued:
+        let last = stmts[stmts.len - 1].clone()
+        if last.kind == "If": value = if_value(&c, &mut w, &last)
+        else: value = terms.val(&c, &mut w, &last)
+    Lines(lets: lets, value: value)
+
+fn if_value(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let arms = n.kids.len / 2
+    var out = Untrusted("()")
+    if n.kids.len % 2 == 1:
+        out = block(&c, &mut w, &n.kids[n.kids.len - 1], false, &[])
+    var i = arms
+    for i > 0:
+        decreases i
+        i -= 1
+        let cond = terms.prop(&c, &mut w, &n.kids[2 * i])
+        let then = block(&c, &mut w, &n.kids[2 * i + 1], false, &[])
+        out = "(if {cond} then {then} else {out})"
+    out
+
+# One statement as a `let`, or "" if it changes no variable.
+fn statement(
+    c: &state.Checker,
+    w: &mut terms.W,
+    s: &state.TNode,
+) -> Untrusted[Str]:
+    let k = s.kind
+    if k == "Let":
+        return "let {terms.local(&w, s.local)} := {terms.val(&c, &mut w, &s.kids[0])}"
+    if k == "Assign":
+        if s.kids[0].kind != "Local": return Untrusted("")
+        let name = terms.local(&w, s.kids[0].local)
+        let v = terms.val(&c, &mut w, &s.kids[1])
+        if s.text == "=": return "let {name} := {v}"
+        return "let {name} := {terms.arith(s.text[0..1], name, v)}"
+    if k == "If":
+        let m = changed(&s)
+        if m.len == 0: return Untrusted("")
+        var out = tuple(&w, &m)
+        if s.kids.len % 2 == 1:
+            out = block(&c, &mut w, &s.kids[s.kids.len - 1], true, &m)
+        var i = s.kids.len / 2
+        for i > 0:
+            decreases i
+            i -= 1
+            let then = block(&c, &mut w, &s.kids[2 * i + 1], true, &m)
+            out = "(if {terms.prop(&c, &mut w, &s.kids[2 * i])} then {then} else {out})"
+        return "let {tuple(&w, &m)} := {out}"
+    if k == "Block":
+        let m = changed(&s)
+        if m.len == 0: return Untrusted("")
+        return "let {tuple(&w, &m)} := {block(&c, &mut w, &s, true, &m)}"
+    if k == "Loop":
+        let m = changed(&s)
+        if m.len == 0: return Untrusted("")
+        let call = helper(&c, &mut w, &s, &m)
+        return "let {tuple(&w, &m)} := {call}"
+    Untrusted("")
+
+fn unit_block() -> Untrusted[Str]:
+    var w = terms.new_writer([], [])
+    let unit = state.node("Unit", Untrusted("()"), 0, 0)
+    block(&state.Checker.new(), &mut w, &unit, false, &[])
+
+# `x`, or `(x, y, ...)` for several locals.
+pub fn tuple(w: &terms.W, m: &[i64]) -> Untrusted[Str]:
+    examples: tuple(&terms.new_writer([], []), &[0]) == "?"
+    var names: [Untrusted[Str]] = []
+    for id in m: names.push(terms.local(&w, id))
+    if names.len == 1: return names[0]
+    "({joined(&names, ", ")})"
+
+fn tuple_ty(c: &state.Checker, w: &terms.W, m: &[i64]) -> Untrusted[Str]:
+    var tys: [Untrusted[Str]] = []
+    for id in m: tys.push(Untrusted(terms.ty(&c, w.locals[id].ty)))
+    joined(&tys, " × ")
+
+# The locals `s` assigns that are declared before it, in order.
+pub fn changed(s: &state.TNode) -> [i64]:
+    examples: changed(&state.error_node(0, 0)).len == 0
+    var assigned: [i64] = []
+    var declared: [i64] = []
+    scan(&s, &mut assigned, &mut declared)
+    var out: [i64] = []
+    for id in sorted(&assigned):
+        if not fragment.has(&declared, id): out.push(id)
+    out
+
+fn scan(n: &state.TNode, assigned: &mut [i64], declared: &mut [i64]):
+    if n.kind == "Assign" and n.kids[0].kind == "Local":
+        if not fragment.has(&assigned, n.kids[0].local):
+            assigned.push(n.kids[0].local)
+    if n.kind == "Let": declared.push(n.local)
+    let range = n.kind == "Loop" and n.text == "range"
+    if range or n.kind == "Forall" or n.kind == "Exists":
+        declared.push(n.locals[0])
+    for kid in n.kids: scan(&kid, &mut assigned, &mut declared)
+
+# The locals `s` reads that are declared before it, in order.
+fn read(s: &state.TNode) -> [i64]:
+    var assigned: [i64] = []
+    var declared: [i64] = []
+    scan(&s, &mut assigned, &mut declared)
+    var out: [i64] = []
+    reads_in(&s, &declared, &mut out)
+    sorted(&out)
+
+fn reads_in(n: &state.TNode, declared: &[i64], out: &mut [i64]):
+    if n.kind == "Local":
+        if (
+            not fragment.has(&declared, n.local)
+            and not fragment.has(&out, n.local)
+        ): out.push(n.local)
+    for kid in n.kids: reads_in(&kid, &declared, &mut out)
+
+# Write the helper for loop `s`, which changes `m`; the call that runs
+# it.
+fn helper(
+    c: &state.Checker,
+    w: &mut terms.W,
+    s: &state.TNode,
+    m: &[i64],
+) -> Untrusted[Str]:
+    w.loops += 1
+    let f_name = exec.shown_name(&c, w.k)
+    let name = terms.ident("{f_name}_loop{w.loops}")
+    var reads: [i64] = []
+    for id in read(&s):
+        if not fragment.has(&m, id): reads.push(id)
+    let range = s.text == "range"
+    # Parameters: what it reads, then the range's end and variable, then
+    # what it changes.
+    var binders: [Untrusted[Str]] = []
+    var params: [Untrusted[Str]] = []
+    var call = [name]
+    for id in reads:
+        let n = terms.local(&w, id)
+        binders.push("({n} : {terms.ty(&c, w.locals[id].ty)})")
+        params.push(n)
+        call.push(n)
+    var v = Untrusted("")
+    if range:
+        binders.push(Untrusted("(hi₀ : Int)"))
+        params.push(Untrusted("hi₀"))
+        call.push(terms.val(&c, &mut w, &s.kids[1]))
+        v = terms.local(&w, s.locals[0])
+        binders.push("({v} : Int)")
+        params.push(v)
+        call.push(terms.val(&c, &mut w, &s.kids[0]))
+    for id in m:
+        let n = terms.local(&w, id)
+        binders.push("({n} : {terms.ty(&c, w.locals[id].ty)})")
+        params.push(n)
+        call.push(n)
+    let ret = tuple_ty(&c, &w, &m)
+    let state_text = tuple(&w, &m)
+    let inner = lines(&c, &mut w, &s.kids[s.local], true, &m)
+    var lets = Untrusted("")
+    if inner.lets.len > 0: lets = "{joined(&inner.lets, "; ")}; "
+    var text = Untrusted("")
+    var measure = Untrusted("")
+    if range:
+        var again = [name]
+        for p in params:
+            if p == v: again.push("({v} + 1)")
+            else: again.push(p)
+        text = "if h₀ : {v} < hi₀ then ({lets}{joined(&again, " ")}) else {state_text}"
+        measure = "(hi₀ - {v}).toNat"
+    else:
+        var d = state.error_node(0, 0)
+        for kid in s.kids:
+            if kid.kind == "Decreases": d = kid.kids[0].clone()
+        let d0 = terms.val(&c, &mut w, &d)
+        let cond = terms.prop(&c, &mut w, &s.kids[0])
+        let d1 = terms.val(&c, &mut w, &d)
+        text = "if {cond} then (let measure₀ := {d0}; {lets}if h₀ : 0 ≤ measure₀ ∧ {d1} < measure₀ then {name} {joined(&params, " ")} else {state_text}) else {state_text}"
+        measure = "({d0}).toNat"
+    let def = "def {name} {joined(&binders, " ")} : {ret} :=\n  {text}\ntermination_by {measure}\ndecreasing_by all_goals (try simp_wf); omega"
+    var invariants: [state.TNode] = []
+    for kid in s.kids:
+        if kid.kind == "Invariant": invariants.push(kid.kids[0].clone())
+    var h = terms.Helper(
+        name: name,
+        def: def,
+        has_lemma: false,
+        head: Untrusted(""),
+        proof: Untrusted(""),
+    )
+    if invariants.len > 0:
+        h.has_lemma = true
+        let said = loop_lemma(
+            &c,
+            &mut w,
+            &s,
+            &invariants,
+            &m,
+            &reads,
+            &binders,
+            &params,
+            name,
+        )
+        h.head = said[0]
+        h.proof = said[1]
+    w.helpers.push(h)
+    "({joined(&call, " ")})"
+
+# The statement and proof that the loop keeps its invariants (and, for
+# a loop with a condition, that the condition is false after it). It
+# assumes the range and the function's `requires` about locals the loop
+# only reads.
+fn loop_lemma(
+    c: &state.Checker,
+    w: &mut terms.W,
+    s: &state.TNode,
+    invariants: &[state.TNode],
+    m: &[i64],
+    reads: &[i64],
+    binders: &[Untrusted[Str]],
+    params: &[Untrusted[Str]],
+    name: Untrusted[Str],
+) -> [Untrusted[Str]]:
+    var known = Untrusted("")
+    for line in c.bodies[w.k].contracts:
+        if line.kind == "Requires" and terms.only_reads(&line.kids[0], &reads):
+            known = "{known}{terms.prop(&c, &mut w, &line.kids[0])} → "
+    let before = conjunction(&c, &mut w, &invariants)
+    let result = "({name} {joined(&params, " ")})"
+    let saved_ids = w.sub_ids.clone()
+    let saved_texts = w.sub_texts.clone()
+    for i in 0..m.len: terms.set(&mut w, m[i], project(result, i, m.len))
+    var statement = Untrusted("")
+    if s.text == "range":
+        let v = terms.local(&w, s.locals[0])
+        var start = Untrusted("")
+        if terms.only_reads(&s.kids[0], &reads):
+            start = "{terms.val(&c, &mut w, &s.kids[0])} ≤ {v} → "
+        terms.set(&mut w, s.locals[0], Untrusted("hi₀"))
+        let after = conjunction(&c, &mut w, &invariants)
+        statement = "{start}{v} ≤ hi₀ → {known}{before} → {after}"
+    else:
+        let after = conjunction(&c, &mut w, &invariants)
+        let cond = terms.prop(&c, &mut w, &s.kids[0])
+        statement = "{known}{before} → {after} ∧ ¬{cond}"
+    w.sub_ids = saved_ids
+    w.sub_texts = saved_texts
+    let head = "theorem {name}_spec {joined(&binders, " ")} :\n    {statement}"
+    var inner = Untrusted("")
+    for h in w.helpers:
+        if h.has_lemma: inner = "{inner}    have := @{h.name}_spec\n"
+    let proof = "by\n  fun_induction {name} {joined(&params, " ")}\n  all_goals\n    intros\n{inner}    veri_close"
+    [head, proof]
+
+fn conjunction(
+    c: &state.Checker,
+    w: &mut terms.W,
+    invariants: &[state.TNode],
+) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for n in invariants: parts.push(terms.prop(&c, &mut w, &n))
+    "({joined(&parts, " ∧ ")})"
+
+# Part `k` of a tuple of `n` values.
+fn project(tuple_text: Untrusted[Str], k: i64, n: i64) -> Untrusted[Str]:
+    if n == 1: return tuple_text
+    var out = tuple_text
+    for i in 0..k: out = "{out}.2"
+    if k + 1 < n: return "{out}.1"
+    out
+
+pub fn joined(parts: &[Untrusted[Str]], gap: Str) -> Untrusted[Str]:
+    examples: joined(&[Untrusted("a"), Untrusted("b")], ", ") == "a, b"
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i == 0: out = parts[i]
+        else: out = "{out}{gap}{parts[i]}"
+    out
+
+# `xs` in increasing order.
+pub fn sorted(xs: &[i64]) -> [i64]:
+    examples: sorted(&[3, 1, 2]) == [1, 2, 3]
+    var out: [i64] = []
+    for x in xs:
+        var at = out.len
+        for i in 0..out.len:
+            if at == out.len and x < out[i]: at = i
+        var next: [i64] = []
+        for i in 0..out.len:
+            if i == at: next.push(x)
+            next.push(out[i])
+        if at == out.len: next.push(x)
+        out = next
+    out

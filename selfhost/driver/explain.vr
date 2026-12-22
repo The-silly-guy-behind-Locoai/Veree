@@ -17,6 +17,9 @@ type Ctx:
     files: [front.Given]
     parsed: [[tree.Node]]
     in_unsafe: bool
+    # Whether some struct has a field `raw`; otherwise `x.raw` is the
+    # value of a distinct type or measure, which reads as `x` itself.
+    raw_field: bool
 
 pub fn explain(
     c: &state.Checker,
@@ -25,7 +28,16 @@ pub fn explain(
 ) -> Untrusted[Str] ! diverge:
     examples:
         explain(&state.Checker.new(), &[], &[]) == "no contracts to explain\n"
-    var x = Ctx(files: files.clone(), parsed: parsed.clone(), in_unsafe: false)
+    var raw_field = false
+    for t in c.types:
+        for f in t.fields:
+            if f.name == "raw": raw_field = true
+    var x = Ctx(
+        files: files.clone(),
+        parsed: parsed.clone(),
+        in_unsafe: false,
+        raw_field: raw_field,
+    )
     var parts: [Untrusted[Str]] = []
     # Refinement types first: the fact each adds to its base type.
     for file in parsed:
@@ -275,6 +287,8 @@ fn term(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
         and n.kids[0].kind == "Name"
         and n.kids[0].text == "result"
     )
+    if k == "Field" and n.text == "raw" and n.kids.len == 1 and not x.raw_field:
+        return term(&x, &n.kids[0])
     if k == "Field" and of_result and not x.in_unsafe:
         return "the result's {n.text}"
     code(&x, &n)

@@ -28,6 +28,7 @@ veri-macro.workspace = true
 veri-std.workspace = true
 veri-prove.workspace = true
 veri-explain.workspace = true
+veri-export.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 

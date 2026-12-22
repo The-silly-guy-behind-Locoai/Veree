@@ -1,0 +1,342 @@
+module driver.exporting
+
+# `veri export --lean FILE`, and the Lean check of builds at `@level
+# certified`, as crates/veri-cli/src/export.rs does them: write the
+# export, check it with Lean if Lean is installed, and put `sorry` for
+# each proof Lean refuses.
+
+use check.state
+use driver.checking
+use driver.commands
+use driver.drawing
+use driver.home
+use export.lean
+use prove.exec
+
+# How Lean judged an export: `checked` with the parts whose proofs it
+# refused, `broken` with Lean's message, or `none` without Lean.
+type Judged:
+    kind: Str
+    unproved: [i64]
+    message: Untrusted[Str]
+
+# `veri export --lean FILE`.
+pub fn command(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, proc, rand:
+    let k = checking.checked(path, src)
+    if k.failed.len > 0: commands.fail(k.failed)
+    checking.report(&k)
+    let name = base_name(path)
+    let e = exported(&k, name)
+    let out_path = lean_path(path)
+    let judged = judge(&e, name)
+    var unproved: [i64] = []
+    if judged.kind == "checked": unproved = judged.unproved.clone()
+    let file = lean.render(&e, Untrusted(name), &unproved, &home.lean_prelude())
+    match write_file(out_path, file.text):
+        Ok(done):
+            if done != (): ()
+        Err(why): commands.fail(Untrusted("cannot write {out_path}: {why}"))
+    var out = summary(&e, base_name(out_path))
+    let main_len = k.files[0].text.len
+    for i in 0..e.skipped.len:
+        let f = k.c.fns[e.skipped[i]].clone()
+        if f.start < main_len and f.name != "main":
+            let shown = exec.shown_name(&k.c, e.skipped[i])
+            out = "{out}left out `{shown}`: {e.reasons[i]}\n"
+    var proofs = 0
+    for p in e.parts:
+        if p.kind != "def": proofs += 1
+    if judged.kind == "checked":
+        out = "{out}Lean re-checked {proofs - unproved.len} of {proofs} proofs\n"
+        for i in unproved:
+            let p = e.parts[i]
+            out = "{out}  not re-checked: `{p.function}` {p.what}\n"
+        print(out[0..out.len - 1])
+    elif judged.kind == "none":
+        print(
+            "{out}Lean is not installed (install it with elan, or set VERI_LEAN), so nothing was re-checked",
+        )
+    else:
+        print(out[0..out.len - 1])
+        eprint(
+            "error: Lean refused a definition of the export:\n{trimmed(judged.message)}",
+        )
+        exit(1)
+
+# `s` without white space at its end.
+fn trimmed(s: Untrusted[Str]) -> Untrusted[Str]:
+    var end = s.len
+    for end > 0 and (s.byte(end - 1) == 10 or s.byte(end - 1) == 32):
+        decreases end
+        end -= 1
+    s[0..end]
+
+# The export of a checked program, in the namespace of its file's stem.
+fn exported(k: &checking.Checked, name: Str) -> lean.Export:
+    var srcs: [Untrusted[Str]] = []
+    var bases: [i64] = []
+    for f in k.files:
+        srcs.push(f.text)
+        bases.push(f.base)
+    lean.export(&k.c, srcs, bases, Untrusted(stem(name)))
+
+# For a build of code at `@level certified`: every function there
+# without effects is exported, and Lean re-checks every proof about it;
+# otherwise the build stops with V0303.
+pub fn require_certified(k: &checking.Checked, path: Str) ! io, proc:
+    var certified: [i64] = []
+    for i in 0..k.c.fns.len:
+        if certified_at(&k, i): certified.push(i)
+    if certified.len == 0: return
+    let name = base_name(path)
+    let e = exported(&k, name)
+    var wrong = false
+    for i in 0..e.skipped.len:
+        let f = e.skipped[i]
+        if certified_at(&k, f) and k.c.effects[f].len == 0:
+            let span = span_of(&k, f)
+            let d = state.worded(
+                "V0303",
+                span[0],
+                span[1],
+                "`{exec.shown_name(&k.c, f)}` is at level `certified`, but it cannot be exported to Lean: {e.reasons[i]}",
+                Untrusted(
+                    "certified code is pure and uses integers, booleans, `if`, `let`, `var` and loops with `decreases`; or lower the module to `@level proved`",
+                ),
+            )
+            drawing.show(&k.files, &d, false)
+            wrong = true
+    if wrong: exit(1)
+    let judged = judge(&e, name)
+    if judged.kind == "none":
+        commands.fail(Untrusted(
+            "code at `@level certified` needs Lean to re-check its proofs: install it with elan, or set VERI_LEAN",
+        ))
+    if judged.kind == "broken":
+        commands.fail(trimmed(
+            "Lean refused a definition of the export:\n{judged.message}",
+        ))
+    for i in judged.unproved:
+        let p = e.parts[i]
+        var f = -1
+        for g in certified:
+            if f < 0 and exec.shown_name(&k.c, g) == p.function: f = g
+        if f < 0: continue
+        let span = span_of(&k, f)
+        let d = state.worded(
+            "V0303",
+            span[0],
+            span[1],
+            "Lean could not re-check that `{p.function}` {p.what}",
+            Untrusted(
+                "`veri export --lean {name}` shows the Lean; give the loops stronger invariants, or lower the module to `@level proved`",
+            ),
+        )
+        drawing.show(&k.files, &d, false)
+        wrong = true
+    if wrong: exit(1)
+
+# Whether function `f` is written at `@level certified`, outside the
+# standard library.
+fn certified_at(k: &checking.Checked, f: i64) -> bool:
+    let m = k.c.fns[f].home
+    if m < 0 or m >= k.c.modules.len: return false
+    let home_module = k.c.modules[m].clone()
+    let std = home_module.file.len > 4 and home_module.file[0..4] == "std/"
+    (
+        home_module.level == "certified"
+        and not std
+        and k.c.fns[f].generics.len == 0
+    )
+
+# The span of function `f`'s whole declaration.
+fn span_of(k: &checking.Checked, f: i64) -> [i64]:
+    let sig = k.c.fns[f].clone()
+    if sig.member < 0 and sig.item >= 0:
+        let item = state.fn_node(&k.c, &k.parsed, f)
+        return [item.start, item.end]
+    [sig.start, sig.end]
+
+# Check the export with Lean, putting `sorry` for each refused proof
+# until Lean accepts the file.
+fn judge(e: &lean.Export, name: Str) -> Judged:
+    var unproved: [i64] = []
+    if e.parts.len == 0:
+        let none = run_lean(Untrusted(""), stem(name))
+        if none.kind == "none": return none
+        return Judged(kind: "checked", unproved: [], message: Untrusted(""))
+    for round in 0..e.parts.len + 1:
+        let file = lean.render(
+            &e,
+            Untrusted(name),
+            &unproved,
+            &home.lean_prelude(),
+        )
+        let ran = run_lean(file.text, stem(name))
+        if ran.kind != "checked": return ran
+        if ran.unproved.len == 0:
+            return Judged(
+                kind: "checked",
+                unproved: unproved,
+                message: Untrusted(""),
+            )
+        # `unproved` of a run holds the lines of Lean's errors.
+        var more = false
+        for j in 0..ran.unproved.len:
+            let line = ran.unproved[j]
+            var part = -1
+            for i in 0..file.starts.len:
+                if file.starts[i] <= line: part = i
+            if part < 0 or e.parts[part].kind == "def":
+                return Judged(
+                    kind: "broken",
+                    unproved: [],
+                    message: error_line(ran.message, j),
+                )
+            var known = false
+            for u in unproved:
+                if u == part: known = true
+            if not known:
+                unproved.push(part)
+                more = true
+        if not more:
+            return Judged(
+                kind: "broken",
+                unproved: [],
+                message: error_line(ran.message, 0),
+            )
+        unproved = sorted(&unproved)
+    Judged(
+        kind: "broken",
+        unproved: [],
+        message: Untrusted("Lean kept refusing the file"),
+    )
+
+# Lean on `text`, as NAME.lean in a temporary folder (as Rust uses its
+# temporary directory, so nothing is left next to the program): `none`
+# without Lean, `broken` with its output when it fails without an error
+# line, else `checked` with the line of each error and the error lines as
+# its message. Empty `text` only looks for Lean.
+fn run_lean(text: Untrusted[Str], name: Str) -> Judged:
+    let find = "L=\"$VERI_LEAN\"; if [ -z \"$L\" ]; then if lean --version >/dev/null 2>&1; then L=lean; elif \"$HOME/.elan/bin/lean\" --version >/dev/null 2>&1; then L=\"$HOME/.elan/bin/lean\"; else echo veri-no-lean >&2; exit 3; fi; fi"
+    let check = "d=$(mktemp -d) || exit 4; cat > \"$d/$1.lean\"; \"$L\" \"$d/$1.lean\"; r=$?; rm -rf \"$d\"; exit $r"
+    var script = "{find}; exit 0"
+    if text.len > 0: script = "{find}; {check}"
+    let ran = run_program("sh", ["-c", script, "sh", name], text)
+    match ran:
+        Ok(exit_of):
+            if exit_of.code == 3 and exit_of.err == "veri-no-lean\n":
+                return Judged(
+                    kind: "none",
+                    unproved: [],
+                    message: Untrusted(""),
+                )
+            let all = "{exit_of.out}{exit_of.err}"
+            var lines: [i64] = []
+            var said: [Untrusted[Str]] = []
+            for l in split_lines(all):
+                let n = error_number(l)
+                if n >= 0:
+                    lines.push(n)
+                    said.push(l)
+            if lines.len == 0 and exit_of.code != 0:
+                return Judged(kind: "broken", unproved: [], message: all)
+            Judged(
+                kind: "checked",
+                unproved: lines,
+                message: Str.join(said, "\n"),
+            )
+        Err(why):
+            Judged(
+                kind: "broken",
+                unproved: [],
+                message: Untrusted("cannot run sh: {why}"),
+            )
+
+# The line number of `FILE:LINE:COLUMN: error: ...`, or -1.
+fn error_number(l: Untrusted[Str]) -> i64:
+    var at = -1
+    for i in 0..l.len - 6:
+        if at < 0 and starts_at(l, i, ": error"): at = i
+    if at < 0: return -1
+    let place = l[0..at]
+    var colon = -1
+    var before = -1
+    for i in 0..place.len:
+        if place.byte(i) == 58:
+            before = colon
+            colon = i
+    if before < 0: return -1
+    match place[before + 1..colon].to_i64():
+        Some(n): n
+        None: -1
+
+# Whether `word` is in `s` at byte `i`.
+fn starts_at(s: Untrusted[Str], i: i64, word: Str) -> bool:
+    if i + word.len > s.len: return false
+    for j in 0..word.len:
+        if s.byte(i + j) != word.byte(j): return false
+    true
+
+# Lean's message for error `j` of a run, or all of it.
+fn error_line(said: Untrusted[Str], j: i64) -> Untrusted[Str]:
+    let lines = split_lines(said)
+    if j < lines.len: return lines[j]
+    said
+
+fn split_lines(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 10:
+            out.push(s[from..i])
+            from = i + 1
+    if from < s.len: out.push(s[from..s.len])
+    out
+
+fn summary(e: &lean.Export, file: Str) -> Untrusted[Str]:
+    var defs = 0
+    var theorems = 0
+    var lemmas = 0
+    for p in e.parts:
+        if p.kind == "def": defs += 1
+        elif p.kind == "theorem": theorems += 1
+        else: lemmas += 1
+    Untrusted(
+        "wrote {file}: {counted(defs, "definition")}, {counted(theorems, "theorem")}, {counted(lemmas, "loop lemma")}\n",
+    )
+
+fn counted(n: i64, one: Str) -> Str:
+    if n == 1: return "1 {one}"
+    "{n} {one}s"
+
+fn sorted(xs: &[i64]) -> [i64]:
+    var out = xs.clone()
+    for i in 0..out.len:
+        for j in i + 1..out.len:
+            if out[j] < out[i]:
+                let t = out[i]
+                out[i] = out[j]
+                out[j] = t
+    out
+
+# file.lean next to file.vr.
+fn lean_path(path: Str) -> Str:
+    if path.len > 3 and path[path.len - 3..path.len] == ".vr":
+        return "{path[0..path.len - 3]}.lean"
+    "{path}.lean"
+
+# The last part of a path.
+fn base_name(path: Str) -> Str:
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 47: from = i + 1
+    path[from..path.len]
+
+fn stem(name: Str) -> Str:
+    if name.len > 3 and name[name.len - 3..name.len] == ".vr":
+        return name[0..name.len - 3]
+    name

@@ -14,6 +14,7 @@ use driver.compare
 use driver.context
 use driver.drawing
 use driver.explain
+use driver.exporting
 use driver.fromitems
 use driver.home
 use driver.json
@@ -59,6 +60,11 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     if args.len == 3 and args[0] == "grammar" and args[1] == "--check":
         match read_file(args[2]):
             Ok(src): grammar_check(args[2], src)
+            Err(e): fail(Untrusted(e))
+        return
+    if args.len == 3 and args[0] == "export" and args[1] == "--lean":
+        match read_file(args[2]):
+            Ok(src): exporting.command(args[2], src)
             Err(e): fail(Untrusted(e))
         return
     if args.len == 3 and args[0] == "check" and args[1] == "--strength":
@@ -253,6 +259,7 @@ pub fn usage() ! io:
     eprint("       veri fmt --from-json TREE")
     eprint("       veri ast [--spans|--json] FILE")
     eprint("       veri prove [--json] [--save] FILE")
+    eprint("       veri export --lean FILE")
     eprint("       veri trust [--json] FILE")
     eprint(
         "       veri build [--target c|js|wasm|native|web] [--proved] [--depth N] FILE",

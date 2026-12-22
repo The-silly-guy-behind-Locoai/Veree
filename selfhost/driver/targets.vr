@@ -32,7 +32,7 @@ pub fn build_js(
         commands.fail(Untrusted(
             "a program built for JavaScript needs a `main`",
         ))
-    let e = building.erasure(&k, proved)
+    let e = building.erasure(&k, path, proved)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     script.generate(&k.c, &k.parsed, &mut g)
@@ -52,7 +52,7 @@ pub fn build_wasm(
     proved: bool,
 ) ! clock, diverge, fs, io, proc, rand:
     let k = ready(path, src)
-    let e = building.erasure(&k, proved)
+    let e = building.erasure(&k, path, proved)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     let hex = program.generate(&k.c, &k.parsed, g)
@@ -98,7 +98,7 @@ pub fn build_native(
         commands.fail(Untrusted(
             "a program built for native code needs a `main`",
         ))
-    let e = building.erasure(&k, proved)
+    let e = building.erasure(&k, path, proved)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     let m = program.module_of(&k.c, &k.parsed, g)

@@ -333,6 +333,7 @@ dependencies = [
  "veri-diagnostics",
  "veri-diff",
  "veri-explain",
+ "veri-export",
  "veri-fmt",
  "veri-grammar",
  "veri-interp",
@@ -423,6 +424,13 @@ version = "0.1.0"
 dependencies = [
  "veri-ast",
  "veri-diagnostics",
+]
+
+[[package]]
+name = "veri-export"
+version = "0.1.0"
+dependencies = [
+ "veri-ast",
 ]
 
 [[package]]

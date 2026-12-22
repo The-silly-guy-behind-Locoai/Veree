@@ -91,15 +91,14 @@ pub fn prove(
             drawing.show(&k.files, &shown, false)
     if items.len > 0: exit(1)
 
-# For `veri build`: every goal in a function at `@level proved` must be
-# proved, or the build stops with the proof errors (without running the
+# For `veri build`: every goal in a function at `@level proved` or
+# `certified` must be proved, or the build stops with the proof errors (without running the
 # calls that break them).
 pub fn require_proved(
     k: &checking.Checked,
     goals: &[exec.Goal],
     at: &[bool],
 ) ! io:
-    let note = "; this function is at `@level proved`, so the build needs every check in it proved"
     var wrong = false
     for i in 0..goals.len:
         let g = goals[i]
@@ -126,10 +125,18 @@ pub fn require_proved(
                     d.hint = Untrusted(
                         "{g.why}; the check stays in the program and runs at runtime",
                     )
+            let note = "; this function is at `@level {level_of(&k.c, g.function)}`, so the build needs every check in it proved"
             d.hint = "{d.hint}{note}"
             drawing.show(&k.files, &d, false)
             wrong = true
     if wrong: exit(1)
+
+# The level of function `k`'s file.
+fn level_of(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    if k >= 0 and k < c.fns.len:
+        let m = c.fns[k].home
+        if m >= 0 and m < c.modules.len: return c.modules[m].level
+    Untrusted("proved")
 
 # A function's name with every character but letters and digits `_`.
 fn file_word(name: Untrusted[Str]) -> Str:

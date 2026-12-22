@@ -165,6 +165,13 @@ fn home_text() -> String {
         Some("native_host().len > 50"),
         veri_codegen_native::HOST,
     );
+    lines_fn(
+        &mut out,
+        "# What a Lean export starts with, after its first lines, line by line.\n",
+        "pub fn lean_prelude() -> [Str]:\n",
+        Some("lean_prelude().len > 50"),
+        veri_export::PRELUDE,
+    );
     let mut dispatch = String::from(
         "# The lines of module `path` of the standard library, or none.\n\
          pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \

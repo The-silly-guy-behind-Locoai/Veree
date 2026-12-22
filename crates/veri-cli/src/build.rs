@@ -79,13 +79,14 @@ fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, 
     let leveled = prog
         .fns
         .iter()
-        .any(|f| f.level == veri_ast::tast::Level::Proved && !in_std(f.span.start));
+        .any(|f| f.level >= veri_ast::tast::Level::Proved && !in_std(f.span.start));
     if !proved && !leveled {
         return Ok(None);
     }
     let goals = veri_prove::prove(prog, sources).map_err(failure)?;
     if leveled {
         proving::require_proved(prog, sources, &goals)?;
+        crate::export::require_certified(prog, sources, &in_std)?;
     }
     let checks = if proved {
         veri_prove::proved_checks(&goals)

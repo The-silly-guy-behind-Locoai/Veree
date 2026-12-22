@@ -1,8 +1,9 @@
 module check.levels
 
-# Proof levels in one file: `@level sketch|checked|proved` on its first
-# line, `checked` if there is none. A `sketch` file may match its own
-# sum types with `_`; every function of a `proved` file must finish.
+# Proof levels in one file: `@level sketch|checked|proved|certified` on
+# its first line, `checked` if there is none. A `sketch` file may match
+# its own sum types with `_`; every function of a `proved` or
+# `certified` file must finish.
 
 use check.state
 use syntax.tree
@@ -17,19 +18,10 @@ pub fn read_level(c: &mut state.Checker, file: &[tree.Node]):
                 item.text == "sketch"
                 or item.text == "checked"
                 or item.text == "proved"
+                or item.text == "certified"
             )
             let start = item.end - item.text.len
             if known: c.level = item.text
-            elif item.text == "certified":
-                c.say(
-                    "V0141",
-                    start,
-                    item.end,
-                    Untrusted(
-                        "level `certified` needs proofs re-checked by an independent kernel, which Veri does not have yet",
-                    ),
-                    Untrusted("use `@level proved`"),
-                )
             else:
                 c.say(
                     "V0141",
@@ -37,11 +29,11 @@ pub fn read_level(c: &mut state.Checker, file: &[tree.Node]):
                     item.end,
                     "unknown proof level `{item.text}`",
                     Untrusted(
-                        "the levels are `sketch`, `checked` and `proved`",
+                        "the levels are `sketch`, `checked`, `proved` and `certified`",
                     ),
                 )
 
-# In a `proved` file, a function that may run forever is reported where
+# In a `proved` or `certified` file, a function that may run forever is reported where
 # its loop is: at the function that does not get `diverge` from a call.
 # Code calls only code at its own level or higher.
 pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
@@ -53,7 +45,7 @@ pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
                 lower_calls(&mut c, &line, k)
         lower_calls(&mut c, &b.body, k)
         c.enter(c.fns[k].home)
-        if c.level != "proved": continue
+        if rank(&c, k) < 2: continue
         let body = c.bodies[k].body.clone()
         if diverges(&c, k) and not calls_diverging(&c, &body):
             let f = c.fns[k].clone()
@@ -67,7 +59,7 @@ pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
                 "V0141",
                 start,
                 end,
-                "`{full_name(&c, k)}` is at level `proved`, so it must finish, but it may run forever",
+                "`{full_name(&c, k)}` is at level `{c.level}`, so it must finish, but it may run forever",
                 Untrusted(
                     "give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`",
                 ),
@@ -79,13 +71,14 @@ fn diverges(c: &state.Checker, k: i64) -> bool:
     false
 
 # The level of function `k`'s file: 0 for `sketch`, 1 for `checked`, 2
-# for `proved`.
+# for `proved`, 3 for `certified`.
 fn rank(c: &state.Checker, k: i64) -> i64:
     var level = c.level
     let home = c.fns[k].home
     if home < c.modules.len: level = c.modules[home].level
     if level == "sketch": return 0
     if level == "proved": return 2
+    if level == "certified": return 3
     1
 
 # Report each call in `n` to a function below the level of function
@@ -106,6 +99,7 @@ fn lower_calls(c: &mut state.Checker, n: &state.TNode, k: i64):
 fn level_name(rank: i64) -> Str:
     if rank == 0: "sketch"
     elif rank == 2: "proved"
+    elif rank == 3: "certified"
     else: "checked"
 
 # A function's name as messages give it: `Type.method` for a method.
@@ -114,7 +108,7 @@ fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
     c.fns[k].name
 
 fn calls_diverging(c: &state.Checker, n: &state.TNode) -> bool:
-    if n.kind == "Call" and rank(&c, n.local) == 2 and diverges(&c, n.local):
+    if n.kind == "Call" and rank(&c, n.local) >= 2 and diverges(&c, n.local):
         return true
     for kid in n.kids:
         if calls_diverging(&c, &kid): return true

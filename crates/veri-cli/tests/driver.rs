@@ -7,6 +7,8 @@
 //! Veri values; it is generated here (`VERI_UPDATE=1 cargo test -p veri-cli
 //! --test driver` rewrites it).
 
+#[path = "driver/exports.rs"]
+mod exports;
 #[path = "driver/home.rs"]
 mod home;
 #[path = "driver/js.rs"]

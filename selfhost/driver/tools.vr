@@ -103,7 +103,8 @@ fn blocks_of(c: &state.Checker, parsed: &[[tree.Node]]) -> [Block]:
             if at.member >= 0: item = item.kids[at.member].clone()
             var name = s.name
             if s.owner.len > 0: name = "{s.owner}.{s.name}"
-            let proved = c.modules[at.home].level == "proved"
+            let level = c.modules[at.home].level
+            let proved = level == "proved" or level == "certified"
             if item.kids.len > 0: find(&item.kids[0], name, proved, &mut blocks)
     by_start(blocks)
 

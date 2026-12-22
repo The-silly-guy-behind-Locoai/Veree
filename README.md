@@ -59,6 +59,8 @@ Each counterexample is also run in the interpreter, so the hint says whether it 
 
 Proofs show that code meets its spec, so Veri also checks the spec. `veri explain` turns each contract into a sentence ("Promises: the result is between lo and hi, inclusive."). `veri check --strength` changes proved code in small ways and reports any change that every proof still accepts. In a function that sums an array but only promises `0 <= result`, deleting the addition still proves.
 
+A second kernel can check the proofs too. `veri export --lean file.vr` writes file.lean: the pure functions over integers and booleans as Lean 4 definitions, each loop as a recursive helper with a lemma for its invariants, and each `ensures` as a theorem with a proof. If Lean is installed, the export runs it; a proof Lean does not accept becomes `sorry`, and the command says which. Integers are Lean's `Int`, so Lean re-checks what each function computes, while the absence of overflow stays Z3's proof. A file at `@level certified` builds only when every function in it without effects is exported and Lean re-checks every proof about it (examples/sums.vr, tests/golden/certified).
+
 Code the prover cannot follow goes in an `unsafe:` block that starts with what it promises. The prover assumes those `trusted ensures` lines instead of reading the block, every run still checks them (and the block's own runtime checks), and `veri trust` lists every such block, so what the program rests on without proof is never hidden. From examples/isqrt.vr:
 
 ```veri
@@ -101,6 +103,7 @@ Every command takes one `.vr` file.
 | `veri run file.vr` | Check, then run with the interpreter |
 | `veri prove file.vr` | Check, then prove with Z3 that no runtime check can fail (`--json` for machine-readable errors, `--save` to keep confirmed failing calls in `tests/found/`) |
 | `veri explain file.vr` | Say every contract in plain English, from fixed templates |
+| `veri export --lean file.vr` | Write file.lean: the pure functions, their loops and contracts as Lean 4 definitions and theorems; Lean re-checks the proofs if it is installed |
 | `veri trust file.vr [--json]` | List what the program rests on without proof: each `unsafe:` block with its `trusted ensures` lines, and the tools every program trusts |
 | `veri check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
 | `veri test file.vr` | Run examples, `test` blocks and property tests, then the failing calls saved in `tests/found/` (they fail until the bug is fixed) |
@@ -372,7 +375,7 @@ source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─
                               └─▶ formatter                └─▶ prover ─▶ z3
 ```
 
-One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-codegen-wasm`, `veri-codegen-js`, `veri-codegen-native`, `veri-prove`, `veri-explain`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
+One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-codegen-wasm`, `veri-codegen-js`, `veri-codegen-native`, `veri-prove`, `veri-explain`, `veri-export`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
 
 The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm.
 

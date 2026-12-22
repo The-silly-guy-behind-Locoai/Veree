@@ -1,0 +1,21 @@
+@level certified
+
+fn total(xs: &[i64]) -> i64:
+    requires xs.len <= 100
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 100
+    ensures result >= 0
+    var t = 0
+    for i in 0..xs.len:
+        invariant 0 <= t <= i * 100
+        t += xs[i]
+    t
+
+fn sign(x: i64) -> i64:
+    ensures result == 1 or result == -1 or result == 0
+    if x < 0: -1
+    elif x > 0: 1
+    else: 0
+
+fn main():
+    print(total(&[1, 2]))
+    print(sign(3))

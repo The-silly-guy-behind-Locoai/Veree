@@ -88,6 +88,7 @@ pub fn kind(code: Str) -> Str:
         "V0300",
         "V0301",
         "V0302",
+        "V0303",
         "V0200",
     ]
     let kinds = [
@@ -173,6 +174,7 @@ pub fn kind(code: Str) -> Str:
         "not_proved",
         "proof_unknown",
         "spec_too_weak",
+        "not_certified",
         "not_formatted",
     ]
     for i in 0..codes.len:
