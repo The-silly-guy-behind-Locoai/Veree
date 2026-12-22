@@ -1,0 +1,338 @@
+module driver.drawing
+
+# Diagnostics as text, drawn as veri-diagnostics draws them with ariadne
+# 0.6 (no color, byte spans): a header, the file and place, the lines of
+# the span with one label (the code's kind), the hint, and a foot. Only
+# ariadne's paths for one label are here: on one line (inline), or over
+# several (multi-line). Every character is one column wide, but a tab.
+
+use check.front
+use check.state
+use driver.kinds
+
+# A line as ariadne reads it: where it starts, in characters and in
+# bytes, and its length in each, line break included.
+type Line:
+    offset: i64
+    chars: i64
+    byte: i64
+    bytes: i64
+
+# A span in characters, and the lines it starts and ends on (by bytes).
+type Span:
+    start: i64
+    end: i64
+    first: i64
+    last: i64
+
+# The report for diagnostic `d` in the program of `files`, every line
+# ended by a line break.
+pub fn draw(
+    files: &[front.Given],
+    d: &state.Diag,
+    warning: bool,
+) -> Untrusted[Str]:
+    examples:
+        drawn("x\n", 0, 1).len > 0
+        drawn("", 0, 0).len > 0
+    var f = 0
+    for i in 0..files.len:
+        if files[i].base <= d.start: f = i
+    let text = files[f].text
+    var start = d.start - files[f].base
+    if start > text.len: start = text.len
+    if start < 0: start = 0
+    var end = d.end - files[f].base
+    if end > text.len: end = text.len
+    if end < start: end = start
+    let lines = lines_of(text)
+    let s = span_of(text, &lines, start, end)
+    let multi = s.first != s.last
+    let r_start = char_line(&lines, s.start)
+    var last = s.end - 1
+    if last < s.start: last = s.start
+    let r_end = char_line(&lines, last) + 1
+    let w = digits(r_end)
+    var kind = "Error"
+    if warning: kind = "Warning"
+    var out: [Untrusted[Str]] = ["[{d.code}] {kind}: {d.message}"]
+    let col = chars_in(text, lines[s.first].byte, start) + 1
+    out.push("{spaces(w + 2)}╭─[ {files[f].file.file}:{s.first + 1}:{col} ]")
+    out.push(Untrusted("{spaces(w + 2)}│"))
+    let label = kinds.kind(d.code)
+    var ellipsis = false
+    for idx in r_start..r_end:
+        let l = lines[idx]
+        let cut = shown(text, &l)
+        let number = "{idx + 1}"
+        let numbered = Untrusted(" {spaces(w - number.len)}{number} │ ")
+        let plain = Untrusted(" {spaces(w + 1)}│ ")
+        if not multi:
+            if s.start >= l.offset and s.end <= l.offset + l.chars:
+                ellipsis = false
+                var at = (s.start + s.end) / 2
+                if at < s.start: at = s.start
+                at -= l.offset
+                out.push("{numbered}{rendered(cut)}")
+                var reach = s.end - l.offset
+                if reach < 0: reach = 0
+                let len = reach + 2
+                var under = plain
+                var arrow = plain
+                for c in 0..len:
+                    let width = width_at(cut, c)
+                    let lit = s.start <= l.offset + c and l.offset + c < s.end
+                    var mark = Untrusted("  ")
+                    if c == at and lit: mark = Untrusted("┬─")
+                    elif c == at: mark = Untrusted("│ ")
+                    elif lit: mark = Untrusted("──")
+                    under = "{under}{fill(mark, width)}"
+                    var point = Untrusted("  ")
+                    if c == at: point = Untrusted("╰─")
+                    elif c > at: point = Untrusted("──")
+                    arrow = "{arrow}{fill(point, width)}"
+                out.push(under)
+                out.push("{arrow} {label}")
+            else:
+                if not ellipsis: out.push(plain)
+                ellipsis = true
+        else:
+            let begins = l.offset <= s.start and s.start < l.offset + l.chars
+            let ends = l.offset <= last and last < l.offset + l.chars
+            if begins or ends:
+                ellipsis = false
+                var corner = "├─▶ "
+                if begins: corner = "╭─▶ "
+                out.push("{numbered}{corner}{rendered(cut)}")
+                if ends:
+                    let len = l.chars + 2
+                    var under = "{plain}│   "
+                    var arrow = "{plain}╰───"
+                    for c in 0..len:
+                        let width = width_at(cut, c)
+                        under = "{under}{fill(Untrusted("  "), width)}"
+                        arrow = "{arrow}{fill(Untrusted("──"), width)}"
+                    out.push(under)
+                    out.push("{arrow} {label}")
+            else:
+                let within = s.start <= l.offset and l.offset < s.end
+                if not ellipsis and within:
+                    ellipsis = true
+                    var bar = Untrusted("  ")
+                    if s.start <= l.offset + l.chars and s.end > l.offset:
+                        bar = Untrusted("┆ ")
+                    out.push(" {spaces(w + 1)}┆ {bar}  ")
+                else:
+                    if not ellipsis: out.push(plain)
+                    ellipsis = true
+    if d.hint.len > 0:
+        var margin = Untrusted(" {spaces(w + 1)}│ ")
+        if multi: margin = "{margin}    "
+        out.push(margin)
+        var first = true
+        for h in hint_lines(d.hint):
+            if first: out.push("{margin}Help: {h}")
+            else: out.push("{margin}      {h}")
+            first = false
+    out.push(Untrusted("{bars(w + 2)}╯"))
+    "{Str.join(out, "\n")}\n"
+
+# Print the report for `d` on the error output.
+pub fn show(files: &[front.Given], d: &state.Diag, warning: bool) ! io:
+    let text = draw(&files, &d, warning)
+    eprint(text[0..text.len - 1])
+
+# The lines of `text`, split after each line break as ariadne splits:
+# `\n`, `\r` (with a `\n` after it, one break), vertical tab, form feed,
+# U+0085, U+2028 and U+2029. An empty text is one empty line.
+fn lines_of(text: Untrusted[Str]) -> [Line]:
+    examples: lines_of(Untrusted("a\nb")).len == 2
+    if text.len == 0: return [Line(offset: 0, chars: 0, byte: 0, bytes: 0)]
+    var out: [Line] = []
+    var from = 0
+    var chars = 0
+    var i = 0
+    for i < text.len:
+        decreases text.len - i
+        let b = text.byte(i)
+        var next = i + 1
+        var breaks = b == 10 or b == 11 or b == 12 or b == 13
+        if b == 13 and i + 1 < text.len and text.byte(i + 1) == 10: next = i + 2
+        if b == 194 and i + 1 < text.len and text.byte(i + 1) == 133:
+            breaks = true
+            next = i + 2
+        let wide = b == 226 and i + 2 < text.len and text.byte(i + 1) == 128
+        if wide and (text.byte(i + 2) == 168 or text.byte(i + 2) == 169):
+            breaks = true
+            next = i + 3
+        if breaks or next >= text.len:
+            let n = chars_in(text, from, next)
+            out.push(Line(
+                offset: chars,
+                chars: n,
+                byte: from,
+                bytes: next - from,
+            ))
+            chars += n
+            from = next
+        i = next
+    out
+
+# The characters of `text` from byte `from` to byte `to`.
+fn chars_in(text: Untrusted[Str], from: i64, to: i64) -> i64:
+    examples: chars_in(Untrusted("é!"), 0, 3) == 2
+    var n = 0
+    for i in from..to:
+        if i < text.len:
+            let b = text.byte(i)
+            if b < 128 or b >= 192: n += 1
+    n
+
+# The span from byte `start` to byte `end` in characters, with the lines
+# of its first and its last byte.
+fn span_of(text: Untrusted[Str], lines: &[Line], start: i64, end: i64) -> Span:
+    examples:
+        span_of(Untrusted("ab\ncd\n"), &lines_of(Untrusted("ab\ncd\n")), 1, 4).last == 1
+    let first = byte_line(&lines, start)
+    let from = lines[first].byte
+    var to = start
+    if to > from + lines[first].bytes: to = from + lines[first].bytes
+    let at = lines[first].offset + chars_in(text, from, to)
+    if start >= end: return Span(start: at, end: at, first: first, last: first)
+    let last = byte_line(&lines, end - 1)
+    let stop = lines[last].offset + chars_in(text, lines[last].byte, end)
+    Span(start: at, end: stop, first: first, last: last)
+
+# The line a byte offset is on: the last that starts at or before it.
+fn byte_line(lines: &[Line], at: i64) -> i64:
+    examples: byte_line(&lines_of(Untrusted("a\nb\n")), 2) == 1
+    var found = 0
+    for i in 0..lines.len:
+        if lines[i].byte <= at: found = i
+    found
+
+# The line a character offset is on.
+fn char_line(lines: &[Line], at: i64) -> i64:
+    examples: char_line(&lines_of(Untrusted("a\nb\n")), 2) == 1
+    var found = 0
+    for i in 0..lines.len:
+        if lines[i].offset <= at: found = i
+    found
+
+# How many digits `n` has.
+fn digits(n: i64) -> i64:
+    examples: digits(9) == 1 and digits(10) == 2
+    var count = 1
+    var rest = n / 10
+    for rest > 0:
+        decreases rest
+        count += 1
+        rest = rest / 10
+    count
+
+fn spaces(n: i64) -> Str:
+    examples: spaces(2) == "  "
+    var out = ""
+    for i in 0..n: out = "{out} "
+    out
+
+fn bars(n: i64) -> Str:
+    examples: bars(2) == "──"
+    var out = ""
+    for i in 0..n: out = "{out}─"
+    out
+
+# A line's text as printed: without its line break and the spaces at its
+# end.
+fn shown(text: Untrusted[Str], l: &Line) -> Untrusted[Str]:
+    examples:
+        shown(Untrusted("ab  \n"), &lines_of(Untrusted("ab  \n"))[0]) == "ab"
+    var to = l.byte + l.bytes
+    for to > l.byte and blank_byte(text.byte(to - 1)):
+        decreases to
+        to -= 1
+    text[l.byte..to]
+
+fn blank_byte(b: i64) -> bool:
+    b == 32 or b == 9 or b == 10 or b == 11 or b == 12 or b == 13
+
+# The characters of a line's text, a tab as the spaces to the next
+# multiple of four characters, counted as ariadne counts (by character,
+# not by column), and other blanks as one space.
+fn rendered(cut: Untrusted[Str]) -> Untrusted[Str]:
+    examples: rendered(Untrusted("a\tb")) == "a   b"
+    var out = Untrusted("")
+    var col = 0
+    var i = 0
+    for i < cut.len:
+        decreases cut.len - i
+        let b = cut.byte(i)
+        var n = 1
+        if b >= 240: n = 4
+        elif b >= 224: n = 3
+        elif b >= 192: n = 2
+        if b == 9: out = "{out}{spaces((col / 4 + 1) * 4 - col)}"
+        elif blank_byte(b): out = "{out} "
+        else: out = "{out}{cut[i..i + n]}"
+        col += 1
+        i += n
+    out
+
+# How many columns character `c` of a line's text takes: a tab to the
+# next multiple of four, past the end one.
+fn width_at(cut: Untrusted[Str], c: i64) -> i64:
+    examples: width_at(Untrusted("\tx"), 0) == 4
+    var col = 0
+    var i = 0
+    for i < cut.len:
+        decreases cut.len - i
+        let b = cut.byte(i)
+        if col == c:
+            if b == 9: return (c / 4 + 1) * 4 - c
+            return 1
+        var n = 1
+        if b >= 240: n = 4
+        elif b >= 224: n = 3
+        elif b >= 192: n = 2
+        col += 1
+        i += n
+    1
+
+# A mark of two characters, `head` then `tail`, over `width` columns:
+# the head once, then the tail.
+fn fill(mark: Untrusted[Str], width: i64) -> Untrusted[Str]:
+    examples: fill(Untrusted("┬─"), 3) == "┬──"
+    if width <= 0: return Untrusted("")
+    var cut = 1
+    for cut < mark.len and mark.byte(cut) >= 128 and mark.byte(cut) < 192:
+        decreases mark.len - cut
+        cut += 1
+    var out = mark[0..cut]
+    for i in 1..width: out = "{out}{mark[cut..mark.len]}"
+    out
+
+# The lines of a hint, as Rust's `str::lines` gives them.
+fn hint_lines(hint: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: hint_lines(Untrusted("a\nb")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..hint.len:
+        if hint.byte(i) == 10:
+            var to = i
+            if to > from and hint.byte(to - 1) == 13: to -= 1
+            out.push(hint[from..to])
+            from = i + 1
+    if from < hint.len: out.push(hint[from..hint.len])
+    out
+
+# The report for a V0001 at bytes `start..end` of `text`.
+fn drawn(text: Str, start: i64, end: i64) -> Untrusted[Str]:
+    let file = state.Module(
+        name: Untrusted(""),
+        base: 0,
+        file: Untrusted("t.vr"),
+        level: Untrusted("checked"),
+        uses: [],
+    )
+    let given = front.Given(file: file, base: 0, text: Untrusted(text))
+    draw(&[given], &state.diag("V0001", start, end), false)

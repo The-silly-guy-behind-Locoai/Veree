@@ -8,6 +8,7 @@ use syntax.lex
 use syntax.parse
 use syntax.tree
 use syntax.types
+use syntax.wording
 
 pub fn expr(p: &mut parse.Parser) -> tree.Node ! diverge:
     let m = p.mark()
@@ -55,7 +56,7 @@ fn comparison(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()
     let first = additive(&mut p)
     if p.eat("Keyword", "is"):
-        let name = p.named()
+        let name = p.named("a variant name")
         var check = tree.one("Is", name.text, first)
         check.info = [name]
         return p.spanned(check, m)
@@ -131,7 +132,7 @@ fn postfix(p: &mut parse.Parser) -> tree.Node:
     var e = primary(&mut p)
     for:
         if p.eat("Punct", "."):
-            let named = p.named()
+            let named = p.named("a field or method name")
             let name = named.text
             var targs = Untrusted("")
             var info = [named.clone()]
@@ -291,6 +292,8 @@ fn string(p: &mut parse.Parser) -> tree.Node:
             toks.push(lex.eof(part.end))
             var inner = parse.Parser.new(toks)
             n.kids.push(expr(&mut inner))
+            if inner.error.len == 0 and inner.kind(0) != "Eof":
+                inner.fail("`\}` after the interpolated expression")
             if inner.error.len > 0 and p.error.len == 0:
                 p.say(
                     inner.code,
@@ -300,8 +303,6 @@ fn string(p: &mut parse.Parser) -> tree.Node:
                     inner.hint,
                 )
                 p.error = inner.error
-            elif inner.kind(0) != "Eof":
-                p.fail("`\}` after the interpolated expression")
     n
 
 # A name, a call with its arguments, a quantifier or a measure.
@@ -316,7 +317,7 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
         and p.text(2) == "in"
     ):
         p.bump()
-        let bound = p.value_named()
+        let bound = p.value_named("a variable name")
         var n = tree.node("Exists", bound.text)
         if first == "forall": n.kind = "Forall"
         n.info = [bound]
@@ -327,7 +328,7 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
         p.expect(":")
         n.kids.push(expr(&mut p))
         return p.spanned(n, m)
-    var named = p.named()
+    var named = p.named("a name")
     var name = named.text
     if name == "true" or name == "false":
         return p.spanned(tree.node("Bool", name), m)
@@ -338,9 +339,9 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
         and p.text(2) == "!"
         and p.text(3) == "("
     )
-    if parse.is_snake(name) and module_macro:
+    if wording.is_snake(name) and module_macro:
         p.bump()
-        name = "{name}.{p.name()}"
+        name = "{name}.{p.name("a macro name")}"
     if p.at("Punct", "!") and p.text(1) == "(":
         p.bump()
         p.bump()
@@ -353,11 +354,11 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
     let qualified = (
         p.at("Punct", ".")
         and p.kind(1) == "Ident"
-        and parse.is_upper(p.text(1))
+        and wording.is_upper(p.text(1))
     )
-    if parse.is_snake(name) and qualified:
+    if wording.is_snake(name) and qualified:
         p.bump()
-        name = "{name}.{p.name()}"
+        name = "{name}.{p.name("a name")}"
         named = p.spanned(tree.node("Name", name), m)
     if types.is_number_type(name) and p.at("Punct", "["):
         let unit = types.unit_text(&mut p)
@@ -370,7 +371,7 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
     call.info = [named]
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
         if p.kind(0) == "Ident" and p.kind(1) == "Punct" and p.text(1) == ":":
-            let field = p.value_named()
+            let field = p.value_named("a field name")
             p.bump()
             var arg = tree.one("Arg", field.text, expr(&mut p))
             arg.info = [field]

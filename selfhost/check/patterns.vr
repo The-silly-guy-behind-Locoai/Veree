@@ -1,0 +1,159 @@
+module check.patterns
+
+# `match` patterns: the cases a type has, and what each arm's pattern
+# covers and binds.
+
+use check.state
+use check.ty
+use syntax.tree
+
+# The cases a `match` on type `t` covers, or none for a type it cannot
+# match on.
+pub fn cases(c: &state.Checker, t: Untrusted[Str]) -> [state.Variant]:
+    examples: cases(&state.Checker.new(), Untrusted("Option[i64]")).len == 2
+    if ty.wraps(t, "Option"):
+        return [case("None", Untrusted("")), case("Some", ty.first(t))]
+    if ty.wraps(t, "Result"):
+        return [case("Ok", ty.first(t)), case("Err", ty.second(t))]
+    let i = c.find_type(t)
+    if i >= 0 and c.types[i].kind == "sum": return c.types[i].variants.clone()
+    []
+
+fn case(name: Str, t: Untrusted[Str]) -> state.Variant:
+    var fields: [state.Field] = []
+    if t.len > 0: fields.push(state.Field(name: Untrusted("value"), ty: t))
+    state.Variant(name: Untrusted(name), fields: fields)
+
+# A `match` arm's pattern against the cases: what it covers, and the
+# locals it binds, in order.
+pub fn pattern(
+    c: &mut state.Checker,
+    pat: &tree.Node,
+    all: &[state.Variant],
+    covered: &mut [bool],
+    wildcard: &mut bool,
+    own_sum: bool,
+    sty: Untrusted[Str],
+) -> state.TNode:
+    examples: wild_twice() == 1
+    var out = state.node("Pattern", Untrusted("()"), pat.start, pat.end)
+    out.local = -1
+    var names: [Untrusted[Str]] = []
+    for v in all: names.push(v.name)
+    let listed = Str.join(names, ", ")
+    if pat.kind == "Wild":
+        var every = true
+        for k in covered:
+            if not k: every = false
+        if own_sum and c.level != "sketch":
+            c.say(
+                "V0107",
+                pat.start,
+                pat.end,
+                "`_` is not allowed when matching on your own type {ty.shown(sty)}",
+                "list every variant ({listed}) so that adding a variant later points you at this match",
+            )
+        elif every:
+            let message = Untrusted(
+                "`_` can never match: every case is already covered",
+            )
+            c.say("V0123", pat.start, pat.end, message, Untrusted(""))
+        wildcard = true
+        return out
+    let name = pat.parts[0]
+    let name_end = pat.start + name.len
+    if wildcard:
+        let message = Untrusted(
+            "this arm comes after `_`, so it can never match",
+        )
+        c.say("V0123", pat.start, name_end, message, Untrusted(""))
+    var tag = -1
+    for i in 0..all.len:
+        if tag < 0 and all[i].name == name: tag = i
+    if tag < 0:
+        let message = "`{name}` is not a case of {ty.shown(sty)}"
+        c.say("V0125", pat.start, name_end, message, "the cases are {listed}")
+        return out
+    if covered[tag]:
+        let message = "`{name}` is already matched by an earlier arm"
+        c.say("V0123", pat.start, name_end, message, Untrusted(""))
+    covered[tag] = true
+    out.local = tag
+    let fields = all[tag].fields.clone()
+    var taken: [i64] = []
+    for b in pat.info:
+        if not own_sum:
+            if fields.len == 0 or pat.info.len != 1 or b.info.len > 0:
+                var message = "`{name}` binds exactly one name, like `{name}(x)`"
+                if fields.len == 0: message = "`{name}` has no value to bind"
+                c.say(
+                    "V0125",
+                    b.start,
+                    b.start + b.text.len,
+                    message,
+                    Untrusted(""),
+                )
+                break
+            out.locals.push(c.declare(
+                b.text,
+                fields[0].ty,
+                false,
+                b.start,
+                b.end,
+            ))
+            out.places.push(0)
+            continue
+        var index = -1
+        for i in 0..fields.len:
+            if fields[i].name == b.text: index = i
+        var bound = b.clone()
+        if b.info.len > 0: bound = b.info[0].clone()
+        var twice = false
+        for t in taken:
+            if t == index: twice = true
+        if index < 0:
+            var fnames: [Untrusted[Str]] = []
+            for f in fields: fnames.push(f.name)
+            var hint = "its fields are {Str.join(fnames, ", ")}"
+            if fields.len == 0: hint = "write `{name}` without parentheses"
+            let message = "`{name}` has no field `{b.text}`"
+            c.say("V0114", b.start, b.start + b.text.len, message, hint)
+            c.declare(bound.text, Untrusted("?"), false, b.start, b.end)
+        elif twice:
+            let message = "field `{b.text}` is bound twice"
+            c.say(
+                "V0125",
+                b.start,
+                b.start + b.text.len,
+                message,
+                Untrusted(""),
+            )
+        else:
+            out.locals.push(c.declare(
+                bound.text,
+                fields[index].ty,
+                false,
+                bound.start,
+                bound.end,
+            ))
+            out.places.push(index)
+            taken.push(index)
+    out
+
+# A `_` arm after every case is covered: one error.
+fn wild_twice() -> i64:
+    var c = state.Checker.new()
+    let all = cases(&c, Untrusted("Option[i64]"))
+    var covered = [true, true]
+    var wildcard = false
+    let wild = tree.bare("Wild")
+    pattern(
+        &mut c,
+        &wild,
+        &all,
+        &mut covered,
+        &mut wildcard,
+        false,
+        Untrusted("Option[i64]"),
+    )
+    c.diags.len

@@ -8,6 +8,7 @@ use check.front
 use diff.ask
 use diff.report
 use diff.spec
+use driver.checking
 use driver.commands
 use fmt.layout
 use prove.prover
@@ -22,9 +23,9 @@ pub fn diff(old_path: Str, new_path: Str) ! clock, diverge, fs, io, proc, rand:
     let paths = [old_path, new_path]
     let srcs = [old_src, new_src]
     for i in 0..2:
-        let k = commands.checked_with(paths[i], srcs[i], false)
+        let k = checking.checked_with(paths[i], srcs[i], false)
         if k.failed.len > 0: commands.fail(k.failed)
-        if k.c.diags.len > 0: commands.report(&k)
+        if k.c.diags.len > 0: checking.report(&k)
     let old_spec = spec.specs(&commands.parsed(old_path, old_src), old_src)
     let new_spec = spec.specs(&commands.parsed(new_path, new_src), new_src)
     let qs = ask.questions(&old_spec, &new_spec)
@@ -80,7 +81,7 @@ fn answer_all(
     for q in qs: text = "{text}\n{q.source}"
     let nodes = items_of(text)
     if nodes.len == 0: return []
-    let k = commands.checked_with(path, layout.file(nodes), false)
+    let k = checking.checked_with(path, layout.file(nodes), false)
     if k.failed.len > 0 or k.c.diags.len > 0: return []
     var srcs: [Untrusted[Str]] = []
     var bases: [i64] = []

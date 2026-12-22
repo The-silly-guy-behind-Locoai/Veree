@@ -1,0 +1,253 @@
+module check.signatures
+
+# The signatures of functions and methods: parameters and their modes,
+# results, effects written, contracts' places, type parameters and their
+# bounds, and the methods of `impl` blocks.
+
+use check.code
+use check.decls
+use check.state
+use check.states
+use check.traits
+use check.ty
+use syntax.tree
+
+# Declare every function and method: its signature, and whether calls
+# reach it. The methods of an `impl` block for an unknown type are not
+# declared.
+pub fn declare_fns(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: code.first_code("fn main(x: i64):\n    ()\n") == "V0120"
+    for m in 0..files.len:
+        c.enter(m)
+        var public = false
+        for i in 0..files[m].len:
+            let item = files[m][i].clone()
+            if item.kind == "Fn":
+                let none = Owner(
+                    name: Untrusted(""),
+                    ty: Untrusted(""),
+                    generics: [],
+                )
+                declare_fn(&mut c, &item, none, public, i, -1)
+            if item.kind == "Impl": declare_methods(&mut c, &item, i)
+            public = item.kind == "Pub"
+    c.enter(0)
+
+fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
+    let target = item.info[0].clone()
+    let owner = c.key(target.text)
+    # `impl Pair[A, B]:` names the parameters of generic type `Pair`.
+    let written = ty.args(item.text)
+    var self_ty = owner
+    let g = c.find_generic(owner)
+    if states.one_state(&mut c, owner, item.text, &written, target.start):
+        return
+    if g >= 0:
+        if written != c.types[g].params:
+            c.say(
+                "V0101",
+                target.start,
+                target.end,
+                "`{owner}` has type parameters",
+                "write `impl {owner}[{Str.join(c.types[g].params, ", ")}]:`",
+            )
+            return
+        self_ty = c.types[g].name
+    elif c.find_type(owner) < 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "unknown type `{target.text}`",
+            Untrusted("`impl` adds functions to a type declared in this file"),
+        )
+        return
+    elif written.len > 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "`{owner}` has no type parameters",
+            "write `impl {owner}:`",
+        )
+        return
+    # `impl Show for Point:` is checked against `Show` later.
+    let named = trait_named(item.text)
+    if named.len > 0:
+        var fns: [tree.Node] = []
+        for member in item.kids:
+            if member.kind == "Fn" or member.kind == "Pub Fn":
+                fns.push(member.info[0].clone())
+        c.pending.push(state.TraitImpl(
+            home: c.current,
+            name: named,
+            start: item.start + 5,
+            end: item.start + 5 + named.len,
+            owner: owner,
+            fns: fns,
+            generic: written.len > 0,
+        ))
+    for m in 0..item.kids.len:
+        let member = item.kids[m].clone()
+        if member.kind == "Fn" or member.kind == "Pub Fn":
+            declare_fn(
+                &mut c,
+                &member,
+                Owner(name: owner, ty: self_ty, generics: written.clone()),
+                member.kind == "Pub Fn",
+                index,
+                m,
+            )
+
+# The traits of a bound `T: Show + Eq` in a function's head (its name
+# and type parameters, the name starting at `at`), by qualified name;
+# unknown ones are reported. The head is as written in canonical form,
+# so each trait's place in it is its place in the source.
+fn bound_traits(
+    c: &mut state.Checker,
+    head: Untrusted[Str],
+    written: Untrusted[Str],
+    at: i64,
+) -> [Untrusted[Str]]:
+    var place = 0
+    for i in 0..head.len - written.len + 1:
+        if place == 0 and head[i..i + written.len] == written: place = i
+    var out: [Untrusted[Str]] = []
+    var start = states.param_name(written).len + 2
+    for i in start..written.len + 1:
+        let ends = i == written.len or written.byte(i) == 32
+        if ends and i > start:
+            let s = at + place + start
+            let key = traits.trait_key(
+                &mut c,
+                written[start..i],
+                s,
+                s + i - start,
+            )
+            if key.len > 0: out.push(key)
+        if ends: start = i + 3
+    out
+
+# The type an `impl` block adds functions to: its name, the type of
+# `self` and its type parameters.
+type Owner:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    generics: [Untrusted[Str]]
+
+fn declare_fn(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    of: Owner,
+    public: bool,
+    index: i64,
+    member: i64,
+):
+    let owner = of.name
+    let name = item.info[0].clone()
+    var names = of.generics.clone()
+    var bounds: [state.Bound] = []
+    for written in ty.args(item.parts[1]):
+        let g = states.param_name(written)
+        var twice = false
+        for n in names:
+            if n == g: twice = true
+        if twice:
+            let message = "`{g}` is defined more than once"
+            c.say("V0102", name.start, name.end, message, Untrusted(""))
+        names.push(g)
+        if g.len < written.len:
+            let needs = bound_traits(&mut c, item.parts[1], written, name.start)
+            bounds.push(state.Bound(param: g, traits: needs))
+    c.env = []
+    for n in names: c.env.push(state.Field(name: n, ty: "${n}"))
+    var params: [Untrusted[Str]] = []
+    var modes: [Str] = []
+    var has_self = false
+    for p in item.info:
+        if p.kind == "Param" and p.kids.len == 0 and owner.len > 0:
+            if params.len == 0: has_self = true
+            params.push(of.ty)
+            if p.note == "mut": modes.push("mut")
+            else: modes.push("shared")
+        elif p.kind == "Param" and p.kids.len == 0:
+            params.push(Untrusted("?"))
+            modes.push("owned")
+        elif p.kind == "Param":
+            let written = p.kids[0].clone()
+            if written.kind == "TRef":
+                if written.text.len > 4 and written.text[0..4] == "&mut":
+                    modes.push("mut")
+                else: modes.push("shared")
+                params.push(decls.resolve(&mut c, &written.kids[0]))
+            else:
+                modes.push("owned")
+                params.push(decls.resolve(&mut c, &written))
+    var ret = Untrusted("()")
+    if item.info[1].start >= 0: ret = decls.resolve(&mut c, &item.info[1])
+    c.env = []
+    var full = name.text
+    if owner.len == 0: full = c.key(name.text)
+    let known = c.find_method(owner, full) < 0
+    let builtin = [
+        "print",
+        "old",
+        "i32",
+        "i64",
+        "f64",
+        "todo",
+        "random",
+        "now",
+        "program_args",
+        "read_file",
+        "write_file",
+        "run_program",
+        "eprint",
+        "exit",
+    ]
+    var is_builtin = false
+    for b in builtin:
+        if name.text == b and owner.len == 0: is_builtin = true
+    if is_builtin:
+        let message = "`{name.text}` is a built-in function"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
+    elif not known:
+        var shown = full
+        if owner.len > 0: shown = "{owner}.{name.text}"
+        let message = "`{shown}` is defined more than once"
+        c.say("V0102", name.start, name.end, message, Untrusted(""))
+    let main = owner.len == 0 and name.text == "main" and c.current == 0
+    if main and (params.len > 0 or ret != "()" or names.len > 0):
+        c.say(
+            "V0120",
+            name.start,
+            name.end,
+            Untrusted("`main` must take no parameters and return nothing"),
+            Untrusted("write `fn main():`"),
+        )
+    c.fns.push(state.Sig(
+        name: full,
+        owner: owner,
+        has_self: has_self,
+        params: params,
+        modes: modes,
+        ret: ret,
+        public: public,
+        start: name.start,
+        end: name.end,
+        known: known,
+        item: index,
+        member: member,
+        home: c.current,
+        generics: names,
+        origin: -1,
+        args: [],
+        bounds: bounds,
+    ))
+
+# The trait an `impl Trait for Type:` block names (its text is `Trait
+# for Type`), or nothing.
+fn trait_named(text: Untrusted[Str]) -> Untrusted[Str]:
+    for i in 0..text.len:
+        if i + 5 <= text.len and text[i..i + 5] == " for ": return text[0..i]
+    Untrusted("")

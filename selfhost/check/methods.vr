@@ -1,0 +1,333 @@
+module check.methods
+
+# Method calls: a type's own methods, trait methods on a bounded type
+# parameter, built-in methods of arrays, text, tasks and safe text, and
+# the receiver and arguments each call passes.
+
+use check.calls
+use check.code
+use check.decls
+use check.exprs
+use check.infer
+use check.places
+use check.rules
+use check.safe
+use check.secrets
+use check.state
+use check.tasks
+use check.traits
+use check.ty
+use syntax.tree
+
+pub fn method_call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn f(s: Str) -> i64:\n    s.nope()\n") == "V0121"
+    let m = e.info[0].text
+    let nargs = e.kids.len - 1
+    let fail = state.error_node(e.start, e.end)
+    if e.kids[0].kind == "Name" and e.kids[0].text == "Str":
+        if m == "join" and nargs == 2:
+            # Parts from outside give text from outside.
+            var strs = Untrusted("[Str]")
+            let parts = exprs.expr(&mut c, &e.kids[1], strs)
+            var result = Untrusted("Str")
+            if parts.ty == "[Untrusted[Str]]":
+                strs = parts.ty
+                result = Untrusted("Untrusted[Str]")
+            rules.require(
+                &mut c,
+                &parts,
+                strs,
+                Untrusted("the parts of `Str.join`"),
+            )
+            let sep = exprs.expr(&mut c, &e.kids[2], Untrusted("Str"))
+            rules.require(
+                &mut c,
+                &sep,
+                Untrusted("Str"),
+                Untrusted("the separator of `Str.join`"),
+            )
+            return state.made("Join", result, &e, [parts, sep])
+        c.say(
+            "V0121",
+            e.start,
+            e.end,
+            "`Str` has no function `{m}` with these arguments",
+            Untrusted(
+                "the one string function is `Str.join(parts, separator)`",
+            ),
+        )
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
+        return fail
+    if m != "try_into" and e.info.len > 1:
+        c.say(
+            "V0121",
+            e.start,
+            e.end,
+            "`{m}` does not take type arguments",
+            Untrusted(
+                "type arguments are inferred from the arguments and the expected type",
+            ),
+        )
+        return fail
+    let recv = e.kids[0].clone()
+    let named = recv.kind == "Name" and c.lookup(recv.text) < 0
+    let at = e.info[0].clone()
+    # `alias.f(...)`: a function of another module.
+    if named and c.alias(recv.text) >= 0:
+        let f = c.find_fn(c.resolve("{recv.text}.{m}", at.start, at.end))
+        if f >= 0: return call_source(&mut c, &e, f, [], hint)
+        let home = c.modules[c.alias(recv.text)].name
+        let message = "module `{home}` has no function `{m}`"
+        c.say("V0100", at.start, at.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
+        return fail
+    if recv.kind == "Name" and safe.is_safe(&c, recv.text):
+        return safe.safe_call(&mut c, &e)
+    if recv.kind == "Name" and tasks.is_task_type(&c, recv.text):
+        return tasks.task_call(&mut c, &e, hint)
+    let last = state.last_part(recv.text)
+    let upper = last.len > 0 and last.byte(0) >= 65 and last.byte(0) <= 90
+    # `T.f()` on a type parameter: through its traits while the body is
+    # generic, on the type it stands for in a copy.
+    var param = -1
+    for i in 0..c.env.len:
+        if named and upper and c.env[i].name == recv.text: param = i
+    if param >= 0:
+        let pt = c.env[param].ty
+        if traits.is_param(pt):
+            return traits.trait_call(&mut c, pt[1..pt.len], &e, [])
+        let f = c.find_method(c.stem_of(pt), m)
+        if f >= 0: return call_source(&mut c, &e, f, [], hint)
+        let message = "`{ty.shown(pt)}` has no function `{m}`"
+        c.say("V0121", at.start, at.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
+        return fail
+    if named and upper:
+        let key = c.resolve(recv.text, recv.start, recv.end)
+        if key.len == 0:
+            exprs.check_args(&mut c, e.kids[1..e.kids.len])
+            return fail
+        if c.find_type(key) >= 0 or c.find_generic(key) >= 0:
+            let f = c.find_method(key, m)
+            if f < 0:
+                let message = "`{recv.text}` has no function `{m}`"
+                c.say("V0121", at.start, at.end, message, Untrusted(""))
+            elif c.fns[f].has_self:
+                c.say(
+                    "V0121",
+                    e.start,
+                    e.end,
+                    "`{c.fns[f].owner}.{c.fns[f].name}` is a method",
+                    "call it on a value: `x.{m}(...)`",
+                )
+            else:
+                check_visible(&mut c, f, &at)
+                return call_source(&mut c, &e, f, [], hint)
+            if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
+            return fail
+    let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+    if traits.is_param(r.ty) and m != "clone":
+        return traits.trait_call(&mut c, r.ty[1..r.ty.len], &e, [r])
+    if tasks.is_task_value(r.ty) and m != "clone":
+        return tasks.task_method(&mut c, &e, r)
+    let method = c.find_method(c.stem_of(r.ty), m)
+    if c.find_type(r.ty) >= 0 and method >= 0:
+        if not c.fns[method].has_self:
+            let owner = c.stem_of(r.ty)
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                "`{c.fns[method].owner}.{c.fns[method].name}` has no `self`",
+                "call it on the type: `{state.last_part(owner)}.{m}(...)`",
+            )
+            return fail
+        check_visible(&mut c, method, &at)
+        if c.fns[method].modes[0] == "mut": places.lend_mut(&mut c, &recv)
+        return call_source(&mut c, &e, method, [r], hint)
+    if m == "ct_eq": return secrets.ct_eq(&mut c, &e, r)
+    if m == "to_i64":
+        if nargs == 0 and r.ty == "Str":
+            return state.made("ParseInt", Untrusted("Option[i64]"), &e, [r])
+        if nargs == 0 and r.ty == "Untrusted[Str]":
+            let p = rules.plain_text(r)
+            return state.made("ParseInt", Untrusted("Option[i64]"), &e, [p])
+        if not ty.is_bottom(r.ty):
+            let message = "`to_i64()` reads a number from a Str, not {ty.shown(r.ty)}"
+            c.say("V0121", e.start, e.end, message, Untrusted(""))
+        return fail
+    if m == "clone" and nargs == 0 and c.is_linear(r.ty):
+        c.say(
+            "V0138",
+            e.start,
+            e.end,
+            "a linear {ty.shown(r.ty)} cannot be copied",
+            Untrusted(
+                "a linear value is used up exactly once, so there is never a second one",
+            ),
+        )
+        return fail
+    if m == "clone" and nargs == 0:
+        # In a copy of a generic function, a copied type's `.clone()` is
+        # the value itself.
+        if c.in_instance and c.is_copy(r.ty): return r
+        if c.is_copy(r.ty) and not ty.is_bottom(r.ty):
+            let message = "values of type `{ty.shown(r.ty)}` are copied already, so `.clone()` does nothing"
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                message,
+                Untrusted("remove `.clone()`"),
+            )
+            return fail
+        return state.made("Clone", r.ty, &e, [r])
+    let near = m == "near" and ty.plain(r.ty) == "f64"
+    let byte = m == "byte" and (r.ty == "Str" or r.ty == "Untrusted[Str]")
+    if near or byte:
+        var want = [r.ty, r.ty]
+        if byte: want = [Untrusted("i64")]
+        if nargs != want.len:
+            if byte:
+                let message = Untrusted(
+                    "`byte` takes the index, found {nargs} arguments",
+                )
+                c.say("V0121", e.start, e.end, message, Untrusted(""))
+            else:
+                c.say(
+                    "V0121",
+                    e.start,
+                    e.end,
+                    Untrusted("`near` takes the other value and a tolerance"),
+                    Untrusted("write `a.near(b, 0.000001)`"),
+                )
+            return fail
+        var kind = "Near"
+        var t = Untrusted("bool")
+        if byte:
+            kind = "Byte"
+            t = Untrusted("i64")
+        var n = state.made(kind, t, &e, [r])
+        var contexts = [
+            "the value `near` compares with",
+            "the tolerance of `near`",
+        ]
+        if byte: contexts = ["the index of `byte`"]
+        for i in 0..want.len:
+            let v = exprs.expr(&mut c, &e.kids[i + 1], want[i])
+            n.kids.push(rules.coerce(
+                &mut c,
+                v,
+                want[i],
+                Untrusted(contexts[i]),
+            ))
+        return n
+    if ty.is_array(r.ty) and m != "try_into": return array_method(&mut c, &e, r)
+    if m != "try_into":
+        if not ty.is_bottom(r.ty):
+            c.say(
+                "V0121",
+                e.info[0].start,
+                e.info[0].end,
+                "{ty.shown(r.ty)} has no method `{m}`",
+                Untrusted(
+                    "methods are declared in an `impl` block; the built-in ones are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`",
+                ),
+            )
+        return fail
+    if e.info.len != 2 or nargs > 0:
+        c.say(
+            "V0121",
+            e.start,
+            e.end,
+            Untrusted("wrong form of `try_into`"),
+            Untrusted("write `x.try_into[i32]()`"),
+        )
+        return fail
+    let to = decls.resolve(&mut c, &e.info[1])
+    if ty.is_bottom(r.ty) or ty.is_bottom(to): return fail
+    if not ty.is_int(r.ty) or not ty.is_int(to):
+        let message = "`try_into` converts between integer types, not {ty.shown(r.ty)} to {ty.shown(to)}"
+        c.say("V0121", e.start, e.end, message, Untrusted(""))
+        return fail
+    state.made("TryInto", "Option[{to}]", &e, [r])
+
+# A call of method `f` with the receiver in `pre`, if it takes one, and
+# the written arguments after it.
+fn call_source(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    f: i64,
+    pre: [state.TNode],
+    hint: Untrusted[Str],
+) -> state.TNode:
+    let sig = c.fns[f].clone()
+    let args = e.kids[1..e.kids.len]
+    if pre.len + args.len != sig.params.len:
+        var shown = sig.params.len
+        if sig.has_self: shown -= 1
+        let found = pre.len + args.len - (sig.params.len - shown)
+        let message = "`{sig.name}` takes {shown} argument(s), found {found}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, args)
+        return state.error_node(e.start, e.end)
+    if sig.generics.len > 0: return infer.call(&mut c, &e, f, pre, args, hint)
+    var values = pre
+    for i in 0..args.len:
+        let k = values.len
+        let a = places.argument(&mut c, &args[i], sig.modes[k], sig.name)
+        values.push(exprs.expr(&mut c, &a, sig.params[k]))
+    var kids: [state.TNode] = []
+    let context = "an argument of `{sig.name}`"
+    for i in 0..values.len:
+        kids.push(rules.coerce(
+            &mut c,
+            values[i].clone(),
+            sig.params[i],
+            context,
+        ))
+    var n = state.made("Call", sig.ret, &e, kids)
+    n.local = f
+    n
+
+fn array_method(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    r: state.TNode,
+) -> state.TNode:
+    let m = e.info[0].text
+    let elem = ty.elem(r.ty)
+    if m == "push" and e.kids.len == 2:
+        places.check_mutable(&mut c, &e.kids[0], "push to")
+        let v = exprs.expr(&mut c, &e.kids[1], elem)
+        return state.made(
+            "Push",
+            Untrusted("()"),
+            &e,
+            [r, rules.coerce(&mut c, v, elem, Untrusted("the pushed value"))],
+        )
+    if m == "pop" and e.kids.len == 1:
+        places.check_mutable(&mut c, &e.kids[0], "pop from")
+        return state.made("Pop", "Option[{elem}]", &e, [r])
+    var hint = Untrusted("array methods are `xs.push(value)` and `xs.pop()`")
+    if m == "join":
+        hint = Untrusted("join text with `Str.join(parts, separator)`")
+    let message = "arrays have no method `{m}` with these arguments"
+    c.say("V0121", e.start, e.end, message, hint)
+    exprs.check_args(&mut c, e.kids[1..e.kids.len])
+    state.error_node(e.start, e.end)
+
+# A method of another module's type must be `pub`.
+fn check_visible(c: &mut state.Checker, f: i64, at: &tree.Node):
+    if c.fns[f].home != c.current and not c.fns[f].public:
+        calls.private(
+            &mut c,
+            state.last_part(c.fns[f].name),
+            c.fns[f].home,
+            at.start,
+            at.end,
+        )

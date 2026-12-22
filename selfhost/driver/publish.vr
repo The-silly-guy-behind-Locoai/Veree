@@ -12,6 +12,7 @@ module driver.publish
 use diff.ask
 use diff.report
 use diff.spec
+use driver.checking
 use driver.commands
 use driver.compare
 use driver.manifest
@@ -34,9 +35,9 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, proc, rand:
     var current: [Untrusted[Str]] = []
     for rel in files:
         let src = read(dir, rel)
-        let k = commands.checked_with(path_of(dir, rel), src, true)
+        let k = checking.checked_with(path_of(dir, rel), src, true)
         if k.failed.len > 0: commands.fail(k.failed)
-        if k.c.diags.len > 0: commands.report(&k)
+        if k.c.diags.len > 0: checking.report(&k)
         current.push(src)
     let release = "{dir}/{release_dir()}"
     var released = manifest.parse(Untrusted(""))

@@ -8,9 +8,11 @@ use check.calls
 use check.code
 use check.flow
 use check.infer
+use check.methods
+use check.operators
+use check.patterns
 use check.resources
 use check.rules
-use check.secrets
 use check.state
 use check.trusted
 use check.ty
@@ -73,8 +75,8 @@ fn expr_inner(
             e.start,
             e.end,
         )
-    if k == "Neg" or k == "Not": return unary(&mut c, &e, hint)
-    if k == "Binary": return binary(&mut c, &e, hint)
+    if k == "Neg" or k == "Not": return operators.unary(&mut c, &e, hint)
+    if k == "Binary": return operators.binary(&mut c, &e, hint)
     if k == "Borrow":
         c.say(
             "V0136",
@@ -86,9 +88,9 @@ fn expr_inner(
             ),
         )
         return expr(&mut c, &e.kids[0], hint)
-    if k == "Chain": return chain(&mut c, &e)
+    if k == "Chain": return operators.chain(&mut c, &e)
     if k == "Call": return calls.call(&mut c, &e, hint)
-    if k == "MethodCall": return calls.method_call(&mut c, &e, hint)
+    if k == "MethodCall": return methods.method_call(&mut c, &e, hint)
     if k == "Field": return field(&mut c, &e)
     if k == "Index" or k == "Slice": return index(&mut c, &e)
     if k == "Is": return is_variant(&mut c, &e)
@@ -214,147 +216,6 @@ pub fn tagged(n: state.TNode, tag: i64) -> state.TNode:
     out.local = tag
     out
 
-fn unary(
-    c: &mut state.Checker,
-    e: &tree.Node,
-    hint: Untrusted[Str],
-) -> state.TNode:
-    if e.kind == "Not":
-        let v = expr(&mut c, &e.kids[0], Untrusted("bool"))
-        rules.require(
-            &mut c,
-            &v,
-            Untrusted("bool"),
-            Untrusted("`not` needs a bool"),
-        )
-        return state.made("Not", Untrusted("bool"), &e, [v])
-    let v = expr(&mut c, &e.kids[0], hint)
-    if not ty.is_numeric(ty.plain(v.ty)) and not ty.is_bottom(v.ty):
-        let message = "`-` needs a number, found {ty.shown(v.ty)}"
-        c.say("V0122", e.start, e.end, message, Untrusted(""))
-        return state.error_node(e.start, e.end)
-    state.made("Neg", v.ty, &e, [v])
-
-fn binary(
-    c: &mut state.Checker,
-    e: &tree.Node,
-    hint: Untrusted[Str],
-) -> state.TNode:
-    let op = e.text
-    if op == "implies" or op == "and" or op == "or":
-        if op == "implies" and not c.in_contract:
-            c.say(
-                "V0117",
-                e.start,
-                e.end,
-                Untrusted(
-                    "`implies` is only allowed in contracts and `assert`",
-                ),
-                Untrusted("in ordinary code write `not a or b`"),
-            )
-        let context = "`{op}` needs bools"
-        let l = expr(&mut c, &e.kids[0], Untrusted("bool"))
-        rules.require(&mut c, &l, Untrusted("bool"), context)
-        let r = expr(&mut c, &e.kids[1], Untrusted("bool"))
-        rules.require(&mut c, &r, Untrusted("bool"), context)
-        var logic = state.made("Logic", Untrusted("bool"), &e, [l, r])
-        logic.text = op
-        return logic
-    let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
-    var h = hint
-    if not arith: h = Untrusted("")
-    # `*` and `/` combine units: a literal beside a measure is a plain
-    # number.
-    let scales = op == "*" or op == "/"
-    var both = operands_as(&mut c, &e.kids[0], &e.kids[1], h, scales)
-    # Comparing untrusted text is safe: it is compared as plain text.
-    if not arith:
-        both = [
-            rules.plain_text(both[0].clone()),
-            rules.plain_text(both[1].clone()),
-        ]
-    var n = state.made("Compare", Untrusted("bool"), &e, [])
-    let secret = (
-        ty.wraps(both[0].ty, "Secret")
-        or ty.wraps(both[1].ty, "Secret")
-    )
-    if arith and secret:
-        n.kind = "Arith"
-        n.ty = secrets.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
-    elif arith and measured(both[0].ty, both[1].ty):
-        n.kind = "Arith"
-        n.ty = units.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
-    elif arith:
-        n.kind = "Arith"
-        n.ty = rules.arith_type(&mut c, op, &both[0], &both[1], e.start, e.end)
-    elif secrets.compared(&mut c, op, &mut both):
-        rules.comparable(&mut c, op, &both[0], &both[1])
-    n.text = op
-    n.kids = both
-    n
-
-# Two operands, so that a literal on one side takes the other's type.
-pub fn operands(
-    c: &mut state.Checker,
-    l: &tree.Node,
-    r: &tree.Node,
-    hint: Untrusted[Str],
-) -> [state.TNode]:
-    examples: code.first_code("fn f(x: i32) -> bool:\n    x < 2\n") == "ok"
-    operands_as(&mut c, &l, &r, hint, false)
-
-# Two operands; with `plain`, each side's hint is a number without its
-# unit.
-fn operands_as(
-    c: &mut state.Checker,
-    l: &tree.Node,
-    r: &tree.Node,
-    given: Untrusted[Str],
-    plain: bool,
-) -> [state.TNode]:
-    var hint = given
-    if plain: hint = ty.plain(given)
-    if rules.untyped(&l) and not rules.untyped(&r):
-        let rv = expr(&mut c, &r, hint)
-        var lh = rv.ty
-        if plain: lh = ty.plain(rv.ty)
-        if ty.is_bottom(rv.ty): lh = hint
-        return [expr(&mut c, &l, lh), rv]
-    let lv = expr(&mut c, &l, hint)
-    var rh = lv.ty
-    if plain: rh = ty.plain(lv.ty)
-    if ty.is_bottom(lv.ty): rh = hint
-    let rv = expr(&mut c, &r, rh)
-    [lv, rv]
-
-# Whether either side has a unit, and both are numbers.
-fn measured(l: Untrusted[Str], r: Untrusted[Str]) -> bool:
-    let numbers = ty.is_numeric(ty.plain(l)) and ty.is_numeric(ty.plain(r))
-    numbers and (ty.is_measure(l) or ty.is_measure(r))
-
-fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
-    let ops = rules.words(e.text)
-    var anchor = -1
-    for i in 0..e.kids.len:
-        if anchor < 0 and not rules.untyped(&e.kids[i]): anchor = i
-    if anchor < 0: anchor = 0
-    let a = expr(&mut c, &e.kids[anchor], Untrusted(""))
-    var h = a.ty
-    if ty.is_bottom(a.ty): h = Untrusted("")
-    var ids: [state.TNode] = []
-    for i in 0..e.kids.len:
-        if i == anchor: ids.push(a.clone())
-        else: ids.push(expr(&mut c, &e.kids[i], h))
-    var plain: [state.TNode] = []
-    for v in ids: plain.push(rules.plain_text(v.clone()))
-    ids = plain
-    if secrets.compared(&mut c, ops[0], &mut ids):
-        for i in 0..ops.len:
-            rules.comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
-    var n = state.made("Chain", Untrusted("bool"), &e, ids)
-    n.text = e.text
-    n
-
 # Check each argument for its errors only.
 pub fn check_args(c: &mut state.Checker, args: [tree.Node]):
     examples: code.first_code("fn f():\n    g(x)\n") == "V0100"
@@ -393,7 +254,7 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         hint = Untrusted("strings have one field, `.len` (in bytes)")
     elif c.is_distinct(b.ty):
         hint = Untrusted("a distinct value has one field, `.raw`")
-    elif rules.cases(&c, b.ty).len > 0:
+    elif patterns.cases(&c, b.ty).len > 0:
         hint = Untrusted("use `match` to read the fields of a variant")
     let message = "{ty.shown(b.ty)} has no field `{name.text}`"
     c.say("V0114", name.start, name.end, message, hint)
@@ -456,7 +317,7 @@ fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
 fn is_variant(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let v = expr(&mut c, &e.kids[0], Untrusted(""))
     if v.ty == "?": return state.error_node(e.start, e.end)
-    let all = rules.cases(&c, v.ty)
+    let all = patterns.cases(&c, v.ty)
     if all.len == 0:
         c.say(
             "V0122",

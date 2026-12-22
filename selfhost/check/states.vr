@@ -9,6 +9,7 @@ module check.states
 
 use check.decls
 use check.generics
+use check.signatures
 use check.state
 use syntax.tree
 
@@ -220,6 +221,6 @@ fn impl_error() -> Str:
     let file = state.parsed(src)
     var c = state.Checker.new()
     decls.declare_types(&mut c, &[file.clone()])
-    decls.declare_fns(&mut c, &[file])
+    signatures.declare_fns(&mut c, &[file])
     if c.diags.len > 0: return c.diags[0].code
     "ok"

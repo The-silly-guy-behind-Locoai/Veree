@@ -110,7 +110,7 @@ pub fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
     "\"{out}\""
 
 # Just past the closing quote of a string literal whose text starts at
-# `start`.
+# `start`, or -1 if it is not closed on its line.
 pub fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
     examples: string_end(Untrusted("ab\" x"), 0, 5) == 3
     var i = start
@@ -118,12 +118,19 @@ pub fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
         decreases end - i
         let c = s.byte(i)
         if c == 34: return i + 1
+        if c == 10: return -1
         if c == 92: i += 2
-        elif c == 123: i = code_end(s, i + 1, end) + 1
+        elif c == 123:
+            let close = code_end(s, i + 1, end)
+            if close >= end or s.byte(close) != 125: return -1
+            i = close + 1
         else: i += 1
-    end
+    -1
 
-# The index of the `}` that closes the code starting at `start`.
+# The end of the code inside `{...}` starting at `start`: the index of
+# the closing `}`, or of the first byte that cannot be there (`{`, a line
+# break, or the end). A string literal inside is skipped whole; one not
+# closed on its line runs to the end, as in veri-lexer.
 pub fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
     examples: code_end(Untrusted("x\} y"), 0, 4) == 1
     var i = start
@@ -131,7 +138,10 @@ pub fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
         decreases end - i
         let c = s.byte(i)
         if c == 125 or c == 123 or c == 10: return i
-        if c == 34: i = string_end(s, i + 1, end)
+        if c == 34:
+            let next = string_end(s, i + 1, end)
+            if next < 0: return end
+            i = next
         else: i += 1
     end
 
@@ -211,3 +221,33 @@ fn float_fits(text: Untrusted[Str], int_end: i64) -> bool:
             if digits.byte(k) != 48: return false
         elif digits.byte(k) != top.byte(k): return digits.byte(k) < top.byte(k)
     true
+
+# One character as Rust's `char::escape_default` writes it: `\\`, `\'`,
+# `\"`, `\t`, `\r`, `\n`, printable ASCII as is, others `\u{hex}`.
+pub fn escape_default(c: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        (
+            escape_default(Untrusted("\\")) == "\\\\"
+            and escape_default(Untrusted("$")) == "$"
+            and escape_default(Untrusted("é")) == "\\u\{e9\}"
+        )
+    let b = c.byte(0)
+    if b == 92 or b == 39 or b == 34: return "\\{c}"
+    if b == 9: return Untrusted("\\t")
+    if b == 13: return Untrusted("\\r")
+    if b == 10: return Untrusted("\\n")
+    if b >= 32 and b <= 126: return c
+    var point = b
+    if b >= 240: point = b - 240
+    elif b >= 224: point = b - 224
+    elif b >= 192: point = b - 192
+    for i in 1..c.len: point = point * 64 + c.byte(i) - 128
+    let digits = "0123456789abcdef"
+    var hex = ""
+    var rest = point
+    for rest > 0:
+        decreases rest
+        hex = "{digits[rest % 16..rest % 16 + 1]}{hex}"
+        rest = rest / 16
+    if hex.len == 0: hex = "0"
+    Untrusted("\\u\{{hex}\}")

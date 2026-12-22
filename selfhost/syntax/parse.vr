@@ -24,6 +24,10 @@ pub type Parser:
     last_end: i64
     # How many `quote:` blocks the parser is in: `{x}` is read there.
     quotes: i64
+    # Where the parser was at the first error, and the errors of the items
+    # before (see `recover`).
+    err_pos: i64
+    faults: [lex.Fault]
 
 impl Parser:
     pub fn new(toks: [lex.Token]) -> Parser:
@@ -40,6 +44,8 @@ impl Parser:
             last_line: -1,
             last_end: 0,
             quotes: 0,
+            err_pos: 0,
+            faults: [],
         )
 
     # The kind of the token `n` places ahead.
@@ -173,6 +179,7 @@ impl Parser:
     ):
         examples: failed_at("x\n").code == "V0012"
         if self.error.len == 0:
+            self.err_pos = self.pos
             self.error = Untrusted("error at {start}: {code}")
             self.code = code
             self.err_start = start
@@ -216,7 +223,8 @@ impl Parser:
         self.fail_at(code, s, e)
 
     # A name: any identifier (a keyword is V0013).
-    pub fn name(&mut self) -> Untrusted[Str]:
+    # A name; `what` says what is expected, for the error.
+    pub fn name(&mut self, what: Str) -> Untrusted[Str]:
         examples: first_name("x y\n") == "x"
         if self.kind(0) == "Keyword":
             self.say_here(
@@ -226,7 +234,7 @@ impl Parser:
             )
             return Untrusted("?")
         if self.kind(0) != "Ident":
-            self.fail("a name")
+            self.fail(what)
             return Untrusted("?")
         let t = self.text(0)
         self.bump()
@@ -246,21 +254,21 @@ impl Parser:
 
     # A name written in snake_case, like a function's or a variable's
     # (V0012 if not).
-    pub fn value_name(&mut self) -> Untrusted[Str]:
+    pub fn value_name(&mut self, what: Str) -> Untrusted[Str]:
         examples: read_cased("max_len\n", true) == "max_len"
-        self.cased(true)
+        self.cased(true, what)
 
     # A name written in PascalCase, like a type's or a variant's.
-    pub fn type_name(&mut self) -> Untrusted[Str]:
+    pub fn type_name(&mut self, what: Str) -> Untrusted[Str]:
         examples: read_cased("Point\n", false) == "Point"
-        self.cased(false)
+        self.cased(false, what)
 
-    fn cased(&mut self, snake: bool) -> Untrusted[Str]:
+    fn cased(&mut self, snake: bool, what: Str) -> Untrusted[Str]:
         let s = self.start()
         let e = self.end()
-        let t = self.name()
+        let t = self.name(what)
         if self.error.len > 0: return t
-        if snake and not is_snake(t):
+        if snake and not wording.is_snake(t):
             self.say(
                 "V0012",
                 s,
@@ -268,7 +276,7 @@ impl Parser:
                 "`{t}` must be written in snake_case",
                 "rename it to `{wording.snake(t)}`",
             )
-        if not snake and not is_pascal(t):
+        if not snake and not wording.is_pascal(t):
             let to = wording.pascal(t)
             self.say(
                 "V0012",
@@ -280,23 +288,23 @@ impl Parser:
         t
 
     # `value_name` and `type_name` as `Name` nodes with their spans.
-    pub fn value_named(&mut self) -> tree.Node:
+    pub fn value_named(&mut self, what: Str) -> tree.Node:
         examples: read_cased("Ab\n", true) == "V0012"
         let m = self.mark()
-        let text = self.value_name()
+        let text = self.value_name(what)
         self.spanned(tree.node("Name", text), m)
 
-    pub fn type_named(&mut self) -> tree.Node:
+    pub fn type_named(&mut self, what: Str) -> tree.Node:
         examples: read_cased("ab\n", false) == "V0012"
         let m = self.mark()
-        let text = self.type_name()
+        let text = self.type_name(what)
         self.spanned(tree.node("Name", text), m)
 
     # A name as a `Name` node with its span.
-    pub fn named(&mut self) -> tree.Node:
+    pub fn named(&mut self, what: Str) -> tree.Node:
         examples: first_named("ab\n").end == 2
         let m = self.mark()
-        let text = self.name()
+        let text = self.name(what)
         self.spanned(tree.node("Name", text), m)
 
     # The comment here as the formatter prints it, `# text`, passing over
@@ -351,11 +359,11 @@ fn expects(src: Str, punct: Str) -> Parser:
 
 fn first_name(src: Str) -> Untrusted[Str]:
     var p = of(src)
-    p.name()
+    p.name("a name")
 
 fn first_named(src: Str) -> tree.Node:
     var p = of(src)
-    p.named()
+    p.named("a name")
 
 fn comment_at(src: Str) -> bool:
     var p = of(src)
@@ -387,8 +395,8 @@ fn span_end(src: Str) -> i64:
 fn read_cased(src: Str, snake: bool) -> Untrusted[Str]:
     var p = of(src)
     var t = Untrusted("")
-    if snake: t = p.value_named().text
-    else: t = p.type_named().text
+    if snake: t = p.value_named("a name").text
+    else: t = p.type_named("a name").text
     if p.code.len > 0: return Untrusted(p.code)
     t
 
@@ -406,32 +414,3 @@ fn failed(src: Str) -> Parser:
     var p = of(src)
     p.fail("a test")
     p
-
-# Whether a name is written in snake_case, like `max_len`.
-pub fn is_snake(s: Untrusted[Str]) -> bool:
-    examples:
-        is_snake(Untrusted("max_len"))
-        not is_snake(Untrusted("Point"))
-    if s.len == 0 or not lower(s.byte(0)): return false
-    for i in 0..s.len:
-        let c = s.byte(i)
-        if not (lower(c) or 48 <= c and c <= 57 or c == 95): return false
-    true
-
-# Whether a name is written in PascalCase, like `Point`.
-pub fn is_pascal(s: Untrusted[Str]) -> bool:
-    examples:
-        is_pascal(Untrusted("Point")) and not is_pascal(Untrusted("Big_point"))
-    if not is_upper(s): return false
-    for i in 0..s.len:
-        let c = s.byte(i)
-        if not (lower(c) or 65 <= c and c <= 90 or 48 <= c and c <= 57):
-            return false
-    true
-
-# Whether a name starts with a capital letter, like a type.
-pub fn is_upper(s: Untrusted[Str]) -> bool:
-    examples: is_upper(Untrusted("Point"))
-    s.len > 0 and 65 <= s.byte(0) and s.byte(0) <= 90
-
-fn lower(c: i64) -> bool: 97 <= c and c <= 122

@@ -1,0 +1,106 @@
+module check.copies
+
+# A copy of a macro body for one call: parameters replaced by the
+# arguments, every node given the call's span, and the names the body
+# declares renamed so that copies do not clash.
+
+use check.renames
+use syntax.tree
+
+# One copy of a macro body: its parameters and arguments, the declared
+# names and their new names, and the call's span.
+pub type Copy:
+    params: [Untrusted[Str]]
+    args: [tree.Node]
+    names: [Untrusted[Str]]
+    fresh: [Untrusted[Str]]
+    start: i64
+    end: i64
+
+# The names a body declares: `let` and `var`, loop and quantified
+# variables, and the locals of `match` arms.
+pub fn declares(n: &tree.Node, out: &mut [Untrusted[Str]]):
+    examples: declared_by(tree.one("Block", Untrusted(""), let_x())).len == 1
+    let k = n.kind
+    let names_one = k == "Let" or k == "Var" or k == "Forall" or k == "Exists"
+    if (names_one or k == "For") and n.info.len > 0:
+        add(&mut out, n.info[0].text)
+    if k == "Arm":
+        for b in n.info[0].info:
+            if b.info.len > 0: add(&mut out, b.info[0].text)
+            else: add(&mut out, b.text)
+    for kid in n.kids: declares(&kid, &mut out)
+
+fn add(out: &mut [Untrusted[Str]], name: Untrusted[Str]):
+    for n in out:
+        if n == name: return
+    out.push(name)
+
+# A copy of a node: a parameter is its argument; every other node gets
+# the call's span (if it has one) and its declared names renamed.
+pub fn copied(n: &tree.Node, s: &Copy) -> tree.Node:
+    examples:
+        copied(&tree.node("Name", Untrusted("a")), &one_param()).text == "b"
+    if n.kind == "Name":
+        for i in 0..s.params.len:
+            if s.params[i] == n.text: return s.args[i].clone()
+    var out = moved(n.clone(), &s)
+    var kids: [tree.Node] = []
+    for k in n.kids: kids.push(copied(&k, &s))
+    out.kids = kids
+    out
+
+# A node of a copy that is not code (a declared name, a type, a
+# pattern), with everything in its info moved too.
+fn moved(n: tree.Node, s: &Copy) -> tree.Node:
+    var out = n
+    if out.start >= 0:
+        out.start = s.start
+        out.end = s.end
+    out = renames.own(out, &s.names, &s.fresh)
+    let bound = out.kind == "Bind" and out.info.len == 0
+    let new = renames.swap(&s.names, &s.fresh, out.text)
+    if bound and new != out.text:
+        var local = tree.node("Name", new)
+        local.start = s.start
+        local.end = s.end
+        out.info = [local]
+        return out
+    # `Some(x)`, `Ok(x)` and `Err(x)` bind by position: their one name is
+    # the local, renamed in place.
+    if out.kind == "Pat" and renames.positional(out.text):
+        for i in 0..out.info.len:
+            if out.info[i].kind == "Bind" and out.info[i].info.len == 0:
+                out.info[i].text = renames.swap(
+                    &s.names,
+                    &s.fresh,
+                    out.info[i].text,
+                )
+    var info: [tree.Node] = []
+    for i in out.info: info.push(moved(i.clone(), &s))
+    out.info = info
+    if out.kind == "Pat": out.text = renames.pattern(&out, &s.fresh)
+    if out.kind == "Arm" and out.info.len > 0: out.text = out.info[0].text
+    out
+
+fn declared_by(n: tree.Node) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    declares(&n, &mut out)
+    out
+
+# `let x = 1`, as the parser gives it.
+fn let_x() -> tree.Node:
+    var n = tree.one("Let", Untrusted(""), tree.node("Int", Untrusted("1")))
+    n.info = [tree.node("Name", Untrusted("x"))]
+    n
+
+# A copy where the parameter `a` is the argument `b`.
+fn one_param() -> Copy:
+    Copy(
+        params: [Untrusted("a")],
+        args: [tree.node("Name", Untrusted("b"))],
+        names: [],
+        fresh: [],
+        start: 0,
+        end: 1,
+    )

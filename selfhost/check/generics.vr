@@ -8,6 +8,7 @@ module check.generics
 # backend see only concrete types. Type arguments of a call or a
 # constructor come from its arguments and from the type expected.
 
+use check.bodies
 use check.code
 use check.state
 use check.ty
@@ -320,7 +321,7 @@ pub fn check_instances(c: &mut state.Checker, files: &[[tree.Node]]):
             decreases most_fns() * 4 + 1000000 - k
             if c.fns[k].origin >= 0:
                 c.enter(c.fns[k].home)
-                code.body(&mut c, &state.fn_node(&c, &files, k), k)
+                bodies.body(&mut c, &state.fn_node(&c, &files, k), k)
             k += 1
         c.in_instance = false
         c.env = []

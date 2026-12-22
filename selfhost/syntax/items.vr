@@ -5,20 +5,76 @@ module syntax.items
 # syntax.views, views and styles.
 
 use syntax.code
+use syntax.lex
 use syntax.parse
 use syntax.stmts
 use syntax.tree
+use syntax.typedecl
 use syntax.types
 use syntax.views
 
+# The most syntax errors one file reports, as veri-parser's MAX_ERRORS.
+pub fn max_errors() -> i64:
+    examples: max_errors() == 20
+    20
+
 # Every item of the file, as the nodes `veri ast` prints at the top.
+# After a syntax error it goes on at the next line in column 1, as
+# veri-parser does, so `p.faults` holds the errors of several items; the
+# first is left as the parser's error.
 pub fn file(p: &mut parse.Parser) -> [tree.Node] ! diverge:
+    examples: no_items()
     var out: [tree.Node] = []
     for:
         for p.kind(0) == "Newline": p.bump()
-        if p.kind(0) == "Eof": break
-        item(&mut p, &mut out)
+        if p.kind(0) == "Eof" and p.error.len == 0: break
+        if p.error.len > 0:
+            p.faults.push(lex.Fault(
+                code: p.code,
+                start: p.err_start,
+                end: p.err_end,
+                message: p.message,
+                hint: p.hint,
+            ))
+            p.error = Untrusted("")
+            if p.faults.len >= max_errors() or not skip_to_next_item(&mut p):
+                break
+        else:
+            let before = out.len
+            item(&mut p, &mut out)
+            # As in veri-parser, an item that does not parse is not kept.
+            if p.error.len > 0 and out.len > before:
+                var kept: [tree.Node] = []
+                for i in 0..before: kept.push(out[i].clone())
+                out = kept
+    if p.faults.len > 0:
+        let f = p.faults[0]
+        p.say(f.code, f.start, f.end, f.message, f.hint)
     out
+
+# Move to the first token after the error's that starts a line at
+# indentation 0; false if there is none.
+fn skip_to_next_item(p: &mut parse.Parser) -> bool:
+    examples: not skips()
+    let from = p.err_pos
+    var depth = 0
+    for i in 0..from:
+        if i < p.toks.len and p.toks[i].kind == "Indent": depth += 1
+        elif i < p.toks.len and p.toks[i].kind == "Dedent": depth -= 1
+    var line_start = false
+    for i in from..p.toks.len:
+        let k = p.toks[i].kind
+        if k == "Eof": return false
+        if k == "Newline": line_start = true
+        elif k == "Indent": depth += 1
+        elif k == "Dedent":
+            depth -= 1
+            line_start = true
+        elif line_start and depth <= 0 and i > from:
+            p.pos = i
+            return true
+        else: line_start = false
+    false
 
 # One item, as one node, after its `Attr` and `Pub` nodes; every node of
 # the item records whether a blank line comes before it.
@@ -40,13 +96,19 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
             )
         p.bump()
         p.bump()
-        out.push(p.spanned(tree.node("Level", p.name()), start))
+        out.push(p.spanned(
+            tree.node(
+                "Level",
+                p.name("a proof level: `sketch`, `checked` or `proved`"),
+            ),
+            start,
+        ))
         p.end_line()
         return
     let attrs = out.len
     for p.eat("Punct", "@"):
         # The name, with its span, is the info: the dump shows no span.
-        let named = p.named()
+        let named = p.named("an attribute, like `linear`")
         let known = named.text == "linear" or named.text == "must_use"
         var twice = false
         for i in attrs..out.len:
@@ -87,6 +149,12 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     elif p.at("Ident", "macro") and is_macro(&p):
         let n = macro_decl(&mut p)
         out.push(p.spanned(n, start))
+    elif p.kind(0) == "Indent":
+        p.say_here(
+            "V0002",
+            Untrusted("unexpected indentation at top level"),
+            Untrusted("top-level declarations start in column 1"),
+        )
     else:
         p.fail_hint(
             "`fn` or `type`",
@@ -105,11 +173,11 @@ fn macro_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
     if p.at("Keyword", "fn"):
         return tree.one("Macro", Untrusted("fn"), fn_decl(&mut p, false))
-    let name = p.value_name()
+    let name = p.value_name("a macro name")
     p.expect("(")
     var params: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        params.push(p.value_name())
+        params.push(p.value_name("a parameter name"))
         if not p.eat("Punct", ","): break
     p.expect(")")
     let head = "{name}({types.join(params, ", ")})"
@@ -127,7 +195,7 @@ fn macro_decl(p: &mut parse.Parser) -> tree.Node:
 
 fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     if w == "fn": return fn_decl(&mut p, false)
-    if w == "type": return type_decl(&mut p)
+    if w == "type": return typedecl.type_decl(&mut p)
     if w == "impl": return impl_decl(&mut p)
     if w == "trait": return trait_decl(&mut p)
     if w == "view": return views.view_decl(&mut p)
@@ -167,8 +235,8 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     var kind = "Module"
     if w == "use": kind = "Use"
     p.bump()
-    var path = p.value_name()
-    for p.eat("Punct", "."): path = "{path}.{p.value_name()}"
+    var path = p.value_name("a module name")
+    for p.eat("Punct", "."): path = "{path}.{p.value_name("a module name")}"
     var n = tree.node(kind, path)
     n.note = p.end_line()
     n
@@ -182,7 +250,7 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     var public = ""
     if in_impl and p.eat("Keyword", "pub"): public = "pub "
     p.bump()
-    var info = [p.value_named()]
+    var info = [p.value_named("a function name")]
     let head = "{info[0].text}{types.bounded_text(&mut p, "+")}"
     let param_nodes = types.param_nodes(&mut p, in_impl)
     var params: [Untrusted[Str]] = []
@@ -199,7 +267,7 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
     if p.eat("Punct", "!"):
         var names: [Untrusted[Str]] = []
         for:
-            var effect = p.named()
+            var effect = p.named("an effect name, like `io`")
             names.push(effect.text)
             effect.kind = "Effect"
             info.push(effect)
@@ -222,7 +290,8 @@ fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node:
 
 # The indented lines of an `impl` block, a trait or a struct, after the
 # header's `:`: comments, and the members `member` parses.
-fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str):
+pub fn members(p: &mut parse.Parser, n: &mut tree.Node, what: Str) ! diverge:
+    examples: struct_kids("type P:\n    x: i64\n") == 1
     n.note = p.end_line()
     p.leading(&mut n.kids)
     if not p.eat("Indent", ""):
@@ -273,7 +342,9 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
         return field
     let is_law = p.at("Keyword", "law")
     p.bump()
-    let named = p.value_named()
+    var asked = "a function name"
+    if is_law: asked = "a law name"
+    let named = p.value_named(asked)
     let name = named.text
     let param_nodes = types.param_nodes(&mut p, not is_law)
     var texts: [Untrusted[Str]] = []
@@ -306,11 +377,11 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
 # An `impl` block; its info is the name of the type it is for.
 fn impl_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
-    var target = p.type_named()
+    var target = p.type_named("a type name")
     var of = Untrusted("")
     if p.eat("Keyword", "for"):
         of = "{target.text} for "
-        target = p.type_named()
+        target = p.type_named("a type name")
     var n = tree.node("Impl", "{of}{target.text}{types.params_text(&mut p)}")
     n.info = [target]
     p.expect(":")
@@ -319,21 +390,21 @@ fn impl_decl(p: &mut parse.Parser) -> tree.Node:
 
 fn trait_decl(p: &mut parse.Parser) -> tree.Node:
     p.bump()
-    var n = tree.node("Trait", p.type_name())
+    var n = tree.node("Trait", p.type_name("a trait name"))
     p.expect(":")
     members(&mut p, &mut n, "trait")
     n
 
 # `name: T`, with the name and the type as its info.
-fn field_node(p: &mut parse.Parser) -> tree.Node:
-    let name = p.value_named()
+pub fn field_node(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: field_text("x: i64") == "x: i64"
+    let name = p.value_named("a field name")
     p.expect(":")
     let ty = types.type_node(&mut p)
     var field = tree.node("Field", "{name.text}: {ty.text}")
     field.info = [name, ty]
     field
 
-# `type`: a unit, a struct, a distinct or refinement type, or a sum type.
 # `module` comes first (after `@level` and comments), `use` before every
 # declaration (V0010 at the keyword).
 fn placed(p: &mut parse.Parser, out: &[tree.Node], w: Untrusted[Str]):
@@ -356,93 +427,25 @@ fn placed(p: &mut parse.Parser, out: &[tree.Node], w: Untrusted[Str]):
                 Untrusted("move it above every `use` and declaration"),
             )
 
-fn type_decl(p: &mut parse.Parser) -> tree.Node:
-    let unit = p.kind(1) == "Ident" and p.text(2) == "=" and p.text(3) == "unit"
-    if unit and (p.kind(4) == "Newline" or p.kind(4) == "Eof"):
-        p.bump()
-        let n = tree.node("Unit", p.name())
-        p.bump()
-        p.bump()
-        p.end_line()
-        return n
-    p.bump()
-    let named = p.type_named()
-    let first = p.pos
-    let name = "{named.text}{types.bounded_text(&mut p, "or")}"
-    if p.eat("Punct", ":"):
-        var n = tree.node("Struct", name)
-        n.info = [named]
-        members(&mut p, &mut n, "struct")
-        return n
-    # Only struct types have states: V0010 at the first one.
-    for i in first..p.pos:
-        if p.error.len == 0 and p.toks[i].text == ":" and i + 1 < p.toks.len:
-            p.say(
-                "V0010",
-                p.toks[i + 1].start,
-                p.toks[i + 1].end,
-                Untrusted("only struct types have states"),
-                Untrusted(
-                    "declare the fields after `:`, like `type Conn[S: Closed or Open]:`",
-                ),
-            )
-    p.expect("=")
-    if p.at("Ident", "distinct"):
-        p.bump()
-        let ty = types.type_node(&mut p)
-        let base = ty.text
-        var n = tree.node("Distinct", "{name} = {base}")
-        n.parts = [name, base]
-        n.info = [named, ty]
-        p.end_line()
-        return n
-    if line_has_where(&mut p):
-        let ty = types.type_node(&mut p)
-        let base = ty.text
-        p.bump()
-        let pred = tree.one("Where", Untrusted(""), code.expr(&mut p))
-        var n = tree.one("Refined", "{name} = {base}", pred)
-        n.parts = [name, base]
-        n.info = [named, ty]
-        p.end_line()
-        return n
-    var n = tree.node("Sum", name)
-    n.info = [named]
-    n.kids.push(variant(&mut p))
-    for p.eat("Keyword", "or"): n.kids.push(variant(&mut p))
-    p.end_line()
-    n
-
-fn line_has_where(p: &mut parse.Parser) -> bool:
-    var depth = 0
-    var i = 0
-    for:
-        let k = p.kind(i)
-        let t = p.text(i)
-        if k == "Newline" or k == "Eof": return false
-        if k == "Punct" and (t == "[" or t == "("): depth += 1
-        if k == "Punct" and (t == "]" or t == ")") and depth > 0: depth -= 1
-        if k == "Ident" and t == "where" and depth == 0: return true
-        i += 1
-
-# A variant; its info is the name, then each field (`Field` nodes).
-fn variant(p: &mut parse.Parser) -> tree.Node:
-    let name = p.type_named()
-    var n = tree.node("Variant", name.text)
-    n.info = [name.clone()]
-    if not p.eat("Punct", "("): return n
-    var fields: [Untrusted[Str]] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        let field = field_node(&mut p)
-        fields.push(field.text)
-        n.info.push(field)
-        if not p.eat("Punct", ","): break
-    p.expect(")")
-    n.text = "{name.text}({types.join(fields, ", ")})"
-    n
-
 # Whether text is empty or only spaces.
 fn blank(s: Untrusted[Str]) -> bool:
     for i in 0..s.len:
         if s.byte(i) != 32: return false
     true
+
+fn field_text(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    field_node(&mut p).text
+
+# How many members the struct declared first in `src` has.
+fn struct_kids(src: Str) -> i64:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    file(&mut p)[0].kids.len
+
+fn no_items() -> bool:
+    var p = parse.Parser.new([lex.eof(0)])
+    file(&mut p).len == 0
+
+fn skips() -> bool:
+    var p = parse.Parser.new([lex.eof(0)])
+    skip_to_next_item(&mut p)

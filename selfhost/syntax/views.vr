@@ -7,12 +7,13 @@ use syntax.parse
 use syntax.stmts
 use syntax.tree
 use syntax.types
+use syntax.wording
 
 # `style name:` and its indented `property: value` lines; the name, with
 # its span, is the info, and so is each property's.
 pub fn style_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     p.bump()
-    let name = p.value_named()
+    let name = p.value_named("a style name")
     var n = tree.node("Style", name.text)
     n.info = [name]
     p.expect(":")
@@ -33,7 +34,7 @@ fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
         match p.comment():
             Some(c): n.kids.push(c)
             None:
-                let name = p.value_named()
+                let name = p.value_named("a name, such as `padding`")
                 p.expect(":")
                 var prop = tree.one("Prop", name.text, code.expr(&mut p))
                 prop.info = [name]
@@ -46,7 +47,7 @@ fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
 # A state's name and a `for` variable are their nodes' info.
 pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     p.bump()
-    let name = p.type_named()
+    let name = p.type_named("a view name")
     let params = types.param_nodes(&mut p, false)
     var texts: [Untrusted[Str]] = []
     for q in params: texts.push(q.text)
@@ -57,7 +58,7 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     open_lines(&mut p)
     for p.at("Ident", "state") and p.kind(1) == "Ident":
         p.bump()
-        let state = p.value_named()
+        let state = p.value_named("the state's name")
         p.expect("=")
         var s = tree.one("State", state.text, code.expr(&mut p))
         s.info = [state]
@@ -109,16 +110,16 @@ fn ui_ref(p: &mut parse.Parser, kind: Str) -> tree.Node:
     var alias = Untrusted("")
     if (
         p.kind(0) == "Ident"
-        and parse.is_snake(p.text(0))
+        and wording.is_snake(p.text(0))
         and p.kind(1) == "Punct"
         and p.text(1) == "."
     ):
-        alias = "{p.name()}."
+        alias = "{p.name("a module")}."
         p.bump()
     # A view's name is PascalCase, a style's snake_case.
     var name = Untrusted("")
-    if kind == "StyleRef": name = p.value_name()
-    else: name = p.type_name()
+    if kind == "StyleRef": name = p.value_name("a style name")
+    else: name = p.type_name("a view name")
     p.spanned(tree.node(kind, "{alias}{name}"), m)
 
 fn word_colon(p: &mut parse.Parser, word: Str) -> bool:
@@ -151,7 +152,7 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         return
     if p.at("Keyword", "for"):
         p.bump()
-        let var_name = p.value_named()
+        let var_name = p.value_named("a variable name")
         var n = tree.node("For", var_name.text)
         n.info = [var_name]
         if not p.eat("Keyword", "in"): p.fail("`in`")
@@ -162,11 +163,11 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         view_block(&mut p, &mut n.kids)
         out.push(n)
         return
-    let upper = parse.is_upper(w)
+    let upper = wording.is_upper(w)
     let qualified = (
         p.kind(1) == "Punct"
         and p.text(1) == "."
-        and parse.is_upper(p.text(2))
+        and wording.is_upper(p.text(2))
     )
     if p.kind(0) == "Ident" and (upper or qualified):
         out.push(tree.one("Use", Untrusted(""), code.expr(&mut p)))
@@ -203,7 +204,7 @@ fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
             "bind",
             "an input names the state it changes: `input \"Name\" bind: name`",
         )
-        let bind = p.value_named()
+        let bind = p.value_named("a state name")
         var input = tree.one("Input", "bind {bind.text}", value)
         input.parts = [bind.text]
         input.info = [bind]

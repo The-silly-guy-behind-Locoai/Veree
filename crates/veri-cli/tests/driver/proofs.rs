@@ -27,10 +27,22 @@ fn rust_goals(path: &std::path::Path) -> (String, Vec<String>, String) {
     (summary, goals, json)
 }
 
+/// The goals of the driver's drawn reports, as `FILE:LINE:COLUMN: CODE`
+/// with the file's name only: the code from each header, the place from
+/// the line under it.
 fn our_goals(err: &str) -> Vec<String> {
-    err.lines()
-        .map(|l| l.rsplit('/').next().unwrap_or(l).to_string())
-        .collect()
+    let mut goals = Vec::new();
+    let mut code = "";
+    for line in err.lines() {
+        if let Some(rest) = line.strip_prefix('[') {
+            code = rest.split(']').next().unwrap_or("");
+        } else if let Some((_, at)) = line.split_once("╭─[ ") {
+            let at = at.trim_end_matches(" ]");
+            let name = at.rsplit('/').next().unwrap_or(at);
+            goals.push(format!("{name}: {code}"));
+        }
+    }
+    goals
 }
 
 fn any_code(goals: &[String]) -> Vec<String> {
@@ -73,7 +85,8 @@ fn driver_proves_like_rust() {
             let same = if folder == "tests/golden/prove" {
                 let p = path.to_str().unwrap();
                 let (ours_json, _, _) = run_all(exe, &["prove", "--json", p]);
-                ours == theirs && ours_json == json
+                let text = veri_cli::prove(&load(&path), false).stderr;
+                ours == theirs && ours_json == json && err == text
             } else {
                 any_code(&ours) == any_code(&theirs)
             };
@@ -290,7 +303,7 @@ fn driver_checks_strength_like_rust() {
         }
         let (out, err, code) = run_all(exe, &["check", "--strength", path.to_str().unwrap()]);
         let ours = our_goals(&err);
-        if out != rust.stdout || code != rust.code || ours != theirs {
+        if out != rust.stdout || code != rust.code || ours != theirs || err != rust.stderr {
             wrong.push(format!(
                 "{}: {out:?} {ours:?} {code}; Rust: {:?} {theirs:?} {}",
                 path.display(),
@@ -398,10 +411,10 @@ fn proved_builds(
             "--proved",
             ours_path.to_str().unwrap(),
         ];
-        let (out, _, code) = run_all(exe, &args);
+        let (out, err, code) = run_all(exe, &args);
         let theirs_out = theirs.stdout.replace(copies[0].to_str().unwrap(), "DIR");
         let ours_out = out.replace(copies[1].to_str().unwrap(), "DIR");
-        if code != theirs.code || ours_out != theirs_out {
+        if code != theirs.code || ours_out != theirs_out || (code != 0 && err != theirs.stderr) {
             wrong.push(format!(
                 "{target} {name}: {ours_out:?} (code {code}); Rust: {theirs_out:?}"
             ));

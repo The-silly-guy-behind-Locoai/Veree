@@ -3,15 +3,16 @@ module driver.commands
 # The commands of `veri` that have every stage in Veri, on the file named
 # after them (see selfhost/veri.vr). Each prints what the Rust command
 # prints, errors on the error output with exit code 1 (2 for a wrong
-# command line), except that a diagnostic is one line,
-# `FILE:LINE:COLUMN: CODE`, because the checker in Veri gives codes and
-# spans without messages.
+# command line), drawn as Rust draws them (driver/drawing.vr). Checking a
+# program is in driver/checking.vr.
 
 use check.front
 use check.state
 use driver.building
+use driver.checking
 use driver.compare
 use driver.context
+use driver.drawing
 use driver.explain
 use driver.fromitems
 use driver.home
@@ -21,7 +22,6 @@ use driver.kinds
 use driver.load
 use driver.manifest
 use driver.orders
-use driver.packages
 use driver.proofs
 use driver.publish
 use driver.record
@@ -35,7 +35,6 @@ use grammar.earley
 use grammar.schema
 use run.outside
 use run.start
-use slop.rules
 use syntax.items
 use syntax.lex
 use syntax.parse
@@ -161,7 +160,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
 # `PATH BASE LINES NAME ALIAS:INDEX...` and its lines.
 fn bundle(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
-    stop_on(&loaded)
+    checking.stop_on(&loaded)
     print("FILES {loaded.files.len}")
     for f in loaded.files:
         var name = f.file.name
@@ -186,10 +185,10 @@ fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
 pub fn ready(
     path: Str,
     src: Untrusted[Str],
-) -> Checked ! clock, diverge, fs, io, rand:
-    let k = checked(path, src)
+) -> checking.Checked ! clock, diverge, fs, io, rand:
+    let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
-    if k.c.diags.len > 0: report(&k)
+    if k.c.diags.len > 0: checking.report(&k)
     let more = outside.missing(&k.c)
     if more.len > 0: fail("the interpreter in Veri does not run {more}")
     var has_main = false
@@ -198,7 +197,14 @@ pub fn ready(
             has_main = true
     if not has_main:
         # V0120, as Rust's `program` gives it.
-        eprint("{tools.place(&k.files, 0)}: V0120")
+        let none = state.worded(
+            "V0120",
+            0,
+            0,
+            Untrusted("the program has no `main` function"),
+            Untrusted("add `fn main():` to say where the program starts"),
+        )
+        drawing.show(&k.files, &none, false)
         exit(1)
     k
 
@@ -206,14 +212,14 @@ pub fn ready(
 # canonical layout.
 fn expanded(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
-    stop_on(&loaded)
+    checking.stop_on(&loaded)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
     let failed = front.parse_all(&mut c, &loaded.files, &mut parsed)
     # A syntax error is in `c.diags`.
     if c.diags.len > 0:
-        report(
-            &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: parsed.clone(), failed: failed),
+        checking.report(
+            &checking.Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: parsed.clone(), failed: failed),
         )
     let out = layout.file(parsed[0].clone())
     # `print` ends the line itself.
@@ -224,9 +230,9 @@ fn expanded(path: Str, src: Untrusted[Str]):
 # each run in the interpreter in Veri. The calls saved by `veri prove
 # --save` are not run yet.
 fn run_tests(path: Str, src: Untrusted[Str]):
-    let k = checked(path, src)
+    let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
-    if k.c.diags.len > 0: report(&k)
+    if k.c.diags.len > 0: checking.report(&k)
     let more = outside.missing(&k.c)
     if more.len > 0: fail("the interpreter in Veri does not run {more}")
     let tally = start.tests(&k.c, &k.files)
@@ -274,15 +280,14 @@ fn ast(path: Str, src: Untrusted[Str], spans: bool):
     for n in parsed(path, src): tree.print_tree(&n, "", spans)
 
 # The items of the file at `path`; on a syntax error, it is reported
-# (`FILE:LINE:COLUMN: CODE`) and the command ends.
+# and the command ends.
 pub fn parsed(path: Str, src: Untrusted[Str]) -> [tree.Node] ! diverge, io:
     let lexed = lex.lexed(src)
     var p = parse.Parser.new(lexed.toks.clone())
     let nodes = items.file(&mut p)
-    let d = front.first_error(&lexed, &p, src)
-    if d.code.len > 0:
-        eprint("{tools.place(&[load.alone(path, src)], d.start)}: {d.code}")
-        exit(1)
+    let wrong = front.syntax_errors(&lexed, &p, src)
+    for d in wrong: drawing.show(&[load.alone(path, src)], &d, false)
+    if wrong.len > 0: exit(1)
     nodes
 
 # `veri fmt`: rewrite the file in canonical layout, or with `--check`
@@ -326,172 +331,17 @@ fn from_json(path: Str, src: Untrusted[Str]):
             if done == (): print("wrote {out}")
         Err(e): fail(Untrusted(e))
 
-# The program checked: the checker with its diagnostics, or what went
-# wrong before checking.
-pub type Checked:
-    c: state.Checker
-    files: [front.Given]
-    # The packages' manifests, after the files: errors may be in them.
-    manifests: [front.Given]
-    parsed: [[tree.Node]]
-    failed: Untrusted[Str]
-
-fn checked(path: Str, src: Untrusted[Str]) -> Checked:
-    checked_with(path, src, true)
-
-# The program checked, with the anti-slop rules or not.
-pub fn checked_with(
-    path: Str,
-    src: Untrusted[Str],
-    with_slop: bool,
-) -> Checked ! clock, diverge, fs, io, rand:
-    let loaded = load.load(path, src)
-    var c = state.Checker.new()
-    var parsed: [[tree.Node]] = []
-    # Errors in `use` and `module` lines stop the program before parsing.
-    if loaded.diags.len > 0:
-        c.diags = loaded.diags.clone()
-        return Checked(
-            c: c,
-            files: loaded.files.clone(),
-            manifests: loaded.manifests.clone(),
-            parsed: parsed,
-            failed: Untrusted(""),
-        )
-    front.parse_all(&mut c, &loaded.files, &mut parsed)
-    # Syntax errors and errors in macros are in `c.diags`; they stop the
-    # program before it is checked, as in Rust. Rust sorts these and the
-    # checker's by span; the loader's and the later ones stay in the
-    # order they are found.
-    if c.diags.len > 0: sort(&mut c.diags)
-    if c.diags.len == 0:
-        front.check_all(&mut c, &parsed)
-        sort(&mut c.diags)
-        let checked_well = c.diags.len == 0
-        for f in loaded.files: unformatted(&mut c, &f)
-        if checked_well: permissions(&mut c, &loaded)
-        # The anti-slop rules apply only to a program with no other error.
-        if with_slop and c.diags.len == 0: slop(&mut c, &loaded.files)
-    Checked(
-        c: c,
-        files: loaded.files.clone(),
-        manifests: loaded.manifests.clone(),
-        parsed: parsed,
-        failed: Untrusted(""),
-    )
-
-# V0145: each dependency's effects (those of the functions in its files)
-# against what its user's manifest allows.
-fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
-    var names: [Untrusted[Str]] = []
-    var used: [[Str]] = []
-    for i in 0..c.fns.len:
-        let s = c.fns[i].clone()
-        let template = s.generics.len > 0 and s.origin < 0
-        if (
-            not template
-            and s.home >= 0
-            and i < c.effects.len
-            and loaded.owners[s.home].len > 0
-        ):
-            var k = -1
-            for j in 0..names.len:
-                if names[j] == loaded.owners[s.home]: k = j
-            if k < 0:
-                names.push(loaded.owners[s.home])
-                used.push([])
-                k = names.len - 1
-            for e in c.effects[i]:
-                var known = false
-                for u in used[k]:
-                    if u == e: known = true
-                if not known: used[k].push(e)
-    for p in 0..loaded.packages.list.len:
-        let m = loaded.packages.list[p].manifest.clone()
-        let base = loaded.manifests[p].base
-        for d in m.deps:
-            for k in 0..names.len:
-                if names[k] == d.name:
-                    for e in used[k]:
-                        var allowed = false
-                        for a in d.effects:
-                            if a == e: allowed = true
-                        if not allowed:
-                            let pkg = loaded.packages.list[p].clone()
-                            let q = packages.package(&loaded.packages, d.name)
-                            var version = Untrusted("")
-                            if q >= 0 and loaded.packages.list[q].manifest.ok:
-                                version = " {loaded.packages.list[q].manifest.version}"
-                            var folder = pkg.dir
-                            if folder.len == 0 or folder == ".":
-                                folder = Untrusted("this folder")
-                            c.diags.push(state.worded(
-                                "V0145",
-                                base + d.start,
-                                base + d.end,
-                                "package `{d.name}`{version} uses the effect `{e}`, which {packages.manifest_name(&pkg)} does not allow",
-                                "if that is expected, run `veri approve {d.name} {e}` in {folder}",
-                            ))
-
-# The anti-slop rules on each file as written (macros not expanded); in
-# a `sketch` file they are only warnings.
-fn slop(c: &mut state.Checker, files: &[front.Given]):
-    var written: [[tree.Node]] = []
-    var theme: [Untrusted[Str]] = []
-    for f in files:
-        var p = parse.Parser.new(lex.lex(f.text))
-        var shifted: [tree.Node] = []
-        for n in items.file(&mut p): shifted.push(tree.shift(n.clone(), f.base))
-        for t in rules.theme_uses(&shifted): theme.push(t)
-        written.push(shifted)
-    for m in 0..files.len:
-        for d in rules.slop(&written[m], files[m].text, files[m].base, &theme):
-            if c.modules[m].level != "sketch": c.diags.push(d)
-            else: c.warnings.push(d)
-    sort(&mut c.diags)
-    sort(&mut c.warnings)
-
-# V0200 for a file not in canonical layout, at its first line that
-# differs; a `sketch` file may be in any layout.
-fn unformatted(c: &mut state.Checker, f: &front.Given):
-    var p = parse.Parser.new(lex.lex(f.text))
-    let nodes = items.file(&mut p)
-    if p.error.len > 0: return
-    for n in nodes:
-        if n.kind == "Level" and n.text == "sketch": return
-    let formatted = layout.file(nodes)
-    if formatted == f.text: return
-    var at = 0
-    var end = 0
-    var same = true
-    for i in 0..f.text.len:
-        if same:
-            let b = f.text.byte(i)
-            if i >= formatted.len or formatted.byte(i) != b: same = false
-            elif b == 10: at = i + 1
-    end = at
-    for end < f.text.len and f.text.byte(end) != 10: end += 1
-    var line = 1
-    for i in 0..at:
-        if f.text.byte(i) == 10: line += 1
-    let name = f.file.file
-    c.say(
-        "V0200",
-        f.base + at,
-        f.base + end,
-        "{name} is not in canonical format (first difference on line {line})",
-        "run `veri fmt {name}`",
-    )
-
 # `veri check`: every diagnostic, in the order of the source.
 fn check(path: Str, src: Untrusted[Str]):
-    let k = checked(path, src)
+    let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
-    report(&k)
+    checking.report(&k)
+    # A program with no error shows its warnings (`sketch` files).
+    checking.warn(&k)
 
 # `veri check --json`: every diagnostic as JSON on the standard output.
 fn check_as_json(path: Str, src: Untrusted[Str]):
-    let k = checked(path, src)
+    let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     var diags = k.c.diags.clone()
     # Warnings are shown only when there is no error.
@@ -601,13 +451,13 @@ fn grammar_check(path: Str, src: Untrusted[Str]):
 # needs. It needs only a program that parses.
 fn contexts(path: Str, src: Untrusted[Str], symbol: Untrusted[Str]):
     let loaded = load.load(path, src)
-    stop_on(&loaded)
+    checking.stop_on(&loaded)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []
     front.parse_all(&mut c, &loaded.files, &mut parsed)
     if c.diags.len > 0:
-        report(
-            &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
+        checking.report(
+            &checking.Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
         )
     var files: [context.Source] = []
     for f in loaded.files:
@@ -623,54 +473,17 @@ fn contexts(path: Str, src: Untrusted[Str], symbol: Untrusted[Str]):
 
 # `veri explain FILE`: every contract of a checked program in English.
 fn explained(path: Str, src: Untrusted[Str]):
-    let k = checked(path, src)
-    report(&k)
+    let k = checking.checked(path, src)
+    checking.report(&k)
     let out = explain.explain(&k.c, &k.files, &k.parsed)
     print(out[0..out.len - 1])
 
 # `veri trust FILE`: the `unsafe:` blocks of a checked program.
 fn trusted(path: Str, src: Untrusted[Str], as_json: bool):
-    let k = checked(path, src)
+    let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
-    report(&k)
+    checking.report(&k)
     if as_json: print(tools.trust_json(&k.c, &k.files, &k.parsed))
     else:
         let out = tools.trust(&k.c, &k.files, &k.parsed)
         print(out[0..out.len - 1])
-
-# Report the loader's errors, if any, and end the command.
-fn stop_on(loaded: &load.Loaded):
-    if loaded.diags.len == 0: return
-    var c = state.Checker.new()
-    c.diags = loaded.diags.clone()
-    report(
-        &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
-    )
-
-pub fn report(k: &Checked) ! io:
-    let diags = k.c.diags.clone()
-    var places = k.files.clone()
-    for m in k.manifests: places.push(m.clone())
-    for d in diags: eprint("{tools.place(&places, d.start)}: {d.code}")
-    if diags.len > 0: exit(1)
-
-# Sort by span, as veri-check does.
-fn sort(diags: &mut [state.Diag]):
-    for i in 1..diags.len:
-        var j = i
-        for k in 0..i:
-            let later = (
-                j > 0
-                and (
-                    diags[j - 1].start > diags[j].start
-                    or (
-                        diags[j - 1].start == diags[j].start
-                        and diags[j - 1].end > diags[j].end
-                    )
-                )
-            )
-            if later:
-                let d = diags[j]
-                diags[j] = diags[j - 1]
-                diags[j - 1] = d
-                j -= 1

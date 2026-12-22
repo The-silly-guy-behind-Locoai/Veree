@@ -42,6 +42,7 @@ mod trusted;
 mod types;
 mod units;
 mod untrusted;
+mod view_fns;
 mod views;
 
 use std::collections::HashMap;

@@ -7,11 +7,12 @@ module js.script
 # the call depth, checks `requires`, saves `old(...)` values, calls the
 # body and checks `ensures`; it gets the caller's location.
 
-use check.code
+use check.bodies
 use check.decls
 use check.effects
 use check.levels
 use check.owner
+use check.signatures
 use check.state
 use emit.gen
 use emit.program
@@ -140,8 +141,8 @@ pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
     levels.read_level(&mut c, &file)
     let files = [file.clone()]
     decls.declare_types(&mut c, &files)
-    decls.declare_fns(&mut c, &files)
-    code.check_bodies(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
     effects.check_effects(&mut c, &files)
     owner.check_ownership(&mut c, &files)
     var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())

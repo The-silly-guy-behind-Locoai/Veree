@@ -75,7 +75,12 @@ fn driver_writes_json_trees_like_rust() {
                         == o.stderr
                             .replace("error: tree.json", &format!("error: {}", tree.display()))
             }
-            Err(o) => code == 1 && o.stderr.contains("[V0010]") && err.contains(": V0010"),
+            // The text a bad tree prints as is the driver's own: the
+            // message and the place must be Rust's.
+            Err(o) => {
+                let head = |t: &str| t.lines().take(2).collect::<Vec<_>>().join("\n");
+                code == 1 && head(&err) == head(&o.stderr)
+            }
         };
         if !same {
             wrong.push(format!("{name}.json: {out}{err}"));
@@ -341,9 +346,7 @@ fn driver_explores_like_rust() {
 }
 
 /// `veri check --json` prints Rust's diagnostics, words and places
-/// included, and exits as Rust does. Rust's parser goes on after a
-/// syntax error and may report more; the driver's stops at the first, so
-/// there only the first is compared.
+/// included, and exits as Rust does.
 #[test]
 fn driver_checks_json_like_rust() {
     let exe = driver();
@@ -352,19 +355,7 @@ fn driver_checks_json_like_rust() {
     for path in programs() {
         let theirs = veri_cli::check(&load(&path), true);
         let (out, err, code) = run_all(exe, &["check", "--json", path.to_str().unwrap()]);
-        let first = |text: &str| match serde_json::from_str::<serde_json::Value>(text) {
-            Ok(serde_json::Value::Array(list)) => list.first().cloned(),
-            _ => None,
-        };
-        let same = if out == theirs.stdout {
-            true
-        } else {
-            let syntax = first(&theirs.stdout)
-                .and_then(|d| d["code"].as_str().map(|c| c < "V0100"))
-                .unwrap_or(false);
-            syntax && first(&out).is_some() && first(&out) == first(&theirs.stdout)
-        };
-        if !same || code != theirs.code {
+        if out != theirs.stdout || code != theirs.code {
             wrong.push(format!("{}: exit {code}: {err}", path.display()));
         }
         compared += 1;

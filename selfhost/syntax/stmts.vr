@@ -102,11 +102,11 @@ fn match_expr(p: &mut parse.Parser) -> tree.Node:
     n.kids.push(code.expr(&mut p))
     p.expect(":")
     n.note = p.note()
-    if not p.eat("Newline", ""):
-        p.fail("match arms on the following indented lines")
+    let arms = "match arms on the following indented lines"
+    let hint = "write each arm on its own line, like `Some(x): x`"
+    if not p.eat("Newline", ""): p.fail_hint(arms, hint)
     p.leading(&mut n.kids)
-    if not p.eat("Indent", ""):
-        p.fail("match arms on the following indented lines")
+    if not p.eat("Indent", ""): p.fail_hint(arms, hint)
     for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
         match p.comment():
             Some(c):
@@ -132,7 +132,7 @@ fn pattern(p: &mut parse.Parser) -> tree.Node:
     let m = p.mark()
     if p.eat("Punct", "_"):
         return p.spanned(tree.node("Wild", Untrusted("_")), m)
-    var pat = p.type_named()
+    var pat = p.type_named("a pattern such as `Some(x)` or `_`")
     pat.kind = "Pat"
     let name = pat.text
     pat.parts = [name]
@@ -140,10 +140,10 @@ fn pattern(p: &mut parse.Parser) -> tree.Node:
     pat.note = Untrusted("(")
     var parts: [Untrusted[Str]] = []
     for not p.at("Punct", ")") and p.kind(0) != "Eof":
-        var field = p.value_named()
+        var field = p.value_named("a field name")
         field.kind = "Bind"
         if p.eat("Punct", ":"):
-            let rename = p.value_named()
+            let rename = p.value_named("a variable name")
             parts.push("{field.text}: {rename.text}")
             field.info = [rename]
         else: parts.push(field.text)
@@ -159,7 +159,7 @@ fn for_expr(p: &mut parse.Parser) -> tree.Node:
     var n = tree.node("For", Untrusted("while"))
     if p.at("Punct", ":"): n = tree.node("For", Untrusted("forever"))
     elif p.kind(0) == "Ident" and p.kind(1) == "Keyword" and p.text(1) == "in":
-        let v = p.value_named()
+        let v = p.value_named("a loop variable")
         p.bump()
         let first = code.additive(&mut p)
         if p.eat("Punct", ".."):
@@ -188,7 +188,11 @@ pub fn block_in(p: &mut parse.Parser, ctx: Str) -> tree.Node ! diverge:
         n.note = p.note()
         if not p.eat("Newline", ""): p.fail("end of line")
         p.leading(&mut n.kids)
-        if not p.eat("Indent", ""): p.fail("an indented block")
+        if not p.eat("Indent", ""):
+            p.fail_hint(
+                "an indented block",
+                "indent the block's lines by 4 spaces",
+            )
         for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
             n.kids.push(stmt(&mut p, false))
         let spanned = p.spanned(n, m)
@@ -257,7 +261,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         )
     if k == "Keyword" and (w == "let" or w == "var"):
         p.bump()
-        let name = p.value_named()
+        let name = p.value_named("a variable name")
         var text = name.text
         var info = [name]
         if p.eat("Punct", ":"):

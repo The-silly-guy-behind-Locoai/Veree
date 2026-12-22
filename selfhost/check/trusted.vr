@@ -19,7 +19,7 @@ pub fn unsafe_block(
 ) -> state.TNode:
     examples:
         code.first_code("fn f() -> i64:\n    unsafe:\n        trusted ensures result > 0\n        1\n") == "ok"
-        code.first_code("fn f() -> i64:\n    unsafe:\n        return 1\n") == "V0158"
+        code.first_code("fn f() -> i64:\n    unsafe:\n        trusted ensures result > 0\n        return 1\n") == "V0158"
     let block = e.kids[0].clone()
     var lines: [tree.Node] = []
     var start = block.kids.len

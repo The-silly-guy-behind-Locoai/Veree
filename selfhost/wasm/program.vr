@@ -8,11 +8,13 @@ module wasm.program
 # call site first); the functions made per type; and the exported
 # `main`, which calls Veri's `main` with its location.
 
+use check.bodies
 use check.code
 use check.decls
 use check.effects
 use check.levels
 use check.owner
+use check.signatures
 use check.state
 use emit.gen
 use emit.program
@@ -196,8 +198,8 @@ pub fn built(src: Str) -> [Str] ! diverge:
     levels.read_level(&mut c, &file)
     let files = [file.clone()]
     decls.declare_types(&mut c, &files)
-    decls.declare_fns(&mut c, &files)
-    code.check_bodies(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
     effects.check_effects(&mut c, &files)
     owner.check_ownership(&mut c, &files)
     if c.diags.len > 0: return []

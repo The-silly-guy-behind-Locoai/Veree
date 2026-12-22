@@ -6,7 +6,7 @@ module driver.saved
 # veri-cli's replay does.
 
 use check.front
-use driver.commands
+use driver.checking
 use driver.load
 use fmt.layout
 use run.outside
@@ -145,7 +145,7 @@ pub fn replay(
     var p = parse.Parser.new(lexed.toks.clone())
     let nodes = items.file(&mut p)
     if front.first_error(&lexed, &p, made).code.len > 0: return stale
-    let k = commands.checked_with(path, layout.file(nodes), false)
+    let k = checking.checked_with(path, layout.file(nodes), false)
     if k.failed.len > 0 or k.c.diags.len > 0: return stale
     if outside.missing(&k.c).len > 0: return stale
     let done = start.replay(&k.c, &k.files, &k.parsed)

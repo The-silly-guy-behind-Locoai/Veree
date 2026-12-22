@@ -7,10 +7,11 @@ module driver.building
 # program whose only proved code is there builds without proving it.
 
 use check.state
+use driver.checking
 use driver.commands
 use driver.home
+use driver.proofs
 use driver.targets
-use driver.tools
 use emit.program
 use prove.erase
 use prove.prover
@@ -89,7 +90,7 @@ fn compile(stem: Str, c_path: Str, e: &Erased):
 # The checks to leave out of the program, after refusing it if code at
 # level `proved` has a check that was not proved.
 pub fn erasure(
-    k: &commands.Checked,
+    k: &checking.Checked,
     proved: bool,
 ) -> Erased ! diverge, io, proc:
     var none = Erased(on: false, checks: [], left: 0, total: 0)
@@ -102,14 +103,9 @@ pub fn erasure(
         bases.push(f.base)
     let goals = prover.prove(&k.c, srcs, bases, "")
     if leveled:
-        var wrong = false
-        for g in goals:
-            if g.status != "proved" and at_level(&k.c, g.function):
-                var code = "V0300"
-                if g.status == "unknown": code = "V0301"
-                eprint("{tools.place(&k.files, g.start)}: {code}")
-                wrong = true
-        if wrong: exit(1)
+        var at: [bool] = []
+        for g in goals: at.push(at_level(&k.c, g.function))
+        proofs.require_proved(&k, &goals, &at)
     let all = erase.proved_checks(&goals)
     var checks = all.clone()
     if not proved:

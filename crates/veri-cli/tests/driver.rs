@@ -13,6 +13,8 @@ mod home;
 mod js;
 #[path = "driver/proofs.rs"]
 mod proofs;
+#[path = "driver/recovery.rs"]
+mod recovery;
 #[path = "driver/tooling.rs"]
 mod tooling;
 #[path = "driver/tools.rs"]
@@ -129,46 +131,24 @@ fn driver_loads_like_rust() {
     assert!(compared >= 400, "only {compared} programs compared");
 }
 
-/// The first diagnostic `veri check` reports, as the driver prints it:
-/// `FILE:LINE:COLUMN: CODE`, or nothing.
-fn rust_check(file: &SourceFile) -> String {
-    // In the order `veri check` prints them.
-    let Err((sources, diags)) = veri_cli::frontend_with(file, true) else {
-        return String::new();
-    };
-    match diags.first() {
-        Some(d) => {
-            let at = sources.file_of(d.span.start).location(d.span.start);
-            format!("{at}: {}\n", d.code.id)
-        }
-        None => String::new(),
-    }
-}
-
-/// `veri check` finds what Rust's checker finds first, syntax errors
-/// and loader and package errors included.
+/// `veri check` draws every diagnostic as Rust does, word for word, and
+/// exits as Rust does.
 #[test]
 fn driver_checks_like_rust() {
     let exe = driver();
     let mut wrong = Vec::new();
     let mut compared = 0;
     for path in programs() {
-        let file = load(&path);
+        let theirs = veri_cli::check(&load(&path), false);
         let (_, ours, code) = run_all(exe, &["check", path.to_str().unwrap()]);
-        let failed = i32::from(!ours.is_empty());
-        assert_eq!(code, failed, "{}: exit code", path.display());
-        let first = ours
-            .lines()
-            .next()
-            .map(|l| format!("{l}\n"))
-            .unwrap_or_default();
-        if first.starts_with("error: ") {
-            continue;
-        }
-        let theirs = rust_check(&file);
         compared += 1;
-        if first != theirs {
-            wrong.push(format!("{}: {first:?}, Rust {theirs:?}", path.display()));
+        if ours != theirs.stderr || code != theirs.code {
+            wrong.push(format!(
+                "{}: exit {code}:\n{ours}\nRust, exit {}:\n{}",
+                path.display(),
+                theirs.code,
+                theirs.stderr
+            ));
         }
     }
     assert!(

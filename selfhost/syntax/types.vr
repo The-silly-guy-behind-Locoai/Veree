@@ -6,6 +6,7 @@ module syntax.types
 use syntax.lex
 use syntax.parse
 use syntax.tree
+use syntax.wording
 
 # A type, written out: `[i64]`, `&mut Point`, `Map[Str, i64]`, `f64[m/s]`.
 pub fn type_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
@@ -39,9 +40,9 @@ pub fn type_node(p: &mut parse.Parser) -> tree.Node ! diverge:
     if p.kind(0) != "Ident":
         p.fail("a type")
         return p.spanned(tree.node("T?", Untrusted("?")), m)
-    var name = p.name()
-    if parse.is_snake(name) and p.eat("Punct", "."):
-        name = "{name}.{p.type_name()}"
+    var name = p.name("a type")
+    if wording.is_snake(name) and p.eat("Punct", "."):
+        name = "{name}.{p.type_name("a type name")}"
     if is_number_type(name) and p.at("Punct", "["):
         let measure = tree.node("TMeasure", "{name}[{unit_text(&mut p)}]")
         return p.spanned(measure, m)
@@ -106,7 +107,7 @@ pub fn unit_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
         sign = 0
     for:
         if sign != 0:
-            names.push(p.name())
+            names.push(p.name("a unit name"))
             var power = sign
             if p.eat("Punct", "^"):
                 match p.text(0).to_i64():
@@ -189,7 +190,7 @@ pub fn params_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
     if not p.eat("Punct", "["): return Untrusted("")
     var names: [Untrusted[Str]] = []
     for:
-        names.push(p.type_name())
+        names.push(p.type_name("a type parameter"))
         if not p.eat("Punct", ","): break
     p.expect("]")
     "[{join(names, ", ")}]"
@@ -203,11 +204,13 @@ pub fn bounded_text(
     if not p.eat("Punct", "["): return Untrusted("")
     var parts: [Untrusted[Str]] = []
     for:
-        let name = p.type_name()
+        let name = p.type_name("a type parameter")
         var bounds: [Untrusted[Str]] = []
         if p.eat("Punct", ":"):
+            var what = "a trait name"
+            if word == "or": what = "a state name"
             for:
-                bounds.push(p.type_name())
+                bounds.push(p.type_name(what))
                 if not p.eat(kind_of(word), word): break
         if bounds.len > 0: parts.push("{name}: {join(bounds, " {word} ")}")
         else: parts.push(name)
@@ -247,7 +250,7 @@ pub fn param_nodes(
             p.bump()
             p.bump()
         if p.at("Ident", "self"):
-            let name = p.value_named()
+            let name = p.value_named("a parameter name")
             # `self` is only the first parameter of a method.
             if not methods or out.len > 0:
                 p.say(
@@ -267,7 +270,7 @@ pub fn param_nodes(
                 n.note = Untrusted("mut")
             out.push(n)
         else:
-            let name = p.value_named()
+            let name = p.value_named("a parameter name")
             var n = name.clone()
             n.kind = "Param"
             n.info = [name]

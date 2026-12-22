@@ -5,6 +5,7 @@ module check.front
 # files, `parse_all` parses them (spans counted from the program's
 # start), and `check_all` runs every check.
 
+use check.bodies
 use check.code
 use check.decls
 use check.effects
@@ -13,6 +14,7 @@ use check.levels
 use check.lock_order
 use check.owner
 use check.resources
+use check.signatures
 use check.state
 use check.states
 use check.styles
@@ -27,7 +29,7 @@ use syntax.tree
 # Parse every file, with its spans moved to its offset, record the
 # modules in `c`, and expand macros (their errors go to `c.diags`; code
 # macros run in the interpreter in Veri). Gives "syntax" when a file does
-# not parse, with its first error in `c.diags`.
+# not parse, with its errors in `c.diags`.
 pub fn parse_all(
     c: &mut state.Checker,
     files: &[Given],
@@ -39,12 +41,13 @@ pub fn parse_all(
         let lexed = lex.lexed(f.text)
         var p = parse.Parser.new(lexed.toks.clone())
         let found = items.file(&mut p)
-        let d = first_error(&lexed, &p, f.text)
-        if d.code.len > 0:
-            var shifted = d
-            shifted.start += f.base
-            shifted.end += f.base
-            c.diags.push(shifted)
+        let wrong = syntax_errors(&lexed, &p, f.text)
+        if wrong.len > 0:
+            for d in wrong:
+                var shifted = d
+                shifted.start += f.base
+                shifted.end += f.base
+                c.diags.push(shifted)
             return Untrusted("syntax")
         var shifted: [tree.Node] = []
         for item in found: shifted.push(tree.shift(item.clone(), f.base))
@@ -54,10 +57,43 @@ pub fn parse_all(
     expand.expand_all(&mut c, &mut parsed, &files)
     Untrusted("")
 
-# A file's first syntax error, as veri-parser reports it: lexer errors
-# come first, then parse errors not on a line a lexer error is on; the
-# parser here stops at its first error, so that one counts when it is
-# before the first lexer error's line. No code when the file parses.
+# A file's syntax errors as veri-parser gives them: every lexer error in
+# the order found, then each parse error not on a line a lexer error is
+# on (nor at the start of the line after), at most `max_errors`.
+pub fn syntax_errors(
+    lexed: &lex.Lexed,
+    p: &parse.Parser,
+    text: Untrusted[Str],
+) -> [state.Diag]:
+    examples:
+        syntax_errors(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).len == 0
+    var out: [state.Diag] = []
+    var covered: [i64] = []
+    let most = items.max_errors()
+    for f in lexed.faults:
+        if out.len < most:
+            out.push(state.worded(f.code, f.start, f.end, f.message, f.hint))
+        var first = f.start
+        for first > 0 and text.byte(first - 1) != 10:
+            decreases first
+            first -= 1
+        var next = f.end
+        for next < text.len and text.byte(next) != 10:
+            decreases text.len - next
+            next += 1
+        if next < text.len: next += 1
+        covered.push(first)
+        covered.push(next)
+    for f in p.faults:
+        var hidden = false
+        for k in 0..covered.len / 2:
+            if covered[2 * k] <= f.start and f.start <= covered[2 * k + 1]:
+                hidden = true
+        if not hidden and out.len < most:
+            out.push(state.worded(f.code, f.start, f.end, f.message, f.hint))
+    out
+
+# The first of a file's syntax errors, or a diagnostic with no code.
 pub fn first_error(
     lexed: &lex.Lexed,
     p: &parse.Parser,
@@ -65,19 +101,9 @@ pub fn first_error(
 ) -> state.Diag:
     examples:
         first_error(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).code == ""
-    var parsed = state.diag(p.code, p.err_start, p.err_end)
-    parsed.message = p.message
-    parsed.hint = p.hint
-    if lexed.code.len == 0: return parsed
-    var lexer = state.diag(lexed.code, lexed.start, lexed.end)
-    lexer.message = lexed.message
-    lexer.hint = lexed.hint
-    var line = lexed.start
-    for line > 0 and text.byte(line - 1) != 10:
-        decreases line
-        line -= 1
-    if p.code.len > 0 and p.err_start < line: return parsed
-    lexer
+    let all = syntax_errors(&lexed, &p, text)
+    if all.len > 0: all[0]
+    else: state.diag("", 0, 0)
 
 # Every check, in the order veri-check runs them; the diagnostics are in
 # `c.diags`.
@@ -94,11 +120,11 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     units.declare_units(&mut c, &parsed)
     decls.declare_types(&mut c, &parsed)
     traits.declare_traits(&mut c, &parsed)
-    decls.declare_fns(&mut c, &parsed)
+    signatures.declare_fns(&mut c, &parsed)
     traits.check_impls(&mut c)
-    code.check_bodies(&mut c, &parsed)
+    bodies.check_bodies(&mut c, &parsed)
     traits.check_laws(&mut c, &parsed)
-    code.check_tests(&mut c, &parsed)
+    bodies.check_tests(&mut c, &parsed)
     styles.check_styles(&mut c, &parsed)
     views.check_views(&mut c, &parsed)
     decls.check_linear_holders(&mut c)

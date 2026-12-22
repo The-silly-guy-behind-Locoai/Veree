@@ -5,6 +5,9 @@ module check.flow
 
 use check.code
 use check.exprs
+use check.operators
+use check.patterns
+use check.places
 use check.rules
 use check.state
 use check.ty
@@ -68,7 +71,7 @@ pub fn match_expr(
         code.first_code("fn f(x: Option[i64]) -> i64:\n    match x:\n        Some(v): v\n") == "V0106"
     let s = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
     if s.ty == "?": return state.error_node(e.start, e.end)
-    let all = rules.cases(&c, s.ty)
+    let all = patterns.cases(&c, s.ty)
     if all.len == 0:
         c.say(
             "V0126",
@@ -89,7 +92,7 @@ pub fn match_expr(
     for k in e.kids:
         if k.kind == "Arm":
             c.push_scope()
-            let pat = rules.pattern(
+            let pat = patterns.pattern(
                 &mut c,
                 &k.info[0],
                 &all,
@@ -210,7 +213,7 @@ fn range_bounds(
     lo: &tree.Node,
     hi: &tree.Node,
 ) -> [state.TNode]:
-    let both = exprs.operands(&mut c, &lo, &hi, Untrusted(""))
+    let both = operators.operands(&mut c, &lo, &hi, Untrusted(""))
     let l = both[0].ty
     let h = both[1].ty
     if not ty.is_bottom(l) and not ty.is_int(l):

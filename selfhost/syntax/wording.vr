@@ -51,3 +51,32 @@ pub fn pascal(s: Untrusted[Str]) -> Untrusted[Str]:
 fn lower() -> Str: "abcdefghijklmnopqrstuvwxyz"
 
 fn upper() -> Str: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# Whether a name is written in snake_case, like `max_len`.
+pub fn is_snake(s: Untrusted[Str]) -> bool:
+    examples:
+        is_snake(Untrusted("max_len"))
+        not is_snake(Untrusted("Point"))
+    if s.len == 0 or not is_lower(s.byte(0)): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (is_lower(c) or 48 <= c and c <= 57 or c == 95): return false
+    true
+
+# Whether a name is written in PascalCase, like `Point`.
+pub fn is_pascal(s: Untrusted[Str]) -> bool:
+    examples:
+        is_pascal(Untrusted("Point")) and not is_pascal(Untrusted("Big_point"))
+    if not is_upper(s): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (is_lower(c) or 65 <= c and c <= 90 or 48 <= c and c <= 57):
+            return false
+    true
+
+# Whether a name starts with a capital letter, like a type.
+pub fn is_upper(s: Untrusted[Str]) -> bool:
+    examples: is_upper(Untrusted("Point"))
+    s.len > 0 and 65 <= s.byte(0) and s.byte(0) <= 90
+
+fn is_lower(c: i64) -> bool: 97 <= c and c <= 122

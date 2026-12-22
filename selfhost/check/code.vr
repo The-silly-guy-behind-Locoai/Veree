@@ -1,215 +1,27 @@
 module check.code
 
-# Function bodies and statements, checked into `TNode`s. Bodies hold
+# Blocks, statements and contract lines, checked into `TNode`s (each
+# body is started by check/bodies.vr). Statements hold
 # expressions (check/exprs.vr), which hold calls (check/calls.vr) and
 # blocks again (check/flow.vr): the four modules use each other. `hint`
 # is the type the context expects (empty for none), which literals,
 # `None`, `[]`, `Ok` and `Err` take; `discard` says a value is thrown
 # away, and `tail` that it is the function's result.
 
+use check.bodies
 use check.decls
 use check.exprs
-use check.generics
 use check.lock_order
+use check.places
 use check.resources
 use check.rules
 use check.secrets
+use check.signatures
 use check.state
 use check.tasks
 use check.ty
 use check.units
 use syntax.tree
-
-# Check the body of every function and method of the program.
-pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
-    examples: first_code("fn f() -> i64:\n    true\n") == "V0103"
-    let declared = c.fns.len
-    for k in 0..declared:
-        c.enter(c.fns[k].home)
-        let item = state.fn_node(&c, &files, k)
-        if c.fns[k].member == -2: predicate(&mut c, &item, k)
-        else: body(&mut c, &item, k)
-    for k in 0..declared:
-        c.enter(c.fns[k].home)
-        if c.fns[k].member != -2:
-            examples(&mut c, &state.fn_node(&c, &files, k), k)
-    c.enter(0)
-    generics.check_instances(&mut c, &files)
-
-# The predicate of a refinement type: a condition about `self`, written
-# like a contract.
-fn predicate(c: &mut state.Checker, item: &tree.Node, k: i64):
-    c.start_fn(Untrusted("bool"))
-    c.push_scope()
-    let f = c.fns[k].clone()
-    c.declare(Untrusted("self"), f.params[0], false, f.start, f.end)
-    let cond = contract(&mut c, &item.kids[0].kids[0], false)
-    c.pop_scope()
-    c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
-    let locals = c.locals.clone()
-    c.bodies.push(state.Body(
-        sig: k,
-        locals: locals,
-        body: cond,
-        contracts: [],
-        label: Untrusted(""),
-    ))
-
-# Each line of a function's `examples:` is checked alone, as the body
-# of a function that takes nothing and gives `bool`.
-fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
-    var named = state.last_part(c.fns[k].name)
-    if c.fns[k].owner.len > 0:
-        named = "{state.last_part(c.fns[k].owner)}.{named}"
-    var found = -1
-    let top = item.kids[0].clone()
-    for j in 0..top.kids.len:
-        if found < 0 and top.kids[j].kind == "Examples": found = j
-    if found < 0: return
-    for line in top.kids[found].kids[0].kids:
-        if not is_statement(line.kind):
-            c.start_fn(Untrusted("bool"))
-            c.push_scope()
-            let v = exprs.expr_mode(
-                &mut c,
-                &line,
-                false,
-                Untrusted("bool"),
-                true,
-            )
-            rules.require(
-                &mut c,
-                &v,
-                Untrusted("bool"),
-                Untrusted("an example"),
-            )
-            c.pop_scope()
-            c.result = c.hidden(Untrusted("result"), Untrusted("bool"), false)
-            let locals = c.locals.clone()
-            var label = Untrusted("")
-            if c.current == 0: label = "example {named}"
-            c.bodies.push(state.Body(
-                sig: -1,
-                locals: locals,
-                body: v,
-                contracts: [],
-                label: label,
-            ))
-
-# Each `test "name":` block is checked as the body of a function that
-# takes nothing and gives nothing; tests are run by `veri test`, never
-# compiled.
-pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
-    examples: first_code("test \"t\":\n    let x = 1\n    print(x)\n") == "ok"
-    for m in 0..files.len:
-        c.enter(m)
-        for item in files[m]:
-            if item.kind == "Test":
-                c.start_fn(Untrusted("()"))
-                c.push_scope()
-                let v = block(&mut c, &item.kids[0], true, Untrusted(""), true)
-                c.pop_scope()
-                c.result = c.hidden(Untrusted("result"), Untrusted("()"), false)
-                let locals = c.locals.clone()
-                var label = Untrusted("")
-                if m == 0: label = "test {item.text}"
-                c.bodies.push(state.Body(
-                    sig: -1,
-                    locals: locals,
-                    body: v,
-                    contracts: [],
-                    label: label,
-                ))
-    c.enter(0)
-
-# Kinds of statement that are not expressions.
-fn is_statement(k: Str) -> bool:
-    let kinds = [
-        "Comment",
-        "DocComment",
-        "Let",
-        "Var",
-        "Assign",
-        "Return",
-        "Break",
-        "Continue",
-        "Assert",
-        "Requires",
-        "Ensures",
-        "Invariant",
-        "Decreases",
-        "Examples",
-    ]
-    for w in kinds:
-        if k == w: return true
-    false
-
-# Check the body of function `k`. A generic one is checked with its type
-# parameters open, and then dropped: each copy is checked again, its
-# parameters standing for its type arguments.
-pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
-    examples: first_code("fn f[T](x: T) -> i64:\n    x\n") == "V0103"
-    let f = c.fns[k].clone()
-    c.env = []
-    if f.origin >= 0:
-        let names = c.fns[f.origin].generics.clone()
-        for i in 0..names.len:
-            c.env.push(state.Field(name: names[i], ty: f.args[i]))
-    for g in f.generics: c.env.push(state.Field(name: g, ty: "${g}"))
-    c.bounds = f.bounds.clone()
-    let ret = c.fns[k].ret
-    c.start_fn(ret)
-    c.push_scope()
-    var i = 0
-    for p in item.info:
-        if p.kind == "Param":
-            let mode = c.fns[k].modes[i]
-            let t = c.fns[k].params[i]
-            let id = c.declare(p.info[0].text, t, mode == "mut", p.start, p.end)
-            if mode != "owned": c.lent.push(id)
-            i += 1
-    c.result = c.hidden(Untrusted("result"), ret, false)
-    let block = item.kids[0].clone()
-    var contracts: [state.TNode] = []
-    var start = block.kids.len
-    var no_alloc = false
-    for j in 0..block.kids.len:
-        let kind = block.kids[j].kind
-        let skip = (
-            kind == "Comment"
-            or kind == "DocComment"
-            or kind == "Examples"
-        )
-        let line = block.kids[j].clone()
-        if start < block.kids.len or skip: ()
-        elif kind == "Ensures" and line.text == "alloc":
-            no_alloc = resources.alloc_line(&mut c, &line, k, no_alloc)
-        elif kind == "Requires" or kind == "Ensures":
-            c.no_steps = kind == "Requires"
-            let cond = contract(&mut c, &line.kids[0], kind == "Ensures")
-            c.no_steps = false
-            contracts.push(state.made(kind, Untrusted("()"), &line, [cond]))
-        else: start = j
-    let discard = ret == "()"
-    var hint = ret
-    if discard: hint = Untrusted("")
-    let rest = block.kids[start..block.kids.len]
-    var b = stmts(&mut c, rest, discard, hint, true, block.start, block.end)
-    if not discard:
-        b = rules.coerce(&mut c, b, ret, Untrusted("the function's result"))
-    c.pop_scope()
-    for o in c.olds: contracts.push(o.clone())
-    let locals = c.locals.clone()
-    c.env = []
-    c.bounds = []
-    if f.generics.len > 0: return
-    c.bodies.push(state.Body(
-        sig: k,
-        locals: locals,
-        body: b,
-        contracts: contracts,
-        label: Untrusted(""),
-    ))
 
 # A condition of a contract or `assert`.
 pub fn contract(
@@ -430,12 +242,12 @@ fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     # A refined place is assigned as itself, not read as its base.
     if t.kind == "Unwrap" and c.refined(t.kids[0].ty) >= 0:
         t = t.kids[0].clone()
-    rules.check_not_lent(&mut c, &t)
+    places.check_not_lent(&mut c, &t)
     let k = t.kind
     if k != "Local" and k != "Field" and k != "Index" and k != "Error":
         let message = Untrusted("cannot assign to this expression")
         c.say("V0017", target.start, target.end, message, Untrusted(""))
-    rules.check_mutable(&mut c, &target, "assign to")
+    places.check_mutable(&mut c, &target, "assign to")
     let arith = s.text != "="
     if arith and ty.wraps(t.ty, "Secret"):
         let sv = exprs.expr(&mut c, &s.kids[1], t.ty)
@@ -488,9 +300,9 @@ pub fn first_code(src: Str) -> Str ! diverge:
     let files = [state.parsed(src)]
     units.declare_units(&mut c, &files)
     decls.declare_types(&mut c, &files)
-    decls.declare_fns(&mut c, &files)
-    check_bodies(&mut c, &files)
-    check_tests(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
+    bodies.check_tests(&mut c, &files)
     if c.diags.len == 0: lock_order.check_lock_order(&mut c)
     if c.diags.len == 0: resources.check_allocs(&mut c)
     if c.diags.len > 0: c.diags[0].code

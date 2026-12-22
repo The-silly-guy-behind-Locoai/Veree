@@ -6,6 +6,7 @@ module driver.targets
 
 use check.state
 use driver.building
+use driver.checking
 use driver.commands
 use driver.home
 use emit.covers
@@ -195,24 +196,24 @@ pub fn build_web(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
             if e.len > 0:
                 var bad = k.clone()
                 bad.c.error("V0153", k.files[0].base, k.files[0].base)
-                commands.report(&bad)
+                checking.report(&bad)
 
 # The program checked, or the command ends with its errors.
 pub fn ready(
     path: Str,
     src: Untrusted[Str],
-) -> commands.Checked ! clock, diverge, fs, io, rand:
-    let k = commands.checked_with(path, src, true)
+) -> checking.Checked ! clock, diverge, fs, io, rand:
+    let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
-    if k.c.diags.len > 0: commands.report(&k)
+    if k.c.diags.len > 0: checking.report(&k)
     let more = covers.missing(&k.c)
     if more.len > 0: commands.fail("the compiler in Veri does not cover {more}")
     k
 
 # The emitter's state for the program's files.
-pub fn emitter(k: &commands.Checked) -> gen.Gen:
+pub fn emitter(k: &checking.Checked) -> gen.Gen:
     examples:
-        emitter(&commands.Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+        emitter(&checking.Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
     let files = k.files.clone()
     var g = gen.Gen.new(Untrusted(""), Untrusted(""), k.c.fns.clone())
     if files.len > 0:

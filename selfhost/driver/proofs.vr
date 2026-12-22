@@ -3,14 +3,15 @@ module driver.proofs
 # `veri prove FILE` in the driver: the prover in Veri (selfhost/prove)
 # on the checked program. It prints what Rust prints on its standard
 # output (`proved N of M checks`) and each goal it could not prove as
-# `FILE:LINE:COLUMN: CODE`: V0300 when the solver found values that
-# break it, V0301 when it could not decide.
+# Rust draws it: V0300 when the solver found values that break it,
+# V0301 when it could not decide.
 
 use check.state
+use driver.checking
 use driver.commands
+use driver.drawing
 use driver.report
 use driver.saved
-use driver.tools
 use prove.exec
 use prove.prover
 use prove.strength
@@ -21,9 +22,9 @@ pub fn prove(
     json: bool,
     save: bool,
 ) ! clock, diverge, fs, io, proc, rand:
-    let k = commands.checked_with(path, src, true)
+    let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
-    if k.c.diags.len > 0: commands.report(&k)
+    if k.c.diags.len > 0: checking.report(&k)
     var srcs: [Untrusted[Str]] = []
     var bases: [i64] = []
     for f in k.files:
@@ -85,8 +86,50 @@ pub fn prove(
     else:
         print("proved {goals.len - items.len} of {goals.len} checks")
         for line in kept: print("saved {line}")
-        for d in items: eprint("{tools.place(&k.files, d.start)}: {d.code}")
+        for d in items:
+            let shown = state.worded(d.code, d.start, d.end, d.message, d.hint)
+            drawing.show(&k.files, &shown, false)
     if items.len > 0: exit(1)
+
+# For `veri build`: every goal in a function at `@level proved` must be
+# proved, or the build stops with the proof errors (without running the
+# calls that break them).
+pub fn require_proved(
+    k: &checking.Checked,
+    goals: &[exec.Goal],
+    at: &[bool],
+) ! io:
+    let note = "; this function is at `@level proved`, so the build needs every check in it proved"
+    var wrong = false
+    for i in 0..goals.len:
+        let g = goals[i]
+        if g.status != "proved" and at[i]:
+            let name = function_name(&k.c, g.function)
+            var d = state.worded(
+                "V0300",
+                g.start,
+                g.end,
+                "in `{name}`, could not prove that {g.message}",
+                Untrusted("it can fail"),
+            )
+            if g.status == "failed":
+                if g.inputs.len > 0: d.hint = "it fails when {g.inputs}"
+                if g.iteration.len > 0:
+                    d.hint = "{d.hint}; at the start of an iteration, {g.iteration}"
+            else:
+                d.code = "V0301"
+                d.message = "in `{name}`, could not decide whether {g.message}"
+                d.hint = Untrusted(
+                    "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold",
+                )
+                if g.why.len > 0:
+                    d.hint = Untrusted(
+                        "{g.why}; the check stays in the program and runs at runtime",
+                    )
+            d.hint = "{d.hint}{note}"
+            drawing.show(&k.files, &d, false)
+            wrong = true
+    if wrong: exit(1)
 
 # A function's name with every character but letters and digits `_`.
 fn file_word(name: Untrusted[Str]) -> Str:
@@ -148,9 +191,9 @@ pub fn strong(
     path: Str,
     src: Untrusted[Str],
 ) ! clock, diverge, fs, io, proc, rand:
-    let k = commands.checked_with(path, src, true)
+    let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
-    if k.c.diags.len > 0: commands.report(&k)
+    if k.c.diags.len > 0: checking.report(&k)
     var srcs: [Untrusted[Str]] = []
     var bases: [i64] = []
     for f in k.files:
@@ -173,7 +216,15 @@ pub fn strong(
         print(
             "skipped `{f}`: not every check in it is proved (see `veri prove`)",
         )
-    for s in left: eprint("{tools.place(&k.files, s.start)}: V0302")
+    var review = k.files[0].file.file
+    if review.len > 3 and review[review.len - 3..review.len] == ".vr":
+        review = review[0..review.len - 3]
+    for s in left:
+        drawing.show(
+            &k.files,
+            &state.worded("V0302", s.start, s.end, "the contracts of `{s.function}` still hold after this change: {s.change}", "every proof still passes, so no `ensures` says what this code is for; add one that the change breaks, or, if the change does not alter behavior, add the line \"{s.function}: {s.change}\" to {review}.strength"),
+            false,
+        )
     if left.len > 0: exit(1)
 
 fn plural(n: i64, word: Str) -> Str:

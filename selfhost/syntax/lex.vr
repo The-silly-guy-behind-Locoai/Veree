@@ -24,6 +24,14 @@ pub type Token:
     line: i64
     parts: [Token]
 
+# A syntax error: its code, span and words.
+pub type Fault:
+    code: Str
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+
 type Lexer:
     src: Untrusted[Str]
     pos: i64
@@ -44,9 +52,12 @@ type Lexer:
     err_end: i64
     message: Untrusted[Str]
     hint: Untrusted[Str]
+    # Every error, in the order found.
+    faults: [Fault]
 
-# What lexing a file gives: its tokens, and its first error by place (a
-# code such as V0001 and a span), or no code.
+# What lexing a file gives: its tokens, its first error by place (a
+# code such as V0001 and a span), or no code, and every error in the
+# order veri-lexer finds them.
 pub type Lexed:
     toks: [Token]
     code: Str
@@ -54,6 +65,7 @@ pub type Lexed:
     end: i64
     message: Untrusted[Str]
     hint: Untrusted[Str]
+    faults: [Fault]
 
 impl Lexer:
     fn new(src: Untrusted[Str], start: i64, end: i64, inner: bool) -> Lexer:
@@ -73,6 +85,7 @@ impl Lexer:
             err_end: 0,
             message: Untrusted(""),
             hint: Untrusted(""),
+            faults: [],
         )
 
     # Record an error, keeping the first by place, as veri-lexer's
@@ -89,6 +102,13 @@ impl Lexer:
             start < self.err_start
             or start == self.err_start and end < self.err_end
         )
+        self.faults.push(Fault(
+            code: code,
+            start: start,
+            end: end,
+            message: message,
+            hint: hint,
+        ))
         if self.code.len == 0 or earlier:
             self.code = code
             self.err_start = start
@@ -381,14 +401,15 @@ impl Lexer:
         if len == 1 and not chars.is_punct(c, self.peek(1)):
             # `&&`, `||`, `|`, `~`, `;` and characters that start no token.
             var bad = chars.char_len(c)
-            if (c == 38 or c == 124) and self.peek(1) == c: bad = 2
+            let pair = (c == 38 or c == 124) and self.peek(1) == c
+            if pair: bad = 2
             self.pos += bad
-            var message = "unexpected character `{self.src[start..self.pos]}`"
+            var message = "unexpected character `{chars.escape_default(self.src[start..self.pos])}`"
             var hint = Untrusted("")
-            if bad == 2 and c == 38:
+            if pair and c == 38:
                 message = Untrusted("Veri writes `&&` as `and`")
                 hint = Untrusted("write `a and b`")
-            elif bad == 2:
+            elif pair:
                 message = Untrusted("Veri writes `||` as `or`")
                 hint = Untrusted("write `a or b`")
             elif c == 124 or c == 126:
@@ -408,19 +429,19 @@ impl Lexer:
     # A string literal and its parts.
     fn string(&mut self):
         let start = self.pos
-        let open = self.string_errors(start)
-        if open >= 0:
+        let stop = self.string_errors(start)
+        if stop >= self.end or self.src.byte(stop) != 34:
             # Not closed on its line: no token.
             self.error(
                 "V0004",
                 start,
-                open,
+                stop,
                 Untrusted("string is not closed"),
                 Untrusted("add a closing `\"` on the same line"),
             )
-            self.pos = open
+            self.pos = stop
             return
-        let close = chars.string_end(self.src, start + 1, self.end)
+        let close = stop + 1
         var parts: [Token] = []
         var text = empty()
         var has_text = false
@@ -438,11 +459,16 @@ impl Lexer:
                 if has_text: parts.push(part("Text", text, i, []))
                 text = empty()
                 has_text = false
-                let stop = chars.code_end(self.src, i + 1, self.end)
-                var inner = Lexer.new(self.src, i + 1, stop, true)
-                inner.run()
-                parts.push(part("Code", empty(), stop, inner.toks.clone()))
-                i = stop + 1
+                # As veri-lexer: a `{` not closed is left out, and so is
+                # an empty `{}` (both are errors).
+                let shut = chars.code_end(self.src, i + 1, self.end)
+                if shut >= self.end or self.src.byte(shut) != 125: i += 1
+                elif blank(self.src[i + 1..shut]): i = shut + 1
+                else:
+                    var inner = Lexer.new(self.src, i + 1, shut, true)
+                    inner.run()
+                    parts.push(part("Code", empty(), shut, inner.toks.clone()))
+                    i = shut + 1
             else:
                 let n = chars.char_len(c)
                 text = "{text}{chars.escape(self.src[i..i + n])}"
@@ -454,14 +480,13 @@ impl Lexer:
 
     # The errors in the string literal at `start`, found as veri-lexer
     # finds them: unknown escapes, `{` not closed, empty `{}`, a lone `}`,
-    # errors in the code inside `{...}`. Gives where the string stops when
-    # it is not closed on its line, else -1.
+    # errors in the code inside `{...}`. Gives where the scan stops: the
+    # closing quote, or the line break or end when it is not closed.
     fn string_errors(&mut self, start: i64) -> i64:
         var i = start + 1
         for:
             let c = self.peek(i - self.pos)
-            if i >= self.end or c == 10 or c == 13: return i
-            if c == 34: return -1
+            if i >= self.end or c == 10 or c == 13 or c == 34: return i
             if c == 92:
                 let e = self.peek(i + 1 - self.pos)
                 let known = [110, 116, 114, 92, 34, 123, 125]
@@ -506,13 +531,13 @@ impl Lexer:
                     else:
                         var inner = Lexer.new(self.src, i + 1, close, true)
                         inner.run()
-                        if inner.code.len > 0:
+                        for f in inner.faults:
                             self.error(
-                                inner.code,
-                                inner.err_start,
-                                inner.err_end,
-                                inner.message,
-                                inner.hint,
+                                f.code,
+                                f.start,
+                                f.end,
+                                f.message,
+                                f.hint,
                             )
                     i = close + 1
             elif c == 125:
@@ -541,6 +566,7 @@ pub fn lexed(src: Untrusted[Str]) -> Lexed ! diverge:
         end: lexer.err_end,
         message: lexer.message,
         hint: lexer.hint,
+        faults: lexer.faults.clone(),
     )
 
 # Whether text is only spaces.
