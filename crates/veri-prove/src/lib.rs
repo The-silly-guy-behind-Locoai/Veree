@@ -38,6 +38,10 @@ pub struct Goal {
     pub status: Status,
     /// The runtime check this goal is about.
     pub check: Check,
+    /// Other checks with the same place and message (copies of one piece
+    /// of source, such as a macro's body or a recursive call's measure),
+    /// reported as this goal: they are proved when it is.
+    pub also: Vec<Check>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -273,14 +277,15 @@ fn used_types(prog: &TProgram) -> Vec<Ty> {
 
 /// The checks whose every goal is proved: they can never fail at runtime.
 pub fn proved_checks(goals: &[Goal]) -> BTreeSet<Check> {
+    let checks = |g: &Goal| std::iter::once(g.check).chain(g.also.clone());
     let failed: BTreeSet<Check> = goals
         .iter()
         .filter(|g| g.status != Status::Proved)
-        .map(|g| g.check)
+        .flat_map(checks)
         .collect();
     goals
         .iter()
-        .map(|g| g.check)
+        .flat_map(checks)
         .filter(|c| !failed.contains(c))
         .collect()
 }
@@ -302,6 +307,11 @@ fn dedupe(goals: Vec<Goal>) -> Vec<Goal> {
                 };
                 if rank(&g.status) > rank(&o.status) {
                     o.status = g.status;
+                }
+                for c in std::iter::once(g.check).chain(g.also) {
+                    if c != o.check && !o.also.contains(&c) {
+                        o.also.push(c);
+                    }
                 }
             }
             None => out.push(g),

@@ -58,12 +58,9 @@ pub fn stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     elif k == "Assert":
         let cond = n.kids[0].clone()
         if w.g.keeps("contract", cond.start, cond.end):
-            var what = Untrusted("assert failed")
-            if n.flag:
-                what = Untrusted("trusted ensures of an `unsafe` block failed")
             w.spec_begin()
             exprs.expr(&c, &mut w, &cond)
-            w.check(n.start, "{what}: {w.g.text(cond.start, cond.end)}")
+            w.check(n.start, w.g.failure(&n))
             w.spec_end()
         w.code.i32_const(0)
     elif k == "Forall" or k == "Exists": quantified(&c, &mut w, &n)

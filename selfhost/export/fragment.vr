@@ -47,11 +47,34 @@ pub fn callees(c: &state.Checker, k: i64) -> [i64]:
         for line in b.contracts:
             if line.kind == want: calls_in(&line.kids[0], &mut out)
     calls_in(&b.body, &mut out)
-    out
+    var others: [i64] = []
+    for g in out:
+        if g != k: others.push(g)
+    others
 
 fn calls_in(n: &state.TNode, out: &mut [i64]):
     if n.kind == "Call" and not has(&out, n.local): out.push(n.local)
     for i in kid_order(&n): calls_in(&n.kids[i], &mut out)
+
+# Whether `n` calls function `k`.
+pub fn calls(n: &state.TNode, k: i64) -> bool:
+    examples: not calls(&state.error_node(0, 0), 0)
+    if n.kind == "Call" and n.local == k: return true
+    for kid in n.kids:
+        if calls(&kid, k): return true
+    false
+
+# The measure of function `k`, as its first recursive call checks it
+# (veri-check src/measures.rs), or an empty kind if it has none.
+pub fn measure(n: &state.TNode) -> state.TNode:
+    examples: measure(&state.error_node(0, 0)).kind == ""
+    if n.kind == "Assert" and n.text.len > 0: return n.kids[0].kids[2].clone()
+    for kid in n.kids:
+        let m = measure(&kid)
+        if m.kind.len > 0: return m
+    var none = state.error_node(0, 0)
+    none.kind = ""
+    none
 
 # The order Rust's walk visits a node's children in: a loop's head, then
 # its invariants and `decreases`, then its body.
@@ -126,6 +149,7 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
         else: what = "a `for:` loop"
     elif k == "Return": what = "`return`"
     elif k == "Break" or k == "Continue": what = "`break` or `continue`"
+    elif k == "Assert" and n.text.len > 0: return Untrusted("")
     elif k == "Assert": what = "`assert`"
     elif k == "Match": what = "`match`"
     elif k == "Todo": what = "`todo()`"

@@ -260,7 +260,9 @@ pub fn quantified(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     n
 
 # A `decreases` measure: an integer.
-fn measure(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+pub fn measure(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f():\n    for true:\n        decreases true\n        break\n") == "V0103"
     let was_contract = c.in_contract
     c.in_contract = true
     c.no_steps = true

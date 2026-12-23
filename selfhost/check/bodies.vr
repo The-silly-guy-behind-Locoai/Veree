@@ -6,6 +6,7 @@ module check.bodies
 use check.code
 use check.exprs
 use check.generics
+use check.measures
 use check.resources
 use check.rules
 use check.state
@@ -172,6 +173,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     var contracts: [state.TNode] = []
     var start = block.kids.len
     var no_alloc = false
+    var measure: [tree.Node] = []
     for j in 0..block.kids.len:
         let kind = block.kids[j].kind
         let skip = (
@@ -188,6 +190,9 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             let cond = code.contract(&mut c, &line.kids[0], kind == "Ensures")
             c.no_steps = false
             contracts.push(state.made(kind, Untrusted("()"), &line, [cond]))
+        elif kind == "Decreases":
+            measures.check(&mut c, &line.kids[0], k)
+            measure.push(line.kids[0].clone())
         else: start = j
     let discard = ret == "()"
     var hint = ret
@@ -204,6 +209,8 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     )
     if not discard:
         b = rules.coerce(&mut c, b, ret, Untrusted("the function's result"))
+    if measure.len > 0 and c.diags.len == 0 and f.generics.len == 0:
+        b = measures.lower(&mut c, b, k, &measure[0])
     c.pop_scope()
     for o in c.olds: contracts.push(o.clone())
     let locals = c.locals.clone()

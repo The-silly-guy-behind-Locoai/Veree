@@ -1,0 +1,10 @@
+---
+source: crates/veri-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_recursion_measure.vr
+---
+4
+--- stderr ---
+runtime error at trap_recursion_measure.vr:6:22: decreases of `steps` failed: `n` did not stay at least 0 and go down at a recursive call
+--- exit code 101 ---

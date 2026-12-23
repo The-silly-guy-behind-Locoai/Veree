@@ -243,6 +243,7 @@ impl<'a> Exec<'a> {
             span,
             status,
             check,
+            also: Vec::new(),
         });
         if then_assume {
             self.assume(term.to_string());
@@ -259,6 +260,7 @@ impl<'a> Exec<'a> {
                 span,
                 status: crate::Status::Unknown(Some(why.to_string())),
                 check,
+                also: Vec::new(),
             });
         }
     }

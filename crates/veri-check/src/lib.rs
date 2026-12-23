@@ -22,6 +22,7 @@ mod levels;
 mod linear;
 mod lock_order;
 mod matches;
+mod measures;
 mod methods;
 mod mismatch;
 mod modules;

@@ -102,6 +102,12 @@ fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
         out.push(Untrusted(
             "Promises: it allocates no memory, and neither does anything it calls.",
         ))
+    for st in body.kids:
+        if st.kind == "Decreases":
+            let t = term(&x, &st.kids[0])
+            out.push(
+                "Ends: {t} goes down at every call it makes of itself, and never below 0.",
+            )
     # Examples are listed by the name written in their function's head
     # (`f`, `Type.f`), so only the main file's match a function's name.
     let name = display(&s)

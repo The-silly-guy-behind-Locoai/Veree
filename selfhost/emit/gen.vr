@@ -162,6 +162,21 @@ impl Gen:
         let f = self.files[self.placed(offset)].clone()
         text.place_text(&f.src, &f.file, &f.starts, offset - f.base)
 
+    # The trap message of an `Assert` node: an `assert`, a `trusted
+    # ensures` line (flag), or the check at a recursive call that the
+    # function's measure goes down (text: the function's name).
+    pub fn failure(self, n: &state.TNode) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("x"), Untrusted("a.vr"), []).failure(&check_node()) == "assert failed: x"
+        let cond = n.kids[0].clone()
+        if n.text.len > 0:
+            let m = cond.kids[2].clone()
+            let what = self.text(m.start, m.end)
+            return "decreases of `{n.text}` failed: `{what}` did not stay at least 0 and go down at a recursive call"
+        if n.flag:
+            return "trusted ensures of an `unsafe` block failed: {self.text(cond.start, cond.end)}"
+        "assert failed: {self.text(cond.start, cond.end)}"
+
     # The source text from `start` to `end`, as messages quote it.
     pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:
         examples:
@@ -310,3 +325,8 @@ fn counted() -> i64:
     g.count_step()
     g.spec_end()
     g.out.len
+
+fn check_node() -> state.TNode:
+    var n = state.node("Assert", Untrusted("()"), 0, 1)
+    n.kids.push(state.node("Local", Untrusted("bool"), 0, 1))
+    n

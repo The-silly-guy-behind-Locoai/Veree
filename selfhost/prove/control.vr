@@ -100,6 +100,10 @@ pub fn run(
         let v = exprs.spec_exec(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
         let cond = n.kids[0].clone()
+        var what = "`assert` holds: {exec.said(&x, cond.start, cond.end)}"
+        if n.text.len > 0:
+            let m = cond.kids[2].clone()
+            what = "`decreases` goes down and stays non-negative in this call of `{n.text}`: {exec.said(&x, m.start, m.end)}"
         obligations.goal_on(
             &c,
             &mut x,
@@ -108,7 +112,7 @@ pub fn run(
             n.start,
             n.end,
             Untrusted("assert {cond.start}"),
-            "`assert` holds: {exec.said(&x, cond.start, cond.end)}",
+            what,
         )
         exec.assume(&mut x, v)
         return Untrusted("0")

@@ -56,6 +56,12 @@ pub fn lines(
         let last = stmts[stmts.len - 1].clone()
         if last.kind == "If": value = if_value(&c, &mut w, &last)
         else: value = terms.val(&c, &mut w, &last)
+    # A recursive call happens only where its measure goes down.
+    for i in 0..count:
+        let s = stmts[i].clone()
+        if s.kind == "Assert" and s.text.len > 0:
+            let p = terms.prop(&c, &mut w, &s.kids[0])
+            value = "(if h₀ : {p} then {value} else default)"
     Lines(lets: lets, value: value)
 
 fn if_value(

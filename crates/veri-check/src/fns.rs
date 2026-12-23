@@ -33,6 +33,7 @@ pub(crate) struct Checked {
     pub(crate) result: LocalId,
     pub(crate) body: TExprId,
     pub(crate) no_alloc: Option<Span>,
+    pub(crate) decreases: Option<TContract>,
 }
 
 impl<'a> Checker<'a> {
@@ -293,7 +294,7 @@ impl<'a> Checker<'a> {
             match s.fixed {
                 Some(id) => {
                     let tfn = self.prog.func(id).clone();
-                    let checked = self.check_body(s.decl, &tfn);
+                    let checked = self.check_body(s.decl, &tfn, Some(id));
                     self.store(id, checked);
                 }
                 None => {
@@ -305,7 +306,7 @@ impl<'a> Checker<'a> {
                         &s.ret,
                         s.decl.name.span,
                     );
-                    self.check_body(s.decl, &tfn);
+                    self.check_body(s.decl, &tfn, None);
                 }
             }
         }
@@ -327,7 +328,7 @@ impl<'a> Checker<'a> {
             self.enter(s.module);
             self.type_env = s.generics.iter().cloned().zip(args).collect();
             let tfn = self.prog.func(id).clone();
-            let checked = self.check_body(s.decl, &tfn);
+            let checked = self.check_body(s.decl, &tfn, Some(id));
             self.store(id, checked);
         }
         self.in_instance = false;
@@ -344,6 +345,7 @@ impl<'a> Checker<'a> {
         out.result = c.result;
         out.body = c.body;
         out.no_alloc = c.no_alloc;
+        out.decreases = c.decreases;
         out.level = self.levels[self.module];
     }
 }
@@ -397,6 +399,7 @@ fn new_fn(
         effects: vec![],
         modes: modes.to_vec(),
         no_alloc: None,
+        decreases: None,
         level: Level::Checked,
     }
 }

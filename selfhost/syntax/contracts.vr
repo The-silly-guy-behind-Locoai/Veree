@@ -2,7 +2,7 @@ module syntax.contracts
 
 # Where contract lines may stand, as veri-parser's `check_contracts`
 # checks once a block has parsed: a function body starts with `requires`,
-# then `ensures`, then `examples:`; a loop body with `invariant`, then
+# then `ensures` and `decreases`, then `examples:`; a loop body with `invariant`, then
 # `decreases`; an `unsafe:` block with `trusted ensures`. Each line of
 # `examples:` is an expression. A line out of place is V0014 (V0010 for
 # a statement in `examples:`).
@@ -66,6 +66,9 @@ pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
             if kind == "trusted":
                 allowed = ctx == "unsafe"
                 place = "an `unsafe:` block"
+            if kind == "decreases":
+                allowed = ctx == "loop" or ctx == "fn"
+                place = "a function body or a `for` loop body"
             if not allowed:
                 return misplaced(
                     &mut p,
@@ -97,7 +100,7 @@ fn misplaced(p: &mut parse.Parser, s: &tree.Node, message: Str):
         s.end,
         Untrusted(message),
         Untrusted(
-            "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
+            "a function body starts with `requires` lines, then `ensures` and `decreases` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
         ),
     )
 

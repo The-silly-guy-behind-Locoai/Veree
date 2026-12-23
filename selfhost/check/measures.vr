@@ -1,0 +1,103 @@
+module check.measures
+
+# `decreases` at the start of a function body, as veri-check's
+# measures.rs: a measure of the parameters the function owns, which each
+# call it makes of itself must keep at least 0 and bring down. Such a
+# call `f(a, b)` becomes `{ let a' = a; let b' = b; assert 0 <= m(a', b')
+# < m(params); f(a', b') }`; the `Assert` has the function's name as its
+# text, which gives its message.
+
+use check.code
+use check.flow
+use check.state
+use syntax.tree
+
+# Check function `k`'s measure `e`: an integer over parameters it owns.
+pub fn check(c: &mut state.Checker, e: &tree.Node, k: i64) -> state.TNode:
+    examples:
+        code.first_code("fn f(xs: &[i64]) -> i64:\n    decreases xs.len\n    0\n") == "V0136"
+    let m = flow.measure(&mut c, &e)
+    let bad = borrowed(&c, &m, k)
+    if bad >= 0:
+        let name = c.locals[bad].name
+        c.say(
+            "V0136",
+            e.start,
+            e.end,
+            "`decreases` of a function reads only parameters it owns, not `{name}`",
+            Untrusted(
+                "a borrowed parameter cannot be copied before each recursive call; pass it by value, or measure something else",
+            ),
+        )
+    m
+
+# The first local `n` reads that is not a parameter function `k` owns,
+# or -1.
+fn borrowed(c: &state.Checker, n: &state.TNode, k: i64) -> i64:
+    if n.kind == "Local":
+        let modes = c.fns[k].modes.clone()
+        if n.local >= modes.len or modes[n.local] != "owned": return n.local
+    for kid in n.kids:
+        let b = borrowed(&c, &kid, k)
+        if b >= 0: return b
+    -1
+
+# Lower every call function `k` makes of itself in `n`, given its measure
+# `e`; inner calls first, as the Rust checker numbers them.
+pub fn lower(
+    c: &mut state.Checker,
+    n: state.TNode,
+    k: i64,
+    e: &tree.Node,
+) -> state.TNode:
+    examples:
+        code.first_code("fn f(n: i64) -> i64:\n    decreases n\n    if n <= 0: 0\n    else: f(n - 1)\n") == "ok"
+    var out = n
+    var kids: [state.TNode] = []
+    for kid in out.kids: kids.push(lower(&mut c, kid.clone(), k, &e))
+    out.kids = kids
+    if out.kind == "Call" and out.local == k: return lowered(&mut c, out, k, &e)
+    out
+
+fn lowered(
+    c: &mut state.Checker,
+    call: state.TNode,
+    k: i64,
+    e: &tree.Node,
+) -> state.TNode:
+    let modes = c.fns[k].modes.clone()
+    var block = state.node("Block", call.ty, call.start, call.end)
+    var inner = call.clone()
+    inner.kids = []
+    var copies: [i64] = []
+    for i in 0..call.kids.len:
+        if modes[i] != "owned": inner.kids.push(call.kids[i].clone())
+        else:
+            let p = c.locals[i]
+            let copy = c.hidden(p.name, p.ty, false)
+            var bind = state.node("Let", Untrusted("()"), call.start, call.end)
+            bind.local = copy
+            bind.kids.push(call.kids[i].clone())
+            block.kids.push(bind)
+            var read = state.node("Local", p.ty, call.start, call.end)
+            read.local = copy
+            inner.kids.push(read)
+            copies.push(copy)
+    c.push_scope()
+    for copy in copies: c.visible.push(copy)
+    let next = flow.measure(&mut c, &e)
+    c.pop_scope()
+    # Named apart from the parameters once the measure has read them.
+    for copy in copies: c.locals[copy].name = "{c.locals[copy].name}__next"
+    let now = flow.measure(&mut c, &e)
+    var zero = state.node("Int", now.ty, call.start, call.end)
+    zero.text = Untrusted("0")
+    var chain = state.node("Chain", Untrusted("bool"), call.start, call.end)
+    chain.text = Untrusted("<= <")
+    chain.kids = [zero, next, now]
+    var check = state.node("Assert", Untrusted("()"), call.start, call.end)
+    check.text = c.fns[k].name
+    check.kids.push(chain)
+    block.kids.push(check)
+    block.kids.push(inner)
+    block

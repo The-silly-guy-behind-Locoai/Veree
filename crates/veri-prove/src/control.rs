@@ -133,7 +133,13 @@ impl Exec<'_> {
             }
             TExprKind::Assert(c) => {
                 let v = self.spec_exec(c.cond)?;
-                let msg = format!("`assert` holds: {}", c.text);
+                let msg = match &c.recursion {
+                    Some(f) => format!(
+                        "`decreases` goes down and stays non-negative in this call of `{f}`: {}",
+                        c.text
+                    ),
+                    None => format!("`assert` holds: {}", c.text),
+                };
                 self.goal(Check::Contract(c.cond), &v, c.span, msg);
                 self.assume(v);
                 Some("0".into())

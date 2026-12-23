@@ -319,7 +319,8 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                     ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
                         ctx == BlockCtx::Fn
                     }
-                    ContractKind::Invariant | ContractKind::Decreases => ctx == BlockCtx::Loop,
+                    ContractKind::Invariant => ctx == BlockCtx::Loop,
+                    ContractKind::Decreases => ctx == BlockCtx::Loop || ctx == BlockCtx::Fn,
                     ContractKind::Trusted => ctx == BlockCtx::Unsafe,
                 };
                 let name = kind.as_str();
@@ -329,6 +330,7 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                             "a function body"
                         }
                         ContractKind::Trusted => "an `unsafe:` block",
+                        ContractKind::Decreases => "a function body or a `for` loop body",
                         _ => "a `for` loop body",
                     };
                     return Err(misplaced(
@@ -381,6 +383,6 @@ fn check_examples(stmts: &[Stmt]) -> PResult<()> {
 
 fn misplaced(span: Span, msg: String) -> veri_diagnostics::Diagnostic {
     veri_diagnostics::Diagnostic::new(codes::MISPLACED_CONTRACT, span, msg).with_hint(
-        "a function body starts with `requires` lines, then `ensures` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
+        "a function body starts with `requires` lines, then `ensures` and `decreases` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
     )
 }

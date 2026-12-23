@@ -41,12 +41,13 @@ pub(crate) fn reason(prog: &TProgram, f: &TFn) -> Option<String> {
     out
 }
 
-/// The functions `f` calls, in its contracts and body.
+/// The functions `f` calls, in its contracts and body, apart from itself.
 pub(crate) fn callees(prog: &TProgram, f: &TFn) -> Vec<FnId> {
     let mut out = Vec::new();
     let mut add = |e: TExprId| {
         if let TExprKind::Call(g, _) = &prog.expr(e).kind
             && !out.contains(g)
+            && prog.func(*g).name != f.name
         {
             out.push(*g);
         }
@@ -114,6 +115,7 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         },
         TExprKind::Return(_) => "`return`",
         TExprKind::Break | TExprKind::Continue => "`break` or `continue`",
+        TExprKind::Assert(c) if c.recursion.is_some() => return None,
         TExprKind::Assert(_) => "`assert`",
         TExprKind::Match(..) => "`match`",
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
@@ -133,4 +135,17 @@ pub(crate) fn walk(prog: &TProgram, e: TExprId, f: &mut dyn FnMut(TExprId)) {
     for c in veri_ast::walk::children(prog, e) {
         walk(prog, c, f);
     }
+}
+
+/// Whether `f` calls itself.
+pub(crate) fn recursive(prog: &TProgram, f: &TFn) -> bool {
+    let mut out = false;
+    walk(prog, f.body, &mut |e| {
+        if let TExprKind::Call(g, _) = &prog.expr(e).kind
+            && prog.func(*g).name == f.name
+        {
+            out = true;
+        }
+    });
+    out
 }

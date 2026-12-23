@@ -1,0 +1,11 @@
+# Each step halves `n` towards 1, except at 6, where it climbs back.
+fn steps(n: i64) -> i64:
+    requires n >= 1
+    decreases n
+    if n == 1: 0
+    elif n == 6: 1 + steps(n + 1)
+    else: 1 + steps(n / 2)
+
+fn main():
+    print(steps(16))
+    print(steps(12))

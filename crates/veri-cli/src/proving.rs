@@ -320,7 +320,16 @@ pub fn test_found(file: &SourceFile) -> Outcome {
         Ok(p) => p,
         Err((sources, diags)) => return Outcome::errors(&diags, &sources, false),
     };
-    let (mut out, mut failed, ran) = crate::testing::run_tests(&prog, &sources);
+    // On a thread with a deep stack, as runs are: a recursive function's
+    // generated calls may nest thousands deep.
+    let (mut out, mut failed, ran) = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(crate::INTERP_STACK)
+            .spawn_scoped(s, || crate::testing::run_tests(&prog, &sources))
+            .expect("can start the test thread")
+            .join()
+            .expect("the tests do not panic")
+    });
     let calls = found_calls(file);
     for (path, call) in &calls {
         let name = path

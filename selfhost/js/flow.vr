@@ -34,10 +34,7 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     ): return ()
     if k == "Assert":
         let cond = n.kids[0].clone()
-        var what = Untrusted("assert failed")
-        if n.flag:
-            what = Untrusted("trusted ensures of an `unsafe` block failed")
-        let msg = exprs.quote("{what}: {g.text(cond.start, cond.end)}")
+        let msg = exprs.quote(g.failure(&n))
         g.spec_begin()
         let c = exprs.expr(&mut g, &cond)
         g.line("veri_check({c}, {exprs.loc(&g, n.start)}, {msg});")

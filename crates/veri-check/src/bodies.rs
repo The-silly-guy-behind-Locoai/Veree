@@ -7,22 +7,26 @@ use veri_ast::tast::*;
 use veri_ast::{ContractKind, FnDecl, StmtKind};
 
 impl Checker<'_> {
-    pub(crate) fn check_body(&mut self, decl: &FnDecl, tfn: &TFn) -> Checked {
+    /// Check the body of `decl`, function `id` (`None` for a generic
+    /// template, whose result is dropped).
+    pub(crate) fn check_body(&mut self, decl: &FnDecl, tfn: &TFn, id: Option<FnId>) -> Checked {
         self.f = FnCtx {
             ret: Some(tfn.ret.clone()),
             ..FnCtx::default()
         };
         self.push_scope();
+        let mut params = Vec::new();
         for ((p, local), mode) in decl.params.iter().zip(&tfn.locals).zip(&tfn.modes) {
-            let id = self.declare(
+            let local = self.declare(
                 &p.name.text,
                 local.ty.clone(),
                 *mode == ParamMode::Mut,
                 p.name.span,
             );
             if *mode != ParamMode::Owned {
-                self.f.lent.push(id);
+                self.f.lent.push(local);
             }
+            params.push((local, *mode));
         }
         let result = self.hidden_local("result", tfn.ret.clone());
         self.f.result = Some(result);
@@ -31,6 +35,7 @@ impl Checker<'_> {
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         let mut no_alloc = None;
+        let mut decreases = None;
         let mut body_start = 0;
         for (i, stmt) in block.stmts.iter().enumerate() {
             match &stmt.kind {
@@ -45,6 +50,9 @@ impl Checker<'_> {
                 }
                 StmtKind::Contract(ContractKind::Ensures, e) => {
                     ensures.push(self.contract(*e, stmt.span, true));
+                }
+                StmtKind::Contract(ContractKind::Decreases, e) => {
+                    decreases = Some((*e, self.fn_measure(*e, stmt.span, &params)));
                 }
                 _ => {
                     body_start = i;
@@ -62,6 +70,9 @@ impl Checker<'_> {
         if tfn.ret != Ty::Unit {
             body = self.coerce(body, &tfn.ret, "the function's result");
         }
+        if let (Some(id), Some((e, measure)), true) = (id, &decreases, self.diags.is_empty()) {
+            self.lower_recursion(id, body, *e, measure, &tfn.name, &params);
+        }
         self.pop_scope();
         let f = std::mem::take(&mut self.f);
         Checked {
@@ -72,6 +83,7 @@ impl Checker<'_> {
             result,
             body,
             no_alloc,
+            decreases: decreases.map(|(_, m)| m),
         }
     }
 
@@ -94,6 +106,7 @@ impl Checker<'_> {
             text: self.text(self.ast.expr(e).span),
             span,
             trusted: false,
+            recursion: None,
         }
     }
 }

@@ -255,6 +255,7 @@ impl Checker<'_> {
             effects: vec![],
             modes,
             no_alloc: None,
+            decreases: None,
             level: self.level(),
         });
         self.prog.view_fns.push(id);

@@ -56,15 +56,7 @@ pub fn run(
         return value.unit()
     if k == "Assert":
         let ok = value.flag_of(&eval.spec(&w, &mut m, &mut fr, &n.kids[0]))
-        if not ok:
-            var what = "assert failed"
-            if n.flag: what = "trusted ensures of an `unsafe` block failed"
-            arith.trap(
-                &w,
-                &mut m,
-                n.start,
-                "{what}: {w.g.text(n.kids[0].start, n.kids[0].end)}",
-            )
+        if not ok: arith.trap(&w, &mut m, n.start, w.g.failure(&n))
         return value.unit()
     if k == "Todo":
         arith.trap(

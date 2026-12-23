@@ -1,0 +1,27 @@
+# Recursive functions with `decreases` become Lean definitions by
+# well-founded recursion, and their `ensures` theorems are proved by
+# induction along the recursion.
+fn sum_down(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures result >= n
+    ensures 2 * result == n * (n + 1)
+    decreases n
+    if n == 0: 0
+    else: n + sum_down(n - 1)
+
+fn gcd(a: i64, b: i64) -> i64:
+    requires a >= 0 and b >= 0
+    ensures result >= 0
+    decreases b
+    if b == 0: a
+    else: gcd(b, a % b)
+
+# No measure: left out.
+fn halve(n: i64) -> i64:
+    if n <= 1: n
+    else: halve(n / 2)
+
+fn main():
+    print(sum_down(10))
+    print(gcd(12, 18))
+    print(halve(40))

@@ -1,0 +1,39 @@
+# `decreases` on a function: every call it makes of itself checks that
+# the measure stays at least 0 and goes down.
+fn fact(n: i64) -> i64:
+    requires 0 <= n <= 20
+    decreases n
+    if n == 0: 1
+    else: n * fact(n - 1)
+
+fn gcd(a: i64, b: i64) -> i64:
+    requires a >= 0 and b >= 0
+    decreases b
+    if b == 0: a
+    else: gcd(b, a % b)
+
+# The array is owned, so each call gets the rest of it.
+fn total(xs: [i64]) -> i64:
+    decreases xs.len
+    if xs.len == 0: 0
+    else: xs[0] + total(xs[1..])
+
+fn ackermann(m: i64, n: i64) -> i64:
+    requires m >= 0 and n >= 0
+    decreases m
+    if m == 0: n + 1
+    elif n == 0: ackermann(m - 1, 1)
+    else: ackermann(m - 1, climb(m, n - 1))
+
+# Ackermann's inner call, with `n` as its measure.
+fn climb(m: i64, n: i64) -> i64:
+    requires m >= 1 and n >= 0
+    decreases n
+    if n == 0: ackermann(m - 1, 1)
+    else: ackermann(m - 1, climb(m, n - 1))
+
+fn main():
+    print("10! = {fact(10)}")
+    print("gcd(1071, 462) = {gcd(1071, 462)}")
+    print("total = {total([3, 1, 4, 1, 5, 9, 2, 6])}")
+    print("ackermann(2, 3) = {ackermann(2, 3)}")

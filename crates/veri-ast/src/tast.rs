@@ -200,12 +200,20 @@ pub struct TContract {
     pub span: Span,
     /// A `trusted ensures` line of an `unsafe:` block, run as an assertion.
     pub trusted: bool,
+    /// The check at a call function `name` makes of itself that its
+    /// `decreases` measure goes down: `Some(name)`.
+    pub recursion: Option<String>,
 }
 
 impl TContract {
     /// The trap message when this condition, run as an assertion, fails.
     pub fn failure(&self) -> String {
-        if self.trusted {
+        if let Some(f) = &self.recursion {
+            format!(
+                "decreases of `{f}` failed: `{}` did not stay at least 0 and go down at a recursive call",
+                self.text
+            )
+        } else if self.trusted {
             format!("trusted ensures of an `unsafe` block failed: {}", self.text)
         } else {
             format!("assert failed: {}", self.text)
@@ -237,6 +245,10 @@ pub struct TFn {
     pub modes: Vec<ParamMode>,
     /// `ensures alloc 0`, where it is written.
     pub no_alloc: Option<Span>,
+    /// The `decreases` measure at the top of the body: every call the
+    /// function makes of itself checks that it goes down (see
+    /// veri-check src/recursion.rs).
+    pub decreases: Option<TContract>,
     /// The proof level of the module the function is written in.
     pub level: Level,
 }

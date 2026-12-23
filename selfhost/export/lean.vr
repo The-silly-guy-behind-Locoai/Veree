@@ -48,7 +48,14 @@ pub fn export(
     var candidates: [i64] = []
     for k in places:
         let r = fragment.reason(&c, k)
+        let code = c.bodies[k].body.clone()
+        let unmeasured = (
+            fragment.calls(&code, k)
+            and fragment.measure(&code).kind.len == 0
+        )
         if r.len > 0: why[k] = r
+        elif unmeasured:
+            why[k] = Untrusted("it calls itself and has no `decreases`")
         else: candidates.push(k)
     # A function goes out only if every function it calls does; callees
     # come first.
@@ -62,10 +69,8 @@ pub fn export(
             let calls = fragment.callees(&c, k)
             var bad = -1
             for g in calls:
-                if bad < 0 and (g == k or g < why.len and why[g].len > 0):
-                    bad = g
-            if bad == k: why[k] = Untrusted("it calls itself")
-            elif bad >= 0:
+                if bad < 0 and g < why.len and why[g].len > 0: bad = g
+            if bad >= 0:
                 why[k] = "it calls `{exec.shown_name(&c, bad)}`, which is left out"
             else:
                 var ready = true
@@ -193,7 +198,12 @@ fn definition(c: &state.Checker, w: &mut terms.W) -> Untrusted[Str]:
     let l = body.lines(&c, &mut w, &c.bodies[k].body, false, &[])
     var out = "def {terms.ident(exec.shown_name(&c, k))} {binders} : {ret} :=\n"
     for line in l.lets: out = "{out}  {line}\n"
-    "{out}  {l.value}"
+    out = "{out}  {l.value}"
+    let m = fragment.measure(&c.bodies[k].body)
+    if m.kind.len > 0:
+        let v = terms.val(&c, &mut w, &m)
+        out = "{out}\ntermination_by ({v}).toNat\ndecreasing_by all_goals (try simp_wf); omega"
+    out
 
 fn binders_of(c: &state.Checker, w: &terms.W) -> Untrusted[Str]:
     var parts: [Untrusted[Str]] = []
@@ -237,6 +247,15 @@ fn theorem(
     let head = "theorem {plain}_ensures_{count} {binders_of(&c, &w)}{hyps} :\n    {goal}"
     var proof = Untrusted("by\n")
     for l in lemmas: proof = "{proof}  have := @{l}_spec\n"
+    if fragment.calls(&b.body, k):
+        # Induction along the recursion.
+        if j > 0:
+            var hs = Untrusted("h1")
+            for i in 2..j + 1: hs = "{hs} h{i}"
+            proof = "{proof}  revert {hs}\n"
+        proof = "{proof}  fun_induction {call}\n  all_goals\n    intros\n"
+        for u in unfolds: proof = "{proof}    try unfold {u}\n"
+        return ["{head}", "{proof}    veri_close"]
     proof = "{proof}  unfold {name}\n"
     for u in unfolds: proof = "{proof}  try unfold {u}\n"
     ["{head}", "{proof}  veri_close"]

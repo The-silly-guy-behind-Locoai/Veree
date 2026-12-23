@@ -94,8 +94,10 @@ fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, 
         proving::proved_at_level(prog, &goals)
     };
     let erased = veri_ast::erase::erasable(prog, &checks);
+    // Counted by the goals reported, each place and message once.
     let total: BTreeSet<_> = goals.iter().map(|g| g.check).collect();
-    Ok(Some((checks, (erased.len(), total.len()))))
+    let left_out = total.iter().filter(|c| erased.contains(c)).count();
+    Ok(Some((checks, (left_out, total.len()))))
 }
 
 fn write(path: &Path, bytes: &[u8]) -> Result<(), Outcome> {

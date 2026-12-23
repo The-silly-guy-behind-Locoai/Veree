@@ -158,7 +158,7 @@ impl Checker<'_> {
 
     /// A `decreases` measure: an integer that must shrink every iteration
     /// and never go below zero.
-    fn measure(&mut self, e: ExprId, span: Span) -> TContract {
+    pub(crate) fn measure(&mut self, e: ExprId, span: Span) -> TContract {
         let saved = (self.f.in_contract, self.f.no_steps);
         (self.f.in_contract, self.f.no_steps) = (true, true);
         let v = self.expr(e, None);
@@ -173,6 +173,7 @@ impl Checker<'_> {
             text: self.text(self.ast.expr(e).span),
             span,
             trusted: false,
+            recursion: None,
         }
     }
 }

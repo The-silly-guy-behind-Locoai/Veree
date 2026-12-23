@@ -126,6 +126,12 @@ impl Explainer<'_> {
                 "Promises: it allocates no memory, and neither does anything it calls.".into(),
             );
         }
+        if let Some(d) = &self.f.decreases {
+            out.push(format!(
+                "Ends: {} goes down at every call it makes of itself, and never below 0.",
+                self.term(d.cond)
+            ));
+        }
         let name = template_name(&self.f.name);
         for e in self.prog.examples.iter().filter(|e| e.function == name) {
             out.push(format!("For example: `{}`.", e.text));
@@ -169,6 +175,8 @@ impl Explainer<'_> {
                     ));
                 }
             }
+            // Said once, with the function's contracts.
+            TExprKind::Assert(c) if c.recursion.is_some() => {}
             TExprKind::Assert(c) if c.trusted => {
                 let at = self.sources.location(c.span.start);
                 out.push(format!(

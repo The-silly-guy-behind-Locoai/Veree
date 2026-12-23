@@ -1,0 +1,8 @@
+fn down(n: i64) -> i64:
+    requires 0 <= n <= 10
+    decreases n
+    if n == 0: 0
+    elif n == 7: down(n)
+    else: down(n - 1)
+
+fn main(): print(down(3))

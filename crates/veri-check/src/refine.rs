@@ -62,6 +62,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: vec![ParamMode::Owned],
             no_alloc: None,
+            decreases: None,
             level: self.level(),
         });
         let text = self.text(span);

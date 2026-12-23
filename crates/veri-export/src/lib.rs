@@ -89,6 +89,9 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
             Some(r) => {
                 reasons.insert(i, r);
             }
+            None if f.decreases.is_none() && fragment::recursive(prog, f) => {
+                reasons.insert(i, "it calls itself and has no `decreases`".into());
+            }
             None => candidates.push(i),
         }
     }
@@ -102,18 +105,11 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
                 continue;
             }
             let calls = fragment::callees(prog, &prog.fns[i]);
-            if let Some(g) = calls
-                .iter()
-                .find(|g| reasons.contains_key(&(g.0 as usize)) || g.0 as usize == i)
-            {
-                let why = if g.0 as usize == i {
-                    "it calls itself".to_string()
-                } else {
-                    format!(
-                        "it calls `{}`, which is left out",
-                        prog.fns[g.0 as usize].name
-                    )
-                };
+            if let Some(g) = calls.iter().find(|g| reasons.contains_key(&(g.0 as usize))) {
+                let why = format!(
+                    "it calls `{}`, which is left out",
+                    prog.fns[g.0 as usize].name
+                );
                 reasons.insert(i, why);
                 continue;
             }
@@ -254,6 +250,14 @@ impl Writer<'_> {
             out.push_str(&format!("  {l}\n"));
         }
         out.push_str(&format!("  {value}"));
+        if let Some(d) = &self.f.decreases
+            && fragment::recursive(self.prog, self.f)
+        {
+            let m = self.val(d.cond);
+            out.push_str(&format!(
+                "\ntermination_by ({m}).toNat\ndecreasing_by all_goals (try simp_wf); omega"
+            ));
+        }
         out
     }
 
@@ -304,6 +308,25 @@ impl Writer<'_> {
         let mut proof = String::from("by\n");
         for l in lemmas {
             proof.push_str(&format!("  have := @{l}_spec\n"));
+        }
+        if fragment::recursive(self.prog, self.f) {
+            // Induction along the recursion: each recursive call's result
+            // meets the `ensures` when its arguments meet the `requires`.
+            let hs: Vec<String> = (1..=self.f.requires.len())
+                .map(|j| format!("h{j}"))
+                .collect();
+            if !hs.is_empty() {
+                proof.push_str(&format!("  revert {}\n", hs.join(" ")));
+            }
+            proof.push_str(&format!(
+                "  fun_induction {}\n  all_goals\n    intros\n",
+                call
+            ));
+            for u in unfolds {
+                proof.push_str(&format!("    try unfold {u}\n"));
+            }
+            proof.push_str("    veri_close");
+            return (head, proof);
         }
         proof.push_str(&format!("  unfold {name}\n"));
         for u in unfolds {

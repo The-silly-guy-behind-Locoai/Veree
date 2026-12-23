@@ -51,6 +51,17 @@ impl Writer<'_> {
             }
             None => "()".into(),
         };
+        // A recursive call (veri-check src/measures.rs): it happens only
+        // where its measure goes down, which Veri's prover shows is
+        // always, so Lean sees that the recursion ends.
+        let guard = body.iter().find_map(|&s| match &self.prog.expr(s).kind {
+            TExprKind::Assert(c) if c.recursion.is_some() => Some(c.cond),
+            _ => None,
+        });
+        if let Some(cond) = guard {
+            let p = self.prop(cond);
+            return (lets, format!("(if h₀ : {p} then {value} else default)"));
+        }
         (lets, value)
     }
 
