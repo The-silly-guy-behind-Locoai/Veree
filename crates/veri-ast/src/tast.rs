@@ -4,6 +4,7 @@
 //! calls point at a [`FnId`], fields and variants are indices. Every
 //! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
 
+mod closure;
 mod level;
 pub mod outside;
 mod program;
@@ -16,6 +17,7 @@ pub mod view;
 /// The trap message of `todo()`.
 pub const TODO_REACHED: &str = "todo() reached: this code is not written yet";
 
+pub use closure::Closure;
 pub use level::Level;
 pub use system::SysOp;
 pub use task::TaskOp;
@@ -69,6 +71,10 @@ pub enum Ty {
     /// A state of a state type, as its type argument: `Open` in
     /// `Conn[Open]`. Never the type of a value.
     State(String),
+    /// `fn(A, B) -> R`: a function value's parameter types and result.
+    /// Never reaches a backend: the checker lowers it to a sum type with a
+    /// variant for each function value made (tast/closure.rs).
+    Fn(Vec<Ty>, Box<Ty>),
     /// A type parameter, inside a generic function or type while its body
     /// is checked. Never reaches a backend: generic code is copied with
     /// concrete types for each use.
@@ -139,6 +145,13 @@ pub struct TProgram {
     /// Copies of generic types that still mention type parameters. They
     /// exist only for checking generic bodies; backends skip them.
     pub open_types: Vec<TypeId>,
+    /// Functions made while a generic template was checked (lambdas in
+    /// it), and dispatch functions of open function types: never compiled.
+    pub dropped: Vec<FnId>,
+    /// The function that calls a function value, one per function type
+    /// (veri-check closures/lower.rs): compiled, not proved, since the one
+    /// check it holds is the read of a copy kept in an array of one.
+    pub dispatch: Vec<FnId>,
     /// One function per trait law and `impl`: it must return `true` for
     /// all arguments. Laws are proved, never run.
     pub laws: Vec<TLaw>,
@@ -460,6 +473,9 @@ pub enum TExprKind {
         result: LocalId,
         trusted: Vec<TContract>,
     },
+    /// A function value or a call of one. Never reaches a backend: the
+    /// checker lowers each to a sum type and calls (tast/closure.rs).
+    Closure(Closure),
     /// Placeholder after an error. Never reaches a backend.
     Error,
 }

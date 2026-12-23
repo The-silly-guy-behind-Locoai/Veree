@@ -188,6 +188,14 @@ pub fn exprs(defs: &mut json.J):
             schema.variant("Unsafe", r("Block")),
             schema.variant("Quote", r("Block")),
             schema.variant("Splice", e.clone()),
+            schema.variant(
+                "Lambda",
+                schema.obj([
+                    may("params", schema.list(r("Param"))),
+                    req("ret", schema.opt(r("Type"))),
+                    req("body", e.clone()),
+                ]),
+            ),
             schema.variant("Quantified", schema.obj(quantified)),
         ]),
     )

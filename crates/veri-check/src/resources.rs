@@ -104,6 +104,18 @@ fn first_alloc(
         TExprKind::Clone(_) if !prog.is_copy(&e.ty) => {
             Some("`.clone()` allocates new arrays".into())
         }
+        // Which function a value calls is known only when it runs.
+        TExprKind::Closure(Closure::Call(..)) => {
+            Some("a call of a function value may allocate".into())
+        }
+        // A copy of a function value is kept in an array (closures/lower.rs).
+        TExprKind::Closure(Closure::Lambda { captures, .. })
+            if captures
+                .iter()
+                .any(|c| matches!(prog.expr(*c).ty, Ty::Fn(..))) =>
+        {
+            Some("a function value that holds another allocates".into())
+        }
         TExprKind::Call(f, _) if allocs.contains_key(&f.0) => Some(format!(
             "it calls `{}`, which allocates",
             prog.func(*f).name

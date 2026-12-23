@@ -1,6 +1,8 @@
 # Count how often each letter appears in a sentence, reading it byte by
 # byte with `s.byte(i)`. Upper and lower case count as one letter.
 
+use std.collections
+
 pub fn letter_index(b: i64) -> Option[i64]:
     examples:
         letter_index(97) == Some(0)
@@ -13,8 +15,7 @@ pub fn letter_index(b: i64) -> Option[i64]:
 fn main():
     let text = "The quick brown fox jumps over the lazy dog, twice."
     let alphabet = "abcdefghijklmnopqrstuvwxyz"
-    var counts: [i64] = []
-    for i in 0..26: counts.push(0)
+    var counts = collections.filled(0, 26)
     for i in 0..text.len:
         match letter_index(text.byte(i)):
             Some(k): counts[k] += 1

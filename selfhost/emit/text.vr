@@ -118,6 +118,8 @@ pub fn line_starts(src: Untrusted[Str]) -> [i64]:
 pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
     examples:
         ident(Untrusted("geo.Pair[[i64], Str]")) == "geo_Pair_L_Li64_J_Str_J"
+        ident(Untrusted("call fn(i64) -> i64")) == "callfn_Pi64_Q_To_i64"
+        ident(Untrusted("main/fn1")) == "main_Sfn1"
     var out = Untrusted("")
     var from = 0
     for i in 0..name.len:
@@ -126,7 +128,14 @@ pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
         if b == 46 or b == 44: put = "_"
         if b == 91: put = "_L"
         if b == 93: put = "_J"
-        if b == 46 or b == 44 or b == 91 or b == 93 or b == 32:
+        # Function types and the functions made for function values.
+        if b == 40: put = "_P"
+        if b == 41: put = "_Q"
+        if b == 45: put = "_T"
+        if b == 62: put = "o_"
+        if b == 47: put = "_S"
+        let cut = b == 40 or b == 41 or b == 45 or b == 62 or b == 47
+        if b == 46 or b == 44 or b == 91 or b == 93 or b == 32 or cut:
             out = "{out}{name[from..i]}{put}"
             from = i + 1
     "{out}{name[from..name.len]}"

@@ -55,7 +55,7 @@ proved 15 of 15 checks
    │ Help: it fails when b = Box(items: [], limit: 2)
 ```
 
-Each counterexample is also run in the interpreter, so the hint says whether it is a real bug (`running next(2147483647) traps: integer overflow in + (i32)`) or only a contract too weak for the proof. `veri prove --save` keeps the real ones as tests in `tests/found/`, and `veri test` reruns them. `veri build --target c --proved` leaves the proved checks out of the C code.
+Each counterexample is also run in the interpreter, so the hint says whether it is a real bug (`running next(2147483647) traps: integer overflow in + (i32)`) or only a contract too weak for the proof. `veri prove --save` keeps the real ones as tests in `tests/found/`, and `veri test` reruns them. `veri build --target c --proved` leaves the proved checks out of the C code. Z3's answers are kept in `~/.cache/veri/proofs` by the exact text it was asked, so a second run proves only what changed and reports exactly what a fresh run would (`VERI_PROOF_CACHE=off` turns this off, `VERI_PROOF_CACHE=DIR` moves it).
 
 Proofs show that code meets its spec, so Veri also checks the spec. `veri explain` turns each contract into a sentence ("Promises: the result is between lo and hi, inclusive."). `veri check --strength` changes proved code in small ways and reports any change that every proof still accepts. In a function that sums an array but only promises `0 <= result`, deleting the addition still proves.
 
@@ -134,6 +134,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Bindings | `let x = 1` (immutable), `var n: i32 = 0` (mutable) |
 | Types | `i32`, `i64`, `f64`, `bool`, `Str`, `()`, `[T]`, `Option[T]`, `Result[T, E]` |
 | Functions | `fn area(w: f64, h: f64) -> f64: w * h` |
+| Function values | `fn(x: i64) -> i64: x * k` (a lambda: one expression, copies `k`), a named function as a value, the type `fn(i64) -> i64`, and a call `f(3)`; pure, never compared with `==` (examples/ranking.vr) |
 | Structs | `type Point:` with indented fields; `Point(x: 1, y: 2)`; `p.x` |
 | Sum types | `type Shape = Circle(r: f64) or Empty`, used with an exhaustive `match` |
 | Distinct types | `type UserId = distinct i64`; `UserId(5)`, `id.raw` |
@@ -146,7 +147,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
 | Refinement types | `type Percent = i64 where 0 <= self <= 100`; `let p: Percent = 50` checks the value, `p + 1` reads it as an i64, and `veri prove` uses the fact |
-| Traits | `trait Show:` with `fn show(self) -> Str` and `law`s; `impl Show for Point:`; `fn describe[T: Show](x: T)`; laws are proved for every `impl` |
+| Traits | `trait Show:` with `fn show(self) -> Str` and `law`s; `impl Show for Point:`, also for built-in types (`impl Show for i64:`); `fn describe[T: Show](x: T)`; laws are proved for every `impl` |
 | Ownership | every array has one owner: `let b = a` moves it, and `a` cannot be used after; `a.clone()` copies; `fn total(xs: &[i64])` called as `total(&xs)` lends it; `fn grow(xs: &mut [i64])` called as `grow(&mut xs)`, and `fn add(&mut self, x: i64)`, may change it |
 | Units of measure | `let d: f64[m] = 120.0`, `type usd = unit`, `i64[usd](n)`; `d / t` is `f64[m/s]`, `d + t` is an error; units are erased after checking and printed after the number |
 | Checked floats | `==` on floats (or values holding them) is an error; `a.near(b, 0.001)` compares with a tolerance |
@@ -162,7 +163,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Files and programs | `read_file(path)` gives `Result[Untrusted[Str], Str]`, `write_file(path, text)` `Result[(), Str]` (effect `fs`); `run_program("cc", ["-o", "a", "a.c"], "")` gives `Result[Exit, Str]` with `exit.code`, `exit.out`, `exit.err` (effect `proc`); `program_args()` is the command line after the program (`veri run file.vr a b`); `eprint(x)` prints on the error output and `exit(code)` ends the program with a code. Every backend gives the same values and messages |
 | Random numbers, time | `random(1, 7)` draws from 1 up to 6; `now()` is milliseconds since 1970. A run is seeded by `VERI_SEED` (else the time) and `VERI_CLOCK` gives a fake clock; tests fix both, so every backend prints the same, and `veri run --record` keeps the seed and each clock reading for `veri replay` |
 
-Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in), `sieve` (the same program on every target, fully proved), `dice` (random numbers), `evaluate` (two modules that use each other), `macros` (macros, fully proved), `code_macros` (code that runs while compiling), `life` (Conway's Game of Life: a struct with methods), `rpn` (a calculator whose every mistake is a `Result` value), `roman` (a refinement type for years, with `examples:` and a `test` block), `search` (binary search, fully proved), `codebreaker` (Mastermind scored with loop invariants, and property-tested) `trip` (units: a time is a distance over a speed) and `collatz` (a loop-heavy program to compare targets).
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in), `sieve` (the same program on every target, fully proved), `dice` (random numbers), `evaluate` (two modules that use each other), `macros` (macros, fully proved), `code_macros` (code that runs while compiling), `life` (Conway's Game of Life: a struct with methods), `rpn` (a calculator whose every mistake is a `Result` value), `roman` (a refinement type for years, with `examples:` and a `test` block), `search` (binary search, fully proved), `codebreaker` (Mastermind scored with loop invariants, and property-tested) `trip` (units: a time is a distance over a speed), `ranking` (function values), `columns` (a trait on built-in types) and `collatz` (a loop-heavy program to compare targets).
 
 ### One way to write it
 
@@ -318,7 +319,7 @@ The standard library is written in Veri and built into the compiler; `use std.te
 
 | Module | Functions |
 | --- | --- |
-| `std.collections` | `Map[K, V]` (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
+| `std.collections` | `filled(value, n)` (`n` copies), `Map[K, V]` (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
 | `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat` |
 

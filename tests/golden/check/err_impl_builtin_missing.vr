@@ -1,0 +1,13 @@
+# A bound on a built-in type needs its `impl`, as on any other type.
+
+trait Show:
+    fn show(self) -> Str
+
+impl Show for i64:
+    fn show(self) -> Str: "#{self}"
+
+fn first[T: Show](xs: [T]) -> Str: xs[0].show()
+
+fn main():
+    print(first([1]))
+    print(first([1.5]))

@@ -221,6 +221,7 @@ fn atom(e: &json.Json) -> Untrusted[Str]:
         or tag == "Unary"
         or tag == "Borrow"
         or tag == "Quantified"
+        or tag == "Lambda"
     )
     if loose: "({expr(&e)})"
     else: expr(&e)
@@ -333,6 +334,16 @@ pub fn expr(e: &json.Json) -> Untrusted[Str]:
     if tag == "Is": return "{atom(&parts[0])} is {name(&parts[1])}"
     if tag == "Array": return "[{list(&parts)}]"
     if tag == "Splice": return "\{{expr(&d)}\}"
+    if tag == "Lambda":
+        var params: [Untrusted[Str]] = []
+        for p in json.items(&field(&d, "params")):
+            params.push(
+                "{name(&field(&p, "name"))}: {type_text(&field(&p, "ty"))}",
+            )
+        var head = "fn({Str.join(params, ", ")})"
+        let ret = field(&d, "ret")
+        if not json.is_null(&ret): head = "{head} -> {type_text(&ret)}"
+        return "{head}: {expr(&field(&d, "body"))}"
     if tag == "Quantified":
         let q = lower(json.tag(&field(&d, "q")))
         let lo = atom(&field(&d, "lo"))
@@ -369,6 +380,12 @@ pub fn type_text(t: &json.Json) -> Untrusted[Str]:
     if tag == "Unit": return Untrusted("()")
     if tag == "Number": return json.text_of(&d)
     if tag == "Array": return "[{type_text(&d)}]"
+    if tag == "Fn":
+        var params: [Untrusted[Str]] = []
+        for p in json.items(&field(&d, "params")): params.push(type_text(&p))
+        let ret = field(&d, "ret")
+        if json.is_null(&ret): return "fn({Str.join(params, ", ")})"
+        return "fn({Str.join(params, ", ")}) -> {type_text(&ret)}"
     if tag == "Ref":
         if json.flag_of(&field(&d, "mutable")):
             return "&mut {type_text(&field(&d, "inner"))}"

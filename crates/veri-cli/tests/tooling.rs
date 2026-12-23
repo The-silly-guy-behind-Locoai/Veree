@@ -243,3 +243,49 @@ fn ast_spans() {
     let file = load(&repo_root().join("examples/fib.vr"));
     insta::assert_snapshot!(show(&veri_cli::ast_spans(&file)));
 }
+
+/// A second proof run takes every answer from the proof cache: it reports
+/// exactly what the first did with a solver that cannot answer anything.
+#[test]
+fn proof_cache() {
+    let z3 = std::env::var("VERI_Z3").unwrap_or_else(|_| "z3".into());
+    if std::process::Command::new(&z3)
+        .arg("--version")
+        .output()
+        .is_err()
+    {
+        eprintln!("skipping the proof cache test: no z3");
+        return;
+    }
+    let dir = std::env::temp_dir().join(format!("veri-proof-cache-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    // Answers its version like Z3 and nothing else.
+    let mute = dir.join("mute-z3");
+    std::fs::write(
+        &mute,
+        format!("#!/bin/sh\nif [ \"$1\" = --version ]; then exec {z3} --version; fi\nexit 1\n"),
+    )
+    .unwrap();
+    std::process::Command::new("chmod")
+        .arg("+x")
+        .arg(&mute)
+        .status()
+        .unwrap();
+    let file = repo_root().join("tests/golden/prove/fail_invariant.vr");
+    let prove = |solver: &std::path::Path| {
+        std::process::Command::new(env!("CARGO_BIN_EXE_veri"))
+            .args(["prove", "--json"])
+            .arg(&file)
+            .env("VERI_PROOF_CACHE", dir.join("answers"))
+            .env("VERI_Z3", solver)
+            .output()
+            .unwrap()
+    };
+    let first = prove(std::path::Path::new(&z3));
+    let second = prove(&mute);
+    let _ = std::fs::remove_dir_all(&dir);
+    assert!(String::from_utf8_lossy(&first.stdout).contains("V0300"));
+    assert_eq!(first.stdout, second.stdout);
+    assert_eq!(first.status.code(), second.status.code());
+}

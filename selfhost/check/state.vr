@@ -295,6 +295,13 @@ pub type Checker:
     laws: [Law]
     # What `veri names` looks for (check/probe.vr).
     cursor: probe.Probe
+    # Whether a generic template is being checked (its lambdas are
+    # dropped), the function whose lambdas are being numbered, and how
+    # many each such function has so far.
+    template: bool
+    home: Untrusted[Str]
+    lambda_homes: [Untrusted[Str]]
+    lambda_counts: [i64]
 
 # A trait law for one implementing type, as `veri prove` proves it: the
 # span of its name, its parameter count, its locals (the parameters
@@ -371,6 +378,10 @@ impl Checker:
             ui: [],
             laws: [],
             cursor: probe.off(),
+            template: false,
+            home: Untrusted(""),
+            lambda_homes: [],
+            lambda_counts: [],
         )
 
     # The predicate function of refinement type `t`, or -1.
@@ -671,6 +682,36 @@ impl Checker:
         examples: Checker.new().is_copy(Untrusted("Option[[i64]]")) == false
         not ty.has_param(t) and self.holds(t, "array", 0) == false
 
+    # Whether a function value may copy a value of `t`: it holds no
+    # array and is not `@linear` or `@must_use`.
+    pub fn copied(self, t: Untrusted[Str]) -> bool:
+        examples: not Checker.new().copied(Untrusted("[i64]"))
+        if ty.is_bottom(t): return true
+        let i = self.find_type(t)
+        let kept = (
+            i >= 0
+            and self.types[i].kind != "distinct"
+            and (
+                has_name(&self.linear, self.stem_of(t))
+                or has_name(&self.must_use, self.stem_of(t))
+            )
+        )
+        self.holds(t, "array", 0) == false and not kept
+
+    # Whether function `k` is the dispatch function of a function type
+    # (check/lowering.vr): code the compiler wrote, never proved or
+    # exported.
+    pub fn is_dispatch(self, k: i64) -> bool:
+        examples: not Checker.new().is_dispatch(0)
+        if k < 0 or k >= self.fns.len or self.fns[k].item >= 0: return false
+        let n = self.fns[k].name
+        n.len > 8 and n[0..8] == "call fn("
+
+    # Whether the type is a function type or holds one somewhere.
+    pub fn holds_fn(self, t: Untrusted[Str]) -> bool:
+        examples: Checker.new().holds_fn(Untrusted("Option[fn(i64)]"))
+        self.holds(t, "fn", 0)
+
     # Whether the type is f64 or holds one somewhere.
     pub fn holds_float(self, t: Untrusted[Str]) -> bool:
         examples: Checker.new().holds_float(Untrusted("Result[i64, f64]"))
@@ -714,6 +755,13 @@ impl Checker:
     # a float (`float`) or a secret (`secret`).
     fn holds(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
         if depth > 32: return false
+        # A function value is copied, whatever its type mentions.
+        if ty.is_fn(t):
+            if what == "fn": return true
+            if what == "array": return false
+            for p in ty.fn_params(t):
+                if self.holds(p, what, depth + 1): return true
+            return self.holds(ty.fn_ret(t), what, depth + 1)
         if ty.is_array(t):
             what == "array" or self.holds(ty.elem(t), what, depth + 1)
         elif t == "f64" or ty.plain(t) == "f64" and ty.is_measure(t):
@@ -752,6 +800,12 @@ impl Checker:
 pub fn fn_node(c: &Checker, files: &[[tree.Node]], k: i64) -> tree.Node:
     examples: method_node() == "Fn"
     let f = c.fns[k].clone()
+    # A lambda's function has no declaration of its own.
+    if f.item < 0:
+        var n = tree.bare("Lambda")
+        n.start = f.start
+        n.end = f.end
+        return n
     if f.member >= 0: return files[f.home][f.item].kids[f.member].clone()
     files[f.home][f.item].clone()
 

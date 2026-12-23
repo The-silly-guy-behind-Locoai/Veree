@@ -18,7 +18,7 @@ pub type Copy:
     end: i64
 
 # The names a body declares: `let` and `var`, loop and quantified
-# variables, and the locals of `match` arms.
+# variables, the locals of `match` arms and the parameters of lambdas.
 pub fn declares(n: &tree.Node, out: &mut [Untrusted[Str]]):
     examples: declared_by(tree.one("Block", Untrusted(""), let_x())).len == 1
     let k = n.kind
@@ -29,6 +29,8 @@ pub fn declares(n: &tree.Node, out: &mut [Untrusted[Str]]):
         for b in n.info[0].info:
             if b.info.len > 0: add(&mut out, b.info[0].text)
             else: add(&mut out, b.text)
+    if k == "Lambda":
+        for i in 0..n.info.len - 1: add(&mut out, n.info[i].info[0].text)
     for kid in n.kids: declares(&kid, &mut out)
 
 fn add(out: &mut [Untrusted[Str]], name: Untrusted[Str]):
@@ -81,7 +83,7 @@ fn moved(n: tree.Node, s: &Copy) -> tree.Node:
     out.info = info
     if out.kind == "Pat": out.text = renames.pattern(&out, &s.fresh)
     if out.kind == "Arm" and out.info.len > 0: out.text = out.info[0].text
-    out
+    renames.retexted(out)
 
 fn declared_by(n: tree.Node) -> [Untrusted[Str]]:
     var out: [Untrusted[Str]] = []

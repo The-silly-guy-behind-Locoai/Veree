@@ -1,0 +1,4 @@
+# Function values are pure: a lambda may not print.
+fn main():
+    let f = fn(x: i64): print(x)
+    f(1)

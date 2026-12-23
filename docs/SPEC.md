@@ -109,6 +109,7 @@ Like Go, Veri gives each job exactly one way to write it. Code that means the sa
 | Update a variable | `x += 1` | `x = x + 1` (rewritten), `x++` |
 | Create a struct or variant | Named fields: `Point(x: 1, y: 2)` | Positional arguments, default field values |
 | Share behavior | Traits | Inheritance, function overloading, default arguments |
+| Pass behavior to a function | A function value: a named `fn`, or a one-line lambda `fn(x: i64) -> i64: x + k` | Multi-line lambdas, closures that capture by reference |
 | Import | `use net.http`, one per line, sorted by the formatter | Wildcard imports, renaming (except to resolve a name clash) |
 | Layout and naming | Whatever `veri fmt` prints | Style options, formatter config |
 | State and prove a property | `ensures` under the signature; a `by` block only if the solver fails | A `by` block the solver did not need (error), `assume` |
@@ -186,6 +187,8 @@ trait Monoid:
     law assoc(a: Self, b: Self, c: Self):
         combine(combine(a, b), c) == combine(a, combine(b, c))
 ```
+
+Built-in types get their methods the same way: `impl Monoid for i64:` (also `i32`, `f64`, `bool` and `Str`) lets `fold[T: Monoid]` take an `[i64]`. A built-in type has no `impl i64:` block of its own, and a trait implemented for one cannot name a function after one of its built-in methods (`clone`, `to_i64`, `near`, `ct_eq`, `byte`, `try_into`).
 
 Generics are monomorphized, so trait calls cost nothing at runtime. `ghost` values and functions exist only for proofs and are erased before code generation.
 
@@ -288,6 +291,17 @@ fn hash(data: &[u8]) -> u64:
 ```
 
 `alloc 0` means no heap allocation. `stack` is in bytes. `steps` counts loop iterations and calls, which gives a provable bound on running time.
+
+### Function values
+
+A function can be a value. A lambda, `fn(x: i64) -> i64: x * k`, has typed parameters, an optional result type (none means `()`) and a body that is one expression on the same line; for anything longer, declare a named `fn` and use its name as the value. Its type is written `fn(i64) -> i64`, or `fn(Str)` when it gives `()`. A local of function type is called like a function: `f(3)`.
+
+- A lambda copies the values it uses from around it when it is made, so it never sees later changes and never borrows. It may copy only values that are copied anyway (no arrays, nothing `@linear` or `@must_use`); pass anything else as a parameter.
+- Function values are pure: neither a lambda's body nor a function named as a value may have effects, `diverge` included. Code with effects calls functions directly.
+- A generic function, or one that borrows a parameter, cannot be a value; wrap a call in a lambda instead. Function values cannot be compared with `==`, and contracts cannot make them.
+- Arguments of a call of a function value move, as they do into an owning parameter.
+
+Function values compile to plain data: each function type is a sum type with one variant per lambda and named function used at that type (holding what the lambda copied), and a call of a value is a `match` on it. So every backend, the prover and the explorer handle them with no new construct, and a closure costs no allocation unless it copies another function value.
 
 ### Smaller rules
 
@@ -585,7 +599,7 @@ The standard library is specified, not just documented: every public function ha
 | Module | Contents | Level |
 | --- | --- | --- |
 | `core` | `Option`, `Result`, iterators, `Copy`/`Clone`/`Eq`/`Ord`, integer and float math | `proved` |
-| `collections` | `List`, `Map`, `Set`, `Deque`, `Arena`, `Ring` | `proved` |
+| `collections` | `filled(value, n)` (an array of `n` copies; there is no `[x; n]`), `List`, `Map`, `Set`, `Deque`, `Arena`, `Ring` | `proved` |
 | `text` | UTF-8 strings, formatting, parsing | `proved` |
 | `math` | Lemmas on integers, lists, sets and orders | `proved` |
 | `mem` | Allocators, `Box`, `Rc`, `MaybeUninit` | `certified` for the safe API; internals `trusted` |
@@ -662,7 +676,7 @@ pub type Full
 impl Ring[T, cap]:
     pub fn new() -> Self:
         ensures result.len == 0
-        Ring(buf: Array.fill(None), head: 0, len: 0)
+        Ring(buf: collections.filled(None, cap), head: 0, len: 0)
 
     pub fn push(&mut self, x: T) -> Result[(), Full]:
         ensures old(self.len) < cap implies self.len == old(self.len) + 1

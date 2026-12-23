@@ -189,6 +189,9 @@ fn visit(
         for i in 0..n.kids.len:
             visit(&mut c, &mut p, &n.kids[i], modes[i] == "owned")
         flows.exclusive(&mut c, &p, &n.kids, &modes)
+    elif k == "CallValue":
+        # A function value takes its arguments by value.
+        for i in 0..n.kids.len: visit(&mut c, &mut p, &n.kids[i], i > 0)
     elif k == "Struct" or k == "Variant" or k == "Array":
         for kid in n.kids: visit(&mut c, &mut p, &kid, true)
     elif k == "Push" or k == "Task" and n.text == "send":

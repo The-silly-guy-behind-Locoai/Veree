@@ -232,4 +232,13 @@ pub enum ExprKind {
         #[serde(default)]
         args: Vec<ExprId>,
     },
+    /// `fn(x: i64) -> i64: x * k`: a function value. Its body is one
+    /// expression; the names it uses from around it are copied in when the
+    /// value is made.
+    Lambda {
+        #[serde(default)]
+        params: Vec<crate::ast::Param>,
+        ret: Option<TypeExprId>,
+        body: ExprId,
+    },
 }

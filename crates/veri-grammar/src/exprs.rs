@@ -41,12 +41,23 @@ pub(crate) fn expressions(g: &mut Grammar, f: &str) {
         lit(": "),
         n("expr"),
     ]);
+    // A lambda: `fn(x: i64) -> i64: x * k`.
+    let param = seq(vec![r("ident"), lit(": "), r("type")]);
+    let lambda = seq(vec![
+        lit("fn("),
+        opt(seq(vec![param.clone(), star(seq(vec![lit(", "), param]))])),
+        lit(")"),
+        opt(seq(vec![lit(" -> "), r("type")])),
+        lit(": "),
+        n("expr"),
+    ]);
     g.rule(
         &format!("primary{f}"),
         alt(vec![
             r("number"),
             r("string"),
             quant,
+            lambda,
             r("ident"),
             lit("()"),
             list("(", r("expr-n"), ")"),
@@ -83,6 +94,12 @@ pub(crate) fn types(g: &mut Grammar) {
             seq(vec![lit("&"), opt(lit("mut ")), r("type")]),
             lit("()"),
             seq(vec![lit("["), r("type"), lit("]")]),
+            seq(vec![
+                lit("fn("),
+                opt(seq(vec![r("type"), star(seq(vec![lit(", "), r("type")]))])),
+                lit(")"),
+                opt(seq(vec![lit(" -> "), r("type")])),
+            ]),
             seq(vec![
                 r("ident"),
                 opt(seq(vec![lit("."), r("ident")])),

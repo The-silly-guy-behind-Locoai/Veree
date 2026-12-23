@@ -2,7 +2,7 @@
 
 use crate::{PResult, Parser};
 use veri_ast::*;
-use veri_diagnostics::codes;
+use veri_diagnostics::{Span, codes};
 use veri_lexer::{Keyword, TokenKind};
 
 impl Parser {
@@ -226,6 +226,9 @@ impl Parser {
                 .ast
                 .add_type(TypeExprKind::Array(inner), start.to(self.prev_span())));
         }
+        if self.eat(&TokenKind::Keyword(Keyword::Fn)) {
+            return self.fn_type(start);
+        }
         let mut name = match self.peek() {
             TokenKind::Ident(_) => self.ident("a type")?,
             _ => return Err(self.unexpected("a type")),
@@ -260,6 +263,26 @@ impl Parser {
         }
         let span = start.to(self.prev_span());
         Ok(self.ast.add_type(TypeExprKind::Named { name, args }, span))
+    }
+
+    /// `fn(A, B) -> R` after `fn`: the type of function values.
+    fn fn_type(&mut self, start: Span) -> PResult<TypeExprId> {
+        self.expect(&TokenKind::LParen)?;
+        let mut params = Vec::new();
+        while !self.at(&TokenKind::RParen) {
+            params.push(self.type_expr()?);
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        self.expect(&TokenKind::RParen)?;
+        let ret = if self.eat(&TokenKind::Arrow) {
+            Some(self.type_expr()?)
+        } else {
+            None
+        };
+        let span = start.to(self.prev_span());
+        Ok(self.ast.add_type(TypeExprKind::Fn { params, ret }, span))
     }
 
     /// `mut` after `&`.

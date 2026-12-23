@@ -9,6 +9,8 @@ impl TProgram {
         self.examples.iter().any(|e| e.func == f)
             || self.tests.iter().any(|t| t.func == f)
             || self.view_fns.contains(&f)
+            || self.dropped.contains(&f)
+            || self.dispatch.contains(&f)
     }
 
     /// The functions a compiled program leaves out: laws (proved, never
@@ -20,6 +22,7 @@ impl TProgram {
         laws.chain(examples)
             .chain(tests)
             .chain(self.view_fns.iter().copied())
+            .chain(self.dropped.iter().copied())
             .map(|f| f.0 as usize)
             .collect()
     }
@@ -126,6 +129,13 @@ impl TProgram {
                 _ => format!("Shared[{}]", self.ty_name(t)),
             },
             Ty::Result(t, e) => format!("Result[{}, {}]", self.ty_name(t), self.ty_name(e)),
+            Ty::Fn(params, ret) => {
+                let params: Vec<String> = params.iter().map(|p| self.ty_name(p)).collect();
+                match &**ret {
+                    Ty::Unit => format!("fn({})", params.join(", ")),
+                    r => format!("fn({}) -> {}", params.join(", "), self.ty_name(r)),
+                }
+            }
             Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => {
                 self.type_def(*id).name().to_string()
             }

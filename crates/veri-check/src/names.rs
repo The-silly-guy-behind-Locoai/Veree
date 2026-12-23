@@ -75,6 +75,7 @@ impl Checker<'_> {
     /// last statement and the blank space after it (an example line, with
     /// no body, holds no place).
     pub(crate) fn probe_function(&mut self, name: &str, body: Option<veri_ast::BlockId>) {
+        self.home = name.to_string();
         if self.probe.is_none() {
             return;
         }

@@ -65,6 +65,7 @@ pub fn function(
     holds: bool,
 ):
     examples: not off().found
+    c.home = name
     if not c.cursor.on: return
     var limit = 0
     if holds:

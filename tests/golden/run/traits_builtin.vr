@@ -1,0 +1,36 @@
+# Traits on built-in types: `impl Trait for i64:`.
+
+trait Monoid:
+    fn empty() -> Self
+    fn combine(self, other: Self) -> Self
+
+    law left_empty(x: Self): Self.empty().combine(x) == x
+
+impl Monoid for i64:
+    fn empty() -> i64: 0
+
+    fn combine(self, other: i64) -> i64: self + other
+
+impl Monoid for Str:
+    fn empty() -> Str: ""
+
+    fn combine(self, other: Str) -> Str: "{self}{other}"
+
+trait Show:
+    fn show(self) -> Str
+
+impl Show for bool:
+    fn show(self) -> Str:
+        if self: "yes"
+        else: "no"
+
+fn fold[T: Monoid](xs: [T]) -> T:
+    var out = T.empty()
+    for x in xs: out = out.combine(x)
+    out
+
+fn main():
+    print(fold([1, 2, 3]))
+    print(fold(["a", "b"]))
+    print(true.show())
+    print((fold([4, 5]) == 9).show())

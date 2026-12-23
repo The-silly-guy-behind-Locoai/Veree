@@ -8,6 +8,7 @@ module driver.jsoncode
 use check.rules
 use check.unparse
 use driver.json
+use driver.jsonitems
 use driver.jsontypes
 use syntax.tree
 
@@ -296,6 +297,20 @@ fn expr_kind(n: &tree.Node) -> json.Json:
     if k == "For": return for_json(&n)
     if k == "Unsafe" or k == "Quote": return json.tagged(k, block(&kids[0]))
     if k == "Splice": return json.tagged("Splice", expr(&kids[0]))
+    if k == "Lambda":
+        var params: [json.Json] = []
+        for i in 0..n.info.len - 1: params.push(jsonitems.param(&n.info[i]))
+        return json.tagged(
+            "Lambda",
+            json.object(
+                ["body", "params", "ret"],
+                [
+                    expr(&kids[0]),
+                    json.list(params),
+                    jsonitems.ret(&n.info[n.info.len - 1]),
+                ],
+            ),
+        )
     if k == "Forall" or k == "Exists":
         return json.tagged(
             "Quantified",

@@ -4,7 +4,10 @@ module prove.smt
 # and talks to it; a program in Veri can only run a program to its end,
 # so each question runs Z3 once on everything said so far (declarations
 # and assertions; questions already answered are left out) and the
-# question, after a `(push 1)` as in Rust's conversation.
+# question, after a `(push 1)` as in Rust's conversation. Answers are kept
+# in the proof cache, as crates/veri-prove src/cache.rs keeps them: by a
+# digest of Z3's version, its limits and the whole text Z3 is given, in a
+# file the `sh` script around each run reads or writes.
 
 # The resource units and milliseconds Z3 may spend on one question, as
 # in crates/veri-prove.
@@ -24,6 +27,8 @@ pub type Session:
     # The formula of the last question answered `sat`, whose model
     # `value` reads (Z3 gives the same model for the same input).
     model: Untrusted[Str]
+    # Z3's version, read before the first question.
+    version: Untrusted[Str]
 
 impl Session:
     pub fn new() -> Session:
@@ -36,6 +41,7 @@ impl Session:
             broken: Untrusted(""),
             asked: 0,
             model: Untrusted(""),
+            version: Untrusted(""),
         )
 
     # A command that prints nothing.
@@ -66,26 +72,124 @@ impl Session:
         Untrusted("")
 
     # Run Z3 on everything said, then `formula` after a `(push 1)`, then
-    # `(check-sat)` and `more`; its output, trimmed.
+    # `(check-sat)` and `more`; its output, trimmed. The answer comes from
+    # the proof cache when it is there.
     fn ask(
         &mut self,
         formula: Untrusted[Str],
         more: Untrusted[Str],
     ) -> Untrusted[Str]:
+        if self.version.len == 0:
+            match run_program("z3", ["--version"], ""):
+                Ok(done): self.version = trimmed(done.out)
+                Err(e):
+                    self.broken = Untrusted(e)
+                    return Untrusted("")
         let said = Str.join(self.said.clone(), "\n")
         let script = "{said}\n(push 1)\n(assert {formula})\n(check-sat)\n{more}\n"
-        let args = ["-in", "-smt2", "-t:{timeout_ms()}"]
-        match run_program("z3", args, script):
-            Ok(done):
-                let out = done.out
-                var end = out.len
-                for end > 0 and out.byte(end - 1) <= 32:
-                    decreases end
-                    end -= 1
-                out[0..end]
+        var d = Digest.new()
+        d.add(Untrusted("veri proof cache 1"))
+        d.add(self.version)
+        d.add(Untrusted("{rlimit()}"))
+        d.add(Untrusted("{timeout_ms()}"))
+        d.add(script)
+        let args = ["-c", cached(), "sh", d.hex()]
+        match run_program("sh", args, script):
+            Ok(done): trimmed(done.out)
             Err(e):
                 self.broken = Untrusted(e)
                 Untrusted("")
+
+fn trimmed(out: Untrusted[Str]) -> Untrusted[Str]:
+    var end = out.len
+    for end > 0 and out.byte(end - 1) <= 32:
+        decreases end
+        end -= 1
+    out[0..end]
+
+# The script around a run of Z3, given the key as `$1`: the answer kept
+# under the key in the proof cache folder (as crates/veri-prove src/
+# cache.rs finds it), else Z3's, kept there when Z3 finished.
+fn cached() -> Str:
+    examples: cached().len > 100
+    let z3 = "z3 -in -smt2 -t:{timeout_ms()}"
+    let lines = [
+        "d=$VERI_PROOF_CACHE",
+        "if [ -z \"$d\" ]; then",
+        "  if [ -n \"$VERI_CACHE\" ]; then d=$VERI_CACHE/proofs",
+        "  elif [ -n \"$XDG_CACHE_HOME\" ]; then d=$XDG_CACHE_HOME/veri/proofs",
+        "  elif [ -n \"$HOME\" ]; then d=$HOME/.cache/veri/proofs; fi",
+        "fi",
+        "if [ -z \"$d\" ] || [ \"$d\" = off ]; then exec {z3}; fi",
+        "k=$1; p=$d/$(printf %.2s \"$k\"); f=$p/$\{k#??\}",
+        "if [ -s \"$f\" ]; then cat \"$f\"; exit 0; fi",
+        "mkdir -p \"$p\" 2>/dev/null || exec {z3}",
+        "{z3} > \"$f.$$\"; s=$?",
+        "cat \"$f.$$\"",
+        "if [ $s -eq 0 ] && [ -s \"$f.$$\" ]; then mv \"$f.$$\" \"$f\"; else rm -f \"$f.$$\"; fi",
+        "exit $s",
+    ]
+    Str.join(lines, "\n")
+
+# A 128-bit digest of text, as crates/veri-prove src/cache.rs computes
+# it: four FNV-1a hashes of 32 bits with different starting values, each
+# fed every byte of each text and a line break after it.
+pub type Digest:
+    lanes: [i64]
+
+impl Digest:
+    pub fn new() -> Digest:
+        examples: Digest.new().lanes.len == 4
+        # 2166136261 with its last two bits changed by 0, 1, 2 and 3.
+        Digest(lanes: [2166136261, 2166136260, 2166136263, 2166136262])
+
+    pub fn add(&mut self, text: Untrusted[Str]):
+        examples: digest_of("") != digest_of(" ")
+        for i in 0..text.len + 1:
+            var b = 10
+            if i < text.len: b = text.byte(i)
+            for k in 0..4:
+                let lane = self.lanes[k]
+                let low = lane % 256
+                let mixed = lane - low + xor8(low, b)
+                self.lanes[k] = mixed * 16777619 % 4294967296
+
+    # The digest in hexadecimal: each lane as 8 digits.
+    pub fn hex(self) -> Str:
+        examples: Digest.new().hex() == "811c9dc5811c9dc4811c9dc7811c9dc6"
+        var out = ""
+        for lane in self.lanes:
+            var digits = ""
+            var v = lane
+            for j in 0..8:
+                let d = v % 16
+                digits = "{hex_digit(d)}{digits}"
+                v = v / 16
+            out = "{out}{digits}"
+        out
+
+fn hex_digit(d: i64) -> Str:
+    let all = "0123456789abcdef"
+    all[d..d + 1]
+
+# `a xor b` for two numbers below 256.
+fn xor8(a: i64, b: i64) -> i64:
+    examples: xor8(12, 10) == 6
+    var out = 0
+    var bit = 1
+    var x = a
+    var y = b
+    for j in 0..8:
+        if x % 2 != y % 2: out += bit
+        x = x / 2
+        y = y / 2
+        bit *= 2
+    out
+
+fn digest_of(text: Str) -> Str:
+    var d = Digest.new()
+    d.add(Untrusted(text))
+    d.hex()
 
 fn sent() -> i64:
     var s = Session.new()

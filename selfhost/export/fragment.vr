@@ -14,8 +14,11 @@ pub fn reason(c: &state.Checker, k: i64) -> Untrusted[Str]:
     if k < 0 or k >= c.fns.len or k >= c.bodies.len:
         return Untrusted("it is not a function")
     let f = c.fns[k].clone()
-    if has_bracket(f.name):
+    if has_byte(f.name, 91):
         return Untrusted("it is a copy of a generic function")
+    # `main/fn1`: a lambda's body (check/closures.vr).
+    if has_byte(f.name, 47):
+        return Untrusted("it is the body of a function value")
     let effects = c.effects[k].clone()
     if effects.len > 0:
         var first = effects[0]
@@ -108,7 +111,7 @@ pub fn lean_type(c: &state.Checker, written: Untrusted[Str]) -> bool:
     let t = types.erase(written)
     if number_or_bool(&c, t): return true
     let d = struct_def(&c, t)
-    if d < 0 or has_bracket(t): return false
+    if d < 0 or has_byte(t, 91): return false
     for f in c.types[d].fields:
         if not lean_type(&c, f.ty): return false
     true
@@ -260,7 +263,7 @@ pub fn has(xs: &[i64], x: i64) -> bool:
         if y == x: return true
     false
 
-fn has_bracket(s: Untrusted[Str]) -> bool:
+fn has_byte(s: Untrusted[Str], b: i64) -> bool:
     for i in 0..s.len:
-        if s.byte(i) == 91: return true
+        if s.byte(i) == b: return true
     false

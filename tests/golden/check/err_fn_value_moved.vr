@@ -1,0 +1,6 @@
+# An array passed to a function value moves into it.
+fn main():
+    let size = fn(xs: [i64]) -> i64: xs.len
+    let xs = [1, 2]
+    print(size(xs))
+    print(xs.len)

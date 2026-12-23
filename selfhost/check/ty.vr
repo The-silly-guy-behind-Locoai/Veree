@@ -89,19 +89,75 @@ pub fn args(t: Untrusted[Str]) -> [Untrusted[Str]]:
     examples: args(Untrusted("Result[[i64], Str]"))[1] == "Str"
     var out: [Untrusted[Str]] = []
     var depth = 0
+    # Commas inside a function type's parentheses part no arguments.
+    var parens = 0
     var start = -1
     for i in 0..t.len:
         let b = t.byte(i)
-        if b == 91:
+        if b == 40: parens += 1
+        elif b == 41: parens -= 1
+        elif b == 91:
             depth += 1
             if depth == 1: start = i + 1
         elif b == 93:
             depth -= 1
             if depth == 0: out.push(t[start..i])
-        elif b == 44 and depth == 1:
+        elif b == 44 and depth == 1 and parens == 0:
             out.push(t[start..i])
             start = i + 2
     out
+
+# Whether `t` is a function type: `fn(i64) -> bool`, `fn(Str)`.
+pub fn is_fn(t: Untrusted[Str]) -> bool:
+    examples: is_fn(Untrusted("fn(i64) -> i64"))
+    t.len > 3 and t[0..3] == "fn("
+
+# Where the `)` that closes a function type's parameters is.
+fn fn_close(t: Untrusted[Str]) -> i64:
+    var depth = 0
+    for i in 2..t.len:
+        let b = t.byte(i)
+        if b == 40 or b == 91: depth += 1
+        if b == 41 or b == 93:
+            depth -= 1
+            if depth == 0: return i
+    t.len - 1
+
+# A function type's parameter types.
+pub fn fn_params(t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples:
+        fn_params(Untrusted("fn(Pair[i64, Str], fn(i64))"))[1] == "fn(i64)"
+    var out: [Untrusted[Str]] = []
+    let close = fn_close(t)
+    if close <= 3: return out
+    var depth = 0
+    var start = 3
+    for i in 3..close:
+        let b = t.byte(i)
+        if b == 40 or b == 91: depth += 1
+        elif b == 41 or b == 93: depth -= 1
+        elif b == 44 and depth == 0:
+            out.push(t[start..i])
+            start = i + 2
+    out.push(t[start..close])
+    out
+
+# A function type's result type: `()` when none is written.
+pub fn fn_ret(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: fn_ret(Untrusted("fn(i64) -> [i64]")) == "[i64]"
+    let close = fn_close(t)
+    if close + 5 <= t.len: t[close + 5..t.len]
+    else: Untrusted("()")
+
+# The function type with these parameter types and result, as written.
+pub fn fn_text(params: [Untrusted[Str]], ret: Untrusted[Str]) -> Untrusted[Str]:
+    examples: fn_text([Untrusted("i64")], Untrusted("()")) == "fn(i64)"
+    var joined = Untrusted("")
+    for i in 0..params.len:
+        if i > 0: joined = "{joined}, {params[i]}"
+        else: joined = params[i]
+    if ret == "()": "fn({joined})"
+    else: "fn({joined}) -> {ret}"
 
 # The first type argument: what an `Option` holds, a `Result`'s success.
 pub fn first(t: Untrusted[Str]) -> Untrusted[Str]:
@@ -154,7 +210,7 @@ pub fn has_param(t: Untrusted[Str]) -> bool:
 # A type's name without its type arguments: `Pair` for `Pair[i64, Str]`.
 pub fn stem(t: Untrusted[Str]) -> Untrusted[Str]:
     examples: stem(Untrusted("geo.Pair[i64, Str]")) == "geo.Pair"
-    if is_array(t): return t
+    if is_array(t) or is_fn(t): return t
     for i in 0..t.len:
         if t.byte(i) == 91: return t[0..i]
     t

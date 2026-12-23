@@ -6,7 +6,7 @@ use veri_ast::*;
 /// Precedence of an expression as printed; higher binds tighter.
 fn precedence(kind: &ExprKind) -> u8 {
     match kind {
-        ExprKind::Quantified { .. } => prec::QUANTIFIER,
+        ExprKind::Quantified { .. } | ExprKind::Lambda { .. } => prec::QUANTIFIER,
         ExprKind::Binary(op, ..) => op.precedence(),
         ExprKind::Unary(UnaryOp::Not, _) => prec::NOT,
         ExprKind::Chain(..) | ExprKind::Is(..) => prec::CMP,
@@ -179,6 +179,10 @@ impl Printer<'_> {
                 )
             }
             ExprKind::Splice(inner) => format!("{{{}}}", self.expr(*inner)),
+            ExprKind::Lambda { params, ret, body } => {
+                let ret = self.ret_text(*ret);
+                format!("fn({}){ret}: {}", self.param_text(params), self.expr(*body))
+            }
             // Block expressions only appear where statements print them.
             ExprKind::If { .. }
             | ExprKind::Match { .. }

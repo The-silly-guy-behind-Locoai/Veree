@@ -320,6 +320,13 @@ fn types(def: &mut impl FnMut(&str, Value)) {
             ),
             variant("Number", count()),
             unit("Unit"),
+            variant(
+                "Fn",
+                obj(vec![
+                    may("params", list(r("Type"))),
+                    req("ret", opt(r("Type"))),
+                ]),
+            ),
         ]),
     );
     def(

@@ -1,0 +1,311 @@
+module check.lowering
+
+# Function values become sum types once the program is checked, as
+# crates/veri-check/src/closures/lower.rs does: each function type
+# `fn(A) -> R` becomes a sum type of that name with a variant for each
+# lambda and each named function used as a value at that type; a lambda's
+# variant holds the values it copied. A call of a value becomes a call of
+# the type's dispatch function, which matches on the variant and calls
+# the function it stands for. So no backend, and not the prover, sees a
+# function value. A copied value that itself holds a function value is
+# kept in an array of one, since a sum type may hold itself only through
+# an array.
+
+use check.closures
+use check.code
+use check.generics
+use check.state
+use check.ty
+
+# The values made of one function type: the function each variant
+# calls, how many values it copied, and which of them are kept in an
+# array.
+type Made:
+    targets: [i64]
+    counts: [i64]
+    wrapped: [[bool]]
+
+# Lower every function value of the program.
+pub fn lower(c: &mut state.Checker):
+    examples:
+        code.first_code("fn g(x: i64) -> i64: x\n\nfn main():\n    let f = g\n    print(f(1))\n") == "ok"
+    var types: [Untrusted[Str]] = []
+    for b in c.bodies:
+        in_node(&b.body, &mut types)
+        for k in b.contracts: in_node(&k, &mut types)
+        for l in b.locals: collect(l.ty, &mut types)
+    for f in c.fns:
+        if f.generics.len == 0:
+            for p in f.params: collect(p, &mut types)
+            collect(f.ret, &mut types)
+    for t in c.types:
+        if not ty.has_param(t.name):
+            for f in t.fields: collect(f.ty, &mut types)
+            for v in t.variants:
+                for f in v.fields: collect(f.ty, &mut types)
+    if types.len == 0:
+        generics.order_bodies(&mut c)
+        return
+    var made: [Made] = []
+    for t in types: made.push(Made(targets: [], counts: [], wrapped: []))
+    for b in c.bodies:
+        targets(&c, &b.body, &types, &mut made)
+        for k in b.contracts: targets(&c, &k, &types, &mut made)
+    for k in 0..types.len:
+        for i in 0..made[k].targets.len:
+            let f = c.fns[made[k].targets[i]].clone()
+            var wraps: [bool] = []
+            for j in 0..made[k].counts[i]:
+                wraps.push(holds_fn(&c, f.params[j], 0))
+            made[k].wrapped.push(wraps)
+    for k in 0..types.len:
+        var variants: [state.Variant] = []
+        for i in 0..made[k].targets.len:
+            let f = c.fns[made[k].targets[i]].clone()
+            var fields: [state.Field] = []
+            for j in 0..made[k].counts[i]:
+                var t = f.params[j]
+                if made[k].wrapped[i][j]: t = "[{t}]"
+                fields.push(state.Field(name: Untrusted("v{j}"), ty: t))
+            variants.push(state.Variant(
+                name: full_name(&c, made[k].targets[i]),
+                fields: fields,
+            ))
+        # A function type no value is ever made of: its calls are never
+        # reached.
+        if variants.len == 0:
+            variants.push(state.Variant(name: Untrusted("none"), fields: []))
+        c.types.push(state.TypeDef(
+            kind: "sum",
+            name: types[k],
+            fields: [],
+            variants: variants,
+            base: Untrusted("?"),
+            start: 0,
+            end: 0,
+            known: true,
+            pred: -1,
+            home: 0,
+            public: true,
+            params: [],
+            args: [],
+            origin: -1,
+            stem: types[k],
+        ))
+    var dispatch: [i64] = []
+    for k in 0..types.len: dispatch.push(dispatcher(&mut c, types[k], &made[k]))
+    var bodies = c.bodies.clone()
+    for i in 0..bodies.len:
+        bodies[i].body = rewritten(
+            &c,
+            &bodies[i].body,
+            &types,
+            &made,
+            &dispatch,
+        )
+        var contracts: [state.TNode] = []
+        for k in bodies[i].contracts:
+            contracts.push(rewritten(&c, &k, &types, &made, &dispatch))
+        bodies[i].contracts = contracts
+    c.bodies = bodies
+    generics.order_bodies(&mut c)
+
+fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
+    c.fns[k].name
+
+fn in_node(n: &state.TNode, types: &mut [Untrusted[Str]]):
+    collect(n.ty, &mut types)
+    for k in n.kids: in_node(&k, &mut types)
+
+# Every function type inside `t`, inner ones first, each once.
+fn collect(t: Untrusted[Str], out: &mut [Untrusted[Str]]):
+    if ty.has_param(t): return
+    if ty.is_fn(t):
+        for p in ty.fn_params(t): collect(p, &mut out)
+        collect(ty.fn_ret(t), &mut out)
+        var seen = false
+        for o in out:
+            if o == t: seen = true
+        if not seen: out.push(t)
+    elif ty.is_array(t): collect(ty.elem(t), &mut out)
+    elif not ty.is_measure(t):
+        for a in ty.args(t): collect(a, &mut out)
+
+fn position(types: &[Untrusted[Str]], t: Untrusted[Str]) -> i64:
+    for i in 0..types.len:
+        if types[i] == t: return i
+    -1
+
+# The variant of each lambda and named function used as a value.
+fn targets(
+    c: &state.Checker,
+    n: &state.TNode,
+    types: &[Untrusted[Str]],
+    made: &mut [Made],
+):
+    var f = -1
+    var count = 0
+    if n.kind == "Lambda":
+        f = closures.text_number(n.text)
+        count = n.kids.len
+    if n.kind == "FnValue": f = n.local
+    let k = position(&types, n.ty)
+    if f >= 0 and k >= 0:
+        var seen = false
+        for t in made[k].targets:
+            if t == f: seen = true
+        if not seen:
+            made[k].targets.push(f)
+            made[k].counts.push(count)
+    for kid in n.kids: targets(&c, &kid, &types, &mut made)
+
+# Whether `t` holds a function value somewhere, before lowering.
+fn holds_fn(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
+    if depth > 32: return false
+    if ty.is_fn(t): return true
+    if ty.is_array(t): return holds_fn(&c, ty.elem(t), depth + 1)
+    for a in ty.args(t):
+        if holds_fn(&c, a, depth + 1): return true
+    let i = c.find_type(t)
+    if i < 0: return false
+    if c.types[i].kind == "distinct":
+        return holds_fn(&c, c.types[i].base, depth + 1)
+    for f in c.types[i].fields:
+        if holds_fn(&c, f.ty, depth + 1): return true
+    for v in c.types[i].variants:
+        for f in v.fields:
+            if holds_fn(&c, f.ty, depth + 1): return true
+    false
+
+# `n` with its function values made variants and its calls of values
+# calls of the dispatch functions.
+fn rewritten(
+    c: &state.Checker,
+    n: &state.TNode,
+    types: &[Untrusted[Str]],
+    made: &[Made],
+    dispatch: &[i64],
+) -> state.TNode:
+    var out = n.clone()
+    var kids: [state.TNode] = []
+    for k in n.kids: kids.push(rewritten(&c, &k, &types, &made, &dispatch))
+    out.kids = kids
+    let k = position(&types, n.ty)
+    if (n.kind == "Lambda" or n.kind == "FnValue") and k >= 0:
+        var f = n.local
+        if n.kind == "Lambda": f = closures.text_number(n.text)
+        var tag = 0
+        for i in 0..made[k].targets.len:
+            if made[k].targets[i] == f: tag = i
+        var fields: [state.TNode] = []
+        for i in 0..out.kids.len:
+            let v = out.kids[i].clone()
+            if made[k].wrapped[tag][i]:
+                var one = state.node("Array", "[{v.ty}]", v.start, v.end)
+                one.kids.push(v)
+                fields.push(one)
+            else: fields.push(v)
+        out.kind = "Variant"
+        out.local = tag
+        out.text = Untrusted("")
+        out.kids = fields
+    if n.kind == "CallValue":
+        let t = position(&types, n.kids[0].ty)
+        out.kind = "Call"
+        out.local = dispatch[t]
+    out
+
+# The function that calls a value of function type `t`.
+fn dispatcher(c: &mut state.Checker, t: Untrusted[Str], made: &Made) -> i64:
+    let params = ty.fn_params(t)
+    let ret = ty.fn_ret(t)
+    var locals = [state.Local(name: Untrusted("f"), ty: t, mutable: false)]
+    var types = [t]
+    var modes = ["owned"]
+    for i in 0..params.len:
+        locals.push(state.Local(
+            name: Untrusted("a{i}"),
+            ty: params[i],
+            mutable: false,
+        ))
+        types.push(params[i])
+        modes.push("owned")
+    var scrutinee = state.node("Local", t, 0, 0)
+    scrutinee.local = 0
+    var matched = state.node("Match", ret, 0, 0)
+    matched.kids.push(scrutinee)
+    for tag in 0..made.targets.len:
+        let f = made.targets[tag]
+        var arm = state.node("Arm", ret, 0, 0)
+        arm.local = tag
+        var call = state.node("Call", ret, 0, 0)
+        call.local = f
+        for i in 0..made.counts[tag]:
+            let field = c.fns[f].params[i]
+            var held = field
+            if made.wrapped[tag][i]: held = "[{field}]"
+            let v = locals.len
+            locals.push(state.Local(
+                name: Untrusted("v{i}"),
+                ty: held,
+                mutable: false,
+            ))
+            arm.locals.push(v)
+            arm.places.push(i)
+            var read = state.node("Local", held, 0, 0)
+            read.local = v
+            if made.wrapped[tag][i]:
+                var index = state.node("Index", field, 0, 0)
+                var zero = state.node("Int", Untrusted("i64"), 0, 0)
+                zero.text = Untrusted("0")
+                index.kids = [read, zero]
+                call.kids.push(index)
+            else: call.kids.push(read)
+        for i in 0..params.len:
+            var a = state.node("Local", params[i], 0, 0)
+            a.local = i + 1
+            call.kids.push(a)
+        arm.kids.push(block(call))
+        matched.kids.push(arm)
+    if made.targets.len == 0:
+        var arm = state.node("Arm", Untrusted("!"), 0, 0)
+        arm.local = 0
+        arm.kids.push(block(state.node("Todo", Untrusted("!"), 0, 0)))
+        matched.kids.push(arm)
+    locals.push(state.Local(name: Untrusted("result"), ty: ret, mutable: false))
+    let k = c.fns.len
+    # Pure: it calls only function values, which are.
+    if c.effects.len == k: c.effects.push([])
+    c.fns.push(state.Sig(
+        name: "call {t}",
+        owner: Untrusted(""),
+        has_self: false,
+        params: types,
+        modes: modes,
+        ret: ret,
+        public: false,
+        start: 0,
+        end: 0,
+        known: true,
+        item: -1,
+        member: -1,
+        home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
+        bounds: [],
+    ))
+    c.bodies.push(state.Body(
+        sig: k,
+        locals: locals,
+        body: block(matched),
+        contracts: [],
+        label: Untrusted(""),
+    ))
+    k
+
+fn block(n: state.TNode) -> state.TNode:
+    var b = state.node("Block", n.ty, n.start, n.end)
+    b.kids.push(n)
+    b

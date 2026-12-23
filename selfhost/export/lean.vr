@@ -173,7 +173,12 @@ fn types_in(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
 fn by_place(c: &state.Checker) -> [i64]:
     var out: [i64] = []
     for k in 0..c.fns.len:
-        if k >= c.bodies.len or c.fns[k].generics.len > 0: continue
+        let skipped = (
+            k >= c.bodies.len
+            or c.fns[k].generics.len > 0
+            or c.is_dispatch(k)
+        )
+        if skipped: continue
         var at = out.len
         for i in 0..out.len:
             if at == out.len and earlier(&c, k, out[i]): at = i

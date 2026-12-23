@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 363
 expression: "veri_grammar::json_schema()"
 ---
 {
@@ -841,6 +840,44 @@ expression: "veri_grammar::json_schema()"
           },
           "required": [
             "Splice"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Lambda": {
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "$ref": "#/$defs/Expr"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Param"
+                  },
+                  "type": "array"
+                },
+                "ret": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Type"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "ret",
+                "body"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Lambda"
           ],
           "type": "object"
         },
@@ -2307,6 +2344,40 @@ expression: "veri_grammar::json_schema()"
         },
         {
           "const": "Unit"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Fn": {
+              "additionalProperties": false,
+              "properties": {
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Type"
+                  },
+                  "type": "array"
+                },
+                "ret": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Type"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "ret"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fn"
+          ],
+          "type": "object"
         }
       ]
     },

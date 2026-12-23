@@ -303,14 +303,25 @@ impl Parser {
         Ok(params)
     }
 
+    /// The type an `impl` names: a type name, or a built-in number type or
+    /// `bool`, which the checker allows only after `for`.
+    fn impl_target(&mut self) -> PResult<Name> {
+        if let TokenKind::Ident(w) = self.peek()
+            && matches!(w.as_str(), "i32" | "i64" | "f64" | "bool")
+        {
+            return self.ident("a type name");
+        }
+        self.type_name("a type name")
+    }
+
     /// `impl Type:` followed by indented methods and comments.
     fn impl_decl(&mut self) -> PResult<ItemKind> {
         self.bump();
-        let mut target = self.type_name("a type name")?;
+        let mut target = self.impl_target()?;
         let mut trait_name = None;
         if self.eat_kw(Keyword::For) {
             trait_name = Some(target);
-            target = self.type_name("a type name")?;
+            target = self.impl_target()?;
         }
         let params = self.type_param_list()?;
         self.expect(&TokenKind::Colon)?;

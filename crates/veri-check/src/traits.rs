@@ -45,6 +45,22 @@ pub(crate) struct ImplInfo {
     pub generic: bool,
 }
 
+/// The type of a built-in type that `impl Trait for NAME:` may name.
+pub(crate) fn builtin_owner(name: &str) -> Option<Ty> {
+    match name {
+        "i32" => Some(Ty::I32),
+        "i64" => Some(Ty::I64),
+        "f64" => Some(Ty::F64),
+        "bool" => Some(Ty::Bool),
+        "Str" => Some(Ty::Str),
+        _ => None,
+    }
+}
+
+/// Methods every value of a built-in type has, which a trait's function
+/// may not be named after when it is implemented for one.
+const BUILTIN_METHODS: &[&str] = &["clone", "to_i64", "near", "ct_eq", "byte", "try_into"];
+
 fn self_is(ty: &Ty) -> Bindings {
     vec![("Self".to_string(), ty.clone())]
 }
@@ -168,6 +184,17 @@ impl Checker<'_> {
                 continue;
             }
             let sigs = self.traits[&key].sigs.clone();
+            if builtin_owner(&imp.owner).is_some()
+                && let Some(f) = imp
+                    .fns
+                    .iter()
+                    .find(|f| BUILTIN_METHODS.contains(&f.text.as_str()))
+            {
+                let msg = format!("`{short}` already has a method `{}`", f.text);
+                let hint = format!("rename `{}` in `{}`", f.text, t.text);
+                self.error_hint(codes::DUPLICATE, f.span, msg, hint);
+                continue;
+            }
             let b = self_is(&imp.self_ty);
             let mut missing = Vec::new();
             for sig in &sigs {

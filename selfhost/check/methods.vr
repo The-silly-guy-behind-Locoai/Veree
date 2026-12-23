@@ -135,7 +135,8 @@ pub fn method_call(
     if tasks.is_task_value(r.ty) and m != "clone":
         return tasks.task_method(&mut c, &e, r)
     let method = c.find_method(c.stem_of(r.ty), m)
-    if c.find_type(r.ty) >= 0 and method >= 0:
+    let owned = c.find_type(r.ty) >= 0 or traits.is_builtin(r.ty)
+    if owned and method >= 0:
         if not c.fns[method].has_self:
             let owner = c.stem_of(r.ty)
             c.say(

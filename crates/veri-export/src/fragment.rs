@@ -10,6 +10,10 @@ pub(crate) fn reason(prog: &TProgram, f: &TFn) -> Option<String> {
     if f.name.contains('[') {
         return Some("it is a copy of a generic function".into());
     }
+    // `main/fn1`: a lambda's body (veri-check closures.rs).
+    if f.name.contains('/') {
+        return Some("it is the body of a function value".into());
+    }
     // The first by name: the order effects are found in is not fixed.
     if let Some(e) = f.effects.iter().min() {
         return Some(format!("it has the effect `{e}`"));

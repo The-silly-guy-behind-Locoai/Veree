@@ -96,15 +96,23 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
     sig.info = info
     sig
 
+# The type an `impl` names: a type name, or a built-in number type or
+# `bool`, which the checker allows only after `for`.
+fn impl_target(p: &mut parse.Parser) -> tree.Node:
+    let w = p.text(0)
+    let builtin = w == "i32" or w == "i64" or w == "f64" or w == "bool"
+    if p.kind(0) == "Ident" and builtin: p.named("a type name")
+    else: p.type_named("a type name")
+
 # An `impl` block; its info is the name of the type it is for.
 pub fn impl_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     examples: kids("impl P:\n    fn f(self): ()\n") == 1
     p.bump()
-    var target = p.type_named("a type name")
+    var target = impl_target(&mut p)
     var of = Untrusted("")
     if p.eat("Keyword", "for"):
         of = "{target.text} for "
-        target = p.type_named("a type name")
+        target = impl_target(&mut p)
     var n = tree.node("Impl", "{of}{target.text}{types.params_text(&mut p)}")
     n.info = [target]
     p.expect(":")

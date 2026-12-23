@@ -99,6 +99,14 @@ impl Dumper<'_> {
                 let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();
                 format!("{}[{}]", name.text, args.join(", "))
             }
+            TypeExprKind::Fn { params, ret } => {
+                let params: Vec<String> = params.iter().map(|a| self.ty(*a)).collect();
+                // As the formatter writes it: no `-> ()`.
+                match ret.map(|r| self.ty(r)) {
+                    Some(r) if r != "()" => format!("fn({}) -> {r}", params.join(", ")),
+                    _ => format!("fn({})", params.join(", ")),
+                }
+            }
         }
     }
 
@@ -346,6 +354,18 @@ impl Dumper<'_> {
             ExprKind::Splice(inner) => {
                 self.line(depth, "Splice");
                 self.expr(depth + 1, *inner);
+            }
+            ExprKind::Lambda { params, ret, body } => {
+                let params: Vec<String> = params
+                    .iter()
+                    .map(|p| match p.ty {
+                        Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
+                        None => p.name.text.clone(),
+                    })
+                    .collect();
+                let ret = ret.map(|t| self.ty(t)).unwrap_or_else(|| "()".into());
+                self.line(depth, &format!("Lambda ({}) -> {ret}", params.join(", ")));
+                self.expr(depth + 1, *body);
             }
             ExprKind::Quantified {
                 q,

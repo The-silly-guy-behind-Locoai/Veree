@@ -1,0 +1,54 @@
+# Print a table whose columns hold different built-in types. Each type
+# says how it is written through the trait `Cell`, implemented for `i64`,
+# `f64`, `bool` and `Str`, so one generic `column` lays out any of them.
+
+trait Cell:
+    fn cell(self) -> Str
+
+impl Cell for i64:
+    fn cell(self) -> Str: "{self}"
+
+impl Cell for f64:
+    fn cell(self) -> Str: "{self}"
+
+impl Cell for bool:
+    fn cell(self) -> Str:
+        if self: "yes"
+        else: "no"
+
+impl Cell for Str:
+    fn cell(self) -> Str: self
+
+## `text` with spaces after it up to `width` bytes.
+pub fn padded(text: Str, width: i64) -> Str:
+    examples:
+        padded("ab", 4) == "ab  "
+        padded("abc", 2) == "abc"
+    var out = text
+    for i in text.len..width: out = "{out} "
+    out
+
+## The width of the widest of `cells`, and at least `title.len`.
+pub fn widest(title: Str, cells: [Str]) -> i64:
+    ensures result >= title.len
+    var w = title.len
+    for c in cells:
+        if c.len > w: w = c.len
+    w
+
+fn column[T: Cell](title: Str, values: [T]) -> [Str]:
+    var cells: [Str] = []
+    for v in values: cells.push(v.cell())
+    let width = widest(title, cells.clone())
+    var out = [padded(title, width)]
+    for c in cells: out.push(padded(c, width))
+    out
+
+fn main():
+    let names = column("name", ["Ada", "Grace", "Edsger"])
+    let years = column("born", [1815, 1906, 1930])
+    let marks = column("mark", [9.5, 8.25, 10.0])
+    let alive = column("alive", [false, false, false])
+    for i in 0..names.len:
+        let parts = [names[i], years[i], marks[i], alive[i]]
+        print(Str.join(parts, " | "))

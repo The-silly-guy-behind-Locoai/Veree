@@ -1,0 +1,7 @@
+# A function value takes its arguments by value.
+fn total(xs: &[i64]) -> i64: xs.len
+
+fn main():
+    print(total(&[1]))
+    let f = total
+    print(f([1]))

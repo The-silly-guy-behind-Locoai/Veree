@@ -3,6 +3,8 @@
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
+use crate::cache::{self, Cache, Digest};
+
 /// The work Z3 may do on one check before answering `unknown`, in its
 /// own deterministic units (`rlimit`): the same goals are decided on
 /// every machine, however fast or busy. About 3 seconds on a laptop of
@@ -24,58 +26,147 @@ pub enum Answer {
     Unknown,
 }
 
-pub struct Session {
+/// The running solver: a `z3 -in` process and its pipes.
+struct Solver {
     child: Child,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
-    /// Every command sent, for `veri prove --smt` and debugging.
+}
+
+/// A conversation with Z3, in parts: each part starts as if Z3 had just
+/// started. Commands are held until a question is not in the proof cache;
+/// then Z3 is told every held command first, so it is in the state the
+/// conversation describes. A run whose questions are all in the cache
+/// starts no solver at all.
+pub struct Session {
+    z3: String,
+    solver: Option<Solver>,
+    /// Commands of this part not yet sent, each with whether it has an
+    /// answer to read (and drop: it came from the cache).
+    held: Vec<(String, bool)>,
+    /// Whether Z3 has been told everything said in this part.
+    synced: bool,
+    /// The version of Z3, part of every key.
+    version: String,
+    digest: Digest,
+    cache: Option<Cache>,
+    /// Every command sent, for `VERI_SMT_LOG` and debugging.
     pub log: String,
 }
 
 impl Session {
-    /// Start `z3` (or `$VERI_Z3`). The error says how to install it.
+    /// A session with `z3` (or `$VERI_Z3`), keeping answers in the proof
+    /// cache unless `VERI_PROOF_CACHE` is `off`. The error says how to
+    /// install Z3.
     pub fn start() -> Result<Session, String> {
         let z3 = std::env::var("VERI_Z3").unwrap_or_else(|_| "z3".into());
-        let mut child = Command::new(&z3)
-            .args(["-in", "-smt2", &format!("-t:{TIMEOUT_MS}")])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
+        let version = Command::new(&z3)
+            .arg("--version")
+            .output()
             .map_err(|e| {
                 format!("cannot run the Z3 solver `{z3}`: {e}; install it with `brew install z3` (macOS) or your package manager")
             })?;
-        let input = child.stdin.take().expect("piped stdin");
-        let output = BufReader::new(child.stdout.take().expect("piped stdout"));
         let mut s = Session {
-            child,
-            input,
-            output,
+            z3,
+            solver: None,
+            held: Vec::new(),
+            synced: false,
+            version: String::from_utf8_lossy(&version.stdout).trim().to_string(),
+            digest: Digest::new(),
+            cache: cache::folder().map(Cache::new),
             log: String::new(),
         };
-        s.send("(set-option :produce-models true)");
-        s.send(&format!("(set-option :rlimit {RLIMIT})"));
+        s.restart();
         Ok(s)
+    }
+
+    /// Start a new part of the conversation: Z3 forgets everything said.
+    pub fn restart(&mut self) {
+        self.held.clear();
+        self.synced = false;
+        self.digest = Digest::new();
+        self.digest.add(&format!(
+            "veri proof cache 1\n{}\n{RLIMIT}\n{TIMEOUT_MS}",
+            self.version
+        ));
+        self.send("(reset)");
+        self.send("(set-option :produce-models true)");
+        self.send(&format!("(set-option :rlimit {RLIMIT})"));
     }
 
     /// Send a command that prints nothing.
     pub fn send(&mut self, cmd: &str) {
         self.log.push_str(cmd);
         self.log.push('\n');
-        // A dead solver shows up as `unknown` answers below.
-        let _ = writeln!(self.input, "{cmd}");
+        self.digest.add(cmd);
+        if self.synced {
+            self.write(cmd);
+        } else {
+            self.held.push((cmd.to_string(), false));
+        }
     }
 
     /// Send a command and read its answer: one balanced s-expression or
     /// one word.
     fn ask(&mut self, cmd: &str) -> String {
-        self.send(cmd);
-        let _ = self.input.flush();
+        self.log.push_str(cmd);
+        self.log.push('\n');
+        self.digest.add(cmd);
+        let key = self.digest.hex();
+        if !self.synced
+            && let Some(answer) = self.cache.as_ref().and_then(|c| c.get(&key))
+        {
+            self.held.push((cmd.to_string(), true));
+            return answer;
+        }
+        self.sync();
+        self.write(cmd);
+        let answer = self.read();
+        // An answer from a solver that is not running is not kept.
+        if self.solver.is_some()
+            && !answer.is_empty()
+            && let Some(c) = &mut self.cache
+        {
+            c.put(&key, &answer);
+        }
+        answer
+    }
+
+    /// Tell Z3 every held command, reading the answers of the questions
+    /// among them.
+    fn sync(&mut self) {
+        if self.synced {
+            return;
+        }
+        if self.solver.is_none() {
+            self.solver = spawn(&self.z3);
+        }
+        for (cmd, answered) in std::mem::take(&mut self.held) {
+            self.write(&cmd);
+            if answered {
+                self.read();
+            }
+        }
+        self.synced = true;
+    }
+
+    fn write(&mut self, cmd: &str) {
+        // A dead solver shows up as `unknown` answers.
+        if let Some(s) = &mut self.solver {
+            let _ = writeln!(s.input, "{cmd}");
+        }
+    }
+
+    fn read(&mut self) -> String {
+        let Some(s) = &mut self.solver else {
+            return String::new();
+        };
+        let _ = s.input.flush();
         let mut answer = String::new();
         let mut depth = 0i32;
         loop {
             let mut line = String::new();
-            match self.output.read_line(&mut line) {
+            match s.output.read_line(&mut line) {
                 Ok(0) | Err(_) => return answer,
                 Ok(_) => {}
             }
@@ -94,9 +185,9 @@ impl Session {
     }
 
     /// Is `formula` satisfiable together with everything asserted so far?
-    /// The assertion is undone afterwards unless `keep_model` asks to
-    /// read values first (then call [`Session::values`] and
-    /// [`Session::pop`]).
+    /// The assertion is undone afterwards unless the answer is `Sat`:
+    /// then read values with [`Session::values`] and call
+    /// [`Session::pop`].
     pub fn check(&mut self, formula: &str) -> Answer {
         self.send("(push 1)");
         self.send(&format!("(assert {formula})"));
@@ -125,13 +216,34 @@ impl Session {
     }
 }
 
+/// Start `z3 -in`; None if it cannot run (its questions then answer
+/// `unknown`).
+fn spawn(z3: &str) -> Option<Solver> {
+    let mut child = Command::new(z3)
+        .args(["-in", "-smt2", &format!("-t:{TIMEOUT_MS}")])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let input = child.stdin.take()?;
+    let output = BufReader::new(child.stdout.take()?);
+    Some(Solver {
+        child,
+        input,
+        output,
+    })
+}
+
 impl Drop for Session {
     fn drop(&mut self) {
         // `VERI_SMT_LOG=file` keeps the whole conversation, for debugging.
         if let Ok(path) = std::env::var("VERI_SMT_LOG") {
             let _ = std::fs::write(path, &self.log);
         }
-        let _ = writeln!(self.input, "(exit)");
-        let _ = self.child.wait();
+        if let Some(s) = &mut self.solver {
+            let _ = writeln!(s.input, "(exit)");
+            let _ = s.child.wait();
+        }
     }
 }

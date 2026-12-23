@@ -73,6 +73,18 @@ impl Checker<'_> {
                 .system_call(name, args, span)
                 .unwrap_or_else(|| self.error_expr(span)),
             _ => {
+                if let Some(local) = self.lookup(name) {
+                    match self.f.locals[local.0 as usize].ty {
+                        Ty::Fn(..) => return self.value_call(local, callee.span, args, span),
+                        Ty::Error => {
+                            for a in args {
+                                self.expr(a.value, None);
+                            }
+                            return self.error_expr(span);
+                        }
+                        _ => {}
+                    }
+                }
                 let Some(key) = self.resolve_key(name, callee.span) else {
                     for a in args {
                         self.expr(a.value, None);

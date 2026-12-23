@@ -1,0 +1,73 @@
+# Function values: lambdas that copy what they use, named functions as
+# values, and calls through them.
+
+type Op:
+    name: Str
+    go: fn(i64, i64) -> i64
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64: f(x)
+
+fn double(x: i64) -> i64: x * 2
+
+fn adder(k: i64) -> fn(i64) -> i64: fn(x: i64) -> i64: x + k
+
+fn compose(f: fn(i64) -> i64, g: fn(i64) -> i64) -> fn(i64) -> i64:
+    fn(x: i64) -> i64: g(f(x))
+
+fn map[T, U](xs: [T], f: fn(T) -> U) -> [U]:
+    var out: [U] = []
+    for x in xs: out.push(f(x))
+    out
+
+fn keep[T](xs: [T], wanted: fn(T) -> bool) -> [T]:
+    var out: [T] = []
+    for x in xs:
+        if wanted(x): out.push(x)
+    out
+
+fn fold[T, A](xs: [T], start: A, step: fn(A, T) -> A) -> A:
+    var acc = start
+    for x in xs: acc = step(acc, x)
+    acc
+
+fn scaled[T](xs: [T], f: fn(T) -> i64, factor: i64) -> [i64]:
+    map(xs, fn(x: T) -> i64: f(x) * factor)
+
+fn twice(f: fn(i64) -> i64) -> fn(i64) -> i64: compose(f, f)
+
+fn pick(small: bool) -> Option[fn(i64) -> i64]:
+    if small: Some(double)
+    else: None
+
+fn main():
+    let k = 10
+    print(apply(double, 4))
+    print(apply(fn(x: i64) -> i64: x + k, 4))
+    let add3 = adder(3)
+    print(add3(1))
+    let both = compose(add3, double)
+    print(both(5))
+    let four = twice(twice(fn(x: i64) -> i64: x + 1))
+    print(four(0))
+    let words = map([1, 2, 3], fn(n: i64) -> Str: "n{n}")
+    print(Str.join(words, ","))
+    let evens = keep([1, 2, 3, 4, 5, 6], fn(n: i64) -> bool: n % 2 == 0)
+    print(Str.join(map(evens, fn(n: i64) -> Str: "{n}"), " "))
+    print(fold([1, 2, 3, 4], 0, fn(acc: i64, n: i64) -> i64: acc + n * n))
+    print(fold(["a", "b", "c"], "", fn(acc: Str, s: Str) -> Str: "{s}{acc}"))
+    let lengths = scaled(["one", "three"], fn(s: Str) -> i64: s.len, 10)
+    print("{lengths[0]} {lengths[1]}")
+    let curried = fn(a: i64) -> fn(i64) -> i64: fn(b: i64) -> i64: a * 100 + b
+    let row = curried(7)
+    print(row(8))
+    let ops = [
+        Op(name: "add", go: fn(a: i64, b: i64) -> i64: a + b),
+        Op(name: "mul", go: fn(a: i64, b: i64) -> i64: a * b),
+    ]
+    for op in ops:
+        let go = op.go
+        print("{op.name} {go(6, 7)}")
+    match pick(true):
+        Some(f): print(f(21))
+        None: print("none")
+    print(pick(false) is None)

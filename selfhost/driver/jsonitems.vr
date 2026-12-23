@@ -177,19 +177,26 @@ fn params(n: &tree.Node) -> [json.Json]:
     out
 
 # A return type, or null when none is written.
-fn ret(t: &tree.Node) -> json.Json:
+pub fn ret(t: &tree.Node) -> json.Json:
+    examples: json.is_null(&ret(&tree.node("TUnit", Untrusted("()"))))
     if t.kind == "TUnit" and t.start < 0: return json.null()
     jsontypes.type_json(&t)
 
 # A `Param` node: the name as its info, the type as its child (none for
 # `self`, whose note is `mut` for `&mut self`).
-fn param(p: &tree.Node) -> json.Json:
+pub fn param(p: &tree.Node) -> json.Json:
+    examples: json.is_null(&json.get(&param(&self_param()), "ty"))
     var ty = json.null()
     if p.kids.len > 0: ty = jsontypes.type_json(&p.kids[0])
     json.object(
         ["mut_self", "name", "ty"],
         [json.flag(p.note == "mut"), jsontypes.name(p.info[0].text), ty],
     )
+
+fn self_param() -> tree.Node:
+    var p = tree.node("Param", Untrusted("self"))
+    p.info = [tree.node("Name", Untrusted("self"))]
+    p
 
 # The type parameters after a name, `[A, B: X + Y]`: their names, and
 # what follows each after `: ` split at `word` (bounds or states).

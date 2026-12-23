@@ -27,6 +27,7 @@ pub fn sort(prog: &TProgram, ty: &Ty) -> String {
         | Ty::Param(_)
         | Ty::State(_)
         | Ty::Array(_)
+        | Ty::Fn(..)
         | Ty::Shared(_) => "Int".into(),
         Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Distinct { base, .. } => sort(prog, base),

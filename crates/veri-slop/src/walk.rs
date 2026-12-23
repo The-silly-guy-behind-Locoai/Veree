@@ -144,6 +144,9 @@ impl<'a> Walk<'a> {
             ExprKind::Name(n) => {
                 if let Some(i) = self.resolve(n) {
                     self.found.locals[i].read = true;
+                } else {
+                    // A function used as a value.
+                    self.found.calls.insert(n.clone());
                 }
             }
             ExprKind::Str(pieces) => {
@@ -176,6 +179,9 @@ impl<'a> Walk<'a> {
             ExprKind::Call { callee, args } => {
                 if callee.text == "todo" && args.is_empty() {
                     self.found.todos.push(self.ast.expr(id).span);
+                }
+                if let Some(i) = self.resolve(&callee.text) {
+                    self.found.locals[i].read = true;
                 }
                 self.found.calls.insert(callee.text.clone());
                 *self
@@ -272,6 +278,12 @@ impl<'a> Walk<'a> {
                     w.expr(*body);
                 });
             }
+            ExprKind::Lambda { params, body, .. } => self.scoped(|w| {
+                for p in params {
+                    w.declare(&p.name, Kind::Param);
+                }
+                w.expr(*body);
+            }),
         }
     }
 

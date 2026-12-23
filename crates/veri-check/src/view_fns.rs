@@ -192,6 +192,7 @@ impl Checker<'_> {
         want: Option<Ty>,
     ) -> (FnId, Ty) {
         let handler = matches!(body, Body::Handler(_));
+        self.home = label.to_string();
         let ret = if handler {
             Some(Ty::Unit)
         } else {

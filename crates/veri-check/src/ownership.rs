@@ -194,6 +194,13 @@ impl Pass<'_> {
                 }
                 self.exclusive(args, modes);
             }
+            // A function value takes its arguments by value.
+            TExprKind::Closure(Closure::Call(callee, args)) => {
+                self.visit(*callee, false);
+                for a in args {
+                    self.visit(*a, true);
+                }
+            }
             TExprKind::Struct(vs) | TExprKind::Variant(_, vs) | TExprKind::Array(vs) => {
                 for v in vs {
                     self.visit(*v, true);

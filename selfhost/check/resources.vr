@@ -152,6 +152,16 @@ fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> Site:
         what = Untrusted("`{op}` allocates the new text")
     if k == "Clone" and not c.is_copy(n.ty):
         what = Untrusted("`.clone()` allocates new arrays")
+    # Which function a value calls is known only when it runs.
+    if k == "CallValue":
+        what = Untrusted("a call of a function value may allocate")
+    # A copy of a function value is kept in an array (check/lowering.vr).
+    if k == "Lambda":
+        for kid in n.kids:
+            if ty.is_fn(kid.ty):
+                what = Untrusted(
+                    "a function value that holds another allocates",
+                )
     if k == "Call" and starts[n.local] >= 0:
         what = "it calls `{name(&c, n.local)}`, which allocates"
     if what.len > 0: return Site(start: n.start, end: n.end, what: what)

@@ -9,6 +9,7 @@ mod access;
 mod bodies;
 mod borrows;
 mod calls;
+mod closures;
 mod collections;
 mod construct;
 mod control;
@@ -92,6 +93,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_linear_holders();
     if c.diags.is_empty() {
         c.check_effects();
+        c.check_fn_value_effects();
         c.check_lock_order();
         c.check_view_effects();
         c.check_allocs();
@@ -106,6 +108,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
         .collect();
     c.prog.open_types.sort_by_key(|id| id.0);
     if c.diags.is_empty() {
+        closures::lower(&mut c.prog);
         units::erase_units(&mut c.prog);
         Ok(c.prog)
     } else {
@@ -221,6 +224,12 @@ pub(crate) struct Checker<'a> {
     pub type_attrs: HashMap<String, Vec<String>>,
     /// What `veri names` looks for, while it checks (names.rs).
     pub probe: Option<names::Probe>,
+    /// The lambdas so far in each function, and the function being
+    /// checked, which name each (`adder/fn1`); whether a generic template
+    /// is being checked, whose lambdas are dropped (closures.rs).
+    pub lambdas: HashMap<String, u32>,
+    pub home: String,
+    pub template: bool,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -265,6 +274,9 @@ impl<'a> Checker<'a> {
             fn_names: HashMap::new(),
             f: FnCtx::default(),
             probe: None,
+            lambdas: HashMap::new(),
+            home: String::new(),
+            template: false,
             type_env: Vec::new(),
             in_instance: false,
             ui_public: Default::default(),

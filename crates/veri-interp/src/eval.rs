@@ -401,6 +401,7 @@ impl<'a> Interp<'a> {
                 return self.control(frame, id);
             }
             TExprKind::Error => unreachable!("checked programs contain no errors"),
+            TExprKind::Closure(_) => unreachable!("the checker lowers function values"),
         })
     }
 

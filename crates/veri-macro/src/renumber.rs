@@ -43,6 +43,10 @@ pub(crate) fn renumber(ast: &mut Ast, made: &HashMap<String, (String, usize)>) {
                 ForKind::Forever | ForKind::While(_) => {}
             },
             ExprKind::Quantified { var, .. } => new(&mut var.text),
+            ExprKind::Call { callee, .. } => new(&mut callee.text),
+            ExprKind::Lambda { params, .. } => {
+                params.iter_mut().for_each(|p| new(&mut p.name.text));
+            }
             ExprKind::Match { arms, .. } => {
                 for m in arms {
                     if let Member::Item { item, .. } = m

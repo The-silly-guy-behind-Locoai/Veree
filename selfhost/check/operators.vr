@@ -241,6 +241,15 @@ pub fn comparable(
     let i = c.find_type(l.ty)
     if i >= 0 and c.types[i].kind == "distinct": base = c.types[i].base
     let equality = op == "==" or op == "!="
+    if equality and c.holds_fn(l.ty):
+        c.say(
+            "V0161",
+            start,
+            end,
+            "`{op}` does not compare function values",
+            Untrusted("compare what the functions give for the same arguments"),
+        )
+        return
     if equality and c.holds_float(l.ty):
         if ty.plain(l.ty) == "f64":
             c.say(

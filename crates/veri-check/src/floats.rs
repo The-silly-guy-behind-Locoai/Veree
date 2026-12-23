@@ -30,6 +30,7 @@ impl Checker<'_> {
             match ty {
                 Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => go(t),
                 Ty::Result(t, e) => go(t) || go(e),
+                Ty::Fn(ps, r) => ps.iter().any(go) || go(r),
                 Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match c.prog.type_def(*id) {
                     TypeDef::Struct { fields, .. } => fields.iter().any(|f| go(&f.ty)),
                     TypeDef::Sum { variants, .. } => {
@@ -45,6 +46,12 @@ impl Checker<'_> {
 
     /// `a == b` or `a != b` on values of type `ty`.
     pub(crate) fn check_float_equality(&mut self, ty: &Ty, sym: &str, span: Span) {
+        if self.holds(ty, |t| matches!(t, Ty::Fn(..))) {
+            let msg = format!("`{sym}` does not compare function values");
+            let hint = "compare what the functions give for the same arguments";
+            self.error_hint(codes::BAD_FN_VALUE, span, msg, hint);
+            return;
+        }
         if !self.holds_float(ty) {
             return;
         }

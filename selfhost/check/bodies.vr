@@ -167,8 +167,12 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             c.env.push(state.Field(name: names[i], ty: f.args[i]))
     for g in f.generics: c.env.push(state.Field(name: g, ty: "${g}"))
     c.bounds = f.bounds.clone()
+    c.template = f.generics.len > 0
     let ret = c.fns[k].ret
     probe.function(&mut c, shown_name(&c, k), &item.kids[0], f.origin < 0)
+    # Lambdas are named after the function, as veri-check names it.
+    c.home = f.name
+    if f.owner.len > 0: c.home = "{f.owner}.{f.name}"
     c.start_fn(ret)
     c.push_scope()
     var i = 0
@@ -228,6 +232,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     let locals = c.locals.clone()
     c.env = []
     c.bounds = []
+    c.template = false
     if f.generics.len > 0: return
     c.bodies.push(state.Body(
         sig: k,

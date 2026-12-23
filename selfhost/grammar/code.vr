@@ -102,6 +102,19 @@ pub fn expressions(g: &mut gbnf.Grammar, f: Str):
         l(": "),
         r("expr{f}"),
     ])
+    # A lambda: `fn(x: i64) -> i64: x * k`.
+    let param = gbnf.seq([r("ident"), l(": "), r("type")])
+    let lambda = gbnf.seq([
+        l("fn("),
+        gbnf.opt(gbnf.seq([
+            param.clone(),
+            gbnf.star(gbnf.seq([l(", "), param])),
+        ])),
+        l(")"),
+        gbnf.opt(gbnf.seq([l(" -> "), r("type")])),
+        l(": "),
+        r("expr{f}"),
+    ])
     # The last kind is a splice, which the grammar allows outside `quote:`
     # too.
     g.rule(
@@ -110,6 +123,7 @@ pub fn expressions(g: &mut gbnf.Grammar, f: Str):
             r("number"),
             r("string"),
             quant,
+            lambda,
             r("ident"),
             l("()"),
             canon.list("(", r("expr-n"), ")"),
@@ -153,6 +167,15 @@ pub fn types(g: &mut gbnf.Grammar):
             gbnf.seq([l("&"), gbnf.opt(l("mut ")), r("type")]),
             l("()"),
             gbnf.seq([l("["), r("type"), l("]")]),
+            gbnf.seq([
+                l("fn("),
+                gbnf.opt(gbnf.seq([
+                    r("type"),
+                    gbnf.star(gbnf.seq([l(", "), r("type")])),
+                ])),
+                l(")"),
+                gbnf.opt(gbnf.seq([l(" -> "), r("type")])),
+            ]),
             gbnf.seq([
                 r("ident"),
                 gbnf.opt(gbnf.seq([l("."), r("ident")])),

@@ -140,6 +140,14 @@ pub(super) fn exprs(def: &mut impl FnMut(&str, Value)) {
             variant("Quote", r("Block")),
             variant("Splice", e()),
             variant(
+                "Lambda",
+                obj(vec![
+                    may("params", list(r("Param"))),
+                    req("ret", opt(r("Type"))),
+                    req("body", e()),
+                ]),
+            ),
+            variant(
                 "Quantified",
                 obj(vec![
                     req("q", names(&["Forall", "Exists"])),

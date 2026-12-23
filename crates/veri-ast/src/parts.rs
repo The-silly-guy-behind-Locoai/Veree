@@ -32,6 +32,7 @@ pub fn expr_parts(ast: &Ast, id: ExprId) -> Vec<Part> {
         | ExprKind::Measure { arg: e, .. }
         | ExprKind::Field(e, _)
         | ExprKind::Is(e, _)
+        | ExprKind::Lambda { body: e, .. }
         | ExprKind::Splice(e) => vec![Expr(*e)],
         ExprKind::Binary(_, l, r) | ExprKind::Index(l, r) => vec![Expr(*l), Expr(*r)],
         ExprKind::Chain(first, rest) => std::iter::once(*first)

@@ -263,6 +263,20 @@ impl Printer<'_> {
                 let args: Vec<String> = args.iter().map(|a| self.ty(*a)).collect();
                 format!("{}[{}]", name.text, args.join(", "))
             }
+            TypeExprKind::Fn { params, ret } => {
+                let params: Vec<String> = params.iter().map(|a| self.ty(*a)).collect();
+                format!("fn({}){}", params.join(", "), self.ret_text(*ret))
+            }
+        }
+    }
+
+    /// ` -> T` after a function type or lambda; nothing for `()`.
+    pub(crate) fn ret_text(&self, ret: Option<TypeExprId>) -> String {
+        match ret {
+            Some(t) if !matches!(self.ast.ty(t).kind, TypeExprKind::Unit) => {
+                format!(" -> {}", self.ty(t))
+            }
+            _ => String::new(),
         }
     }
 }

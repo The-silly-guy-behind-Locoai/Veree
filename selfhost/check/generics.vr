@@ -96,6 +96,15 @@ pub fn unify(
             return true
         return bound[at] == actual
     if not ty.has_param(pat): return pat == actual
+    if ty.is_fn(pat):
+        if not ty.is_fn(actual): return false
+        let ps = ty.fn_params(pat)
+        let xs = ty.fn_params(actual)
+        if ps.len != xs.len: return false
+        var all = unify(ty.fn_ret(pat), ty.fn_ret(actual), &names, &mut bound)
+        for k in 0..ps.len:
+            if not unify(ps[k], xs[k], &names, &mut bound): all = false
+        return all
     if ty.is_array(pat):
         if not ty.is_array(actual): return false
         return unify(ty.elem(pat), ty.elem(actual), &names, &mut bound)
@@ -143,6 +152,10 @@ pub fn ensure(c: &mut state.Checker, t: Untrusted[Str]):
     examples: ensured() == 2
     if ty.is_array(t):
         ensure(&mut c, ty.elem(t))
+        return
+    if ty.is_fn(t):
+        for p in ty.fn_params(t): ensure(&mut c, p)
+        ensure(&mut c, ty.fn_ret(t))
         return
     let s = ty.stem(t)
     if s.len == t.len: return
@@ -326,6 +339,12 @@ pub fn check_instances(c: &mut state.Checker, files: &[[tree.Node]]):
         c.in_instance = false
         c.env = []
         c.enter(0)
+    order_bodies(&mut c)
+
+# Put the body of each function at its index, then the bodies of example
+# lines, tests and view functions.
+pub fn order_bodies(c: &mut state.Checker):
+    examples: code.first_code("fn f(): ()\n") == "ok"
     var ordered: [state.Body] = []
     for k in 0..c.fns.len:
         var found = false

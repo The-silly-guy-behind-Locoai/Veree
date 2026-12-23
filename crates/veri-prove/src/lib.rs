@@ -8,6 +8,7 @@
 //! contracts of the functions it calls. A goal is proved, refuted with a
 //! counterexample (the parameters' values), or left unknown.
 
+mod cache;
 mod calls;
 mod control;
 mod exec;
@@ -122,15 +123,15 @@ fn prove_with(
 ) -> Result<Vec<Goal>, String> {
     let mut smt = smt::Session::start()?;
     let types = used_types(prog);
-    for decl in sorts::declarations(prog, &types) {
-        smt.send(&decl);
-    }
-    smt.send(&format!(
+    // What every function's part of the conversation starts with.
+    let mut prelude = sorts::declarations(prog, &types);
+    prelude.push(format!(
         "(assert (forall ((s Str)) (and (>= (str_len s) 0) (<= (str_len s) {}))))",
         sorts::MAX_LEN
     ));
-    smt.send(
-        "(assert (forall ((s Str) (i Int)) (and (<= 0 (str_byte s i)) (<= (str_byte s i) 255))))",
+    prelude.push(
+        "(assert (forall ((s Str) (i Int)) (and (<= 0 (str_byte s i)) (<= (str_byte s i) 255))))"
+            .to_string(),
     );
     let mut heap_sorts = BTreeMap::new();
     for ty in &types {
@@ -139,8 +140,6 @@ fn prove_with(
         }
     }
     let mut goals = Vec::new();
-    let mut counter = 0;
-    let mut strings = BTreeMap::new();
     let keeps_arrays = walk::keeps_arrays(prog);
     let inlinable = walk::inlinable(prog);
     for (i, f) in prog.fns.iter().enumerate() {
@@ -148,6 +147,15 @@ fn prove_with(
         if !which(FnId(i as u32)) || prog.is_test(FnId(i as u32)) {
             continue;
         }
+        // Each function is proved in a conversation of its own, so its
+        // questions, and their keys in the proof cache, do not depend on
+        // the functions before it.
+        smt.restart();
+        for line in &prelude {
+            smt.send(line);
+        }
+        let mut counter = 0;
+        let mut strings = BTreeMap::new();
         let mut x = Exec {
             prog,
             sources,

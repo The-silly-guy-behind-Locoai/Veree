@@ -1,0 +1,7 @@
+# Function values are not compared.
+fn one() -> i64: 1
+
+fn main():
+    let f = one
+    let g = one
+    print(f == g)

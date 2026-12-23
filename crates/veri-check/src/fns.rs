@@ -57,7 +57,7 @@ impl<'a> Checker<'a> {
                     trait_name,
                     ..
                 } => {
-                    let Some(owner) = self.impl_owner(target, params) else {
+                    let Some(owner) = self.impl_owner(target, params, trait_name.is_some()) else {
                         continue;
                     };
                     if let Some(t) = trait_name {
@@ -89,7 +89,28 @@ impl<'a> Checker<'a> {
 
     /// The type an `impl` block is for, with its type parameters, or
     /// `None` after reporting why it cannot have one.
-    fn impl_owner(&mut self, target: &Name, params: &[Name]) -> Option<Owner> {
+    fn impl_owner(&mut self, target: &Name, params: &[Name], of_trait: bool) -> Option<Owner> {
+        if let Some(self_ty) = crate::traits::builtin_owner(&target.text) {
+            if !of_trait {
+                let t = &target.text;
+                let msg = format!("`{t}` is a built-in type, so its methods come from traits");
+                let hint = format!(
+                    "write `impl Trait for {t}:` with a trait's functions, or a function with a parameter of type `{t}`"
+                );
+                self.error_hint(codes::UNKNOWN_TYPE, target.span, msg, hint);
+                return None;
+            }
+            if let Some(p) = params.first() {
+                let msg = format!("`{}` has no type parameters", target.text);
+                self.error(codes::UNKNOWN_TYPE, p.span, msg);
+                return None;
+            }
+            return Some(Owner {
+                name: target.text.clone(),
+                self_ty,
+                generics: vec![],
+            });
+        }
         let name = self.key(&target.text);
         let (self_ty, want) = if let Some(&id) = self.type_names.get(&name) {
             let ty = match self.prog.type_def(id) {
@@ -306,7 +327,9 @@ impl<'a> Checker<'a> {
                         &s.ret,
                         s.decl.name.span,
                     );
+                    self.template = true;
                     self.check_body(s.decl, &tfn, None);
+                    self.template = false;
                 }
             }
         }

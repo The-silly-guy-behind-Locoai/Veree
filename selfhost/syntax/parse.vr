@@ -147,8 +147,6 @@ impl Parser:
             hint = "to continue an expression on the next line, wrap it in parentheses"
         if k == "Indent":
             hint = "this line is indented more than the line before it"
-        if k == "Keyword" and self.text(0) == "fn" and what == "an expression":
-            hint = "Veri has no anonymous functions; declare a named `fn` at the top level"
         self.fail_hint(what, hint)
 
     # Like `fail`, with words that say how to fix it.

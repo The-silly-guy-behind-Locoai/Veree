@@ -45,7 +45,8 @@ pub fn pattern(text: Untrusted[Str]) -> json.Json:
         ),
     )
 
-# A type node (`TNamed`, `TRef`, `TArray`, `TMeasure`, `TNumber`, `TUnit`).
+# A type node (`TNamed`, `TRef`, `TArray`, `TFn`, `TMeasure`, `TNumber`,
+# `TUnit`).
 pub fn type_json(n: &tree.Node) -> json.Json:
     examples:
         json.tag(&type_json(&tree.node("TUnit", Untrusted("()")))) == "type"
@@ -56,6 +57,17 @@ fn type_kind(n: &tree.Node) -> json.Json:
     if k == "TUnit": return json.text(Untrusted("Unit"))
     if k == "TNumber": return json.tagged("Number", json.Number(text: n.text))
     if k == "TArray": return json.tagged("Array", type_json(&n.kids[0]))
+    if k == "TFn":
+        var params: [json.Json] = []
+        var ret = json.null()
+        for i in 0..n.kids.len:
+            if i == n.kids.len - 1 and n.note == "ret":
+                ret = type_json(&n.kids[i])
+            else: params.push(type_json(&n.kids[i]))
+        return json.tagged(
+            "Fn",
+            json.object(["params", "ret"], [json.list(params), ret]),
+        )
     if k == "TRef":
         let mutable = n.text.len > 4 and n.text[0..5] == "&mut "
         return json.tagged(

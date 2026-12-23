@@ -4,6 +4,7 @@ module syntax.code
 # `not`, comparisons and `is`, `+ -`, `* / %`, unary `&` and `-`, postfix.
 # Blocks and statements, which hold them, are in syntax/stmts.vr.
 
+use syntax.lambdas
 use syntax.lex
 use syntax.parse
 use syntax.tree
@@ -215,6 +216,7 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
         return p.spanned(tree.node("Float", t), m)
     if k == "Str": return string(&mut p)
     if k == "Ident": return name_expr(&mut p)
+    if k == "Keyword" and t == "fn": return lambdas.lambda(&mut p)
     if k == "Punct" and t == "\{":
         # `{x}` puts a tree into a `quote:` block, and only there.
         if p.quotes == 0:

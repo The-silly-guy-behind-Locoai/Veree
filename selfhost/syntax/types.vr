@@ -3,6 +3,7 @@ module syntax.types
 # Types, units of measure, type parameter lists and parameter lists. The
 # tree keeps a type as the text `veri ast` prints for it.
 
+use syntax.lambdas
 use syntax.lex
 use syntax.parse
 use syntax.tree
@@ -37,6 +38,8 @@ pub fn type_node(p: &mut parse.Parser) -> tree.Node ! diverge:
         var n = tree.node("TArray", "[{inner.text}]")
         n.kids.push(inner)
         return p.spanned(n, m)
+    if p.kind(0) == "Keyword" and p.text(0) == "fn":
+        return lambdas.fn_type(&mut p)
     if p.kind(0) != "Ident":
         p.fail("a type")
         return p.spanned(tree.node("T?", Untrusted("?")), m)

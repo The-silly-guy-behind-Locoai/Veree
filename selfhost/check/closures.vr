@@ -1,0 +1,369 @@
+module check.closures
+
+# Function values, as crates/veri-check/src/closures.rs checks them: a
+# lambda `fn(x: i64) -> i64: x * k` is a function of its own whose first
+# parameters hold copies of the names it uses from around it; a named
+# function can be a value; `f(3)` calls the value in local `f`. They are
+# pure and copied. check/lowering.vr turns them into sum types and calls
+# once the program is checked.
+
+use check.code
+use check.decls
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# The state of the function being checked, kept while a lambda's body is
+# checked as a function of its own.
+type Saved:
+    locals: [state.Local]
+    visible: [i64]
+    marks: [i64]
+    ret: Untrusted[Str]
+    loops: [bool]
+    in_contract: bool
+    in_ensures: bool
+    literal_locals: [i64]
+    literal_inits: [Untrusted[Str]]
+    lent: [i64]
+    result: i64
+    olds: [state.TNode]
+    conc: [i64]
+    no_steps: bool
+    unsafe_depth: i64
+
+fn save(c: &state.Checker) -> Saved:
+    Saved(
+        locals: c.locals.clone(),
+        visible: c.visible.clone(),
+        marks: c.marks.clone(),
+        ret: c.ret,
+        loops: c.loops.clone(),
+        in_contract: c.in_contract,
+        in_ensures: c.in_ensures,
+        literal_locals: c.literal_locals.clone(),
+        literal_inits: c.literal_inits.clone(),
+        lent: c.lent.clone(),
+        result: c.result,
+        olds: c.olds.clone(),
+        conc: c.conc.clone(),
+        no_steps: c.no_steps,
+        unsafe_depth: c.unsafe_depth,
+    )
+
+fn restore(c: &mut state.Checker, s: &Saved):
+    c.locals = s.locals.clone()
+    c.visible = s.visible.clone()
+    c.marks = s.marks.clone()
+    c.ret = s.ret
+    c.loops = s.loops.clone()
+    c.in_contract = s.in_contract
+    c.in_ensures = s.in_ensures
+    c.literal_locals = s.literal_locals.clone()
+    c.literal_inits = s.literal_inits.clone()
+    c.lent = s.lent.clone()
+    c.result = s.result
+    c.olds = s.olds.clone()
+    c.conc = s.conc.clone()
+    c.no_steps = s.no_steps
+    c.unsafe_depth = s.unsafe_depth
+
+# `fn(params) -> ret: body`, a `Lambda` node: its text the lifted
+# function's index (-1 in a generic template, whose code is dropped), its
+# children the copies, as reads of the locals copied.
+pub fn lambda(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        closure_code("    let f = fn(x: i64) -> i64: x\n    print(f(1))\n") == "ok"
+    if c.in_contract:
+        c.say(
+            "V0161",
+            e.start,
+            e.end,
+            Untrusted("a contract cannot make a function value"),
+            Untrusted(
+                "say what must hold with plain expressions, or call a named function",
+            ),
+        )
+        return state.error_node(e.start, e.end)
+    let n = e.info.len - 1
+    var types: [Untrusted[Str]] = []
+    for i in 0..n: types.push(decls.resolve(&mut c, &e.info[i].kids[0]))
+    let ret = decls.resolve(&mut c, &e.info[n])
+    for i in 0..n:
+        let written = e.info[i].info[0].clone()
+        if c.lookup(written.text) >= 0:
+            c.say(
+                "V0113",
+                written.start,
+                written.end,
+                "`{written.text}` is already defined in this function",
+                Untrusted(
+                    "Veri does not allow a name to be declared again; choose a different name",
+                ),
+            )
+    let name = numbered(&mut c)
+    var bound: [Untrusted[Str]] = []
+    for i in 0..n: bound.push(e.info[i].info[0].text)
+    var free: [tree.Node] = []
+    free_names(&e.kids[0], bound, &mut free)
+    var captured: [i64] = []
+    for f in free:
+        let local = c.lookup(f.text)
+        if local >= 0:
+            let t = c.locals[local].ty
+            if not ty.is_bottom(t) and not c.copied(t):
+                c.say(
+                    "V0161",
+                    f.start,
+                    f.end,
+                    "a function value copies what it uses, and `{f.text}` is a {ty.shown(t)}, which is not copied",
+                    Untrusted("pass it to the function as a parameter instead"),
+                )
+                return state.error_node(e.start, e.end)
+            captured.push(local)
+    let saved = save(&c)
+    c.start_fn(ret)
+    c.push_scope()
+    var params: [Untrusted[Str]] = []
+    var modes: [Str] = []
+    for l in captured:
+        let t = saved.locals[l].ty
+        c.declare(saved.locals[l].name, t, false, e.start, e.end)
+        params.push(t)
+        modes.push("owned")
+    for i in 0..n:
+        let p = e.info[i].info[0].clone()
+        c.declare(p.text, types[i], false, p.start, p.end)
+        params.push(types[i])
+        modes.push("owned")
+    let v = exprs.expr(&mut c, &e.kids[0], ret)
+    let body = rules.coerce(
+        &mut c,
+        v,
+        ret,
+        Untrusted("the result of the function value"),
+    )
+    c.pop_scope()
+    c.result = c.hidden(Untrusted("result"), ret, false)
+    let locals = c.locals.clone()
+    restore(&mut c, &saved)
+    var out = state.made("Lambda", ty.fn_text(types, ret), &e, [])
+    out.text = Untrusted("-1")
+    for l in captured:
+        var read = state.made("Local", saved.locals[l].ty, &e, [])
+        read.local = l
+        out.kids.push(read)
+    if c.template: return out
+    let k = c.fns.len
+    c.fns.push(state.Sig(
+        name: name,
+        owner: Untrusted(""),
+        has_self: false,
+        params: params,
+        modes: modes,
+        ret: ret,
+        public: false,
+        start: e.start,
+        end: e.end,
+        known: true,
+        item: -1,
+        member: -1,
+        home: c.current,
+        generics: [],
+        origin: -1,
+        args: [],
+        bounds: [],
+    ))
+    c.bodies.push(state.Body(
+        sig: k,
+        locals: locals,
+        body: body,
+        contracts: [],
+        label: Untrusted(""),
+    ))
+    out.text = Untrusted("{k}")
+    out
+
+# `main/fn2`: the lambdas of each function are numbered in source order.
+fn numbered(c: &mut state.Checker) -> Untrusted[Str]:
+    var at = -1
+    for i in 0..c.lambda_homes.len:
+        if c.lambda_homes[i] == c.home: at = i
+    if at < 0:
+        c.lambda_homes.push(c.home)
+        c.lambda_counts.push(0)
+        at = c.lambda_homes.len - 1
+    c.lambda_counts[at] += 1
+    "{c.home}/fn{c.lambda_counts[at]}"
+
+# The names `e` uses that `bound` does not hold, each once, in order.
+fn free_names(e: &tree.Node, bound: [Untrusted[Str]], out: &mut [tree.Node]):
+    if e.kind == "Name" or e.kind == "Call":
+        var seen = false
+        for b in bound:
+            if b == e.text: seen = true
+        for o in out:
+            if o.text == e.text: seen = true
+        if not seen:
+            var name = tree.node("Name", e.text)
+            name.start = e.start
+            name.end = e.end
+            if e.kind == "Call" and e.info.len > 0:
+                name.start = e.info[0].start
+                name.end = e.info[0].end
+            out.push(name)
+    if e.kind == "Lambda":
+        var inner = bound.clone()
+        for i in 0..e.info.len - 1: inner.push(e.info[i].info[0].text)
+        free_names(&e.kids[0], inner, &mut out)
+        return
+    if e.kind == "Forall" or e.kind == "Exists":
+        free_names(&e.kids[0], bound.clone(), &mut out)
+        free_names(&e.kids[1], bound.clone(), &mut out)
+        var inner = bound.clone()
+        inner.push(e.info[0].text)
+        free_names(&e.kids[2], inner, &mut out)
+        return
+    for k in e.kids: free_names(&k, bound.clone(), &mut out)
+
+# Function `f`, named where a value is wanted: a `FnValue` node.
+pub fn fn_value(c: &mut state.Checker, e: &tree.Node, f: i64) -> state.TNode:
+    examples: closure_code("    let f = g\n    print(f(1))\n") == "ok"
+    let sig = c.fns[f].clone()
+    for m in sig.modes:
+        if m != "owned":
+            c.say(
+                "V0161",
+                e.start,
+                e.end,
+                "`{e.text}` borrows a parameter, so it cannot be a function value",
+                Untrusted(
+                    "a function value takes its arguments by value; wrap the call in one: `fn(x: T) -> R: f(&x)`",
+                ),
+            )
+            return state.error_node(e.start, e.end)
+    var n = state.made(
+        "FnValue",
+        ty.fn_text(sig.params.clone(), sig.ret),
+        &e,
+        [],
+    )
+    n.local = f
+    n
+
+# `f(args)` where local `l` holds a function value: a `CallValue` node,
+# the value first.
+pub fn value_call(c: &mut state.Checker, e: &tree.Node, l: i64) -> state.TNode:
+    examples: closure_code("    let f = g\n    print(f(1, 2))\n") == "V0104"
+    let name = c.locals[l].name
+    let t = c.locals[l].ty
+    for a in e.kids:
+        if a.kind == "Arg":
+            c.say(
+                "V0121",
+                a.info[0].start,
+                a.info[0].end,
+                "`{name}` takes positional arguments, not named ones",
+                Untrusted(""),
+            )
+            return state.error_node(e.start, e.end)
+    let params = ty.fn_params(t)
+    if e.kids.len != params.len:
+        let message = "`{name}` takes {params.len} argument(s), found {e.kids.len}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
+        return state.error_node(e.start, e.end)
+    var callee = state.node("Local", t, e.info[0].start, e.info[0].end)
+    callee.local = l
+    var n = state.made("CallValue", ty.fn_ret(t), &e, [callee])
+    for i in 0..e.kids.len:
+        let v = exprs.expr(&mut c, &e.kids[i], params[i])
+        n.kids.push(rules.coerce(
+            &mut c,
+            v,
+            params[i],
+            "an argument of `{name}`",
+        ))
+    n
+
+# Function values are pure: neither a lambda's body nor a function named
+# as a value may have effects. Runs after effects are inferred.
+pub fn check_fn_value_effects(c: &mut state.Checker):
+    examples: named_effect() == "V0161"
+    for b in c.bodies.clone(): effects_in(&mut c, &b.body)
+    for b in c.bodies.clone():
+        for k in b.contracts: effects_in(&mut c, &k)
+
+fn effects_in(c: &mut state.Checker, n: &state.TNode):
+    var f = -1
+    if n.kind == "Lambda": f = text_number(n.text)
+    if n.kind == "FnValue": f = n.local
+    if f >= 0 and f < c.effects.len and c.effects[f].len > 0:
+        let joined = Str.join(c.effects[f], "`, `")
+        var message = Untrusted(
+            "a function value cannot have effects, and this one has `{joined}`",
+        )
+        if n.kind == "FnValue":
+            let shown = full_name(&c, f)
+            message = "`{shown}` has effects (`{joined}`), so it cannot be a function value"
+        c.say(
+            "V0161",
+            n.start,
+            n.end,
+            message,
+            Untrusted(
+                "function values are pure; call the function directly where its effects are allowed",
+            ),
+        )
+    for k in n.kids: effects_in(&mut c, &k)
+
+fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
+    c.fns[k].name
+
+# The number a node's text holds, or -1.
+pub fn text_number(t: Untrusted[Str]) -> i64:
+    examples: text_number(Untrusted("12")) == 12
+    match t.to_i64():
+        Some(n): n
+        None: -1
+
+fn closure_code(lines: Str) -> Str:
+    code.first_code("fn g(x: i64) -> i64: x\n\nfn main():\n{lines}")
+
+# A function with the effect `io`, named as a value in its own body.
+fn named_effect() -> Str:
+    var c = state.Checker.new()
+    c.fns.push(state.Sig(
+        name: Untrusted("g"),
+        owner: Untrusted(""),
+        has_self: false,
+        params: [],
+        modes: [],
+        ret: Untrusted("()"),
+        public: false,
+        start: 0,
+        end: 1,
+        known: true,
+        item: -1,
+        member: -1,
+        home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
+        bounds: [],
+    ))
+    c.effects = [["io"]]
+    var v = state.node("FnValue", Untrusted("fn()"), 0, 1)
+    v.local = 0
+    c.bodies.push(state.Body(
+        sig: 0,
+        locals: [],
+        body: v,
+        contracts: [],
+        label: Untrusted(""),
+    ))
+    check_fn_value_effects(&mut c)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

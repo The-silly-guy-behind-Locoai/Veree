@@ -1,3 +1,4 @@
+# A lambda names the type of each parameter.
 fn main():
     let double = fn(x) x * 2
     print(double(2))

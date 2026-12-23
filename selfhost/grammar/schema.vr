@@ -289,6 +289,13 @@ fn types(defs: &mut json.J):
             variant("Measure", obj(measure)),
             variant("Number", count()),
             unit("Unit"),
+            variant(
+                "Fn",
+                obj([
+                    may("params", list(r("Type"))),
+                    req("ret", opt(r("Type"))),
+                ]),
+            ),
         ]),
     )
     let factor = tuple([r("Name"), typed("integer")])

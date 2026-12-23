@@ -143,6 +143,17 @@ fn check_impl(
 ):
     let sigs = c.traits[c.find_trait(key)].sigs.clone()
     let short = state.last_part(imp.owner)
+    if is_builtin(imp.owner):
+        for f in imp.fns:
+            if builtin_method(f.text):
+                c.say(
+                    "V0102",
+                    f.start,
+                    f.end,
+                    "`{short}` already has a method `{f.text}`",
+                    "rename `{f.text}` in `{imp.name}`",
+                )
+                return
     var missing: [Untrusted[Str]] = []
     for sig in sigs:
         var src = -1
@@ -411,3 +422,19 @@ fn short(key: Untrusted[Str]) -> Untrusted[Str]:
     for i in 0..key.len:
         if key.byte(i) == 46: from = i + 1
     key[from..key.len]
+
+# Whether `impl Trait for NAME:` names a built-in type.
+pub fn is_builtin(name: Untrusted[Str]) -> bool:
+    examples:
+        is_builtin(Untrusted("i64"))
+        not is_builtin(Untrusted("Point"))
+    let n = name
+    n == "i32" or n == "i64" or n == "f64" or n == "bool" or n == "Str"
+
+# Methods every value of a built-in type has, which a trait's function
+# may not be named after when it is implemented for one.
+fn builtin_method(name: Untrusted[Str]) -> bool:
+    examples: builtin_method(Untrusted("clone"))
+    for m in ["clone", "to_i64", "near", "ct_eq", "byte", "try_into"]:
+        if name == m: return true
+    false

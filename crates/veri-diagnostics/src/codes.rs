@@ -98,6 +98,7 @@ pub const LOCK_ORDER: Code = code("V0157", "lock_order");
 pub const BAD_UNSAFE: Code = code("V0158", "bad_unsafe");
 pub const UNKNOWN_MACRO: Code = code("V0159", "unknown_macro");
 pub const BAD_MACRO: Code = code("V0160", "bad_macro");
+pub const BAD_FN_VALUE: Code = code("V0161", "bad_function_value");
 
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");

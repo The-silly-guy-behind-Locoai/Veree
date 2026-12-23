@@ -229,6 +229,14 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     examples: first_error("fn f(x: Option[i64, Str]):\n    ()\n") == "V0101"
     if t.kind == "TUnit": return Untrusted("()")
     if t.kind == "TArray": return "[{resolve(&mut c, &t.kids[0])}]"
+    if t.kind == "TFn":
+        var params: [Untrusted[Str]] = []
+        var ret = Untrusted("()")
+        for i in 0..t.kids.len:
+            let r = resolve(&mut c, &t.kids[i])
+            if i == t.kids.len - 1 and t.note == "ret": ret = r
+            else: params.push(r)
+        return ty.fn_text(params, ret)
     if t.kind == "TRef":
         c.say(
             "V0136",

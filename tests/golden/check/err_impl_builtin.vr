@@ -1,0 +1,6 @@
+# Methods of a built-in type come only from traits: `impl i64:` is refused.
+
+impl i64:
+    fn double(self) -> i64: self * 2
+
+fn main(): print(2.double())

@@ -100,7 +100,10 @@ impl Walk:
         examples: walked("fn f():\n    let x = 1\n") == 1
         let k = n.kind
         if k == "Block": return self.block(&n)
-        if k == "Name": return self.read_name(n.text)
+        if k == "Name":
+            # A name that is no local is a function used as a value.
+            if self.resolve(n.text) < 0: return self.noted(n.text)
+            return self.read_name(n.text)
         if k == "Let" or k == "Var":
             for kid in n.kids: self.node(&kid)
             return self.declare(&n.info[0], "let")
@@ -114,6 +117,7 @@ impl Walk:
             if n.text == "todo" and n.kids.len == 0:
                 self.todo_starts.push(n.start)
                 self.todo_ends.push(n.end)
+            self.read_name(n.text)
             self.called(n.text)
         if k == "MethodCall": add(&mut self.methods, n.text)
         if k == "For" and n.info.len > 0:
@@ -130,6 +134,12 @@ impl Walk:
             self.node(&n.kids[2])
             return self.pop_scope()
         if k == "Arm": return self.arm(&n)
+        if k == "Lambda":
+            self.push_scope()
+            for i in 0..n.info.len - 1:
+                self.declare(&n.info[i].info[0], "param")
+            self.node(&n.kids[0])
+            return self.pop_scope()
         if k == "Quote":
             # The code a `quote:` writes is not this function's: only what
             # it splices in is.
@@ -145,6 +155,14 @@ impl Walk:
                 return
         self.calls.push(name)
         self.counts.push(1)
+
+    # A function named as a value: known to be used, not counted as a
+    # call.
+    fn noted(&mut self, name: Untrusted[Str]):
+        for c in self.calls:
+            if c == name: return
+        self.calls.push(name)
+        self.counts.push(0)
 
     # How many times function `name` is called.
     pub fn count(self, name: Untrusted[Str]) -> i64:

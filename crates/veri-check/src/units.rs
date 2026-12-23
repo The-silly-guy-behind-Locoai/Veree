@@ -235,6 +235,10 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
                 erase(t);
                 erase(e);
             }
+            Ty::Fn(ps, r) => {
+                ps.iter_mut().for_each(erase);
+                erase(r);
+            }
             _ => {}
         }
     }

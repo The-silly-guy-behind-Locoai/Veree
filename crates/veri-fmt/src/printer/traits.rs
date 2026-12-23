@@ -58,7 +58,7 @@ impl Printer<'_> {
         self.indent -= 1;
     }
 
-    fn param_text(&self, params: &[Param]) -> String {
+    pub(crate) fn param_text(&self, params: &[Param]) -> String {
         let parts: Vec<String> = params
             .iter()
             .map(|p| match p.ty {

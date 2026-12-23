@@ -4,6 +4,7 @@ module check.calls
 # variants made by name, user functions and `Type.f()` (methods are in
 # check/methods.vr).
 
+use check.closures
 use check.code
 use check.exprs
 use check.generics
@@ -103,6 +104,12 @@ pub fn call(
             Untrusted("`todo` takes no arguments, found {e.kids.len}"),
             Untrusted("say what is missing in a comment above the line"),
         )
+        return state.error_node(e.start, e.end)
+    let local = c.lookup(name)
+    if local >= 0 and ty.is_fn(c.locals[local].ty):
+        return closures.value_call(&mut c, &e, local)
+    if local >= 0 and c.locals[local].ty == "?":
+        exprs.check_args(&mut c, e.kids.clone())
         return state.error_node(e.start, e.end)
     let key = c.resolve(name, e.info[0].start, e.info[0].end)
     if key.len == 0:

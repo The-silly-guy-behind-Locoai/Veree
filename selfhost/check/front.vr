@@ -6,6 +6,7 @@ module check.front
 # start), and `check_all` runs every check.
 
 use check.bodies
+use check.closures
 use check.code
 use check.decls
 use check.effects
@@ -13,6 +14,7 @@ use check.expand
 use check.holders
 use check.levels
 use check.lock_order
+use check.lowering
 use check.owner
 use check.resources
 use check.signatures
@@ -132,11 +134,13 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     states.check_fields(&mut c)
     if c.diags.len == 0:
         effects.check_effects(&mut c, &parsed)
+        closures.check_fn_value_effects(&mut c)
         lock_order.check_lock_order(&mut c)
         views.check_view_effects(&mut c)
         resources.check_allocs(&mut c)
         levels.check_levels(&mut c, &parsed)
         owner.check_ownership(&mut c, &parsed)
+    if c.diags.len == 0: lowering.lower(&mut c)
     units.erase_all(&mut c)
 
 # The stages `veri names` runs, as names.rs: declarations, bodies and

@@ -18,7 +18,12 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Local(_)
         | TExprKind::Break
         | TExprKind::Continue
+        | TExprKind::Closure(Closure::Named(_))
         | TExprKind::Error => vec![],
+        TExprKind::Closure(Closure::Lambda { captures, .. }) => captures.clone(),
+        TExprKind::Closure(Closure::Call(callee, args)) => std::iter::once(*callee)
+            .chain(args.iter().copied())
+            .collect(),
         TExprKind::Interp(parts) => parts
             .iter()
             .filter_map(|p| match p {

@@ -181,7 +181,7 @@ fn atom(t: &Tree) -> R<String> {
     let e = expr(t)?;
     let loose = matches!(
         t.kind.as_str(),
-        "Binary" | "Chain" | "Is" | "Not" | "Neg" | "Borrow" | "Forall" | "Exists"
+        "Binary" | "Chain" | "Is" | "Not" | "Neg" | "Borrow" | "Forall" | "Exists" | "Lambda"
     );
     Ok(if loose { format!("({e})") } else { e })
 }
@@ -271,6 +271,11 @@ fn expr(t: &Tree) -> R<String> {
             atom(&k[1])?,
             expr(&k[2])?
         ),
+        // `Lambda (x: i64) -> i64`; a result of `()` is not written.
+        ("Lambda", 1) => {
+            let head = t.text.strip_suffix(" -> ()").unwrap_or(&t.text);
+            format!("fn{head}: {}", expr(&k[0])?)
+        }
         _ => return bad(t),
     };
     Ok(s)

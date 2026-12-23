@@ -29,6 +29,7 @@ fn nesting(ty: &Ty) -> usize {
             1 + nesting(t)
         }
         Ty::Result(a, b) => 1 + nesting(a).max(nesting(b)),
+        Ty::Fn(ps, r) => 1 + ps.iter().map(nesting).max().unwrap_or(0).max(nesting(r)),
         _ => 0,
     }
 }
@@ -118,6 +119,7 @@ impl Checker<'_> {
             Ty::Param(_) => true,
             Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => self.has_param(t),
             Ty::Result(a, b) => self.has_param(a) || self.has_param(b),
+            Ty::Fn(ps, r) => ps.iter().any(|p| self.has_param(p)) || self.has_param(r),
             Ty::Struct(id) | Ty::Sum(id) => self
                 .instance_of
                 .get(id)
@@ -137,6 +139,10 @@ impl Checker<'_> {
             Ty::Option(t) => Ty::Option(Box::new(self.subst(t, b))),
             Ty::Shared(t) => Ty::Shared(Box::new(self.subst(t, b))),
             Ty::Result(t, e) => Ty::Result(Box::new(self.subst(t, b)), Box::new(self.subst(e, b))),
+            Ty::Fn(ps, r) => {
+                let ps = ps.iter().map(|p| self.subst(p, b)).collect();
+                Ty::Fn(ps, Box::new(self.subst(r, b)))
+            }
             Ty::Struct(id) | Ty::Sum(id) => match self.instance_of.get(id).cloned() {
                 Some((name, args)) => {
                     let new: Vec<Ty> = args.iter().map(|a| self.subst(a, b)).collect();
@@ -170,6 +176,11 @@ impl Checker<'_> {
             | (Ty::Option(p), Ty::Option(a))
             | (Ty::Shared(p), Ty::Shared(a)) => self.unify(p, a, b),
             (Ty::Result(p, q), Ty::Result(a, c)) => self.unify(p, a, b) && self.unify(q, c, b),
+            (Ty::Fn(ps, r), Ty::Fn(xs, s)) => {
+                ps.len() == xs.len()
+                    && ps.iter().zip(xs).all(|(p, x)| self.unify(p, x, b))
+                    && self.unify(r, s, b)
+            }
             (Ty::Struct(p), Ty::Struct(a)) | (Ty::Sum(p), Ty::Sum(a)) => {
                 match (self.instance_of.get(p), self.instance_of.get(a)) {
                     (Some((n, ps)), Some((m, xs))) if n == m => {
@@ -202,6 +213,10 @@ impl Checker<'_> {
             Ty::Result(a, c) => {
                 self.collect_params(a, out);
                 self.collect_params(c, out);
+            }
+            Ty::Fn(ps, r) => {
+                ps.iter().for_each(|p| self.collect_params(p, out));
+                self.collect_params(r, out);
             }
             Ty::Struct(id) | Ty::Sum(id) => {
                 if let Some((_, args)) = self.instance_of.get(id) {

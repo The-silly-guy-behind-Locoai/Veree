@@ -291,6 +291,7 @@ impl Parser {
                 self.string(parts, start)
             }
             TokenKind::Ident(name) => self.name_expr(name, start),
+            TokenKind::Keyword(Keyword::Fn) => self.lambda(start),
             TokenKind::LBrace if self.quotes > 0 => {
                 self.bump();
                 let inner = self.expr()?;

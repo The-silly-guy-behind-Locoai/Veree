@@ -98,6 +98,7 @@ impl Checker<'_> {
             ExprKind::Match { .. } => self.match_expr(id, mode, tail),
             ExprKind::For { .. } => self.for_expr(id),
             ExprKind::Unsafe(body) => self.unsafe_expr(*body, mode, span),
+            ExprKind::Lambda { params, ret, body } => self.lambda(params, *ret, *body, span),
             ExprKind::Quantified {
                 q,
                 var,
@@ -286,10 +287,15 @@ impl Checker<'_> {
             }
             return self.add(TExprKind::Variant(tag, vec![]), Ty::Sum(tid), span);
         }
+        if let Some(&fid) = self.fn_names.get(&key) {
+            return self.fn_value(fid, name, span);
+        }
         let (msg, hint) = if self.fn_sources.contains_key(&key) {
             (
-                format!("`{name}` is a function, not a value"),
-                format!("call it: `{name}(...)`"),
+                format!("`{name}` is a generic function, so it cannot be a value"),
+                format!(
+                    "call it, or wrap a call in a function value: `fn(x: i64) -> i64: {name}(x)`"
+                ),
             )
         } else if self.type_names.contains_key(&key) || self.generic_types.contains_key(&key) {
             (

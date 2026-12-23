@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 362
 expression: "veri_grammar::gbnf()"
 ---
 # The grammar of Veri source in canonical layout (`veri fmt`), as GBNF.
@@ -83,12 +82,12 @@ if-8 ::= "if " expr block-8 ("                                " "elif " expr blo
 for-8 ::= "for" (" " ident " in " expr | " " expr)? block-8
 expr ::= unary ((" " ("+" | "-" | "*" | "/" | "%" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "and" | "or" | "implies" | "is") " " | "..") unary)*
 unary ::= ("-" | "not " | "&mut " | "&")* primary suffix*
-primary ::= number | string | ("forall " | "exists ") ident " in " expr ": " expr | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]" | "{" expr-n "}"
+primary ::= number | string | ("forall " | "exists ") ident " in " expr ": " expr | "fn(" ((ident ": " type) (", " (ident ": " type))*)? ")" (" -> " type)? ": " expr | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]" | "{" expr-n "}"
 suffix ::= "." ident | "[" (expr-n | ".." expr-n | expr-n ".." | "..") "]" | "(" (("\n" " "*)? ((ident ": ")? expr-n) ((", " | "," "\n" " "*) ((ident ": ")? expr-n))* (","? "\n" " "*)?)? ")" | "!" ("(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")")
 expr-n ::= unary-n (((" " | "\n" " "*) ("+" | "-" | "*" | "/" | "%" | "^" | "==" | "!=" | "<=" | ">=" | "<" | ">" | "and" | "or" | "implies" | "is") (" " | "\n" " "*) | "..") unary-n)*
 unary-n ::= ("-" | "not " | "&mut " | "&")* primary-n suffix*
-primary-n ::= number | string | ("forall " | "exists ") ident " in " expr-n ": " expr-n | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]" | "{" expr-n "}"
-type ::= "&" "mut "? type | "()" | "[" type "]" | ident ("." ident)? ("[" (type | unit | int) (", " (type | unit | int))* "]")?
+primary-n ::= number | string | ("forall " | "exists ") ident " in " expr-n ": " expr-n | "fn(" ((ident ": " type) (", " (ident ": " type))*)? ")" (" -> " type)? ": " expr-n | ident | "()" | "(" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? ")" | "[" (("\n" " "*)? expr-n ((", " | "," "\n" " "*) expr-n)* (","? "\n" " "*)?)? "]" | "{" expr-n "}"
+type ::= "&" "mut "? type | "()" | "[" type "]" | "fn(" (type (", " type)*)? ")" (" -> " type)? | ident ("." ident)? ("[" (type | unit | int) (", " (type | unit | int))* "]")?
 unit ::= (ident ("^" "-"? int)? | "(" unit ")" | "1") (("*" | "/") (ident ("^" "-"? int)? | "(" unit ")" | "1"))*
 ident ::= [a-zA-Z_] [a-zA-Z0-9_]*
 dotted ::= ident ("." ident)*

@@ -46,6 +46,8 @@ fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
 # `view Name(params):`; the info is the name, then the `Param` nodes.
 # A state's name and a `for` variable are their nodes' info.
 pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    let start = p.start()
+    let end = p.end()
     p.bump()
     let name = p.type_named("a view name")
     let params = types.param_nodes(&mut p, false)
@@ -65,6 +67,18 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
         n.kids.push(s)
         p.end_line()
     view_lines(&mut p, &mut n.kids)
+    var shows = false
+    for k in n.kids:
+        let note = k.kind == "Comment" or k.kind == "DocComment"
+        if k.kind != "State" and not note: shows = true
+    if not shows:
+        p.say(
+            "V0010",
+            start,
+            end,
+            Untrusted("a view needs something to show"),
+            Untrusted("add a line such as `text \"Hello\"`"),
+        )
     n
 
 fn open_lines(p: &mut parse.Parser):

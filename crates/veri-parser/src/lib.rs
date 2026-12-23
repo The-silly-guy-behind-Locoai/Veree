@@ -7,6 +7,7 @@
 mod block_exprs;
 mod exprs;
 mod items;
+mod lambdas;
 mod lines;
 mod macros;
 mod names;
@@ -170,9 +171,6 @@ impl Parser {
                 d.with_hint("to continue an expression on the next line, wrap it in parentheses")
             }
             TokenKind::Indent => d.with_hint("this line is indented more than the line before it"),
-            TokenKind::Keyword(Keyword::Fn) if expected == "an expression" => d.with_hint(
-                "Veri has no anonymous functions; declare a named `fn` at the top level",
-            ),
             _ => d,
         }
     }

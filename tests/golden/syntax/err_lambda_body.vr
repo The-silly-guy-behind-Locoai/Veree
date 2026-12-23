@@ -1,0 +1,5 @@
+# The body of a lambda is one expression on its line.
+fn main():
+    let f = fn(x: i64) -> i64:
+        x
+    print(f(1))

@@ -62,18 +62,33 @@ fn some(
                 x.heap_sorts.push(sorts.sort(&c, ty.elem(t)))
     x.keeps = walk.keeps_arrays(&c)
     x.inlinable = walk.inlinable(&c)
+    let prelude = x.smt.said.clone()
     for k in 0..c.fns.len:
         # Generic functions are proved as their copies.
         if (
             starts(c.fns[k].name, only)
             and (one < 0 or one == k)
             and c.fns[k].generics.len == 0
+            and not c.is_dispatch(k)
             and k < c.bodies.len
             and c.bodies[k].sig == k
-        ): prove_fn(&c, &mut x, k)
+        ):
+            restart(&mut x, &prelude)
+            prove_fn(&c, &mut x, k)
     if only.len == 0 and one < 0:
-        for i in 0..c.laws.len: prove_law(&c, &mut x, i)
+        for i in 0..c.laws.len:
+            restart(&mut x, &prelude)
+            prove_law(&c, &mut x, i)
     dedupe(&x.goals)
+
+# Each function is proved from the declarations alone, with names
+# numbered from zero, as in Rust: so its questions, and their keys in the
+# proof cache, do not depend on the functions before it.
+fn restart(x: &mut exec.Exec, prelude: &[Untrusted[Str]]):
+    x.smt.said = prelude.clone()
+    x.counter = 0
+    x.strings = []
+    x.string_names = []
 
 fn starts(name: Untrusted[Str], prefix: Str) -> bool:
     name.len >= prefix.len and name[0..prefix.len] == prefix

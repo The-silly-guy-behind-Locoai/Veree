@@ -66,10 +66,8 @@ impl Copier<'_> {
                 ExprKind::Chain(first, rest)
             }
             ExprKind::Call { callee, args } => ExprKind::Call {
-                callee: Name {
-                    text: callee.text.clone(),
-                    span: self.span,
-                },
+                // A function value the macro declares is renamed too.
+                callee: self.name(callee),
                 args: args
                     .iter()
                     .map(|a| Arg {
@@ -203,6 +201,18 @@ impl Copier<'_> {
             ExprKind::Unsafe(b) => ExprKind::Unsafe(self.block(to, *b)),
             ExprKind::Quote(b) => ExprKind::Quote(self.block(to, *b)),
             ExprKind::Splice(e) => ExprKind::Splice(self.expr(to, *e)),
+            ExprKind::Lambda { params, ret, body } => ExprKind::Lambda {
+                params: params
+                    .iter()
+                    .map(|p| Param {
+                        name: self.name(&p.name),
+                        mut_self: false,
+                        ty: p.ty.map(|t| self.ty(to, t)),
+                    })
+                    .collect(),
+                ret: ret.map(|t| self.ty(to, t)),
+                body: self.expr(to, *body),
+            },
             ExprKind::Quantified {
                 q,
                 var,
@@ -319,6 +329,10 @@ impl Copier<'_> {
             },
             TypeExprKind::Number(n) => TypeExprKind::Number(*n),
             TypeExprKind::Unit => TypeExprKind::Unit,
+            TypeExprKind::Fn { params, ret } => TypeExprKind::Fn {
+                params: params.iter().map(|t| self.ty(to, *t)).collect(),
+                ret: ret.map(|t| self.ty(to, t)),
+            },
         };
         to.types.push(TypeExpr {
             kind,

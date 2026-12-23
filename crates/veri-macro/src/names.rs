@@ -49,6 +49,10 @@ fn expr_names(ast: &Ast, e: ExprId, out: &mut Vec<String>) {
             out.push(var.text.clone());
             expr_names(ast, *body, out);
         }
+        ExprKind::Lambda { params, body, .. } => {
+            out.extend(params.iter().map(|p| p.name.text.clone()));
+            expr_names(ast, *body, out);
+        }
         ExprKind::If {
             branches,
             else_block,

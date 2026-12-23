@@ -5,6 +5,7 @@ module check.exprs
 # hold blocks (check/flow.vr).
 
 use check.calls
+use check.closures
 use check.code
 use check.flow
 use check.infer
@@ -100,6 +101,7 @@ fn expr_inner(
     if k == "Unsafe": return trusted.unsafe_block(&mut c, &e, discard, hint)
     if k == "For": return flow.for_expr(&mut c, &e)
     if k == "Forall" or k == "Exists": return flow.quantified(&mut c, &e)
+    if k == "Lambda": return closures.lambda(&mut c, &e)
     state.error_node(e.start, e.end)
 
 fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
@@ -152,6 +154,9 @@ fn name_expr(
     let key = c.resolve(e.text, e.start, e.end)
     if key.len == 0: return state.error_node(e.start, e.end)
     let owner = c.variant_owner(key)
+    let named = c.find_fn(key)
+    if owner < 0 and named >= 0 and c.fns[named].generics.len == 0:
+        return closures.fn_value(&mut c, &e, named)
     if owner < 0:
         unknown_name(&mut c, &e, key)
         return state.error_node(e.start, e.end)
@@ -182,8 +187,8 @@ fn unknown_name(c: &mut state.Checker, e: &tree.Node, key: Untrusted[Str]):
     var message = "unknown name `{name}`"
     var hint = Untrusted("declare it with `let` or `var` first")
     if c.find_fn(key) >= 0:
-        message = "`{name}` is a function, not a value"
-        hint = "call it: `{name}(...)`"
+        message = "`{name}` is a generic function, so it cannot be a value"
+        hint = "call it, or wrap a call in a function value: `fn(x: i64) -> i64: {name}(x)`"
     elif c.find_type(key) >= 0 or c.find_generic(key) >= 0:
         message = "`{name}` is a type, not a value"
         hint = "create a value with `{name}(...)`"

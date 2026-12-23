@@ -33,6 +33,13 @@ pub enum TypeExprKind {
     Number(u64),
     /// `()`
     Unit,
+    /// `fn(i64, Str) -> bool`, or `fn(Str)` for one that gives `()`: the
+    /// type of function values.
+    Fn {
+        #[serde(default)]
+        params: Vec<TypeExprId>,
+        ret: Option<TypeExprId>,
+    },
 }
 
 /// A unit of measure as written: each name with its power, negative

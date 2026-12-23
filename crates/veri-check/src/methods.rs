@@ -112,6 +112,7 @@ impl Checker<'_> {
                     .map(|(n, _)| n.clone())
                     .unwrap_or_else(|| self.prog.type_def(*id).name().to_string()),
             ),
+            Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str => Some(self.name(ty)),
             _ => None,
         }
     }

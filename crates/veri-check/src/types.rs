@@ -289,6 +289,11 @@ impl Checker<'_> {
                 Ty::Error
             }
             TypeExprKind::Measure { base, unit } => self.resolve_measure(base, unit),
+            TypeExprKind::Fn { params, ret } => {
+                let params = params.iter().map(|p| self.resolve(*p)).collect();
+                let ret = ret.map(|r| self.resolve(r)).unwrap_or(Ty::Unit);
+                Ty::Fn(params, Box::new(ret))
+            }
             TypeExprKind::Array(inner) => Ty::Array(Box::new(self.resolve(*inner))),
             TypeExprKind::Ref { .. } => {
                 self.error_hint(

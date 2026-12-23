@@ -2,6 +2,8 @@
 # numbers come from `random`, the effect `rand`: with `VERI_SEED` set, as
 # in tests, every run and every backend rolls the same dice.
 
+use std.collections
+
 pub fn roll() -> i64 ! rand: random(1, 7)
 
 pub fn bar(count: i64, scale: i64) -> Str:
@@ -14,8 +16,7 @@ pub fn bar(count: i64, scale: i64) -> Str:
     out
 
 fn main():
-    var counts: [i64] = []
-    for i in 0..13: counts.push(0)
+    var counts = collections.filled(0, 13)
     for i in 0..3600:
         let total = roll() + roll()
         counts[total] += 1

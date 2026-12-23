@@ -72,8 +72,10 @@ pub fn mangle(given: Untrusted[Str]) -> Untrusted[Str]:
     if user(t): return text.ident(t)
     Untrusted("unit")
 
-# A user type: a name that starts with a capital, other than `Str`.
+# A user type: a name that starts with a capital, other than `Str`, or
+# a function type (a sum type once function values are lowered).
 fn user(t: Untrusted[Str]) -> bool:
+    if ty.is_fn(t): return true
     if (
         t.len == 0
         or t == "Str"

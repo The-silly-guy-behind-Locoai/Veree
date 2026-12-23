@@ -35,6 +35,9 @@ pub fn declare_fns(c: &mut state.Checker, files: &[[tree.Node]]):
 
 fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     let target = item.info[0].clone()
+    if traits.is_builtin(target.text):
+        builtin_methods(&mut c, &item, index)
+        return
     let owner = c.key(target.text)
     # `impl Pair[A, B]:` names the parameters of generic type `Pair`.
     let written = ty.args(item.text)
@@ -94,6 +97,55 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
                 &mut c,
                 &member,
                 Owner(name: owner, ty: self_ty, generics: written.clone()),
+                member.kind == "Pub Fn",
+                index,
+                m,
+            )
+
+# `impl Show for i64:`: a built-in type's methods come only from traits,
+# found under the type's own name in every module.
+fn builtin_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
+    let target = item.info[0].clone()
+    let t = target.text
+    let named = trait_named(item.text)
+    if named.len == 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "`{t}` is a built-in type, so its methods come from traits",
+            "write `impl Trait for {t}:` with a trait's functions, or a function with a parameter of type `{t}`",
+        )
+        return
+    if ty.args(item.text).len > 0:
+        c.say(
+            "V0101",
+            target.start,
+            target.end,
+            "`{t}` has no type parameters",
+            Untrusted(""),
+        )
+        return
+    var fns: [tree.Node] = []
+    for member in item.kids:
+        if member.kind == "Fn" or member.kind == "Pub Fn":
+            fns.push(member.info[0].clone())
+    c.pending.push(state.TraitImpl(
+        home: c.current,
+        name: named,
+        start: item.start + 5,
+        end: item.start + 5 + named.len,
+        owner: t,
+        fns: fns,
+        generic: false,
+    ))
+    for m in 0..item.kids.len:
+        let member = item.kids[m].clone()
+        if member.kind == "Fn" or member.kind == "Pub Fn":
+            declare_fn(
+                &mut c,
+                &member,
+                Owner(name: t, ty: t, generics: []),
                 member.kind == "Pub Fn",
                 index,
                 m,

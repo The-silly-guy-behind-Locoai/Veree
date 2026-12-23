@@ -31,8 +31,10 @@ pub fn own(
         own(tree.node("Let", Untrusted("t")), &[Untrusted("t")], &[Untrusted("u")]).text == "u"
     var out = n
     let k = out.kind
+    # A `Call` names a local when it calls a function value.
     if (
         k == "Name"
+        or k == "Call"
         or k == "Let"
         or k == "Var"
         or k == "Forall"
@@ -148,4 +150,21 @@ fn renamed(
     out.info = info
     if out.kind == "Pat": out.text = pattern(&out, &fresh)
     if out.kind == "Arm" and out.info.len > 0: out.text = out.info[0].text
+    retexted(out)
+
+# A lambda, or one of its parameters, with its text written again from
+# its parameters' names, which a copy may have renamed.
+pub fn retexted(n: tree.Node) -> tree.Node:
+    examples: retexted(tree.node("Name", Untrusted("x"))).text == "x"
+    var out = n
+    if out.kind == "Param" and out.info.len > 0 and out.kids.len > 0:
+        out.text = "{out.info[0].text}: {out.kids[0].text}"
+    if out.kind == "Lambda" and out.info.len > 0:
+        var params: [Untrusted[Str]] = []
+        for i in 0..out.info.len - 1:
+            let p = retexted(out.info[i].clone())
+            out.info[i] = p.clone()
+            params.push(p.text)
+        let ret = out.info[out.info.len - 1].text
+        out.text = "({Str.join(params, ", ")}) -> {ret}"
     out

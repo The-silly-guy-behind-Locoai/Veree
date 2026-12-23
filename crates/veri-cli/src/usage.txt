@@ -67,3 +67,5 @@ environment:
   VERI_DRIVER=veri            run the command with the driver written in
                               Veri (selfhost/veri.vr), built once and kept
                               in ~/.cache/veri (or VERI_CACHE)
+  VERI_PROOF_CACHE=off|DIR    keep Z3's answers elsewhere, or not at all
+                              (default: ~/.cache/veri/proofs)
