@@ -1,0 +1,73 @@
+# Conway's Game of Life on a small board whose edges wrap around: a
+# glider crosses it and comes back to where it started.
+
+type Board:
+    width: i64
+    height: i64
+    cells: [bool]
+
+impl Board:
+    # Rows of text, `#` for a live cell and `.` for a dead one.
+    fn parse(rows: [Str]) -> Board:
+        requires rows.len > 0 and rows[0].len > 0
+        var cells: [bool] = []
+        for row in rows:
+            for i in 0..row.len: cells.push(row.byte(i) == 35)
+        Board(width: rows[0].len, height: rows.len, cells: cells)
+
+    fn alive(self, x: i64, y: i64) -> bool:
+        let col = (x + self.width) % self.width
+        let row = (y + self.height) % self.height
+        self.cells[row * self.width + col]
+
+    fn neighbours(self, x: i64, y: i64) -> i64:
+        var n = 0
+        for dy in -1..2:
+            for dx in -1..2:
+                if (dx != 0 or dy != 0) and self.alive(x + dx, y + dy): n += 1
+        n
+
+    # A live cell with two or three live neighbours stays; a dead one with
+    # exactly three comes alive.
+    fn step(self) -> Board:
+        var cells: [bool] = []
+        for y in 0..self.height:
+            for x in 0..self.width:
+                let n = self.neighbours(x, y)
+                cells.push(n == 3 or n == 2 and self.alive(x, y))
+        Board(width: self.width, height: self.height, cells: cells)
+
+    fn population(self) -> i64:
+        var n = 0
+        for cell in self.cells:
+            if cell: n += 1
+        n
+
+    fn show(self) -> Str:
+        var rows: [Str] = []
+        for y in 0..self.height:
+            var row: [Str] = []
+            for x in 0..self.width:
+                if self.alive(x, y): row.push("#")
+                else: row.push(".")
+            rows.push(Str.join(row, ""))
+        Str.join(rows, "\n")
+
+fn main():
+    let start = Board.parse([
+        ".#....",
+        "..#...",
+        "###...",
+        "......",
+        "......",
+        "......",
+    ])
+    var board = start.clone()
+    for generation in 0..3:
+        print("generation {generation}, {board.population()} alive:")
+        print(board.show())
+        board = board.step()
+    # A glider moves one cell diagonally every four generations, so on a
+    # board six wide it is home again after twenty-four.
+    for generation in 3..24: board = board.step()
+    print("after 24 generations the board is as it began: {board == start}")

@@ -1,0 +1,30 @@
+# Binary search in a sorted list. `veri prove search.vr` shows with Z3
+# that no index is ever out of bounds, that the loop ends, and that a
+# position it finds holds the value searched for.
+
+# Whether `found` is a position of `target` in `xs`, or nothing.
+fn names(xs: &[i64], found: Option[i64], target: i64) -> bool:
+    match found:
+        Some(i): 0 <= i < xs.len and xs[i] == target
+        None: true
+
+fn find(xs: &[i64], target: i64) -> Option[i64]:
+    requires forall i in 0..xs.len - 1: xs[i] <= xs[i + 1]
+    ensures names(&xs, result, target)
+    var lo = 0
+    var hi = xs.len
+    for lo < hi:
+        invariant 0 <= lo <= hi <= xs.len
+        decreases hi - lo
+        let mid = lo + (hi - lo) / 2
+        if xs[mid] == target: return Some(mid)
+        if xs[mid] < target: lo = mid + 1
+        else: hi = mid
+    None
+
+fn main():
+    let primes = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37]
+    for target in [2, 19, 37, 1, 20, 40]:
+        match find(&primes, target):
+            Some(i): print("{target} is at position {i}")
+            None: print("{target} is not a prime under 40")

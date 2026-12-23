@@ -1,0 +1,77 @@
+# Mastermind with four pegs in six colours. `score` says how many pegs
+# of a guess are right and in place, and how many more are right but
+# elsewhere; the player keeps only the codes that would have scored the
+# same and guesses the first of them, which finds any code in a few tries.
+
+type Score:
+    exact: i64
+    near: i64
+
+pub fn score(code: &[i64], guess: &[i64]) -> Score:
+    requires code.len == guess.len
+    ensures 0 <= result.exact <= code.len
+    ensures result.near >= 0
+    examples:
+        score(&[1, 2, 3, 4], &[1, 2, 3, 4]) == Score(exact: 4, near: 0)
+        score(&[1, 1, 2, 2], &[2, 2, 1, 1]) == Score(exact: 0, near: 4)
+        score(&[1, 2, 3, 4], &[1, 3, 5, 5]) == Score(exact: 1, near: 1)
+    var exact = 0
+    var in_code = [0, 0, 0, 0, 0, 0]
+    var in_guess = [0, 0, 0, 0, 0, 0]
+    for i in 0..code.len:
+        invariant 0 <= exact <= i
+        invariant in_code.len == 6 and in_guess.len == 6
+        invariant forall c in 0..6: 0 <= in_code[c] <= i - exact
+        invariant forall c in 0..6: 0 <= in_guess[c] <= i - exact
+        if code[i] == guess[i]: exact += 1
+        elif 0 <= code[i] < 6 and 0 <= guess[i] < 6:
+            in_code[code[i]] += 1
+            in_guess[guess[i]] += 1
+    var near = 0
+    for c in 0..6:
+        invariant 0 <= near <= c * (code.len - exact)
+        if in_code[c] < in_guess[c]: near += in_code[c]
+        else: near += in_guess[c]
+    Score(exact: exact, near: near)
+
+# A code as its colours' initials: red, orange, yellow, green, blue and
+# purple.
+fn shown(code: &[i64]) -> Str:
+    let letters = ["R", "O", "Y", "G", "B", "P"]
+    var out: [Str] = []
+    for c in code: out.push(letters[c])
+    Str.join(out, "")
+
+# Every code of four pegs, in order.
+fn all_codes() -> [[i64]]:
+    var codes: [[i64]] = []
+    for a in 0..6:
+        for b in 0..6:
+            for c in 0..6:
+                for d in 0..6: codes.push([a, b, c, d])
+    codes
+
+fn play(secret: &[i64]) -> i64:
+    var left = all_codes()
+    var tries = 0
+    for left.len > 0:
+        decreases left.len
+        let guess = left[0].clone()
+        tries += 1
+        let said = score(&secret, &guess)
+        print(
+            "  try {tries}: {shown(&guess)} scores {said.exact} exact, {said.near} near",
+        )
+        if said.exact == 4: return tries
+        var kept: [[i64]] = []
+        for code in left:
+            if score(&code, &guess) == said: kept.push(code.clone())
+        left = kept
+    tries
+
+fn main():
+    for secret in [[3, 1, 4, 1], [5, 5, 0, 2], [0, 0, 0, 0]]:
+        print("secret {shown(&secret)}:")
+        let tries = play(&secret)
+        if tries == 1: print("  found at the first try")
+        else: print("  found in {tries} tries")
