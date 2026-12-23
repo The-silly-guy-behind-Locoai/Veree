@@ -11,14 +11,15 @@
 #include <sys/wait.h>
 
 extern char **environ;
-static int veri_argc;
-static char **veri_argv;
+VERI_STATE(int, veri_argc, 0);
+VERI_STATE(char **, veri_argv, NULL);
 
 /* Runs the program's `main` on a thread with a 1 GiB stack (reserved,
    used as needed), so that deep recursion meets the call-depth trap, as
    in the interpreter, before the system's stack ends. Without a thread,
    `main` runs on the first one. */
-static void (*veri_main_fn)(void);
+typedef void (*veri_main_t)(void);
+VERI_STATE(veri_main_t, veri_main_fn, NULL);
 
 static void *veri_main_thread(void *arg) {
     (void)arg;

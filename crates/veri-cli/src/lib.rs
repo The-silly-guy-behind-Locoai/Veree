@@ -3,6 +3,7 @@
 
 mod build;
 mod bundle;
+mod cc;
 mod context;
 mod diff;
 mod explore;
@@ -23,6 +24,7 @@ pub use build::{
     compile_native, compile_wasm, compile_web,
 };
 pub use bundle::program_bundle;
+pub use cc::compile_generated;
 pub use context::{context, grammar_check};
 pub use diff::diff;
 pub use explore::{DEFAULT_LIMITS, explore};

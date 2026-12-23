@@ -9,6 +9,7 @@ module driver.building
 use check.state
 use driver.checking
 use driver.commands
+use driver.compiling
 use driver.exporting
 use driver.home
 use driver.proofs
@@ -77,7 +78,10 @@ fn build_c(path: Str, src: Untrusted[Str], proved: bool, depth: i64):
     let code = Str.join(g.out, "\n")
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):
-            if done == (): compile(stem, c_path, &e)
+            if done != (): ()
+            elif compiling.in_parts(stem, Untrusted("{runtime}\n\n"), &g.out):
+                print(built(stem, &e))
+            else: compile(stem, c_path, &e)
         Err(why): commands.fail(Untrusted(why))
 
 fn compile(stem: Str, c_path: Str, e: &Erased):

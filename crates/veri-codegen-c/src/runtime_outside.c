@@ -5,10 +5,10 @@
 #include <time.h>
 #include <unistd.h>
 
-static uint64_t veri_rng_state;
-static bool veri_rng_ready;
-static int64_t veri_fake_clock;
-static int veri_clock_mode; /* 0: not read yet, 1: fake, 2: real */
+VERI_STATE(uint64_t, veri_rng_state, 0);
+VERI_STATE(bool, veri_rng_ready, false);
+VERI_STATE(int64_t, veri_fake_clock, 0);
+VERI_STATE(int, veri_clock_mode, 0); /* 0: not read yet, 1: fake, 2: real */
 
 /* The number in environment variable `name`, if it holds one. */
 VERI_RT bool veri_env_number(const char *name, uint64_t *out) {

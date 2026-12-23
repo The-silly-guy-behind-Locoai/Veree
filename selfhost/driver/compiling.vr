@@ -1,0 +1,121 @@
+module driver.compiling
+
+# A large C program compiled in parts at once, as crates/veri-cli/src/cc.rs
+# does: every part holds the runtime, the types and the prototypes, and a
+# share of the functions; the last (`VERI_PART_MAIN`) also holds the
+# runtime's state and `main`. One `sh` script splits the parts it reads
+# at `//VERI-PART` lines into a temporary folder, compiles them side by
+# side and links them.
+
+# Function lines at which a program is worth compiling in parts.
+fn split_lines() -> i64: 20000
+
+# Compile the program `prefix` (the runtime) then `lines` into `stem` in
+# parts, when it is large; false when it was not compiled so (then the
+# whole file is compiled the usual way, for its messages).
+pub fn in_parts(
+    stem: Str,
+    prefix: Untrusted[Str],
+    lines: &[Untrusted[Str]],
+) -> bool ! proc:
+    let parts = split(prefix, &lines, workers())
+    if parts.len == 0: return false
+    var input: [Untrusted[Str]] = []
+    for p in parts:
+        input.push(Untrusted("//VERI-PART"))
+        input.push(p)
+    let script = "d=$(mktemp -d) || exit 1; awk -v d=\"$d\" '$0 == \"//VERI-PART\" \{ n++; f = d \"/part\" n \".c\"; next \} \{ print > f \}'; cc=\"$\{CC:-cc\}\"; pids=; for f in \"$d\"/part*.c; do \"$cc\" -std=c11 -O2 -w -c -o \"$\{f%.c\}.o\" \"$f\" & pids=\"$pids $!\"; done; ok=0; for p in $pids; do wait $p || ok=1; done; if [ $ok = 0 ]; then \"$cc\" -o \"$1\" \"$d\"/part*.o -lm; ok=$?; fi; rm -rf \"$d\"; exit $ok"
+    match run_program("sh", ["-c", script, "sh", stem], "{Str.join(input, "\n")}\n"):
+        Ok(exit): exit.code == 0
+        Err(why): why.len < 0
+
+# How many C compilers may run at once: the processors, at most 16.
+fn workers() -> i64:
+    var n = 1
+    match run_program("getconf", ["_NPROCESSORS_ONLN"], ""):
+        Ok(exit):
+            n = 0
+            for i in 0..exit.out.len:
+                let b = exit.out.byte(i)
+                if b >= 48 and b <= 57 and n <= 16: n = n * 10 + b - 48
+        # Without getconf, one compiler at a time.
+        Err(e):
+            if e.len >= 0: n = 1
+    if n > 16: n = 16
+    n
+
+# The parts of the program, each a whole C file, or none when it is small
+# or not laid out as the C backend lays it out.
+pub fn split(
+    prefix: Untrusted[Str],
+    lines: &[Untrusted[Str]],
+    workers: i64,
+) -> [Untrusted[Str]]:
+    examples: split(Untrusted(""), &[Untrusted("int x;")], 8).len == 0
+    var at = -1
+    for i in 0..lines.len:
+        if at < 0 and lines[i] == "/* ---- Functions ---- */": at = i
+    if at < 0 or workers < 2: return []
+    var defs = at + 2
+    for defs < lines.len and lines[defs].len > 0:
+        decreases lines.len - defs
+        defs += 1
+    # Each unit is a function, `veri_main` with `main` the last.
+    var starts: [i64] = []
+    var ends: [i64] = []
+    var current = -1
+    var main_at = -1
+    for i in defs + 1..lines.len:
+        let l = lines[i]
+        if main_at < 0:
+            if current < 0 and l.len > 0:
+                if begins(l, "static void veri_main(void)"): main_at = i
+                elif begins(l, "static "): current = i
+                else: return []
+            if current >= 0 and l == "\}":
+                starts.push(current)
+                ends.push(i + 1)
+                current = -1
+    if current >= 0: return []
+    var total = 0
+    for u in 0..starts.len: total += ends[u] - starts[u]
+    if total < split_lines(): return []
+    var count = total / (split_lines() / 4)
+    if count > workers: count = workers
+    if count < 2: count = 2
+    let share = (total + count - 1) / count
+    var shared: [Untrusted[Str]] = []
+    for i in 0..at + 2: shared.push(lines[i])
+    for i in at + 2..defs: shared.push(unstatic(lines[i]))
+    let head = "{prefix}{Str.join(shared, "\n")}\n"
+    var bodies: [Untrusted[Str]] = []
+    var body: [Untrusted[Str]] = []
+    var taken = 0
+    for u in 0..starts.len:
+        if taken >= share and bodies.len + 1 < count:
+            bodies.push(Str.join(body, "\n"))
+            body = []
+            taken = 0
+        body.push(unstatic(lines[starts[u]]))
+        for i in starts[u] + 1..ends[u]: body.push(lines[i])
+        taken += ends[u] - starts[u]
+    if main_at >= 0:
+        for i in main_at..lines.len: body.push(lines[i])
+    bodies.push(Str.join(body, "\n"))
+    var parts: [Untrusted[Str]] = []
+    for b in 0..bodies.len:
+        var defines = "#define VERI_SPLIT 1\n"
+        if b == bodies.len - 1: defines = "{defines}#define VERI_PART_MAIN 1\n"
+        parts.push("{defines}{head}\n{bodies[b]}")
+    parts
+
+fn begins(l: Untrusted[Str], word: Str) -> bool:
+    if l.len < word.len: return false
+    for i in 0..word.len:
+        if l.byte(i) != word.byte(i): return false
+    true
+
+# A declaration with linkage made external, for use from other parts.
+fn unstatic(l: Untrusted[Str]) -> Untrusted[Str]:
+    if begins(l, "static "): return l[7..l.len]
+    l

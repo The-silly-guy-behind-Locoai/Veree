@@ -137,20 +137,15 @@ pub fn compile_c_deep(
     }
     write(c_path, code.as_bytes())?;
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
-    let result = std::process::Command::new(&cc)
-        .args(["-std=c11", "-O2", "-o"])
-        .arg(exe_path)
-        .arg(c_path)
-        .arg("-lm")
-        .output();
-    match result {
-        Ok(out) if out.status.success() => Ok(erase.map(|(_, counts)| counts)),
-        Ok(out) => Err(failure(format!(
-            "the C compiler failed on {}:\n{}",
-            c_path.display(),
-            String::from_utf8_lossy(&out.stderr)
+    match crate::cc::compile(&cc, &code, c_path, exe_path) {
+        Ok(()) => Ok(erase.map(|(_, counts)| counts)),
+        Err(crate::cc::Failure::Refused(err)) => Err(failure(format!(
+            "the C compiler failed on {}:\n{err}",
+            c_path.display()
         ))),
-        Err(e) => Err(failure(format!("cannot run the C compiler `{cc}`: {e}"))),
+        Err(crate::cc::Failure::Start(e)) => {
+            Err(failure(format!("cannot run the C compiler `{cc}`: {e}")))
+        }
     }
 }
 

@@ -32,12 +32,17 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     types.define(&mut g, &c, &set)
     types.equalities(&mut g, &c, &set)
     types.copies(&mut g, &c, &set)
+    # The marker, then the prototypes up to a blank line, as the Rust
+    # backend writes them: a large program is compiled in parts there.
+    g.out.push(Untrusted("/* ---- Functions ---- */"))
+    g.out.push(Untrusted(""))
     # Generic functions are compiled as their copies.
     for k in 0..c.fns.len:
         if c.fns[k].generics.len == 0:
             let head = heads(&mut g, &c.bodies[k], k)
             g.line("{head[0]};")
             g.line("{head[1]};")
+    g.out.push(Untrusted(""))
     for k in 0..c.fns.len:
         if c.fns[k].generics.len == 0:
             body_fn(&mut g, &c.bodies[k], k)

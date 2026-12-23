@@ -22,6 +22,17 @@
 #define VERI_RT static inline
 #endif
 
+/* State of the whole program. A large program may be compiled in parts
+   (VERI_SPLIT, see veri-cli src/cc.rs): one part (VERI_PART_MAIN) then
+   holds the state and the others refer to it. */
+#if defined(VERI_SPLIT) && !defined(VERI_PART_MAIN)
+#define VERI_STATE(type, name, init) extern type name
+#elif defined(VERI_SPLIT)
+#define VERI_STATE(type, name, init) type name = init
+#else
+#define VERI_STATE(type, name, init) static type name = init
+#endif
+
 typedef uint8_t veri_unit;
 
 typedef struct {
@@ -31,12 +42,12 @@ typedef struct {
 
 /* Loop iterations started and calls made, for `steps` in contracts; not
    counted while a contract is checked (veri_spec > 0). */
-static int64_t veri_steps = 0;
-static int veri_spec = 0;
+VERI_STATE(int64_t, veri_steps, 0);
+VERI_STATE(int, veri_spec, 0);
 
 /* Locks the running task holds. A task runs to completion when it is
    spawned, so a held lock always belongs to the running task. */
-static int64_t veri_held = 0;
+VERI_STATE(int64_t, veri_held, 0);
 VERI_RT int64_t *veri_held_count(void) { return &veri_held; }
 
 /* How deep calls may nest: 10000 unless the build sets it first
@@ -44,7 +55,7 @@ VERI_RT int64_t *veri_held_count(void) { return &veri_held; }
 #ifndef VERI_MAX_DEPTH
 #define VERI_MAX_DEPTH 10000
 #endif
-static int64_t veri_depth = 0;
+VERI_STATE(int64_t, veri_depth, 0);
 
 VERI_RT _Noreturn void veri_trap(const char *loc, const char *msg) {
     fflush(stdout);

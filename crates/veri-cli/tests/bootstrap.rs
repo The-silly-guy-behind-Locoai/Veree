@@ -70,19 +70,9 @@ fn build_c(c: &str, name: &str) -> PathBuf {
         veri_codegen_c::RUNTIME_TEXT,
         veri_codegen_c::RUNTIME_OUTSIDE
     );
-    std::fs::write(&c_path, text).expect("write the C");
-    let cc = Command::new("cc")
-        .args(["-std=c11", "-O2", "-w", "-o"])
-        .arg(&exe)
-        .arg(&c_path)
-        .arg("-lm")
-        .output()
-        .expect("cc runs");
-    assert!(
-        cc.status.success(),
-        "{name}: the C does not build:\n{}",
-        String::from_utf8_lossy(&cc.stderr)
-    );
+    if let Err(err) = veri_cli::compile_generated(&text, &c_path, &exe) {
+        panic!("{name}: the C does not build:\n{err}");
+    }
     exe
 }
 
