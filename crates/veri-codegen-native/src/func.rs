@@ -1,4 +1,5 @@
-//! One WebAssembly function as AArch64 code.
+//! One WebAssembly function as machine code, for the instruction set
+//! `isa` (isa.rs).
 //!
 //! The operand stack lives in the frame: its height at every instruction
 //! is known (the module is valid), so stack slot k is the fixed place
@@ -7,14 +8,16 @@
 //! result, so no register allocation is needed and every value survives
 //! calls. An i32 is kept in the low 4 bytes of its slot.
 //!
-//! Calling convention between generated functions: x0 points at the
-//! arguments in the caller's stack slots, which the callee copies into
-//! its locals; the result comes back in x0 or d0. Imports are C functions
-//! called with the platform's convention. x28 holds the base of linear
-//! memory and x27 the address of the globals, both callee-saved in C.
+//! Calling convention between generated functions: a register points at
+//! the arguments in the caller's stack slots, which the callee copies
+//! into its locals; the result comes back in the integer or float result
+//! register. Imports are C functions called with the platform's
+//! convention. Two callee-saved registers hold the base of linear memory
+//! and the address of the globals.
 
 use crate::asm::Asm;
 use crate::decode::Instr;
+use crate::isa::Isa;
 use veri_codegen_wasm::encode::{Sig, Val};
 
 mod flow;
@@ -43,6 +46,7 @@ struct Frame {
 
 pub struct FnTrans<'a, 'b> {
     pub a: &'a mut Asm,
+    isa: &'a dyn Isa,
     info: &'a ModuleInfo<'b>,
     /// This function's index in the module's function index space.
     index: u32,
@@ -63,6 +67,7 @@ pub fn fn_label(a: &Asm, index: u32) -> String {
 /// body `code`, appending it to `a`.
 pub fn translate(
     a: &mut Asm,
+    isa: &dyn Isa,
     info: &ModuleInfo,
     index: u32,
     sig: &Sig,
@@ -74,6 +79,7 @@ pub fn translate(
     let total = sig.params.len() + locals.len();
     let mut t = FnTrans {
         a: &mut body,
+        isa,
         info,
         index,
         locals: total,
@@ -92,28 +98,12 @@ pub fn translate(
     let max_depth = t.max_depth;
     let frame = (8 * (total + max_depth + 1) as u64).div_ceil(16) * 16;
     let name = fn_label(a, index);
-    a.ins(".p2align 2");
-    a.label(&name);
-    a.ins("stp x29, x30, [sp, #-16]!");
-    a.ins("mov x29, sp");
-    if frame < 4096 {
-        a.ins(&format!("sub sp, sp, #{frame}"));
-    } else {
-        a.mov_imm("x16", frame);
-        a.ins("sub sp, sp, x16");
-    }
-    for i in 0..sig.params.len() as u64 {
-        a.mem("ldr", "x10", "x0", 8 * i, 8);
-        a.mem("str", "x10", "sp", 8 * i, 8);
-    }
-    for i in sig.params.len()..total {
-        a.mem("str", "xzr", "sp", 8 * i as u64, 8);
-    }
+    isa.start(a, &name, sig.params.len());
+    isa.prologue(a, frame, sig.params.len(), total);
     a.text.push_str(&body.text);
-    a.label(&a.local(&format!("f{index}_ret")));
-    a.ins("mov sp, x29");
-    a.ins("ldp x29, x30, [sp], #16");
-    a.ins("ret");
+    let ret = a.local(&format!("f{index}_ret"));
+    isa.label(a, &ret);
+    isa.epilogue(a);
 }
 
 impl FnTrans<'_, '_> {
@@ -137,41 +127,27 @@ impl FnTrans<'_, '_> {
         self.depth
     }
 
-    /// Load stack slot `k` as a value of type `v` into scratch register n
-    /// (w/x n, or d n-9 for floats).
-    fn load(&mut self, v: Val, k: usize, n: u32) {
-        let off = self.slot(k);
-        match v {
-            Val::I32 => self.a.mem("ldr", &format!("w{n}"), "sp", off, 4),
-            Val::I64 => self.a.mem("ldr", &format!("x{n}"), "sp", off, 8),
-            Val::F64 => self.a.mem("ldr", &format!("d{}", n - 9), "sp", off, 8),
-        }
-    }
-
-    fn store(&mut self, v: Val, k: usize, n: u32) {
-        let off = self.slot(k);
-        match v {
-            Val::I32 => self.a.mem("str", &format!("w{n}"), "sp", off, 4),
-            Val::I64 => self.a.mem("str", &format!("x{n}"), "sp", off, 8),
-            Val::F64 => self.a.mem("str", &format!("d{}", n - 9), "sp", off, 8),
-        }
-    }
-
     /// Copy 8 bytes between frame places (byte offsets from sp).
     fn copy(&mut self, from: u64, to: u64) {
         if from != to {
-            self.a.mem("ldr", "x9", "sp", from, 8);
-            self.a.mem("str", "x9", "sp", to, 8);
+            self.isa.copy(self.a, from, to);
         }
     }
 
-    /// Put the value on top of the stack in x0 or d0, for returning.
+    /// Put the value on top of the stack in the result register.
     fn load_result(&mut self, result: Option<Val>) {
-        match result {
-            Some(Val::F64) => self.a.mem("ldr", "d0", "sp", self.slot(self.depth - 1), 8),
-            Some(_) => self.a.mem("ldr", "x0", "sp", self.slot(self.depth - 1), 8),
-            None => {}
+        if let Some(v) = result {
+            let at = self.slot(self.depth - 1);
+            self.isa.load_result(self.a, v, at);
         }
+    }
+
+    fn jump(&mut self, label: &str) {
+        self.isa.jump(self.a, label);
+    }
+
+    fn label(&mut self, name: &str) {
+        self.isa.label(self.a, name);
     }
 
     fn open(&mut self, result: Option<Val>, start: Option<String>, else_label: Option<String>) {
@@ -194,20 +170,20 @@ impl FnTrans<'_, '_> {
             let result = self.info_result();
             self.load_result(result);
             let ret = self.a.local(&format!("f{}_ret", self.index));
-            self.a.ins(&format!("b {ret}"));
+            self.jump(&ret);
             return;
         };
         let f = &self.frames[i];
         if let Some(start) = &f.start {
             let start = start.clone();
-            self.a.ins(&format!("b {start}"));
+            self.jump(&start);
             return;
         }
         let (entry, has_result, end) = (f.entry, f.result.is_some(), f.end.clone());
         if has_result {
             self.copy(self.slot(self.depth - 1), self.slot(entry));
         }
-        self.a.ins(&format!("b {end}"));
+        self.jump(&end);
     }
 
     fn info_result(&self) -> Option<Val> {
@@ -222,14 +198,14 @@ impl FnTrans<'_, '_> {
         }
         match ins {
             Instr::Unreachable => {
-                self.a.ins("brk #1");
+                self.isa.trap(self.a);
                 self.live = false;
             }
             Instr::Return => {
                 let result = self.info_result();
                 self.load_result(result);
                 let ret = self.a.local(&format!("f{}_ret", self.index));
-                self.a.ins(&format!("b {ret}"));
+                self.jump(&ret);
                 self.live = false;
             }
             Instr::Drop => {
@@ -238,14 +214,13 @@ impl FnTrans<'_, '_> {
             Instr::Block(r) => self.open(r, None, None),
             Instr::Loop(r) => {
                 let start = self.new_label();
-                self.a.label(&start);
+                self.label(&start);
                 self.open(r, Some(start), None);
             }
             Instr::If(r) => {
                 let k = self.pop();
-                self.load(Val::I32, k, 9);
                 let else_label = self.new_label();
-                self.a.ins(&format!("cbz w9, {else_label}"));
+                self.isa.jump_if_zero(self.a, self.slot(k), &else_label);
                 self.open(r, None, Some(else_label));
             }
             Instr::Else => self.else_(),
@@ -256,11 +231,10 @@ impl FnTrans<'_, '_> {
             }
             Instr::BrIf(n) => {
                 let k = self.pop();
-                self.load(Val::I32, k, 9);
                 let skip = self.new_label();
-                self.a.ins(&format!("cbz w9, {skip}"));
+                self.isa.jump_if_zero(self.a, self.slot(k), &skip);
                 self.branch(n);
-                self.a.label(&skip);
+                self.label(&skip);
             }
             Instr::Call(f) => self.call(f),
             Instr::LocalGet(i) => {
@@ -274,48 +248,31 @@ impl FnTrans<'_, '_> {
             Instr::LocalTee(i) => self.copy(self.slot(self.depth - 1), 8 * u64::from(i)),
             Instr::GlobalGet(i) => {
                 let k = self.push();
-                self.a.mem("ldr", "x9", "x27", 8 * u64::from(i), 8);
-                self.a.mem("str", "x9", "sp", self.slot(k), 8);
+                self.isa.global_get(self.a, i, self.slot(k));
             }
             Instr::GlobalSet(i) => {
                 let k = self.pop();
-                self.a.mem("ldr", "x9", "sp", self.slot(k), 8);
-                self.a.mem("str", "x9", "x27", 8 * u64::from(i), 8);
+                self.isa.global_set(self.a, i, self.slot(k));
             }
             Instr::Load(v, off) => {
-                let k = self.depth - 1;
-                self.address(k);
-                let (reg, size) = match v {
-                    Val::I32 => ("w10", 4),
-                    Val::I64 => ("x10", 8),
-                    Val::F64 => ("x10", 8),
-                };
-                self.a.mem("ldr", reg, "x9", u64::from(off), size);
-                self.a.mem("str", reg, "sp", self.slot(k), size);
+                let k = self.slot(self.depth - 1);
+                self.isa.load(self.a, Some(v), k, off, k);
+            }
+            Instr::Load8U(off) => {
+                let k = self.slot(self.depth - 1);
+                self.isa.load(self.a, None, k, off, k);
             }
             Instr::Store(v, off) => {
                 let value = self.pop();
                 let at = self.pop();
-                self.address(at);
-                let (reg, size) = match v {
-                    Val::I32 => ("w10", 4),
-                    _ => ("x10", 8),
-                };
-                self.a.mem("ldr", reg, "sp", self.slot(value), size);
-                self.a.mem("str", reg, "x9", u64::from(off), size);
-            }
-            Instr::Load8U(off) => {
-                let k = self.depth - 1;
-                self.address(k);
-                self.a.mem("ldrb", "w10", "x9", u64::from(off), 1);
-                self.a.mem("str", "w10", "sp", self.slot(k), 4);
+                self.isa
+                    .store(self.a, Some(v), self.slot(at), off, self.slot(value));
             }
             Instr::Store8(off) => {
                 let value = self.pop();
                 let at = self.pop();
-                self.address(at);
-                self.a.mem("ldr", "w10", "sp", self.slot(value), 4);
-                self.a.mem("strb", "w10", "x9", u64::from(off), 1);
+                self.isa
+                    .store(self.a, None, self.slot(at), off, self.slot(value));
             }
             Instr::MemorySize => self.host("veri_host_memory_size", &[], Some(Val::I32)),
             Instr::MemoryGrow => self.host("veri_host_memory_grow", &[Val::I32], Some(Val::I32)),
@@ -324,45 +281,30 @@ impl FnTrans<'_, '_> {
             }
             Instr::I32Const(v) => {
                 let k = self.push();
-                self.a.mov_imm("w9", u64::from(v as u32));
-                self.store(Val::I32, k, 9);
+                self.isa
+                    .constant(self.a, Val::I32, u64::from(v as u32), self.slot(k));
             }
             Instr::I64Const(v) => {
                 let k = self.push();
-                self.a.mov_imm("x9", v as u64);
-                self.store(Val::I64, k, 9);
+                self.isa.constant(self.a, Val::I64, v as u64, self.slot(k));
             }
             Instr::F64Const(bits) => {
                 let k = self.push();
-                self.a.mov_imm("x9", bits);
-                self.store(Val::I64, k, 9);
+                self.isa.constant(self.a, Val::F64, bits, self.slot(k));
             }
-            Instr::Num(op) => crate::num::num(self, op),
+            Instr::Num(op) => {
+                let y = if crate::num::arity(op) == 2 {
+                    let k = self.pop();
+                    Some(self.slot(k))
+                } else {
+                    None
+                };
+                let k = self.pop();
+                let x = self.slot(k);
+                let k = self.push();
+                let to = self.slot(k);
+                self.isa.num(self.a, op, x, y, to);
+            }
         }
-    }
-
-    /// Binary operation: pop two values of type `v`, run `ops` on the
-    /// scratch registers (operands in 9 and 10, result in 9), push the
-    /// result of type `out`.
-    pub fn binary(&mut self, v: Val, out: Val, ops: &[&str]) {
-        let b = self.pop();
-        let a = self.pop();
-        self.load(v, a, 9);
-        self.load(v, b, 10);
-        for op in ops {
-            self.a.ins(op);
-        }
-        let k = self.push();
-        self.store(out, k, 9);
-    }
-
-    /// Unary operation on the top of the stack (operand and result in 9).
-    pub fn unary(&mut self, v: Val, out: Val, ops: &[&str]) {
-        let k = self.depth - 1;
-        self.load(v, k, 9);
-        for op in ops {
-            self.a.ins(op);
-        }
-        self.store(out, k, 9);
     }
 }

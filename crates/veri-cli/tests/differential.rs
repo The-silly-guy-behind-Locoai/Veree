@@ -117,20 +117,43 @@ fn interpreter_and_c_agree() {
 }
 
 /// The targets compared like C, each on machines that can run it:
-/// WebAssembly with its runner and JavaScript under Node.js, and native
-/// code on arm64.
-#[derive(Clone, Copy, Debug)]
+/// WebAssembly with its runner and JavaScript under Node.js, native code
+/// for this machine, x86-64 code on an arm64 Mac, and LLVM's language
+/// where clang is.
+#[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
     Wasm,
     Js,
     Native,
+    /// x86-64 native code on an arm64 Mac, run under Rosetta.
+    X86,
+    /// LLVM's language, optimized and linked by clang.
+    Llvm,
 }
 
 impl Target {
     /// Whether this machine can build and run the target.
     fn available(self) -> bool {
         match self {
-            Target::Native => veri_codegen_native::Os::host().is_some(),
+            Target::Native => {
+                veri_codegen_native::Os::host().is_some()
+                    && veri_codegen_native::Arch::host().is_some()
+            }
+            Target::Llvm => {
+                veri_codegen_native::Os::host().is_some()
+                    && std::process::Command::new("clang")
+                        .arg("--version")
+                        .output()
+                        .is_ok_and(|o| o.status.success())
+            }
+            Target::X86 => {
+                veri_codegen_native::Os::host() == Some(veri_codegen_native::Os::MacOs)
+                    && veri_codegen_native::Arch::host() == Some(veri_codegen_native::Arch::Arm64)
+                    && std::process::Command::new("arch")
+                        .args(["-x86_64", "/usr/bin/true"])
+                        .status()
+                        .is_ok_and(|s| s.success())
+            }
             Target::Wasm | Target::Js => std::process::Command::new("node")
                 .arg("--version")
                 .output()
@@ -164,10 +187,24 @@ fn run_built(
             let js = work.join(format!("{stem}.mjs"));
             (veri_cli::compile_js(file, &js, proved), js)
         }
-        Target::Native => {
+        Target::Native | Target::X86 => {
             let asm = work.join(format!("{stem}.s"));
             let exe = work.join(&stem);
-            let built = veri_cli::compile_native(file, &asm, &exe, proved);
+            let built = if target == Target::X86 {
+                let arch = veri_codegen_native::Arch::X86_64;
+                veri_cli::compile_native_for(file, &asm, &exe, proved, arch)
+            } else {
+                veri_cli::compile_native(file, &asm, &exe, proved)
+            };
+            if built.is_ok() {
+                return run_with_input(std::process::Command::new(&exe), input);
+            }
+            (built, exe)
+        }
+        Target::Llvm => {
+            let ll = work.join(format!("{stem}.ll"));
+            let exe = work.join(&stem);
+            let built = veri_cli::compile_llvm(file, &ll, &exe, proved);
             if built.is_ok() {
                 return run_with_input(std::process::Command::new(&exe), input);
             }
@@ -232,6 +269,16 @@ fn interpreter_and_js_agree() {
 #[test]
 fn interpreter_and_native_agree() {
     interpreter_and_target_agree(Target::Native);
+}
+
+#[test]
+fn interpreter_and_x86_agree() {
+    interpreter_and_target_agree(Target::X86);
+}
+
+#[test]
+fn interpreter_and_llvm_agree() {
+    interpreter_and_target_agree(Target::Llvm);
 }
 
 fn have_z3() -> bool {

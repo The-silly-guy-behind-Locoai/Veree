@@ -7,6 +7,7 @@ use check.code
 use check.exprs
 use check.generics
 use check.measures
+use check.probe
 use check.resources
 use check.rules
 use check.state
@@ -29,9 +30,17 @@ pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
     c.enter(0)
     generics.check_instances(&mut c, &files)
 
+# A function's name as messages show it: `f`, or `Type.f` for a method.
+fn shown_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    var named = state.last_part(c.fns[k].name)
+    if c.fns[k].owner.len > 0:
+        named = "{state.last_part(c.fns[k].owner)}.{named}"
+    named
+
 # The predicate of a refinement type: a condition about `self`, written
 # like a contract.
 fn predicate(c: &mut state.Checker, item: &tree.Node, k: i64):
+    probe.function(&mut c, Untrusted(""), &item, false)
     c.start_fn(Untrusted("bool"))
     c.push_scope()
     let f = c.fns[k].clone()
@@ -51,9 +60,8 @@ fn predicate(c: &mut state.Checker, item: &tree.Node, k: i64):
 # Each line of a function's `examples:` is checked alone, as the body
 # of a function that takes nothing and gives `bool`.
 fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
-    var named = state.last_part(c.fns[k].name)
-    if c.fns[k].owner.len > 0:
-        named = "{state.last_part(c.fns[k].owner)}.{named}"
+    let named = shown_name(&c, k)
+    probe.function(&mut c, named, &item, false)
     var found = -1
     let top = item.kids[0].clone()
     for j in 0..top.kids.len:
@@ -99,6 +107,8 @@ pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
         c.enter(m)
         for item in files[m]:
             if item.kind == "Test":
+                let named = "test {item.text}"
+                probe.function(&mut c, named, &item.kids[0], true)
                 c.start_fn(Untrusted("()"))
                 c.push_scope()
                 let v = code.block(
@@ -158,6 +168,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     for g in f.generics: c.env.push(state.Field(name: g, ty: "${g}"))
     c.bounds = f.bounds.clone()
     let ret = c.fns[k].ret
+    probe.function(&mut c, shown_name(&c, k), &item.kids[0], f.origin < 0)
     c.start_fn(ret)
     c.push_scope()
     var i = 0
@@ -194,6 +205,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             measures.check(&mut c, &line.kids[0], k)
             measure.push(line.kids[0].clone())
         else: start = j
+    probe.contracts(&mut c, &block.kids[0..start])
     let discard = ret == "()"
     var hint = ret
     if discard: hint = Untrusted("")

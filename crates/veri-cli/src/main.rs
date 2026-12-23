@@ -6,69 +6,8 @@ use veri_diagnostics::SourceFile;
 /// million frames of a wrapper and a body.
 const MAX_DEPTH: u32 = 1_000_000;
 
-const USAGE: &str = "usage: veri <command> <file.vr>
-
-commands:
-  tokens <file>               print the token stream
-  ast [--json|--spans] <file> print the parsed syntax tree (--json: as JSON
-                              that `fmt --from-json` reads back; --spans:
-                              with each node's source span)
-  fmt [--check] <file>        rewrite the file in canonical layout
-  expand <file>               print the file with its macro calls expanded
-  check [--json] <file>       check syntax, layout, names and types
-  check --strength <file>     change proved code in small ways; report changes
-                              that every proof still accepts (weak specs)
-  check --explore [--tasks N] [--steps N] <file>
-                              run the tasks in many orders; report one whose
-                              result differs from the default order's
-  prove [--json] [--save] <file>
-                              check, then prove with Z3 that no runtime check
-                              fails; --save keeps failing calls in tests/found/
-  test <file>                 run examples, test blocks and property tests,
-                              then the failing calls saved in tests/found/
-  explain <file>              say every contract in plain English
-  export --lean <file>        write file.lean: the pure functions as Lean
-                              definitions, their ensures as theorems, which
-                              Lean re-checks if it is installed
-  trust [--json] <file>       list what is trusted without proof: each
-                              `unsafe:` block and its trusted ensures
-  context <file> [symbol]     print the specs a task needs, without bodies:
-                              the whole file, or a function, type or
-                              Type.method with what it uses
-  grammar [--gbnf]            print the grammar of canonical Veri as GBNF,
-                              for constrained decoding
-  grammar --check <file>      say where a file leaves that grammar
-  grammar --json-schema       print the JSON Schema of syntax trees, as
-                              `ast --json` writes and `fmt --from-json` reads
-  diff <old> <new>            spec changes apart from code changes; marks a
-                              weaker ensures or stronger requires (decided by
-                              Z3) and names the version bump they need
-  run [--record <trace>] <file> [words...]
-                              check, then run with the interpreter, the words
-                              after the file as its `program_args()`;
-                              --record saves the input and output to a trace
-  replay <trace>              rerun a recorded program on its recorded input
-                              and report the first difference
-  new <folder>                create a package: veri.toml and main.vr
-  approve <dep> <effect>      allow dependency <dep> the effect <effect> in
-                              ./veri.toml
-  publish <folder>            release the package in <folder>: compare its
-                              specs with the last release (.veri/release)
-                              and pick or check the version bump
-  build --target c|wasm|js|native|web [--proved] [--depth N] <file>
-                              check, then compile: to C and build it with cc,
-                              to WebAssembly (`node NAME.wasm.mjs`), to
-                              JavaScript (`node NAME.mjs`), to native
-                              arm64 code, or to a web page (NAME.html, from
-                              the views); --proved leaves out the checks Z3
-                              proves; --depth N lets calls nest N deep in C
-                              (default 10000)
-
-environment:
-  VERI_DRIVER=veri            run the command with the driver written in
-                              Veri (selfhost/veri.vr), built once and kept
-                              in ~/.cache/veri (or VERI_CACHE)
-";
+/// The help text, printed after a usage error.
+const USAGE: &str = include_str!("usage.txt");
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -148,7 +87,11 @@ fn dispatch(args: &[String]) -> Outcome {
     while let Some(a) = rest.next() {
         if command == "run" && !paths.is_empty() {
             program_args.push(a.clone());
-        } else if ["--target", "--record", "--tasks", "--steps", "--depth"].contains(&a.as_str()) {
+        } else if [
+            "--target", "--record", "--tasks", "--steps", "--depth", "--arch",
+        ]
+        .contains(&a.as_str())
+        {
             match rest.next() {
                 Some(t) => flags.push(format!("{a}={t}")),
                 None => return usage(&format!("{a} needs a value")),
@@ -213,7 +156,7 @@ fn dispatch(args: &[String]) -> Outcome {
     }
     let (path, second) = match paths.as_slice() {
         [path] => (path, None),
-        [path, second] if command == "context" || command == "diff" => {
+        [path, second] if command == "context" || command == "diff" || command == "names" => {
             (path, Some(second.as_str()))
         }
         _ if command == "diff" => return usage("diff needs two .vr files: the old, then the new"),
@@ -258,21 +201,41 @@ fn dispatch(args: &[String]) -> Outcome {
             }
         }
     }
+    // `build --target native --arch x86-64`: another processor than this one.
+    let mut arch = veri_codegen_native::Arch::host();
+    if let Some(name) = flags.iter().find_map(|f| f.strip_prefix("--arch=")) {
+        let chosen = match name {
+            "arm64" | "aarch64" => Some(veri_codegen_native::Arch::Arm64),
+            "x86-64" | "x86_64" => Some(veri_codegen_native::Arch::X86_64),
+            _ => None,
+        };
+        match chosen {
+            Some(a) if command == "build" && has("--target=native") => {
+                arch = Some(a);
+                numbers.push(format!("--arch={name}"));
+            }
+            _ => {
+                return usage("`--arch A` needs `build --target native` and `arm64` or `x86-64`");
+            }
+        }
+    }
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "run" | "test" | "explain" | "context" | "diff" | "expand" => &[],
         "ast" => &["--json", "--spans"],
         "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
         "prove" => &["--json", "--save"],
-        "trust" => &["--json"],
+        "trust" | "names" => &["--json"],
         "export" => &["--lean"],
         "build" => &[
             "--target=c",
             "--target=wasm",
             "--target=js",
             "--target=native",
+            "--target=llvm",
             "--target=web",
             "--proved",
+            "--threads",
         ],
         other => return usage(&format!("unknown command `{other}`")),
     };
@@ -300,6 +263,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "trust" => veri_cli::trust(&file, has("--json")),
         "expand" => veri_cli::expand(&file),
         "context" => veri_cli::context(&file, second),
+        "names" => veri_cli::names(&file, second, has("--json")),
         "diff" => match second.map(read) {
             Some(Ok(new)) => veri_cli::diff(&file, &new),
             Some(Err(o)) => o,
@@ -316,11 +280,17 @@ fn dispatch(args: &[String]) -> Outcome {
             },
         ),
         "build" => {
+            if has("--threads") && !has("--target=c") {
+                return usage("`--threads` needs `build --target c`");
+            }
             if has("--target=wasm") {
                 return veri_cli::build_wasm(path, &file, has("--proved"));
             }
             if has("--target=native") {
-                return veri_cli::build_native(path, &file, has("--proved"));
+                return veri_cli::build_native(path, &file, has("--proved"), arch);
+            }
+            if has("--target=llvm") {
+                return veri_cli::build_llvm(path, &file, has("--proved"));
             }
             if has("--target=js") {
                 return veri_cli::build_js(path, &file, has("--proved"));
@@ -330,10 +300,10 @@ fn dispatch(args: &[String]) -> Outcome {
             }
             if !has("--target=c") {
                 return usage(
-                    "build needs a target: `--target c`, `--target wasm`, `--target js`, `--target native` or `--target web`",
+                    "build needs a target: `--target c`, `--target wasm`, `--target js`, `--target native`, `--target llvm` or `--target web`",
                 );
             }
-            veri_cli::build_c(path, &file, has("--proved"), depth)
+            veri_cli::build_c(path, &file, has("--proved"), depth, has("--threads"))
         }
         _ => unreachable!("commands are validated above"),
     }

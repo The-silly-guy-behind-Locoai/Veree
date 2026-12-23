@@ -80,6 +80,46 @@ pub fn prove_only(
     sources: &Sources,
     which: impl Fn(FnId) -> bool,
 ) -> Result<Vec<Goal>, String> {
+    prove_with(prog, sources, which, false)
+}
+
+/// Of the functions `candidates`, those whose every goal in the body is
+/// proved with every `i64` value kept within ±(2^53 - 1), arguments
+/// included: given such arguments, their bodies compute exactly with
+/// JavaScript numbers, and none of their checks can fail. (An `ensures`
+/// is checked by the wrapper, on the same result, so it need not be.)
+pub fn fits_numbers(
+    prog: &TProgram,
+    sources: &Sources,
+    candidates: &[FnId],
+) -> Result<Vec<FnId>, String> {
+    let mut out = Vec::new();
+    for &f in candidates {
+        let goals = prove_with(prog, sources, |id| id == f, true)?;
+        let ensures = |c: &Check| {
+            prog.func(f)
+                .ensures
+                .iter()
+                .any(|e| *c == Check::Contract(e.cond))
+        };
+        let in_body = |g: &&Goal| !ensures(&g.check) || g.also.iter().any(|c| !ensures(c));
+        if goals
+            .iter()
+            .filter(in_body)
+            .all(|g| g.status == Status::Proved)
+        {
+            out.push(f);
+        }
+    }
+    Ok(out)
+}
+
+fn prove_with(
+    prog: &TProgram,
+    sources: &Sources,
+    which: impl Fn(FnId) -> bool,
+    narrow: bool,
+) -> Result<Vec<Goal>, String> {
     let mut smt = smt::Session::start()?;
     let types = used_types(prog);
     for decl in sorts::declarations(prog, &types) {
@@ -137,6 +177,7 @@ pub fn prove_only(
             inlinable: &inlinable,
             steps_base: "0".into(),
             spec: 0,
+            narrow,
         };
         x.prove_fn();
     }

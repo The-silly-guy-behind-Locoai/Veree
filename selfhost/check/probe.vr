@@ -1,0 +1,213 @@
+module check.probe
+
+# `veri names`: the local names in scope at a place in a function, as
+# the checker sees them there, found as crates/veri-check/src/names.rs
+# finds them. The place belongs to the innermost block whose first
+# statement starts at or before it and whose code reaches it (up to the
+# next statement of the block around it). The names are those in scope
+# before the first statement of that block that ends at or after the
+# place; past its last statement, those at its end, if the column is at
+# least the block's own.
+
+use check.state
+use syntax.tree
+
+# What the checker looks for while it checks (`Checker.cursor`).
+pub type Probe:
+    on: bool
+    at: i64
+    col: i64
+    # The function being checked, where the code of each enclosing
+    # statement ends, how many blocks are open and how deep the best
+    # block found so far was.
+    function: Untrusted[Str]
+    limits: [i64]
+    depth: i64
+    best: i64
+    found: bool
+    # The names found, and the function they are in.
+    names: [Named]
+    found_in: Untrusted[Str]
+
+# A name in scope, its type and `parameter`, `var` or `let`.
+pub type Named:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    kind: Str
+
+# Looking for nothing.
+pub fn off() -> Probe:
+    examples: not off().on
+    looking(0, 0, false)
+
+# Looking for the names at global offset `at`, column `col`.
+pub fn looking(at: i64, col: i64, on: bool) -> Probe:
+    examples: looking(3, 1, true).on
+    Probe(
+        on: on,
+        at: at,
+        col: col,
+        function: Untrusted(""),
+        limits: [],
+        depth: 0,
+        best: 0,
+        found: false,
+        names: [],
+        found_in: Untrusted(""),
+    )
+
+# At the start of a function's or test's body, which may hold the place
+# up to its end and the blank space after it when `holds`.
+pub fn function(
+    c: &mut state.Checker,
+    name: Untrusted[Str],
+    body: &tree.Node,
+    holds: bool,
+):
+    examples: not off().found
+    if not c.cursor.on: return
+    var limit = 0
+    if holds:
+        let text = c.texts[c.current]
+        let base = c.modules[c.current].base
+        var i = body.end - base
+        for i < text.len and blank(text.byte(i)):
+            decreases text.len - i
+            i += 1
+        limit = base + i
+    c.cursor.function = name
+    c.cursor.limits = [limit]
+
+fn blank(b: i64) -> bool: b == 32 or b == 10 or b == 9 or b == 13
+
+# On a contract line at the top of a body: the parameters.
+pub fn contracts(c: &mut state.Checker, lines: &[tree.Node]):
+    examples: not off().found
+    if not c.cursor.on or c.current != 0: return
+    for s in lines:
+        let contract = (
+            s.kind == "Requires"
+            or s.kind == "Ensures"
+            or s.kind == "Decreases"
+        )
+        if contract and s.start <= c.cursor.at and c.cursor.at <= s.end:
+            take(&mut c)
+            return
+
+# Before a block with these statements: its column if it may hold the
+# place, or -1.
+pub fn enter(c: &mut state.Checker, stmts: &[tree.Node]) -> i64:
+    examples: off().depth == 0
+    if not c.cursor.on: return -1
+    c.cursor.depth += 1
+    if stmts.len == 0 or c.current != 0: return -1
+    let first = stmts[0].start
+    if first <= c.cursor.at and c.cursor.at <= limit(&c):
+        return column(&c, first)
+    -1
+
+fn limit(c: &state.Checker) -> i64:
+    let n = c.cursor.limits.len
+    if n == 0: return 0
+    c.cursor.limits[n - 1]
+
+# Before statement `i` of a block: the names if the place is at or before
+# its end, and where the code of the statements inside it may reach.
+pub fn before(c: &mut state.Checker, stmts: &[tree.Node], i: i64, holds: i64):
+    examples: off().limits.len == 0
+    if not c.cursor.on: return
+    var reach = limit(&c)
+    if i + 1 < stmts.len: reach = stmts[i + 1].start
+    c.cursor.limits.push(reach)
+    if holds >= 0 and c.cursor.at <= stmts[i].end:
+        if i == 0 or c.cursor.at > stmts[i - 1].end: take(&mut c)
+
+# After a statement of a block.
+pub fn after(c: &mut state.Checker):
+    examples: off().limits.len == 0
+    if not c.cursor.on: return
+    let n = c.cursor.limits.len
+    if n > 0: c.cursor.limits = c.cursor.limits[0..n - 1]
+
+# At the end of a block, before its scope closes.
+pub fn leave(c: &mut state.Checker, stmts: &[tree.Node], holds: i64):
+    examples: off().depth == 0
+    if not c.cursor.on: return
+    let past = stmts.len > 0 and c.cursor.at > stmts[stmts.len - 1].end
+    if holds >= 0 and past and c.cursor.col >= holds: take(&mut c)
+    c.cursor.depth -= 1
+
+# The names in scope now, if this block is deeper than the best so far.
+fn take(c: &mut state.Checker):
+    if c.cursor.found and c.cursor.depth <= c.cursor.best: return
+    var first = c.visible.len
+    if c.marks.len > 1: first = c.marks[1] - c.marks[0]
+    var out: [Named] = []
+    for k in 0..c.visible.len:
+        let l = c.locals[c.visible[k]]
+        # Names a macro or the checker made up are not the user's.
+        if not made_up(l.name):
+            var kept: [Named] = []
+            for n in out:
+                if n.name != l.name: kept.push(n)
+            out = kept
+            var kind = "let"
+            if k < first: kind = "parameter"
+            elif l.mutable: kind = "var"
+            out.push(Named(name: l.name, ty: shown(l.ty), kind: kind))
+    c.cursor.best = c.cursor.depth
+    c.cursor.found = true
+    c.cursor.names = out
+    c.cursor.found_in = c.cursor.function
+
+fn made_up(name: Untrusted[Str]) -> bool:
+    for i in 1..name.len:
+        if name.byte(i) == 95 and name.byte(i - 1) == 95: return true
+    false
+
+# A type as Rust prints it: type parameters without their `$`, a channel
+# `Shared[[T]]` as `Channel[T]` and an unknown type `?` as `{error}`.
+fn shown(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        shown(Untrusted("[Shared[[$T]]]")) == "[Channel[T]]"
+        shown(Untrusted("[?]")) == "[\{error\}]"
+    let open = "Shared[["
+    for i in 0..t.len:
+        if t.len - i > 8 and t[i..i + 8] == open:
+            let close = closing(t, i + 6)
+            let inner = shown(t[i + 8..close - 1])
+            let rest = shown(t[close + 1..t.len])
+            return "{plain(t[0..i])}Channel[{inner}]{rest}"
+    plain(t)
+
+# The index of the `]` that closes the `[` at `at`.
+fn closing(t: Untrusted[Str], at: i64) -> i64:
+    var depth = 0
+    for i in at..t.len:
+        if t.byte(i) == 91: depth += 1
+        elif t.byte(i) == 93:
+            depth -= 1
+            if depth == 0: return i
+    t.len - 1
+
+fn plain(t: Untrusted[Str]) -> Untrusted[Str]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..t.len:
+        if t.byte(i) == 36 or t.byte(i) == 63:
+            out.push(t[from..i])
+            if t.byte(i) == 63: out.push(Untrusted("\{error\}"))
+            from = i + 1
+    out.push(t[from..t.len])
+    Str.join(out, "")
+
+# The column (from 1, in bytes) of global offset `at` in this module.
+fn column(c: &state.Checker, at: i64) -> i64:
+    let text = c.texts[c.current]
+    var i = at - c.modules[c.current].base
+    var n = 1
+    for i > 0 and text.byte(i - 1) != 10:
+        decreases i
+        i -= 1
+        n += 1
+    n

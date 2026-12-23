@@ -26,6 +26,7 @@ mod measures;
 mod methods;
 mod mismatch;
 mod modules;
+mod names;
 mod ops;
 mod ownership;
 mod recursion;
@@ -53,6 +54,7 @@ use veri_diagnostics::{Code, Diagnostic, Span};
 
 pub use effects::EFFECTS;
 pub use modules::Module;
+pub use names::{Named, NamesAt, names_at};
 
 /// Check a parsed file. `src` is its text, used to quote contracts in
 /// runtime error messages.
@@ -217,6 +219,8 @@ pub(crate) struct Checker<'a> {
     pub state_params: HashMap<String, Vec<Vec<String>>>,
     /// Attributes (`linear`, `must_use`) of types, by qualified name.
     pub type_attrs: HashMap<String, Vec<String>>,
+    /// What `veri names` looks for, while it checks (names.rs).
+    pub probe: Option<names::Probe>,
 }
 
 /// A function or method as written, with its signature in terms of its
@@ -260,6 +264,7 @@ impl<'a> Checker<'a> {
             variants: HashMap::new(),
             fn_names: HashMap::new(),
             f: FnCtx::default(),
+            probe: None,
             type_env: Vec::new(),
             in_instance: false,
             ui_public: Default::default(),

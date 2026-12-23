@@ -20,6 +20,9 @@ use veri_ast::tast::*;
 
 /// The Lean file and what is in it.
 pub struct Export {
+    /// The Lean structures of the struct types the parts use, those a
+    /// structure holds first.
+    pub structures: Vec<String>,
     pub parts: Vec<Part>,
     /// Functions left out, with the reason.
     pub skipped: Vec<(FnId, String)>,
@@ -178,12 +181,30 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
             });
         }
     }
+    let mut types: Vec<TypeId> = Vec::new();
+    for &i in &order {
+        let f = &prog.fns[i];
+        for l in &f.locals {
+            fragment::structs_in(prog, &l.ty, &mut types);
+        }
+        fragment::structs_in(prog, &f.ret, &mut types);
+        let mut seen = |e: TExprId| fragment::structs_in(prog, &prog.expr(e).ty, &mut types);
+        for c in f.requires.iter().chain(&f.ensures) {
+            fragment::walk(prog, c.cond, &mut seen);
+        }
+        fragment::walk(prog, f.body, &mut seen);
+    }
+    let structures = fragment::in_order(prog, &types)
+        .into_iter()
+        .map(|t| terms::structure(prog, t))
+        .collect();
     let mut skipped: Vec<(FnId, String)> = reasons
         .into_iter()
         .map(|(i, r)| (FnId(i as u32), r))
         .collect();
     skipped.sort_by_key(|(id, _)| place(id.0 as usize));
     Export {
+        structures,
         parts,
         skipped,
         namespace: terms::ident(namespace),
@@ -214,6 +235,9 @@ impl Export {
              set_option linter.unusedVariables false\n\n{PRELUDE}\nnamespace {}\n",
             self.namespace
         );
+        for s in &self.structures {
+            out.push_str(&format!("\n{s}\n"));
+        }
         let mut starts = Vec::new();
         for (i, p) in self.parts.iter().enumerate() {
             out.push('\n');
@@ -327,6 +351,14 @@ impl Writer<'_> {
             }
             proof.push_str("    veri_close");
             return (head, proof);
+        }
+        // A struct parameter as its fields, so that equal fields make equal
+        // structs and projections of a construction reduce.
+        for &p in &self.f.params {
+            let l = &self.f.locals[p.0 as usize];
+            if matches!(l.ty, Ty::Struct(_)) {
+                proof.push_str(&format!("  cases {}\n", terms::ident(&l.name)));
+            }
         }
         proof.push_str(&format!("  unfold {name}\n"));
         for u in unfolds {

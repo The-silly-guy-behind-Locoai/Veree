@@ -195,9 +195,11 @@ VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, v
 
 /* `eprint(x)`: the text and a line break on the error output. */
 VERI_RT veri_unit veri_eprint(veri_str s) {
+    VERI_LOCK();
     fflush(stdout);
     fwrite(s.ptr, 1, (size_t)s.len, stderr);
     fputc('\n', stderr);
+    VERI_UNLOCK();
     return 0;
 }
 
@@ -208,6 +210,7 @@ VERI_RT veri_unit veri_exit(int64_t code, const char *loc) {
         snprintf(msg, sizeof msg, "exit code %lld is not between 0 and 255", (long long)code);
         veri_trap(loc, msg);
     }
+    veri_stopping();
     fflush(stdout);
     fflush(stderr);
     exit((int)code);

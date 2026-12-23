@@ -1,4 +1,4 @@
-//! Control flow, calls and memory addresses of one function's
+//! Control flow and calls of one function's
 //! translation: unreachable code, `else` and `end`, calls of generated
 //! functions and of the host's C functions.
 
@@ -7,12 +7,6 @@ use crate::decode::Instr;
 use veri_codegen_wasm::encode::Val;
 
 impl FnTrans<'_, '_> {
-    /// Put the memory address in stack slot `k` (an i32) in x9.
-    pub(super) fn address(&mut self, k: usize) {
-        self.load(Val::I32, k, 9);
-        self.a.ins("add x9, x28, x9");
-    }
-
     /// In unreachable code only the nesting matters.
     pub(super) fn dead(&mut self, ins: Instr) {
         match ins {
@@ -47,9 +41,9 @@ impl FnTrans<'_, '_> {
         let else_label = f.else_label.take().expect("an if has one else");
         let (end, entry) = (f.end.clone(), f.entry);
         if self.live {
-            self.a.ins(&format!("b {end}"));
+            self.jump(&end);
         }
-        self.a.label(&else_label);
+        self.label(&else_label);
         self.depth = entry;
         self.live = true;
     }
@@ -57,9 +51,9 @@ impl FnTrans<'_, '_> {
     pub(super) fn end(&mut self) {
         let f = self.frames.pop().expect("end of a construct");
         if let Some(else_label) = f.else_label {
-            self.a.label(&else_label);
+            self.label(&else_label);
         }
-        self.a.label(&f.end);
+        self.label(&f.end);
         self.depth = f.entry;
         if f.result.is_some() {
             self.push();
@@ -84,35 +78,20 @@ impl FnTrans<'_, '_> {
         let (n, result) = (sig.params.len(), sig.results.first().copied());
         self.depth -= n;
         let args = self.slot(self.depth);
-        self.a.sp_addr("x0", args);
         let label = fn_label(self.a, f);
-        self.a.ins(&format!("bl {label}"));
+        self.isa.call(self.a, &label, args, n, result);
         self.store_result(result);
     }
 
     /// A call to C function `name` with the platform's convention.
     pub fn host(&mut self, name: &str, params: &[Val], result: Option<Val>) {
         self.depth -= params.len();
-        let (mut ints, mut floats) = (0, 0);
-        for (i, v) in params.iter().enumerate() {
-            let off = self.slot(self.depth + i);
-            match v {
-                Val::F64 => {
-                    self.a.mem("ldr", &format!("d{floats}"), "sp", off, 8);
-                    floats += 1;
-                }
-                Val::I32 => {
-                    self.a.mem("ldr", &format!("w{ints}"), "sp", off, 4);
-                    ints += 1;
-                }
-                Val::I64 => {
-                    self.a.mem("ldr", &format!("x{ints}"), "sp", off, 8);
-                    ints += 1;
-                }
-            }
-        }
-        let sym = self.a.sym(name);
-        self.a.ins(&format!("bl {sym}"));
+        let args: Vec<(Val, u64)> = params
+            .iter()
+            .enumerate()
+            .map(|(i, v)| (*v, self.slot(self.depth + i)))
+            .collect();
+        self.isa.host(self.a, name, &args, result);
         self.store_result(result);
     }
 
@@ -121,11 +100,7 @@ impl FnTrans<'_, '_> {
             return;
         };
         let k = self.push();
-        let off = self.slot(k);
-        match v {
-            Val::F64 => self.a.mem("str", "d0", "sp", off, 8),
-            Val::I32 => self.a.mem("str", "w0", "sp", off, 4),
-            Val::I64 => self.a.mem("str", "x0", "sp", off, 8),
-        }
+        let at = self.slot(k);
+        self.isa.store_result(self.a, v, at);
     }
 }

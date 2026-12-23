@@ -341,6 +341,25 @@ fn context() {
     });
 }
 
+/// `veri names`: each place named on a `# names: LINE:COLUMN` line.
+#[test]
+fn names() {
+    insta::glob!("../../../tests/golden", "names/*.vr", |path| {
+        let file = load(path);
+        let mut out = String::new();
+        for line in file.text.lines() {
+            if let Some(place) = line.strip_prefix("# names: ") {
+                out.push_str(&format!("=== names {place} ===\n"));
+                out.push_str(&show(&veri_cli::names(&file, Some(place), false)));
+            }
+        }
+        out.push_str("=== json ===\n");
+        let first = file.text.lines().find_map(|l| l.strip_prefix("# names: "));
+        out.push_str(&show(&veri_cli::names(&file, first, true)));
+        insta::assert_snapshot!(out);
+    });
+}
+
 /// `veri diff`: each `NAME.new.vr` against its `NAME.old.vr` (needs Z3).
 #[test]
 fn diff() {

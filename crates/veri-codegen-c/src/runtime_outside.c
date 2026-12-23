@@ -40,21 +40,28 @@ VERI_RT int64_t veri_draw(int64_t lo, int64_t hi) {
 
 VERI_RT int64_t veri_random(int64_t lo, int64_t hi, const char *loc) {
     if (lo >= hi) veri_trap(loc, "`random(lo, hi)` needs lo < hi");
-    return veri_draw(lo, hi);
+    VERI_LOCK();
+    int64_t r = veri_draw(lo, hi);
+    VERI_UNLOCK();
+    return r;
 }
 
 VERI_RT int64_t veri_now(void) {
+    VERI_LOCK();
     if (veri_clock_mode == 0) {
         uint64_t start;
         veri_clock_mode = veri_env_number("VERI_CLOCK", &start) ? 1 : 2;
         veri_fake_clock = (int64_t)start;
     }
+    int64_t t;
     if (veri_clock_mode == 1) {
-        int64_t t = veri_fake_clock;
+        t = veri_fake_clock;
         veri_fake_clock = (int64_t)((uint64_t)veri_fake_clock + 1);
-        return t;
+    } else {
+        struct timespec ts;
+        clock_gettime(CLOCK_REALTIME, &ts);
+        t = (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
     }
-    struct timespec ts;
-    clock_gettime(CLOCK_REALTIME, &ts);
-    return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+    VERI_UNLOCK();
+    return t;
 }

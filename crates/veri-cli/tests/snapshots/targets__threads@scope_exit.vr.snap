@@ -1,0 +1,10 @@
+---
+source: crates/veri-cli/tests/targets.rs
+expression: "threaded(path, &work.join(stem), None)"
+input_file: tests/golden/threads/scope_exit.vr
+---
+5
+3
+0
+1
+after

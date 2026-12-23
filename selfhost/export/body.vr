@@ -92,11 +92,19 @@ fn statement(
     if k == "Let":
         return "let {terms.local(&w, s.local)} := {terms.val(&c, &mut w, &s.kids[0])}"
     if k == "Assign":
-        if s.kids[0].kind != "Local": return Untrusted("")
-        let name = terms.local(&w, s.kids[0].local)
-        let v = terms.val(&c, &mut w, &s.kids[1])
-        if s.text == "=": return "let {name} := {v}"
-        return "let {name} := {terms.arith(s.text[0..1], name, v)}"
+        # A field changes as a copy of its struct with it replaced.
+        let id = fragment.root(&s.kids[0])
+        if id < 0: return Untrusted("")
+        let now = terms.val(&c, &mut w, &s.kids[0])
+        var value = terms.val(&c, &mut w, &s.kids[1])
+        if s.text != "=": value = terms.arith(s.text[0..1], now, value)
+        var at = s.kids[0].clone()
+        for at.kind == "Field":
+            decreases depth(&at)
+            let field = terms.field_name(&c, at.kids[0].ty, at.local)
+            value = "(\{ {terms.val(&c, &mut w, &at.kids[0])} with {field} := {value} \})"
+            at = at.kids[0].clone()
+        return "let {terms.local(&w, id)} := {value}"
     if k == "If":
         let m = changed(&s)
         if m.len == 0: return Untrusted("")
@@ -136,7 +144,7 @@ pub fn tuple(w: &terms.W, m: &[i64]) -> Untrusted[Str]:
 
 fn tuple_ty(c: &state.Checker, w: &terms.W, m: &[i64]) -> Untrusted[Str]:
     var tys: [Untrusted[Str]] = []
-    for id in m: tys.push(Untrusted(terms.ty(&c, w.locals[id].ty)))
+    for id in m: tys.push(terms.ty(&c, w.locals[id].ty))
     joined(&tys, " × ")
 
 # The locals `s` assigns that are declared before it, in order.
@@ -150,10 +158,15 @@ pub fn changed(s: &state.TNode) -> [i64]:
         if not fragment.has(&declared, id): out.push(id)
     out
 
+# How many field reads a place is under its local.
+fn depth(n: &state.TNode) -> i64:
+    if n.kind == "Field": return 1 + depth(&n.kids[0])
+    0
+
 fn scan(n: &state.TNode, assigned: &mut [i64], declared: &mut [i64]):
-    if n.kind == "Assign" and n.kids[0].kind == "Local":
-        if not fragment.has(&assigned, n.kids[0].local):
-            assigned.push(n.kids[0].local)
+    if n.kind == "Assign" and n.kids.len > 0 and fragment.root(&n.kids[0]) >= 0:
+        if not fragment.has(&assigned, fragment.root(&n.kids[0])):
+            assigned.push(fragment.root(&n.kids[0]))
     if n.kind == "Let": declared.push(n.local)
     let range = n.kind == "Loop" and n.text == "range"
     if range or n.kind == "Forall" or n.kind == "Exists":

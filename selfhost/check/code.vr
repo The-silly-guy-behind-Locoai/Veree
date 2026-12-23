@@ -13,6 +13,7 @@ use check.decls
 use check.exprs
 use check.lock_order
 use check.places
+use check.probe
 use check.resources
 use check.rules
 use check.secrets
@@ -57,10 +58,14 @@ pub fn stmts(
     for s in list:
         if s.kind != "Comment" and s.kind != "DocComment": real.push(s.clone())
     var out = state.node("Block", Untrusted("()"), start, end)
+    let holds = probe.enter(&mut c, &real)
     for i in 0..real.len:
+        probe.before(&mut c, &real, i, holds)
         if i + 1 == real.len:
             out.kids.push(stmt(&mut c, &real[i], discard, hint, tail))
         else: out.kids.push(stmt(&mut c, &real[i], true, Untrusted(""), false))
+        probe.after(&mut c)
+    probe.leave(&mut c, &real, holds)
     c.pop_scope()
     var last = Untrusted("()")
     if out.kids.len > 0: last = out.kids[out.kids.len - 1].ty

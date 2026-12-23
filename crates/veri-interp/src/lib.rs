@@ -13,6 +13,7 @@ mod explore;
 mod format;
 mod ops;
 mod outside;
+mod page;
 mod props;
 mod sched;
 mod system;
@@ -22,6 +23,7 @@ mod value;
 
 pub use format::format_f64;
 pub use outside::Outside;
+pub use page::drive;
 
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};
 pub use props::{Property, property};

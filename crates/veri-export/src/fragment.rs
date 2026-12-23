@@ -1,5 +1,6 @@
-//! Which functions the export can write: pure functions over integers
-//! and booleans whose bodies use only what has a Lean meaning here.
+//! Which functions the export can write: pure functions over integers,
+//! booleans and structs of them whose bodies use only what has a Lean
+//! meaning here.
 
 use veri_ast::tast::*;
 
@@ -15,14 +16,14 @@ pub(crate) fn reason(prog: &TProgram, f: &TFn) -> Option<String> {
     }
     for &p in &f.params {
         let ty = &f.locals[p.0 as usize].ty;
-        if !number_or_bool(prog, ty) {
+        if !lean_type(prog, ty) {
             return Some(format!(
                 "its parameter type `{}` has no Lean form here",
                 prog.ty_name(ty)
             ));
         }
     }
-    if !number_or_bool(prog, &f.ret) {
+    if !lean_type(prog, &f.ret) {
         return Some(format!(
             "its result type `{}` has no Lean form here",
             prog.ty_name(&f.ret)
@@ -74,6 +75,75 @@ pub(crate) fn number_or_bool(prog: &TProgram, ty: &Ty) -> bool {
     }
 }
 
+/// Whether values of `ty` have a Lean form: integers and booleans
+/// ([`number_or_bool`]), and structs (not copies of generic ones) whose
+/// fields have one, which become Lean structures.
+pub(crate) fn lean_type(prog: &TProgram, ty: &Ty) -> bool {
+    if number_or_bool(prog, ty) {
+        return true;
+    }
+    let Ty::Struct(id) = ty else {
+        return false;
+    };
+    match prog.type_def(*id) {
+        TypeDef::Struct { name, fields } => {
+            !name.contains('[') && fields.iter().all(|f| lean_type(prog, &f.ty))
+        }
+        _ => false,
+    }
+}
+
+/// The local a place of field reads (`p`, `p.a`, `p.a.b`) starts at.
+pub(crate) fn root(prog: &TProgram, place: TExprId) -> Option<LocalId> {
+    match prog.expr(place).kind {
+        TExprKind::Local(id) => Some(id),
+        TExprKind::Field(base, _) => root(prog, base),
+        _ => None,
+    }
+}
+
+/// The struct types `ty` is or holds, added to `out` once each.
+pub(crate) fn structs_in(prog: &TProgram, ty: &Ty, out: &mut Vec<TypeId>) {
+    let Ty::Struct(id) = ty else {
+        return;
+    };
+    if out.contains(id) {
+        return;
+    }
+    out.push(*id);
+    if let TypeDef::Struct { fields, .. } = prog.type_def(*id) {
+        for f in fields {
+            structs_in(prog, &f.ty, out);
+        }
+    }
+}
+
+/// The struct types `used` in the order Lean needs: by name, each after
+/// the structs its fields hold.
+pub(crate) fn in_order(prog: &TProgram, used: &[TypeId]) -> Vec<TypeId> {
+    let mut by_name = used.to_vec();
+    by_name.sort_by(|a, b| prog.type_def(*a).name().cmp(prog.type_def(*b).name()));
+    let mut out = Vec::new();
+    for id in by_name {
+        after_fields(prog, id, &mut out);
+    }
+    out
+}
+
+fn after_fields(prog: &TProgram, id: TypeId, out: &mut Vec<TypeId>) {
+    if out.contains(&id) {
+        return;
+    }
+    if let TypeDef::Struct { fields, .. } = prog.type_def(id) {
+        for f in fields {
+            if let Ty::Struct(inner) = &f.ty {
+                after_fields(prog, *inner, out);
+            }
+        }
+    }
+    out.push(id);
+}
+
 /// What makes this one node unexportable, if anything.
 fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
     let x = prog.expr(e);
@@ -94,15 +164,17 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         | TExprKind::Wrap(_)
         | TExprKind::Unwrap(_)
         | TExprKind::Convert(_)
+        | TExprKind::Field(..)
+        | TExprKind::Struct(_)
         | TExprKind::Block(_)
         | TExprKind::If(..)
         | TExprKind::Let(..)
         | TExprKind::Quantified { .. } => return None,
         TExprKind::Assign(place, _, _) => {
-            if matches!(prog.expr(*place).kind, TExprKind::Local(_)) {
+            if root(prog, *place).is_some() {
                 return None;
             }
-            "an assignment to a field or an element"
+            "an assignment to an element"
         }
         TExprKind::Loop {
             kind, decreases, ..
@@ -121,9 +193,9 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
         TExprKind::Todo => "`todo()`",
         TExprKind::Steps => "`steps`",
-        _ => "a value that is not an integer or a boolean",
+        _ => "a value that is not an integer, a boolean or a struct of them",
     };
-    if !matches!(x.ty, Ty::Unit | Ty::Never) && !number_or_bool(prog, &x.ty) {
+    if !matches!(x.ty, Ty::Unit | Ty::Never) && !lean_type(prog, &x.ty) {
         return Some(format!("it uses a value of type `{}`", prog.ty_name(&x.ty)));
     }
     Some(format!("it uses {what}"))

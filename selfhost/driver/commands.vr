@@ -21,6 +21,7 @@ use driver.json
 use driver.jsonitems
 use driver.kinds
 use driver.load
+use driver.names
 use driver.orders
 use driver.proofs
 use driver.publish
@@ -101,6 +102,17 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     if args.len >= 4 and args[0] == "run" and args[1] == "--record":
         match read_file(args[3]):
             Ok(src): record.record(args[3], src, args[2], args[4..args.len])
+            Err(e): fail(Untrusted(e))
+        return
+    let naming = args.len >= 3 and args.len <= 4 and args[0] == "names"
+    if naming:
+        let as_json = args.len == 4 and args[1] == "--json"
+        if args.len == 4 and not as_json:
+            usage()
+            return
+        let file = args[args.len - 2]
+        match read_file(file):
+            Ok(src): names.names(file, src, args[args.len - 1], as_json)
             Err(e): fail(Untrusted(e))
         return
     if args.len == 3 and args[0] == "fmt" and args[1] == "--from-json":
@@ -271,6 +283,7 @@ pub fn usage() ! io:
     eprint("       veri check --explore [--tasks N] [--steps N] FILE")
     eprint("       veri check --strength FILE")
     eprint("       veri context FILE SYMBOL")
+    eprint("       veri names [--json] FILE LINE:COLUMN")
     eprint("       veri grammar [--gbnf]")
     eprint("       veri grammar --check FILE")
     eprint("       veri grammar --json-schema")

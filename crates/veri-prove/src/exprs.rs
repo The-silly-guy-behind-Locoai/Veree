@@ -259,7 +259,7 @@ impl Exec<'_> {
     /// Goal: integer `r` fits its type.
     pub fn range_goal(&mut self, check: Check, r: &str, ty: &Ty, span: Span) {
         let ty = sorts::resolve_distinct(self.prog, ty);
-        let (lo, hi) = int_range(&ty);
+        let (lo, hi) = self.int_range(&ty);
         let name = if ty == Ty::I32 { "i32" } else { "i64" };
         let goal = format!(
             "(and (<= {} {r}) (<= {r} {}))",

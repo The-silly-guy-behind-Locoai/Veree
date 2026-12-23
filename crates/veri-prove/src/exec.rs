@@ -90,9 +90,25 @@ pub struct Exec<'a> {
     /// Above zero while contracts are read: work done there is not
     /// counted, as at runtime.
     pub spec: u32,
+    /// Prove that every `i64` stays within ±(2^53 - 1), where JavaScript's
+    /// numbers hold integers exactly (`fits_numbers`).
+    pub narrow: bool,
 }
 
+/// The largest integer a JavaScript number holds exactly with every
+/// smaller one: 2^53 - 1.
+pub const NUMBER_MAX: i64 = (1 << 53) - 1;
+
 impl<'a> Exec<'a> {
+    /// The range values of integer type `ty` stay in: `sorts::int_range`,
+    /// or for `i64` in a narrow proof the range of exact numbers.
+    pub fn int_range(&self, ty: &Ty) -> (i64, i64) {
+        match ty {
+            Ty::I64 if self.narrow => (-NUMBER_MAX, NUMBER_MAX),
+            _ => sorts::int_range(ty),
+        }
+    }
+
     /// A new constant of `sort`. Inside a `forall` it is a function of the
     /// bound variables, since it may differ for each of them.
     pub fn fresh(&mut self, sort: &str, hint: &str) -> String {
@@ -142,7 +158,7 @@ impl<'a> Exec<'a> {
             self.assume(format!("(select {} {v})", self.state.alloc));
         }
         if matches!(ty, Ty::I32 | Ty::I64) {
-            let (lo, hi) = sorts::int_range(&ty);
+            let (lo, hi) = self.int_range(&ty);
             self.assume(format!(
                 "(and (<= {} {v}) (<= {v} {}))",
                 sorts::int_literal(lo),

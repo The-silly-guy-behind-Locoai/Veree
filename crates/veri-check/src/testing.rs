@@ -55,6 +55,7 @@ impl Checker<'_> {
             let StmtKind::Expr(e) = &stmt.kind else {
                 continue;
             };
+            self.probe_function(&function, None);
             let func = self.nullary(&format!("{function} example"), stmt.span, Ty::Bool, |c| {
                 let v = c.expr_mode(*e, Mode::Value(Some(Ty::Bool)), true);
                 c.require(v, &Ty::Bool, "an example");
@@ -70,6 +71,7 @@ impl Checker<'_> {
     }
 
     fn test(&mut self, name: &str, span: Span, body: BlockId) {
+        self.probe_function(&format!("test {name:?}"), Some(body));
         let func = self.nullary(&format!("test {name:?}"), span, Ty::Unit, |c| {
             let block = c.ast.block(body);
             c.stmts(&block.stmts, Mode::Discard, true, block.span)

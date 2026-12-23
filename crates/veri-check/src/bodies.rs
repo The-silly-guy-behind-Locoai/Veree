@@ -10,6 +10,7 @@ impl Checker<'_> {
     /// Check the body of `decl`, function `id` (`None` for a generic
     /// template, whose result is dropped).
     pub(crate) fn check_body(&mut self, decl: &FnDecl, tfn: &TFn, id: Option<FnId>) -> Checked {
+        self.probe_function(&tfn.name, Some(decl.body));
         self.f = FnCtx {
             ret: Some(tfn.ret.clone()),
             ..FnCtx::default()
@@ -61,6 +62,7 @@ impl Checker<'_> {
             }
             body_start = i + 1;
         }
+        self.probe_contracts(&block.stmts[..body_start]);
         let mode = if tfn.ret == Ty::Unit {
             Mode::Discard
         } else {

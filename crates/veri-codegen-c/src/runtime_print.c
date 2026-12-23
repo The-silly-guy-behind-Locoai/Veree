@@ -1,0 +1,237 @@
+
+/* ---- Floats as text, the string builder and printing: the shortest
+   decimal that reads back, as the interpreter prints it. ---- */
+
+/* Lay out decimal digits whose first digit has decimal exponent `exp`,
+ * the same way as the interpreter's format_f64. */
+VERI_RT void veri_layout_f64(char *out, bool neg, const char *digits, int n, int exp) {
+    char *o = out;
+    if (neg) *o++ = '-';
+    if (exp >= -5 && exp < 16) {
+        if (exp >= 0) {
+            int int_len = exp + 1;
+            for (int i = 0; i < int_len; i++) *o++ = i < n ? digits[i] : '0';
+            *o++ = '.';
+            if (n > int_len) {
+                for (int i = int_len; i < n; i++) *o++ = digits[i];
+            } else {
+                *o++ = '0';
+            }
+        } else {
+            *o++ = '0';
+            *o++ = '.';
+            for (int i = 0; i < -exp - 1; i++) *o++ = '0';
+            for (int i = 0; i < n; i++) *o++ = digits[i];
+        }
+        *o = '\0';
+    } else {
+        *o++ = digits[0];
+        *o++ = '.';
+        if (n > 1) {
+            for (int i = 1; i < n; i++) *o++ = digits[i];
+        } else {
+            *o++ = '0';
+        }
+        snprintf(o, 8, "e%d", exp);
+    }
+}
+
+/* True if the decimal number 0.d1d2...dn * 10^(exp+1) reads back as x. */
+VERI_RT bool veri_reads_back(bool neg, const char *digits, int n, int exp, double x) {
+    char buf[64];
+    int k = 0;
+    if (neg) buf[k++] = '-';
+    buf[k++] = digits[0];
+    buf[k++] = '.';
+    for (int i = 1; i < n; i++) buf[k++] = digits[i];
+    if (n == 1) buf[k++] = '0';
+    snprintf(buf + k, sizeof buf - (size_t)k, "e%d", exp);
+    return strtod(buf, NULL) == x;
+}
+
+/* True if x lies exactly halfway between two decimals of p significant
+ * digits: its exact expansion has digit p+1 equal to 5 and nothing after. */
+VERI_RT bool veri_exact_tie(double x, int p) {
+    char buf[1200];
+    snprintf(buf, sizeof buf, "%.*e", 800, x);
+    const char *s = buf + (buf[0] == '-' ? 1 : 0);
+    int k = 0;
+    for (; *s != '\0' && *s != 'e'; s++) {
+        if (*s == '.') continue;
+        if (k == p && *s != '5') return false;
+        if (k > p && *s != '0') return false;
+        k++;
+    }
+    return k > p;
+}
+
+/* Add delta (+1 or -1) to the last of n decimal digits, keeping n digits
+ * and adjusting the exponent when the first digit carries or borrows. */
+VERI_RT void veri_step_digits(char *digits, int n, int *exp, int delta) {
+    int i = n - 1;
+    if (delta > 0) {
+        while (i >= 0 && digits[i] == '9') digits[i--] = '0';
+        if (i >= 0) {
+            digits[i]++;
+        } else {
+            digits[0] = '1';
+            *exp += 1;
+        }
+    } else {
+        while (i >= 0 && digits[i] == '0') digits[i--] = '9';
+        if (i >= 0) digits[i]--;
+        if (digits[0] == '0') {
+            memmove(digits, digits + 1, (size_t)(n - 1));
+            digits[n - 1] = '9';
+            *exp -= 1;
+        }
+    }
+}
+
+/* The shortest decimal digits that read back as x, laid out for printing:
+ * the same digits as Rust's `{}` for f64. For each length, the correctly
+ * rounded decimal is tried first; if it does not read back, the decimal one
+ * unit above or below may (the rounding interval of a power of two is
+ * lopsided), and at most one of them can. */
+VERI_RT void veri_fmt_f64(char *out, double x) {
+    if (isnan(x)) {
+        strcpy(out, "NaN");
+        return;
+    }
+    if (isinf(x)) {
+        strcpy(out, x > 0 ? "inf" : "-inf");
+        return;
+    }
+    bool neg = signbit(x) != 0;
+    char digits[32];
+    int n = 0;
+    int exp = 0;
+    for (int p = 1; p <= 17; p++) {
+        char buf[64];
+        snprintf(buf, sizeof buf, "%.*e", p - 1, x);
+        const char *s = buf + (buf[0] == '-' ? 1 : 0);
+        n = 0;
+        while (*s != '\0' && *s != 'e') {
+            if (*s != '.') digits[n++] = *s;
+            s++;
+        }
+        exp = *s == 'e' ? atoi(s + 1) : 0;
+        if (veri_reads_back(neg, digits, n, exp, x)) {
+            /* printf breaks an exact tie toward an even digit; Rust takes
+             * the larger magnitude. */
+            char up[32];
+            int up_exp = exp;
+            memcpy(up, digits, (size_t)n);
+            veri_step_digits(up, n, &up_exp, 1);
+            if (veri_reads_back(neg, up, n, up_exp, x) && veri_exact_tie(x, p)) {
+                memcpy(digits, up, (size_t)n);
+                exp = up_exp;
+            }
+            break;
+        }
+        if (x == 0.0) break;
+        char up[32];
+        int up_exp = exp;
+        memcpy(up, digits, (size_t)n);
+        veri_step_digits(up, n, &up_exp, 1);
+        if (veri_reads_back(neg, up, n, up_exp, x)) {
+            memcpy(digits, up, (size_t)n);
+            exp = up_exp;
+            break;
+        }
+        char down[32];
+        int down_exp = exp;
+        memcpy(down, digits, (size_t)n);
+        veri_step_digits(down, n, &down_exp, -1);
+        if (veri_reads_back(neg, down, n, down_exp, x)) {
+            memcpy(digits, down, (size_t)n);
+            exp = down_exp;
+            break;
+        }
+    }
+    while (n > 1 && digits[n - 1] == '0') n--;
+    veri_layout_f64(out, neg, digits, n, exp);
+}
+
+typedef struct {
+    char *ptr;
+    int64_t len;
+    int64_t cap;
+} veri_sb;
+
+VERI_RT void veri_sb_push(veri_sb *sb, const char *s, int64_t n) {
+    if (sb->len + n > sb->cap) {
+        int64_t cap = sb->cap * 2 + n + 16;
+        char *p = veri_alloc(cap);
+        if (sb->len > 0) memcpy(p, sb->ptr, (size_t)sb->len);
+        sb->ptr = p;
+        sb->cap = cap;
+    }
+    memcpy(sb->ptr + sb->len, s, (size_t)n);
+    sb->len += n;
+}
+
+VERI_RT void veri_sb_str(veri_sb *sb, veri_str s) {
+    veri_sb_push(sb, s.ptr, s.len);
+}
+
+VERI_RT void veri_sb_i64(veri_sb *sb, int64_t v) {
+    char buf[32];
+    int n = snprintf(buf, sizeof buf, "%" PRId64, v);
+    veri_sb_push(sb, buf, n);
+}
+
+VERI_RT void veri_sb_f64(veri_sb *sb, double v) {
+    char buf[64];
+    veri_fmt_f64(buf, v);
+    veri_sb_push(sb, buf, (int64_t)strlen(buf));
+}
+
+VERI_RT void veri_sb_bool(veri_sb *sb, bool v) {
+    veri_sb_push(sb, v ? "true" : "false", v ? 4 : 5);
+}
+
+VERI_RT veri_str veri_sb_done(veri_sb *sb) {
+    veri_str s = {sb->ptr != NULL ? sb->ptr : "", sb->len};
+    return s;
+}
+
+VERI_RT veri_str veri_join(const veri_str *parts, int64_t n, veri_str sep) {
+    veri_sb sb = {0};
+    for (int64_t i = 0; i < n; i++) {
+        if (i > 0) veri_sb_str(&sb, sep);
+        veri_sb_str(&sb, parts[i]);
+    }
+    return veri_sb_done(&sb);
+}
+
+VERI_RT veri_unit veri_print_str(veri_str s) {
+    VERI_LOCK();
+    fwrite(s.ptr, 1, (size_t)s.len, stdout);
+    putchar('\n');
+    VERI_UNLOCK();
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_i64(int64_t v) {
+    VERI_LOCK();
+    printf("%" PRId64 "\n", v);
+    VERI_UNLOCK();
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_f64(double v) {
+    char buf[64];
+    veri_fmt_f64(buf, v);
+    VERI_LOCK();
+    printf("%s\n", buf);
+    VERI_UNLOCK();
+    return 0;
+}
+
+VERI_RT veri_unit veri_print_bool(bool v) {
+    VERI_LOCK();
+    printf("%s\n", v ? "true" : "false");
+    VERI_UNLOCK();
+    return 0;
+}

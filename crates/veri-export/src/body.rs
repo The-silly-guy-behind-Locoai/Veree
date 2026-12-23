@@ -85,20 +85,25 @@ impl Writer<'_> {
         match &self.prog.expr(s).kind.clone() {
             TExprKind::Let(id, v) => Some(format!("let {} := {}", self.local(*id), self.val(*v))),
             TExprKind::Assign(place, op, v) => {
-                let TExprKind::Local(id) = self.prog.expr(*place).kind else {
-                    return None;
-                };
-                let name = self.local(id);
+                // A field changes as a copy of its struct with it replaced.
+                let id = crate::fragment::root(self.prog, *place)?;
+                let now = self.val(*place);
                 let v = self.val(*v);
-                let value = match op {
+                let mut value = match op {
                     None => v,
-                    Some(ArithOp::Add) => format!("({name} + {v})"),
-                    Some(ArithOp::Sub) => format!("({name} - {v})"),
-                    Some(ArithOp::Mul) => format!("({name} * {v})"),
-                    Some(ArithOp::Div) => format!("(Int.tdiv {name} {v})"),
-                    Some(ArithOp::Rem) => format!("(Int.tmod {name} {v})"),
+                    Some(ArithOp::Add) => format!("({now} + {v})"),
+                    Some(ArithOp::Sub) => format!("({now} - {v})"),
+                    Some(ArithOp::Mul) => format!("({now} * {v})"),
+                    Some(ArithOp::Div) => format!("(Int.tdiv {now} {v})"),
+                    Some(ArithOp::Rem) => format!("(Int.tmod {now} {v})"),
                 };
-                Some(format!("let {name} := {value}"))
+                let mut at = *place;
+                while let TExprKind::Field(base, k) = self.prog.expr(at).kind {
+                    let field = self.field_name(&self.prog.expr(base).ty, k);
+                    value = format!("({{ {} with {field} := {value} }})", self.val(base));
+                    at = base;
+                }
+                Some(format!("let {} := {value}", self.local(id)))
             }
             TExprKind::If(arms, other) => {
                 let m = self.changed(s);
@@ -149,7 +154,7 @@ impl Writer<'_> {
     }
 
     pub(crate) fn tuple_ty(&self, m: &[LocalId]) -> String {
-        let tys: Vec<&str> = m
+        let tys: Vec<String> = m
             .iter()
             .map(|&id| self.ty(&self.f.locals[id.0 as usize].ty))
             .collect();
@@ -168,7 +173,7 @@ impl Writer<'_> {
         let mut declared = BTreeSet::new();
         crate::fragment::walk(self.prog, s, &mut |e| match &self.prog.expr(e).kind {
             TExprKind::Assign(place, _, _) => {
-                if let TExprKind::Local(id) = self.prog.expr(*place).kind {
+                if let Some(id) = crate::fragment::root(self.prog, *place) {
                     assigned.insert(id);
                 }
             }

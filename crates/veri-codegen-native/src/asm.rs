@@ -1,7 +1,8 @@
-//! AArch64 assembly text, in the syntax both Apple's and the GNU assembler
-//! accept. The two differ only in names: on macOS, C symbols start with
-//! `_` and local labels with `L`; elsewhere, C symbols are bare and local
-//! labels start with `.L`.
+//! Assembly text, in a syntax both Apple's and the GNU assembler accept.
+//! The two differ only in names: on macOS, C symbols start with `_` and
+//! local labels with `L`; elsewhere, C symbols are bare and local labels
+//! start with `.L`. The helpers for immediates and memory operands are
+//! AArch64's (arm.rs).
 
 use std::fmt::Write;
 
@@ -13,11 +14,8 @@ pub enum Os {
 }
 
 impl Os {
-    /// The machine the compiler runs on, if native code can be made for it.
+    /// The system the compiler runs on, if native code can be made for it.
     pub fn host() -> Option<Os> {
-        if !cfg!(target_arch = "aarch64") {
-            return None;
-        }
         if cfg!(target_os = "macos") {
             Some(Os::MacOs)
         } else if cfg!(target_os = "linux") {
@@ -32,6 +30,8 @@ impl Os {
 pub struct Asm {
     pub os: Os,
     pub text: String,
+    /// Names made so far by [`Asm::fresh`].
+    fresh: u32,
 }
 
 impl Asm {
@@ -39,7 +39,14 @@ impl Asm {
         Asm {
             os,
             text: String::new(),
+            fresh: 0,
         }
+    }
+
+    /// A new number, for names of values and blocks in LLVM's language.
+    pub fn fresh(&mut self) -> u32 {
+        self.fresh += 1;
+        self.fresh
     }
 
     /// The assembly name of a C symbol.

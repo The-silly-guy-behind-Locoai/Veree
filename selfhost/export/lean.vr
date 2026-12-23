@@ -22,6 +22,7 @@ pub type Part:
 # The parts of the file, and the functions left out (in the order of the
 # source) with the reason for each.
 pub type Export:
+    structures: [Untrusted[Str]]
     parts: [Part]
     skipped: [i64]
     reasons: [Untrusted[Str]]
@@ -142,12 +143,29 @@ pub fn export(
         if why[k].len > 0:
             skipped.push(k)
             reasons.push(why[k])
+    var used: [Untrusted[Str]] = []
+    for k in order:
+        for l in c.bodies[k].locals: fragment.structs_in(&c, l.ty, &mut used)
+        fragment.structs_in(&c, c.fns[k].ret, &mut used)
+        for want in ["Requires", "Ensures"]:
+            for line in c.bodies[k].contracts:
+                if line.kind == want: types_in(&c, &line.kids[0], &mut used)
+        types_in(&c, &c.bodies[k].body, &mut used)
+    var structures: [Untrusted[Str]] = []
+    for t in fragment.in_order(&c, &used):
+        structures.push(terms.structure(&c, t))
     Export(
+        structures: structures,
         parts: parts,
         skipped: skipped,
         reasons: reasons,
         namespace: terms.ident(namespace),
     )
+
+# The struct types of `n` and the nodes under it, added to `out`.
+fn types_in(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
+    fragment.structs_in(&c, n.ty, &mut out)
+    for kid in n.kids: types_in(&c, &kid, &mut out)
 
 # The functions with bodies, generic templates left out, in the order of
 # the source; copies of a generic function share its place and go by
@@ -256,6 +274,10 @@ fn theorem(
         proof = "{proof}  fun_induction {call}\n  all_goals\n    intros\n"
         for u in unfolds: proof = "{proof}    try unfold {u}\n"
         return ["{head}", "{proof}    veri_close"]
+    # A struct parameter as its fields.
+    for i in 0..f.params.len:
+        if fragment.struct_def(&c, b.locals[i].ty) >= 0:
+            proof = "{proof}  cases {terms.ident(b.locals[i].name)}\n"
     proof = "{proof}  unfold {name}\n"
     for u in unfolds: proof = "{proof}  try unfold {u}\n"
     ["{head}", "{proof}  veri_close"]
@@ -280,10 +302,11 @@ pub fn render(
     prelude: &[Str],
 ) -> Rendered:
     examples:
-        render(&Export(parts: [], skipped: [], reasons: [], namespace: Untrusted("a")), Untrusted("a.vr"), &[], &[]).starts.len == 0
+        render(&Export(structures: [], parts: [], skipped: [], reasons: [], namespace: Untrusted("a")), Untrusted("a.vr"), &[], &[]).starts.len == 0
     var out = "import Lean\n\n-- Written by `veri export --lean {file}`: the pure functions of the program\n-- and their contracts. Integers are `Int`: that no step overflows is proved\n-- by Veri's prover, not here.\n\nset_option linter.unusedVariables false\n\n"
     for line in prelude: out = "{out}{line}\n"
     out = "{out}\nnamespace {e.namespace}\n"
+    for s in e.structures: out = "{out}\n{s}\n"
     var starts: [i64] = []
     var lines = newlines(out)
     for i in 0..e.parts.len:

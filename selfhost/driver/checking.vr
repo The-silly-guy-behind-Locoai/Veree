@@ -208,7 +208,8 @@ fn drawn(k: &Checked, d: &state.Diag, warning: bool) -> Untrusted[Str]:
     report_text[0..report_text.len - 1]
 
 # Sort by span, as veri-check does.
-fn sort(diags: &mut [state.Diag]):
+pub fn sort(diags: &mut [state.Diag]):
+    examples: sorts()
     for i in 1..diags.len:
         var j = i
         for k in 0..i:
@@ -227,3 +228,8 @@ fn sort(diags: &mut [state.Diag]):
                 diags[j] = diags[j - 1]
                 diags[j - 1] = d
                 j -= 1
+
+fn sorts() -> bool:
+    var d = [state.diag("V0100", 5, 6), state.diag("V0100", 1, 2)]
+    sort(&mut d)
+    d[0].start == 1

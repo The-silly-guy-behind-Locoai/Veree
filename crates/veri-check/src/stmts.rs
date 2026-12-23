@@ -21,15 +21,19 @@ impl Checker<'_> {
             .filter(|s| !matches!(s.kind, StmtKind::Comment(_)))
             .collect();
         let mut items = Vec::new();
+        let holds = self.probe_enter(&real);
         for (i, s) in real.iter().enumerate() {
+            self.probe_stmt(&real, i, holds);
             let last = i + 1 == real.len();
             let id = if last {
                 self.stmt(s, mode.clone(), tail)
             } else {
                 self.stmt(s, Mode::Discard, false)
             };
+            self.probe_stmt_done();
             items.push(id);
         }
+        self.probe_leave(&real, holds);
         self.pop_scope();
         let last_ty = items
             .last()

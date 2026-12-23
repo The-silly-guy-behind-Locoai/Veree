@@ -11,14 +11,21 @@ use veri_diagnostics::{SourceFile, Sources};
 /// `veri build --target c [--proved]`: write `NAME.c` next to the source
 /// file and compile it into the executable `NAME`. With `--proved`, the
 /// runtime checks `veri prove` proves are left out. With `depth`, calls
-/// may nest that deep instead of 10000.
-pub fn build_c(path: &str, file: &SourceFile, proved: bool, depth: Option<u32>) -> Outcome {
+/// may nest that deep instead of 10000. With `threads`, tasks run on
+/// threads of their own.
+pub fn build_c(
+    path: &str,
+    file: &SourceFile,
+    proved: bool,
+    depth: Option<u32>,
+    threads: bool,
+) -> Outcome {
     let source = Path::new(path);
     let c_path = source.with_extension("c");
     let exe_path = source.with_extension("");
     built(
         &exe_path,
-        compile_c_deep(file, &c_path, &exe_path, proved, depth),
+        compile_c_with(file, &c_path, &exe_path, proved, depth, threads),
     )
 }
 
@@ -32,18 +39,6 @@ pub fn build_wasm(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     built(&runner, compile_wasm(file, &wasm_path, &runner, proved))
 }
 
-/// `veri build --target native [--proved]`: write the assembly `NAME.s`
-/// next to the source file and link it into the executable `NAME`.
-pub fn build_native(path: &str, file: &SourceFile, proved: bool) -> Outcome {
-    let source = Path::new(path);
-    let asm_path = source.with_extension("s");
-    let exe_path = source.with_extension("");
-    built(
-        &exe_path,
-        compile_native(file, &asm_path, &exe_path, proved),
-    )
-}
-
 /// `veri build --target js [--proved]`: write the JavaScript module
 /// `NAME.mjs` next to the source file; run it with `node NAME.mjs`.
 pub fn build_js(path: &str, file: &SourceFile, proved: bool) -> Outcome {
@@ -51,7 +46,7 @@ pub fn build_js(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     built(&js_path, compile_js(file, &js_path, proved))
 }
 
-fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcome {
+pub(crate) fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcome {
     match result {
         Ok(None) => Outcome::ok(format!("built {}\n", what.display())),
         Ok(Some((left_out, total))) => Outcome::ok(format!(
@@ -65,9 +60,13 @@ fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>) -> Outcom
 /// The checks to leave out, if any, and how many of how many: with
 /// `proved`, every proved check; for code at `@level proved`, which must
 /// prove, the checks proved there.
-type Erasure = Option<(BTreeSet<Check>, (usize, usize))>;
+pub(crate) type Erasure = Option<(BTreeSet<Check>, (usize, usize))>;
 
-fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, Outcome> {
+pub(crate) fn erasure(
+    prog: &TProgram,
+    sources: &Sources,
+    proved: bool,
+) -> Result<Erasure, Outcome> {
     // The standard library is proved by the compiler's own tests, so a
     // program that only uses it builds without proving it again.
     let in_std = |at: u32| {
@@ -100,7 +99,7 @@ fn erasure(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, 
     Ok(Some((checks, (left_out, total.len()))))
 }
 
-fn write(path: &Path, bytes: &[u8]) -> Result<(), Outcome> {
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), Outcome> {
     std::fs::write(path, bytes)
         .map_err(|e| failure(format!("cannot write {}: {e}", path.display())))
 }
@@ -128,11 +127,27 @@ pub fn compile_c_deep(
     proved: bool,
     depth: Option<u32>,
 ) -> Result<Option<(usize, usize)>, Outcome> {
+    compile_c_with(file, c_path, exe_path, proved, depth, false)
+}
+
+/// [`compile_c_deep`], with every task on a thread of its own (while
+/// there are processors for it) when `threads` is set.
+pub fn compile_c_with(
+    file: &SourceFile,
+    c_path: &Path,
+    exe_path: &Path,
+    proved: bool,
+    depth: Option<u32>,
+    threads: bool,
+) -> Result<Option<(usize, usize)>, Outcome> {
     let (prog, sources) = program(file)?;
     let erase = erasure(&prog, &sources, proved)?;
-    let mut code = match &erase {
-        Some((checks, _)) => veri_codegen_c::generate_proved(&prog, &sources, checks),
-        None => veri_codegen_c::generate(&prog, &sources),
+    let none = BTreeSet::new();
+    let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
+    let mut code = if threads {
+        veri_codegen_c::generate_threads(&prog, &sources, checks)
+    } else {
+        veri_codegen_c::generate_proved(&prog, &sources, checks)
     };
     if let Some(n) = depth {
         code.insert_str(0, &veri_codegen_c::depth_line(n));
@@ -189,6 +204,13 @@ pub fn compile_js(
     needs_main(&prog, "JavaScript")?;
     let erase = erasure(&prog, &sources, proved)?;
     let js = match &erase {
+        // A proved build also runs on numbers what is proved to fit them.
+        Some((checks, _)) if proved => {
+            let candidates = veri_codegen_js::number_candidates(&prog);
+            let numbers =
+                veri_prove::fits_numbers(&prog, &sources, &candidates).map_err(failure)?;
+            veri_codegen_js::generate_numbers(&prog, &sources, checks, &numbers)
+        }
         Some((checks, _)) => veri_codegen_js::generate_proved(&prog, &sources, checks),
         None => veri_codegen_js::generate(&prog, &sources),
     };
@@ -196,64 +218,13 @@ pub fn compile_js(
     Ok(erase.map(|(_, counts)| counts))
 }
 
-fn needs_main(prog: &TProgram, target: &str) -> Result<(), Outcome> {
+pub(crate) fn needs_main(prog: &TProgram, target: &str) -> Result<(), Outcome> {
     match prog.main {
         Some(_) => Ok(()),
         None => Err(failure(format!(
             "a program built for {target} needs a `main`"
         ))),
     }
-}
-
-/// Check `file`, compile it to AArch64 assembly in `asm_path`, and link it
-/// with the native host (given to the C compiler on standard input) into
-/// `exe_path`. `proved` works as for [`compile_c`].
-pub fn compile_native(
-    file: &SourceFile,
-    asm_path: &Path,
-    exe_path: &Path,
-    proved: bool,
-) -> Result<Option<(usize, usize)>, Outcome> {
-    let Some(os) = veri_codegen_native::Os::host() else {
-        return Err(failure(
-            "native code is made only for arm64 macOS and Linux; use `--target c`".into(),
-        ));
-    };
-    let (prog, sources) = program(file)?;
-    needs_main(&prog, "native code")?;
-    let erase = erasure(&prog, &sources, proved)?;
-    let none = BTreeSet::new();
-    let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
-    let code = veri_codegen_native::generate_proved(&prog, &sources, checks, os);
-    write(asm_path, code.as_bytes())?;
-    let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
-    let child = std::process::Command::new(&cc)
-        .args(["-O2", "-w", "-o"])
-        .arg(exe_path)
-        .args(["-x", "c", "-", "-x", "none"])
-        .arg(asm_path)
-        .args(["-lm", "-lpthread"])
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn();
-    let mut child = child.map_err(|e| failure(format!("cannot run the C compiler `{cc}`: {e}")))?;
-    {
-        use std::io::Write;
-        let mut stdin = child.stdin.take().expect("stdin is piped");
-        let _ = stdin.write_all(veri_codegen_native::host().as_bytes());
-    }
-    let out = child
-        .wait_with_output()
-        .map_err(|e| failure(format!("the C compiler `{cc}` failed: {e}")))?;
-    if !out.status.success() {
-        return Err(failure(format!(
-            "linking {} failed:\n{}",
-            asm_path.display(),
-            String::from_utf8_lossy(&out.stderr)
-        )));
-    }
-    Ok(erase.map(|(_, counts)| counts))
 }
 
 /// `veri build --target web`: write the page `NAME.html` next to the
@@ -264,6 +235,25 @@ pub fn build_web(path: &str, file: &SourceFile) -> Outcome {
 }
 
 /// Check `file` and write its page to `html_path`.
+/// The page of `file` drawn and clicked through by the interpreter
+/// (`veri_interp::drive`), with `actions` as the web test driver reads
+/// them: what that driver would print.
+pub fn drive_views(file: &SourceFile, actions: &str) -> Outcome {
+    let (prog, sources) = match crate::frontend(file) {
+        Ok(checked) => checked,
+        Err((s, d)) => return Outcome::errors(&d, &s, false),
+    };
+    if let Err(d) = veri_codegen_web::generate(&prog, &sources) {
+        return Outcome::errors(&[d], &sources, false);
+    }
+    let (stdout, code) = veri_interp::drive(&prog, &sources, actions);
+    Outcome {
+        stdout,
+        stderr: String::new(),
+        code,
+    }
+}
+
 pub fn compile_web(file: &SourceFile, html_path: &Path) -> Result<(), Outcome> {
     let (prog, sources) = crate::frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
     let html = veri_codegen_web::generate(&prog, &sources)

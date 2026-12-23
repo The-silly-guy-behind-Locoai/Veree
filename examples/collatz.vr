@@ -1,0 +1,24 @@
+# The longest Collatz chain below a bound: a loop-heavy program to compare
+# targets. `veri build --target llvm collatz.vr` lets clang optimize it,
+# which runs it about as fast as the C build; `--target native` keeps
+# every value in memory and is several times slower.
+
+fn steps(n: i64) -> i64:
+    requires n >= 1
+    var count = 0
+    var x = n
+    for x != 1:
+        if x % 2 == 0: x = x / 2
+        else: x = 3 * x + 1
+        count += 1
+    count
+
+fn main():
+    var best = 1
+    var longest = 0
+    for n in 1..10000:
+        let s = steps(n)
+        if s > longest:
+            best = n
+            longest = s
+    print("below 10000, {best} takes the most steps: {longest}")

@@ -18,6 +18,12 @@ impl FnGen<'_> {
                 self.line(&format!("{cell}->value = {};", values[0]));
                 cell
             }
+            TaskOp::Get if self.threads.is_some() => {
+                self.guard(true);
+                let v = self.bind(ty, &format!("{}->value", values[0]));
+                self.guard(false);
+                v
+            }
             TaskOp::Get => format!("{}->value", values[0]),
             TaskOp::Send => {
                 let a = format!("{}->value", values[0]);
@@ -28,6 +34,7 @@ impl FnGen<'_> {
                     unreachable!("a channel holds an array")
                 };
                 let ecty = self.cty(elem);
+                self.guard(true);
                 self.line(&format!("if ({a}->len == {a}->cap) {{"));
                 self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
                 self.line(&format!(
@@ -35,6 +42,7 @@ impl FnGen<'_> {
                 ));
                 self.line("}");
                 self.line(&format!("{a}->ptr[{a}->len++] = {};", values[1]));
+                self.guard(false);
                 "0".into()
             }
             TaskOp::Receive => {
@@ -42,6 +50,7 @@ impl FnGen<'_> {
                 let t = self.temp();
                 let oty = self.cty(ty);
                 self.line(&format!("{oty} {t} = {{0}};"));
+                self.guard(true);
                 self.line(&format!("if ({a}->len > 0) {{"));
                 self.line(&format!("    {t}.tag = 1;"));
                 self.line(&format!("    {t}.value = {a}->ptr[0];"));
@@ -50,10 +59,26 @@ impl FnGen<'_> {
                     "    memmove({a}->ptr, {a}->ptr + 1, (size_t){a}->len * sizeof({a}->ptr[0]));"
                 ));
                 self.line("}");
+                self.guard(false);
                 t
             }
             TaskOp::Set => {
+                self.guard(true);
                 self.line(&format!("{}->value = {};", values[0], values[1]));
+                self.guard(false);
+                "0".into()
+            }
+            TaskOp::Acquire | TaskOp::Release if self.threads.is_some() => {
+                let (f, msg) = if op == TaskOp::Acquire {
+                    ("veri_acquire", ACQUIRE_HELD)
+                } else {
+                    ("veri_release", RELEASE_FREE)
+                };
+                self.line(&format!(
+                    "{f}(&{}->value, {loc}, {});",
+                    values[0],
+                    c_string(msg)
+                ));
                 "0".into()
             }
             TaskOp::Acquire | TaskOp::Release => {

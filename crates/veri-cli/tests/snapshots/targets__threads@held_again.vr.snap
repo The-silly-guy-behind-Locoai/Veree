@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/targets.rs
+expression: "threaded(path, &work.join(stem), None)"
+input_file: tests/golden/threads/held_again.vr
+---
+--- stderr ---
+runtime error at held_again.vr:5:5: lock acquired again by the task that holds it
+--- exit code 101 ---

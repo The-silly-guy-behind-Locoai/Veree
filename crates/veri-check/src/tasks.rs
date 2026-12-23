@@ -38,13 +38,32 @@ impl Checker<'_> {
                 "put the tasks in a `scope:` block, which waits for all of them",
             );
         }
-        self.f.conc.push(Conc::Spawn(self.f.locals.len()));
+        let start = self.f.locals.len();
+        self.f.conc.push(Conc::Spawn(start));
         // `break` and `continue` cannot reach a loop outside the task.
         let loops = std::mem::take(&mut self.f.loops);
         let b = self.block(body, crate::Mode::Discard, false);
         self.f.loops = loops;
         self.f.conc.pop();
-        self.add(TExprKind::Spawn(b), Ty::Unit, span)
+        let id = self.add(TExprKind::Spawn(b), Ty::Unit, span);
+        let captured = self.captured(b, start);
+        self.prog.captures.insert(id, captured);
+        id
+    }
+
+    /// The locals before `start` (the spawning code's) that `body` reads.
+    fn captured(&self, body: TExprId, start: usize) -> Vec<LocalId> {
+        let mut found = std::collections::BTreeSet::new();
+        let mut todo = vec![body];
+        while let Some(e) = todo.pop() {
+            if let TExprKind::Local(l) = self.prog.expr(e).kind
+                && (l.0 as usize) < start
+            {
+                found.insert(l);
+            }
+            todo.extend(veri_ast::walk::children(&self.prog, e));
+        }
+        found.into_iter().collect()
     }
 
     /// The first local of the innermost task around the code being

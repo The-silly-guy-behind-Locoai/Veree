@@ -1,0 +1,38 @@
+# `veri names FILE LINE:COLUMN`: the names in scope at each place below.
+# names: 16:14
+# names: 18:9
+# names: 20:21
+# names: 22:5
+# names: 26:22
+# names: 30:30
+# names: 34:5
+# names: 15:1
+# names: 39:5
+type Point:
+    x: i64
+    y: i64
+
+fn walk(start: Point, count: i64) -> Point:
+    requires count >= 0
+    var at = start
+    for i in 0..count:
+        let dx = i % 2
+        if dx == 0: at.x += 1
+        at.y += dx
+    at
+
+fn label(found: Option[Point]) -> Str:
+    match found:
+        Some(p): "at {p.x}"
+        None: "nowhere"
+
+impl Point:
+    fn sum(self) -> i64: self.x + self.y
+
+fn main():
+    let p = walk(Point(x: 0, y: 0), 3)
+    print("{label(Some(p))} {p.sum()}")
+
+test "walks":
+    let p = walk(Point(x: 0, y: 0), 2)
+    assert p.x == 1

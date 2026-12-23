@@ -1,0 +1,26 @@
+# Forty tasks, more than there are processors: those past the processors
+# run inline. Each adds its share under the lock.
+
+fn steps(n: i64) -> i64:
+    var count = 0
+    var x = n
+    for x != 1:
+        if x % 2 == 0: x = x / 2
+        else: x = 3 * x + 1
+        count += 1
+    count
+
+fn work(total: Shared[i64], guard: Lock, lo: i64, hi: i64):
+    var sum = 0
+    for n in lo..hi: sum += steps(n)
+    guard.acquire()
+    total.set(total.get() + sum)
+    guard.release()
+
+fn main():
+    let total = Shared.new(0)
+    let guard = Lock.new()
+    scope:
+        for k in 0..40:
+            spawn: work(total, guard, 1 + k * 20, 1 + (k + 1) * 20)
+    print(total.get())

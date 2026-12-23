@@ -139,6 +139,24 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         owner.check_ownership(&mut c, &parsed)
     units.erase_all(&mut c)
 
+# The stages `veri names` runs, as names.rs: declarations, bodies and
+# tests, with `c.cursor` looking for the place.
+pub fn find_names(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
+    examples: parsed_count("fn main(): ()\n") == 1
+    for m in 0..parsed.len:
+        c.enter(m)
+        c.level = Untrusted("checked")
+        levels.read_level(&mut c, &parsed[m])
+        c.modules[m].level = c.level
+    c.enter(0)
+    units.declare_units(&mut c, &parsed)
+    decls.declare_types(&mut c, &parsed)
+    traits.declare_traits(&mut c, &parsed)
+    signatures.declare_fns(&mut c, &parsed)
+    traits.check_impls(&mut c)
+    bodies.check_bodies(&mut c, &parsed)
+    bodies.check_tests(&mut c, &parsed)
+
 fn parsed_count(src: Str) -> i64:
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []

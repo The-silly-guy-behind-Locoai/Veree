@@ -1,5 +1,5 @@
-//! Expressions as Lean terms: `val` for a value (`Int` or `Bool`), `prop`
-//! for a condition (`Prop`). Every compound term is in parentheses, so
+//! Expressions as Lean terms: `val` for a value (`Int`, `Bool` or a
+//! structure), `prop` for a condition (`Prop`). Every compound term is in parentheses, so
 //! terms can be put together without precedence rules.
 
 use crate::Writer;
@@ -49,6 +49,17 @@ impl Writer<'_> {
             TExprKind::Or(a, b) => format!("({} || {})", self.val(*a), self.val(*b)),
             TExprKind::Implies(a, b) => format!("(!{} || {})", self.val(*a), self.val(*b)),
             TExprKind::Wrap(a) | TExprKind::Unwrap(a) | TExprKind::Convert(a) => self.val(*a),
+            TExprKind::Field(base, k) => {
+                let field = self.field_name(&self.prog.expr(*base).ty, *k);
+                format!("({}.{field})", self.val(*base))
+            }
+            TExprKind::Struct(values) => {
+                let mut out = format!("{}.mk", self.ty(&x.ty));
+                for &v in values {
+                    out = format!("{out} {}", self.val(v));
+                }
+                format!("({out})")
+            }
             TExprKind::If(..) | TExprKind::Block(_) => self.block(e, None),
             _ => "sorry".into(),
         }
@@ -107,13 +118,45 @@ impl Writer<'_> {
     }
 
     /// The Lean type of a local or result.
-    pub(crate) fn ty(&self, ty: &Ty) -> &'static str {
+    pub(crate) fn ty(&self, ty: &Ty) -> String {
+        if let Ty::Struct(id) = ty {
+            return ident(self.prog.type_def(*id).name());
+        }
         if self.prog.base(ty) == Ty::Bool {
-            "Bool"
+            "Bool".into()
         } else {
-            "Int"
+            "Int".into()
         }
     }
+
+    /// The name of field `k` of the struct type `ty`.
+    pub(crate) fn field_name(&self, ty: &Ty, k: u32) -> String {
+        let Ty::Struct(id) = ty else {
+            unreachable!("a field of a struct")
+        };
+        let TypeDef::Struct { fields, .. } = self.prog.type_def(*id) else {
+            unreachable!("a struct type")
+        };
+        ident(&fields[k as usize].name)
+    }
+}
+
+/// The Lean structure for struct type `id`, whose fields have Lean types.
+pub(crate) fn structure(prog: &TProgram, id: TypeId) -> String {
+    let TypeDef::Struct { name, fields } = prog.type_def(id) else {
+        unreachable!("a struct type")
+    };
+    let mut out = format!("structure {} where\n", ident(name));
+    for f in fields {
+        let ty = match &f.ty {
+            Ty::Struct(s) => ident(prog.type_def(*s).name()),
+            t if prog.base(t) == Ty::Bool => "Bool".into(),
+            _ => "Int".into(),
+        };
+        out.push_str(&format!("  {} : {ty}\n", ident(&f.name)));
+    }
+    out.push_str("deriving DecidableEq");
+    out
 }
 
 fn cmp(op: CmpOp) -> &'static str {

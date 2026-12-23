@@ -155,6 +155,10 @@ pub struct TProgram {
     pub views: Vec<view::TView>,
     /// The functions views use, in creation order.
     pub view_fns: Vec<FnId>,
+    /// The locals of the spawning code each `spawn:` (by its `Spawn`
+    /// expression) reads, in order: a backend that runs the task on a
+    /// thread copies them when it starts.
+    pub captures: std::collections::BTreeMap<TExprId, Vec<LocalId>>,
 }
 
 /// One line of the `examples:` of function `function`.

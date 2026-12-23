@@ -1,0 +1,11 @@
+# A task that takes a lock it holds stops, on a thread as inline.
+
+fn twice(l: Lock):
+    l.acquire()
+    l.acquire()
+
+fn main():
+    let l = Lock.new()
+    scope:
+        spawn: twice(l)
+    print("unreached")

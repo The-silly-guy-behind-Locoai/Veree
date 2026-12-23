@@ -5,6 +5,7 @@ module check.state
 # scopes. Checked code is kept as `TNode`s, which the effect and ownership
 # passes walk after type checking.
 
+use check.probe
 use check.ty
 use check.ui
 use syntax.items
@@ -292,6 +293,8 @@ pub type Checker:
     ui: [ui.View]
     # Each trait law checked for a type that implements the trait.
     laws: [Law]
+    # What `veri names` looks for (check/probe.vr).
+    cursor: probe.Probe
 
 # A trait law for one implementing type, as `veri prove` proves it: the
 # span of its name, its parameter count, its locals (the parameters
@@ -367,6 +370,7 @@ impl Checker:
             css: [],
             ui: [],
             laws: [],
+            cursor: probe.off(),
         )
 
     # The predicate function of refinement type `t`, or -1.

@@ -34,7 +34,11 @@ impl FnGen<'_> {
                 invariants,
                 decreases,
                 body,
-            } => self.loop_stmt(kind, invariants, decreases.as_ref(), *body),
+            } => {
+                self.loop_depth(1);
+                self.loop_stmt(kind, invariants, decreases.as_ref(), *body);
+                self.loop_depth(-1);
+            }
             TExprKind::Let(local, v) => {
                 let value = self.expr(*v);
                 let ty = self.f.locals[local.0 as usize].ty.clone();
@@ -51,18 +55,30 @@ impl FnGen<'_> {
             TExprKind::Return(v) => match v {
                 Some(v) => {
                     let value = self.expr(*v);
+                    self.leave_scopes(true, span);
                     self.line(&format!("return {value};"));
                 }
-                None => self.line("return 0;"),
+                None => {
+                    self.leave_scopes(true, span);
+                    self.line("return 0;");
+                }
             },
+            TExprKind::Scope(body) if self.threads.is_some() => self.scope_thread(*body, span),
             TExprKind::Scope(body) => self.emit_into(*body, None),
+            TExprKind::Spawn(body) if self.threads.is_some() => self.spawn_thread(id, *body, span),
             TExprKind::Spawn(body) => self.spawn(*body, span),
-            TExprKind::Break => self.line("break;"),
+            TExprKind::Break => {
+                self.leave_scopes(false, span);
+                self.line("break;");
+            }
             TExprKind::Todo => {
                 let line = format!("veri_trap({}, {});", self.loc(span), c_string(TODO_REACHED));
                 self.line(&line);
             }
-            TExprKind::Continue => self.line("continue;"),
+            TExprKind::Continue => {
+                self.leave_scopes(false, span);
+                self.line("continue;");
+            }
             TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
             TExprKind::Assert(c) => {
                 self.spec_begin();

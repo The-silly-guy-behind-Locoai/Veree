@@ -1,11 +1,12 @@
 module export.terms
 
 # Expressions as Lean terms, as crates/veri-export/src/terms.rs writes
-# them: `val` for a value (`Int` or `Bool`), `prop` for a condition
-# (`Prop`). Every compound term is in parentheses.
+# them: `val` for a value (`Int`, `Bool` or a structure), `prop` for a
+# condition (`Prop`). Every compound term is in parentheses.
 
 use check.state
 use emit.text
+use emit.types
 use export.body
 use export.fragment
 use prove.exec
@@ -123,6 +124,13 @@ pub fn val(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
         return "(!{a} || {b})"
     if k == "Wrap" or k == "Unwrap" or k == "Convert":
         return val(&c, &mut w, &n.kids[0])
+    if k == "Field":
+        let field = field_name(&c, n.kids[0].ty, n.local)
+        return "({val(&c, &mut w, &n.kids[0])}.{field})"
+    if k == "Struct":
+        var out = "{ty(&c, n.ty)}.mk"
+        for kid in n.kids: out = "{out} {val(&c, &mut w, &kid)}"
+        return "({out})"
     if k == "If" or k == "Block": return body.block(&c, &mut w, &n, false, &[])
     Untrusted("sorry")
 
@@ -190,12 +198,36 @@ pub fn prop(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
     "({val(&c, &mut w, &n)} = true)"
 
 # The Lean type of a local or a result.
-pub fn ty(c: &state.Checker, t: Untrusted[Str]) -> Str:
+pub fn ty(c: &state.Checker, written: Untrusted[Str]) -> Untrusted[Str]:
     examples: ty(&state.Checker.new(), Untrusted("bool")) == "Bool"
-    if t == "bool": return "Bool"
+    let t = types.erase(written)
+    if fragment.struct_def(&c, t) >= 0: return ident(t)
+    if t == "bool": return Untrusted("Bool")
     for d in c.types:
         if d.name == t and d.kind == "distinct": return ty(&c, d.base)
-    "Int"
+    Untrusted("Int")
+
+# The name of field `k` of the struct type `t`.
+pub fn field_name(
+    c: &state.Checker,
+    written: Untrusted[Str],
+    k: i64,
+) -> Untrusted[Str]:
+    examples: field_name(&state.Checker.new(), Untrusted("P"), 0) == "?"
+    let d = fragment.struct_def(&c, types.erase(written))
+    if d < 0 or k < 0 or k >= c.types[d].fields.len: return Untrusted("?")
+    ident(c.types[d].fields[k].name)
+
+# The Lean structure for the struct type `t`, whose fields have Lean
+# types.
+pub fn structure(c: &state.Checker, t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: structure(&state.Checker.new(), Untrusted("P")).len == 0
+    let d = fragment.struct_def(&c, t)
+    if d < 0: return Untrusted("")
+    var out = "structure {ident(t)} where\n"
+    for f in c.types[d].fields:
+        out = "{out}  {ident(f.name)} : {ty(&c, f.ty)}\n"
+    "{out}deriving DecidableEq"
 
 fn cmp(op: Untrusted[Str]) -> Str:
     if op == "==": return "="

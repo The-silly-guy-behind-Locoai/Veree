@@ -1,9 +1,10 @@
 //! The driver's tools that work with folders and files: `veri new` and
 //! `veri approve` write the files Rust's write and say the same; `veri
 //! test` runs the calls in tests/found/; `veri run --record` and `veri
-//! replay` write and read the traces Rust's do.
+//! replay` write and read the traces Rust's do; `veri names` finds the
+//! names Rust's finds.
 
-use super::{driver, repo_root};
+use super::{driver, load, repo_root, run_all, sources};
 use std::path::Path;
 use std::process::Command;
 
@@ -180,4 +181,40 @@ fn driver_records_and_replays_like_rust() {
         assert_eq!(traces[0], traces[1], "{name}");
     }
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `veri names` and `veri names --json` print what Rust's print, at the
+/// first column of code and the end of every third line of each example
+/// and of tests/golden/names.
+#[test]
+fn driver_finds_names_like_rust() {
+    let exe = driver();
+    let mut paths = Vec::new();
+    for dir in ["examples", "tests/golden/names"] {
+        sources(&repo_root().join(dir), &mut paths);
+    }
+    let mut compared = 0;
+    let mut wrong = Vec::new();
+    for path in paths {
+        let file = load(&path);
+        let at = path.to_str().unwrap();
+        for (n, line) in file.text.lines().enumerate().step_by(3) {
+            let first = line.len() - line.trim_start().len() + 1;
+            for col in [first, line.len() + 1] {
+                let place = format!("{}:{col}", n + 1);
+                let json = compared % 2 == 1;
+                let ours = veri_cli::names(&file, Some(&place), json);
+                let mut args = vec!["names", at, &place];
+                if json {
+                    args.insert(1, "--json");
+                }
+                compared += 1;
+                if run_all(exe, &args) != (ours.stdout, ours.stderr, ours.code) {
+                    wrong.push(format!("{} {place}", path.display()));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    assert!(compared >= 1000, "only {compared} places compared");
 }

@@ -401,8 +401,8 @@ fn proved_builds(
         let theirs = match target {
             "js" => veri_cli::build_js(at, &file, true),
             "wasm" => veri_cli::build_wasm(at, &file, true),
-            "native" => veri_cli::build_native(at, &file, true),
-            _ => veri_cli::build_c(at, &file, true, None),
+            "native" => veri_cli::build_native(at, &file, true, veri_codegen_native::Arch::host()),
+            _ => veri_cli::build_c(at, &file, true, None, false),
         };
         let args = [
             "build",

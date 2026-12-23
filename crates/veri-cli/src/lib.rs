@@ -11,6 +11,7 @@ mod export;
 mod launch;
 mod load;
 mod manifest;
+mod native;
 mod packages;
 mod proving;
 mod publish;
@@ -20,16 +21,17 @@ mod testing;
 mod trust;
 
 pub use build::{
-    build_c, build_js, build_native, build_wasm, build_web, compile_c, compile_c_deep, compile_js,
-    compile_native, compile_wasm, compile_web,
+    build_c, build_js, build_wasm, build_web, compile_c, compile_c_deep, compile_c_with,
+    compile_js, compile_wasm, compile_web, drive_views,
 };
 pub use bundle::program_bundle;
 pub use cc::compile_generated;
-pub use context::{context, grammar_check};
+pub use context::{context, grammar_check, names};
 pub use diff::diff;
 pub use explore::{DEFAULT_LIMITS, explore};
 pub use export::{export_lean, export_text, lean_binary};
 pub use launch::{driver_binary, launch, veri_driver_chosen};
+pub use native::{build_llvm, build_native, compile_llvm, compile_native, compile_native_for};
 pub use packages::{approve, new_package};
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use publish::publish;
