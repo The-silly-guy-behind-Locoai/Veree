@@ -24,6 +24,12 @@ pub type Helper:
 # The writer of one function: its locals, what stands for a local in
 # place of its name, the helpers made so far, and the program's files
 # (for the text of literals and contracts).
+# A range loop around the code being written.
+pub type Range:
+    v: i64
+    lo: state.TNode
+    hi: state.TNode
+
 pub type W:
     k: i64
     locals: [state.Local]
@@ -31,6 +37,7 @@ pub type W:
     sub_texts: [Untrusted[Str]]
     helpers: [Helper]
     loops: i64
+    ranges: [Range]
     srcs: [Untrusted[Str]]
     bases: [i64]
 
@@ -43,6 +50,7 @@ pub fn new_writer(srcs: [Untrusted[Str]], bases: [i64]) -> W:
         sub_texts: [],
         helpers: [],
         loops: 0,
+        ranges: [],
         srcs: srcs,
         bases: bases,
     )

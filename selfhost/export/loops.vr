@@ -64,7 +64,16 @@ pub fn helper(
         call.push(n)
     let ret = body.tuple_ty(&c, &w, &m)
     let state_text = body.tuple(&w, &m)
+    # The loops inside know the variable's range.
+    let around = w.ranges.clone()
+    if range:
+        w.ranges.push(terms.Range(
+            v: s.locals[0],
+            lo: s.kids[0].clone(),
+            hi: s.kids[1].clone(),
+        ))
     let inner = body.lines(&c, &mut w, &s.kids[s.local], true, &m)
+    w.ranges = around
     var lets = Untrusted("")
     if inner.lets.len > 0: lets = "{body.joined(&inner.lets, "; ")}; "
     var text = Untrusted("")
@@ -136,8 +145,9 @@ fn helper_named() -> bool:
 
 # The statement and proof that the loop keeps its invariants (and, for
 # a loop with a condition, that the condition is false after it). It
-# assumes the range and the function's `requires` about locals the loop
-# only reads.
+# assumes the range, the ranges of the loops around it whose variables
+# it reads, and the function's `requires` about locals the loop only
+# reads.
 fn loop_lemma(
     c: &state.Checker,
     w: &mut terms.W,
@@ -150,6 +160,15 @@ fn loop_lemma(
     name: Untrusted[Str],
 ) -> [Untrusted[Str]]:
     var known = Untrusted("")
+    # The ranges of the loops around it, if they read only locals that
+    # never change: their value is the one the outer lemma knows.
+    for r in w.ranges.clone():
+        if not fragment.has(&reads, r.v): continue
+        let v = terms.local(&w, r.v)
+        if fixed(&w, &r.lo, &reads):
+            known = "{known}{terms.val(&c, &mut w, &r.lo)} ≤ {v} → "
+        if fixed(&w, &r.hi, &reads):
+            known = "{known}{v} < {terms.val(&c, &mut w, &r.hi)} → "
     for line in c.bodies[w.k].contracts:
         if line.kind == "Requires" and terms.only_reads(&line.kids[0], &reads):
             known = "{known}{terms.prop(&c, &mut w, &line.kids[0])} → "
@@ -203,6 +222,13 @@ fn loop_lemma(
                 inner = "{inner}    have := @{theorem}_ensures_{count}\n"
     let proof = "by\n  fun_induction {name} {body.joined(&params, " ")}\n  all_goals\n    intros\n{inner}    veri_close"
     [head, proof]
+
+# Whether `n` reads only locals that the loop reads and nothing changes.
+fn fixed(w: &terms.W, n: &state.TNode, reads: &[i64]) -> bool:
+    if n.kind == "Local" and w.locals[n.local].mutable: return false
+    for kid in n.kids:
+        if not fixed(&w, &kid, &reads): return false
+    terms.only_reads(&n, &reads)
 
 fn conjunction(
     c: &state.Checker,

@@ -11,6 +11,9 @@ import Lean
 
 set_option linter.unusedVariables false
 
+-- Lean's limit on the work of one proof, five times its default.
+set_option maxHeartbeats 1000000
+
 theorem veri_tmod_lt (a b : Int) (h : 0 < b) : Int.tmod a b < b :=
   Int.tmod_lt_of_pos a h
 
@@ -32,11 +35,48 @@ theorem veri_product (p q r s : Int) (h₁ : p ≤ q) (h₂ : r ≤ s) :
   simp only [Int.sub_mul, Int.mul_sub] at this
   omega
 
+theorem veri_not_lt (a b : Int) (h : ¬a < b) : b ≤ a := by omega
+
+theorem veri_not_le (a b : Int) (h : ¬a ≤ b) : b ≤ a := by omega
+
 theorem veri_square (a : Int) : 0 ≤ a * a := by
   rcases Int.le_total 0 a with h | h
   · exact Int.mul_nonneg h h
   · have := Int.mul_nonneg (Int.neg_nonneg_of_nonpos h) (Int.neg_nonneg_of_nonpos h)
     simpa [Int.neg_mul_neg] using this
+
+theorem veri_get_set {α : Type} [Inhabited α] (l : List α) (m n : Nat) (v : α) :
+    (l.set m v)[n]! = if m = n ∧ m < l.length then v else l[n]! := by
+  simp only [List.getElem!_eq_getElem?_getD, List.getElem?_set]
+  by_cases h : m = n
+  · subst h
+    by_cases h2 : m < l.length <;> simp [h2]
+  · simp [h]
+
+theorem veri_get_push {α : Type} [Inhabited α] (l : List α) (v : α) (n : Nat) :
+    (l ++ [v])[n]! = if n = l.length then v else l[n]! := by
+  simp only [List.getElem!_eq_getElem?_getD]
+  rcases Nat.lt_trichotomy n l.length with h | h | h
+  · simp [List.getElem?_append_left h, Nat.ne_of_lt h]
+  · subst h; simp
+  · have h1 : (l ++ [v])[n]? = none := by simp; omega
+    have h2 : l[n]? = none := by simp; omega
+    simp [h1, h2, Nat.ne_of_gt h]
+
+theorem veri_get_cons {α : Type} [Inhabited α] (a : α) (l : List α) (n : Nat) :
+    (a :: l)[n]! = if n = 0 then a else l[n - 1]! := by
+  cases n <;> simp
+
+theorem veri_get_nil {α : Type} [Inhabited α] (n : Nat) : ([] : List α)[n]! = default := by
+  simp
+
+theorem veri_mod_step (a b d : Int) (h₁ : Int.tmod b d = 0) (h₂ : Int.tmod (Int.tmod a b) d = 0) :
+    Int.tmod a d = 0 := by
+  have h₃ := Int.dvd_of_tmod_eq_zero h₁
+  have h₄ := Int.dvd_of_tmod_eq_zero h₂
+  apply Int.tmod_eq_zero_of_dvd
+  rw [← Int.tdiv_mul_add_tmod a b]
+  exact Int.dvd_add (Int.dvd_trans h₃ (Int.dvd_mul_left _ _)) h₄
 
 section VeriTactics
 open Lean Elab Tactic Meta
@@ -91,7 +131,8 @@ def veriByOmega (p : Expr) : TacticM (Option Expr) := do
 
 /-- For each `Int.tmod a b` or `Int.tdiv a b` in the goal or a
 hypothesis, how they make up `a`, and the bounds on `tmod a b` whose
-condition `omega` proves; for each square, that it is not negative.
+condition `omega` proves, and for `tmod (tmod a b) d` that a `d` dividing
+both `b` and it divides `a`; for each square, that it is not negative.
 Only plain facts are added: `omega` splits cases on every implication. -/
 elab "veri_facts" : tactic => withMainContext do
   let mut es := #[← getMainTarget]
@@ -104,22 +145,31 @@ elab "veri_facts" : tactic => withMainContext do
       let .forallE _ p _ _ ← whnf (← inferType f) | continue
       if let some h ← veriByOmega p then
         veriAssert (mkApp f h)
+    if a.isAppOfArity ``Int.tmod 2 then
+      veriAssert (← mkAppM ``veri_mod_step #[a.appFn!.appArg!, a.appArg!, b])
   for a in es.foldl (fun acc e => veriSquares e acc) #[] do
     if (← inferType a) == mkConst ``Int then
       veriAssert (← mkAppM ``veri_square #[a])
 
-/-- The proofs of `p ≤ q` that a proof `h` of `t` gives: itself, the
-parts of a conjunction, `<` weakened. -/
-partial def veriBounds (h t : Expr) : MetaM (Array Expr) := do
+/-- The bounds `p ≤ q` that a proof `h` of `t` gives, as `(p, q, proof)`:
+itself, the parts of a conjunction, `<` weakened, `¬` turned around. -/
+partial def veriBounds (h t : Expr) : MetaM (Array (Expr × Expr × Expr)) := do
   let t ← whnfR t
+  let ints (e : Expr) (r : Name) := e.isAppOfArity r 4 && e.getArg! 0 == mkConst ``Int
   if t.isAppOfArity ``And 2 then
     let l ← veriBounds (← mkAppM ``And.left #[h]) t.appFn!.appArg!
     let r ← veriBounds (← mkAppM ``And.right #[h]) t.appArg!
     return l ++ r
-  if t.isAppOfArity ``LE.le 4 && t.appFn!.appFn!.appFn!.appArg! == mkConst ``Int then
-    return #[h]
-  if t.isAppOfArity ``LT.lt 4 && t.appFn!.appFn!.appFn!.appArg! == mkConst ``Int then
-    return #[← mkAppM ``Int.le_of_lt #[h]]
+  if ints t ``LE.le then
+    return #[(t.getArg! 2, t.getArg! 3, h)]
+  if ints t ``LT.lt then
+    return #[(t.getArg! 2, t.getArg! 3, ← mkAppM ``Int.le_of_lt #[h])]
+  if t.isAppOfArity ``Not 1 then
+    let n ← whnfR t.appArg!
+    if ints n ``LT.lt then
+      return #[(n.getArg! 3, n.getArg! 2, mkApp3 (mkConst ``veri_not_lt) (n.getArg! 2) (n.getArg! 3) h)]
+    if ints n ``LE.le then
+      return #[(n.getArg! 3, n.getArg! 2, mkApp3 (mkConst ``veri_not_le) (n.getArg! 2) (n.getArg! 3) h)]
   return #[]
 
 /-- For each two bounds `p ≤ q` and `r ≤ s` among the hypotheses, the
@@ -128,14 +178,12 @@ elab "veri_products" : tactic => withMainContext do
   let mut bounds := #[]
   for h in ← getLCtx do
     if !h.isImplementationDetail then
-      bounds := bounds ++ (← veriBounds h.toExpr h.type)
+      bounds := bounds ++ (← veriBounds h.toExpr (← instantiateMVars h.type))
   for i in [0:bounds.size] do
     for j in [i:bounds.size] do
-      let ti ← inferType bounds[i]!
-      let tj ← inferType bounds[j]!
-      let (p, q) := (ti.appFn!.appArg!, ti.appArg!)
-      let (r, s) := (tj.appFn!.appArg!, tj.appArg!)
-      veriAssert (mkAppN (mkConst ``veri_product) #[p, q, r, s, bounds[i]!, bounds[j]!])
+      let (p, q, h₁) := bounds[i]!
+      let (r, s, h₂) := bounds[j]!
+      veriAssert (mkAppN (mkConst ``veri_product) #[p, q, r, s, h₁, h₂])
 
 end VeriTactics
 
@@ -180,9 +228,180 @@ elab "veri_specs" : tactic => withMainContext do
 
 end VeriSpecs
 
+section VeriLists
+open Lean Elab Tactic Meta
+
+/-- The proofs of `∀ i : Int, p i` that a proof `h` of `t` gives: itself
+or the parts of a conjunction. -/
+partial def veriForalls (h t : Expr) : MetaM (Array Expr) := do
+  let t ← whnfR t
+  if t.isAppOfArity ``And 2 then
+    let l ← veriForalls (← mkAppM ``And.left #[h]) t.appFn!.appArg!
+    let r ← veriForalls (← mkAppM ``And.right #[h]) t.appArg!
+    return l ++ r
+  if t.isForall && t.bindingDomain! == mkConst ``Int && t.bindingBody!.hasLooseBVar 0 then
+    return #[h]
+  return #[]
+
+/-- Each `i` of an index `Int.toNat i` in `e`. -/
+partial def veriIndexes (e : Expr) (acc : Array Expr) : Array Expr :=
+  let found := e.isAppOfArity ``Int.toNat 1 && !e.hasLooseBVars
+  let acc := if found && !acc.contains e.appArg! then acc.push e.appArg! else acc
+  match e with
+  | .app f a => veriIndexes a (veriIndexes f acc)
+  | .lam _ t b _ => veriIndexes b (veriIndexes t acc)
+  | .forallE _ t b _ => veriIndexes b (veriIndexes t acc)
+  | .letE _ t v b _ => veriIndexes b (veriIndexes v (veriIndexes t acc))
+  | .mdata _ b => veriIndexes b acc
+  | .proj _ _ b => veriIndexes b acc
+  | _ => acc
+
+/-- Each hypothesis `∀ i : Int, p i` at each index the goal or a
+hypothesis reads a list at. -/
+elab "veri_instances" : tactic => withMainContext do
+  let mut es := #[← instantiateMVars (← getMainTarget)]
+  let mut alls := #[]
+  for h in ← getLCtx do
+    if !h.isImplementationDetail then
+      let t ← instantiateMVars h.type
+      es := es.push t
+      alls := alls ++ (← veriForalls h.toExpr t)
+  let at_ := es.foldl (fun acc e => veriIndexes e acc) #[]
+  for h in alls do
+    for i in at_ do veriAssert (mkApp h i)
+
+/-- Take apart one `if` of a loop's step: an equation
+`(if c then x else y) = z`, or a local that stands for such an `if`,
+which is then written out. -/
+elab "veri_split_step" : tactic => withMainContext do
+  let isIf (e : Expr) := e.isAppOf ``ite || e.isAppOf ``dite
+  for h in (← getLCtx).decls.toList.reverse.filterMap id do
+    if h.isImplementationDetail then continue
+    if let some v := h.value? then
+      let v ← instantiateMVars v
+      unless isIf v do continue
+      let (yes, no) ← (← getMainGoal).byCases (v.getArg! 1) `veri_if
+      let mut rest := []
+      let c := mkIdent `veri_if
+      for (s, dep, plain) in [(yes, ``dif_pos, ``if_pos), (no, ``dif_neg, ``if_neg)] do
+        -- Not `simp [veri_if]`, which would make the condition itself `True`.
+        let gs ← Tactic.run s.mvarId (evalTactic (← `(tactic|
+          simp (config := { zetaDelta := true }) only
+            [$(mkIdent dep):ident $c, $(mkIdent plain):ident $c] at *)))
+        for g in gs do
+          let some d := (← g.getDecl).lctx.findFromUserName? h.userName | rest := rest ++ [g]; continue
+          rest := rest ++ [← g.tryClear d.fvarId]
+      replaceMainGoal rest
+      return
+    let t ← instantiateMVars h.type
+    let some (_, l, _) := t.eq? | continue
+    unless isIf l do continue
+    let some gs ← splitLocalDecl? (← getMainGoal) h.fvarId | continue
+    replaceMainGoal gs
+    return
+  throwError "no step to split"
+
+/-- Use a hypothesis `p → ... → q` whose conclusion `q` is the goal (the
+induction hypothesis of a loop's lemma), and prove its conditions. -/
+elab "veri_step" : tactic => withMainContext do
+  let goal ← instantiateMVars (← getMainTarget)
+  for h in (← getLCtx).decls.toList.reverse.filterMap id do
+    if h.isImplementationDetail then continue
+    let t ← instantiateMVars h.type
+    unless t.isArrow do continue
+    let saved ← saveState
+    let (_, _, q) ← forallMetaTelescopeReducing t
+    if !q.isFalse && (← withReducible (isDefEq q goal)) then
+      saved.restore
+      replaceMainGoal (← (← getMainGoal).apply h.toExpr)
+      return
+    saved.restore
+  throwError "no hypothesis gives the goal"
+
+end VeriLists
+
+/-- Reads of a changed or written-out list as reads of its parts, and
+lengths. -/
+macro "veri_simp_lists" : tactic =>
+  `(tactic| (try simp (config := { zetaDelta := true }) only [veri_get_set, veri_get_push,
+    veri_get_cons, veri_get_nil, Int.default_eq_zero, List.length_set, List.length_append,
+    List.length_cons, List.length_nil] at *))
+
+/-- A goal without loops left in it: apart into its parts, every `∀` at
+the indexes read, and the `if`s split. -/
+macro "veri_parts" : tactic =>
+  `(tactic| (
+    (repeat' first | apply And.intro | intro _)
+    all_goals veri_instances
+    all_goals veri_simp_lists
+    all_goals (repeat' split)
+    all_goals veri_simp_lists
+    all_goals (try veri_facts)))
+
+/-- Linear arithmetic, with the hypotheses simplified if needed. -/
+macro "veri_linear" : tactic =>
+  `(tactic| first | trivial | omega | (simp_all; done) | (simp_all; omega))
+
+/-- Products multiplied out, their factors in one order. -/
+macro "veri_expand" : tactic =>
+  `(tactic| simp only [Int.add_mul, Int.sub_mul, Int.mul_add, Int.mul_sub, Int.one_mul,
+    Int.mul_one, Int.mul_comm, Int.mul_left_comm, Int.mul_assoc] at *)
+
+section VeriUse
+open Lean Elab Tactic Meta
+
+/-- Prove the conditions of each fact `p → q` that linear arithmetic can
+(the lemmas of loops, one loop's result being the next one's start), and
+keep `q`. -/
+elab "veri_use" : tactic => do
+  let mut again := true
+  let mut fuel := 100
+  while again && fuel > 0 do
+    again := false
+    fuel := fuel - 1
+    let next ← withMainContext do
+      for h in (← getLCtx).decls.toList.filterMap id do
+        if h.isImplementationDetail || h.userName.eraseMacroScopes != `veri_fact then continue
+        let t ← instantiateMVars h.type
+        unless t.isArrow do continue
+        let m ← mkFreshExprMVar t.bindingDomain!
+        let saved ← saveState
+        try
+          let goals ← Tactic.run m.mvarId! (evalTactic (← `(tactic| (veri_parts; all_goals veri_linear))))
+          if goals.isEmpty then
+            return some (h.fvarId, mkApp h.toExpr (← instantiateMVars m))
+          saved.restore
+        catch _ => saved.restore
+      return none
+    if let some (old, pf) := next then
+      withMainContext (veriAssert pf)
+      liftMetaTactic fun g => return [← g.tryClear old]
+      again := true
+
+end VeriUse
+
+/-- For loops over lists: the step's `if`s apart, then the induction
+hypothesis, or the lemmas of the loops run before, and arithmetic. -/
+macro "veri_lists" : tactic =>
+  `(tactic| (
+    (try dsimp only)
+    (repeat' veri_split_step)
+    all_goals (try simp only [Prod.mk.injEq] at *)
+    all_goals (try (repeat cases ‹_ ∧ _›))
+    all_goals (try subst_vars)
+    all_goals (try (veri_step <;> try assumption))
+    all_goals veri_simp_lists
+    all_goals veri_specs
+    all_goals veri_use
+    all_goals veri_parts
+    all_goals first
+      | veri_linear
+      | (veri_expand; omega)
+      | (veri_products; veri_expand; omega)))
+
 /-- Every proof ends with this: split the `if`s, then linear arithmetic,
 with the hypotheses simplified and the facts above added if needed;
-failing that, `grind`, which also knows rings. -/
+failing that, `grind`, which also knows rings, then the steps for lists. -/
 macro "veri_close" : tactic =>
   `(tactic| first
     | ((try dsimp only) <;> (repeat' split) <;> (try veri_facts) <;>
@@ -191,7 +410,8 @@ macro "veri_close" : tactic =>
       | (simp_all (config := { zetaDelta := true }); done)
       | ((try simp_all (config := { zetaDelta := true })); veri_facts; omega)
       | ((try simp_all (config := { zetaDelta := true })); veri_products; veri_facts; omega))
-    | grind (splits := 4) (ematch := 2) (gen := 2) (instances := 200))
+    | grind (splits := 4) (ematch := 2) (gen := 2) (instances := 200)
+    | (veri_lists; done))
 
 namespace left_out
 

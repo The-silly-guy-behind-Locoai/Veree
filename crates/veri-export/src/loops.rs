@@ -79,7 +79,12 @@ impl Writer<'_> {
         }
         let ret = self.tuple_ty(m);
         let state = self.tuple(m);
+        // The loops inside know the variable's range.
+        self.ranges.extend(range);
         let (lets, _) = self.lines(body, Some(m));
+        if range.is_some() {
+            self.ranges.pop();
+        }
         let lets = if lets.is_empty() {
             String::new()
         } else {
@@ -167,7 +172,8 @@ impl Writer<'_> {
     /// The statement and proof that the loop keeps its invariants, and,
     /// for a loop with a condition, that the condition is false after it.
     /// Besides the invariants, it assumes what Veri's prover knows in the
-    /// loop: the range (`lo ≤ i ≤ hi₀`) and the function's `requires`
+    /// loop: the range (`lo ≤ i ≤ hi₀`), the ranges of the loops around it
+    /// whose variables it reads, and the function's `requires`
     /// that are about locals the loop only reads.
     fn loop_lemma(
         &mut self,
@@ -200,6 +206,29 @@ impl Writer<'_> {
             locals.difference(&bound).all(|id| reads.contains(id))
         };
         let mut known = String::new();
+        // The ranges of the loops around it, if they read only locals that
+        // never change: their value is the one the outer lemma knows.
+        let fixed = |w: &Self, e: TExprId| {
+            let mut all = only_reads(w, e);
+            crate::fragment::walk(w.prog, e, &mut |e| {
+                if let TExprKind::Local(id) = w.prog.expr(e).kind {
+                    all &= !w.f.locals[id.0 as usize].mutable;
+                }
+            });
+            all
+        };
+        for (var, lo, hi) in self.ranges.clone() {
+            if !reads.contains(&var) {
+                continue;
+            }
+            let v = self.local(var);
+            if fixed(self, lo) {
+                known.push_str(&format!("{} ≤ {v} → ", self.val(lo)));
+            }
+            if fixed(self, hi) {
+                known.push_str(&format!("{v} < {} → ", self.val(hi)));
+            }
+        }
         for r in &self.f.requires {
             if only_reads(self, r.cond) {
                 known.push_str(&format!("{} → ", self.prop(r.cond)));

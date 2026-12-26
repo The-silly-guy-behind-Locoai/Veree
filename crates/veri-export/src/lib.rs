@@ -70,6 +70,9 @@ pub(crate) struct Writer<'a> {
     pub helpers: Vec<Helper>,
     /// Loops written so far in this function.
     pub loops: usize,
+    /// The range loops around the statement being written: each one's
+    /// variable, start and end.
+    pub ranges: Vec<(LocalId, TExprId, TExprId)>,
 }
 
 /// The export of every function of `prog` that has a Lean form, in a
@@ -144,6 +147,7 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
             subst: BTreeMap::new(),
             helpers: Vec::new(),
             loops: 0,
+            ranges: Vec::new(),
         };
         let def = w.definition();
         for h in &w.helpers {

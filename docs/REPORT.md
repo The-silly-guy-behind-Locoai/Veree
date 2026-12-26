@@ -1,36 +1,42 @@
-# Phase 1 report
+# Report
 
-Phase 1 is done: milestones M0 to M5 are ticked in docs/PLAN.md, `cargo test` and `cargo clippy --all-targets -- -D warnings` pass, and every program in examples/ gives byte-identical output under `veri run` and `veri build --target c`.
+Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What does not work yet". The compiler in Rust is in crates/, and the same toolchain written in Veri is in selfhost/. Before each commit `cargo test`, `cargo clippy --all-targets -- -D warnings` and `cargo fmt --check` pass on the exact files committed.
 
 ## What works
 
-- **The whole phase 1 language** from docs/PHASE1.md: `let`/`var`, the five primitive types and `()`, arrays, structs, sum types with exhaustive `match`, `Option` and `Result`, distinct types, string interpolation, all four `for` forms with `break`/`continue`, `if`/`elif`/`else` as an expression, and explicit conversions (`i64(x)`, `x.try_into[i32]()`).
-- **Contracts at runtime:** `requires`, `ensures` (with `result` and `old(x)`), `invariant`, `decreases`, `assert`, `forall`/`exists`. Each failure names the clause and its source text.
-- **Runtime safety:** integer overflow (including `i64` minimum `/ -1`), division by zero, out-of-bounds indexing and runaway recursion stop the program with a precise message and exit code 101.
-- **The one-way rules:** each ruled-out form (`while`, `x++`, ternaries, a final `return`, `+` on strings, implicit conversions, ignored results, `_` on own sum types, unformatted code) is rejected with a hint at the canonical form. Habits from other languages (`&&`, `;`, `f"..."`, `null`, `True`, `range(n)`, `len(xs)`, lambdas) get targeted hints too.
-- **Tools:** `veri tokens | ast | fmt [--check] | check [--json] | run | build --target c`. Diagnostics carry stable codes (V0001 to V0200) and render as text (ariadne) or JSON.
-- **Formatter:** one canonical layout. It rewrites `x = x + e` to `x += e`, removes a final `return` and redundant parentheses, inlines one-line blocks that fit in 80 columns, and breaks long lists one item per line. It is idempotent, which a test checks.
-- **Two backends that agree:** the interpreter defines the semantics. The C backend emits one self-contained C11 file with no undefined behavior that compiles warning-free under `-Wall -Wextra -pedantic`. It evaluates strictly left to right, prints the same trap messages, and formats floats the same way. 33 test functions cover 98 golden programs (106 snapshots) plus the 7 examples. The differential test compares stdout, stderr and exit code for 33 programs, traps included.
+- **The language:** everything in docs/PHASE1.md, plus methods, generics, modules, packages, traits (on built-in types too), function values, refinement types, state types, units, linear types, secrets, untrusted text, effects, tasks with locks and channels, views, macros, and `unsafe:` blocks with trusted contracts.
+- **Contracts,** checked at run time, proved by Z3 (`veri prove`), left out of the build once proved (`--proved`), explained in English (`veri explain`), tested for strength by mutation (`veri check --strength`), and exported to Lean (`veri export --lean`).
+- **Targets:** C (with real threads if asked), WebAssembly, JavaScript, HTML pages, native code for AArch64 and x86-64, and LLVM.
+- **Memory:** the C both compilers write frees arrays by ownership, with no garbage collector.
+- **The toolchain in Veri** (selfhost/veri.vr): lexer, parser, formatter, checker, interpreter, prover, every tool and every target except x86-64, LLVM and `--threads`. It compiles itself, and the compiler it makes writes the same C again.
 
-## What doesn't work yet
+## How it is checked
 
-Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length and slicing, `Str.join`, structural `==` on every type, `is`, `implies`, parser error recovery, formatter breaking of long conditions and headers, and exact float printing in C. M7 added methods (`impl Type:`) and generic functions and types; M8 added modules (`module`, `use`, `pub`). What is still missing:
+- Every golden run program and example runs in the interpreter and in each target, and must print the same text, errors and exit code.
+- The tools in Veri are compared with those in Rust on the repository's own files: the same diagnostics to the character, the same trees, layouts and reports. The two provers agree on which goals hold, except that a hard goal may be refuted by one and undecided in the other.
+- The programs in tests/golden/free are built with AddressSanitizer and checked with `leaks`, once with each compiler. While the freeing was written, every golden run program and example also ran under AddressSanitizer, built by each compiler.
+- Lean checks the exported proofs in tests/golden/export and tests/golden/certified on machines that have it.
 
-- **Phase 2 is done:** proving, erasure, found tests, `veri explain` and the spec strength check (see "Phase 2" below). There are no `@level`s per module yet, and no `examples:` blocks.
-- **No packages:** modules are found next to the main file; there is no manifest, versioning or `@level` per module yet.
-- **No closures,** and traits cannot be generic or implemented for built-in types (decision 96).
-- **No `[x; n]` array literal,** and the C backend never frees arrays (allowed for now).
-- **The parser recovers only between top-level items,** not inside a function body.
+## What does not work yet
 
-## The three best next steps toward phase 2
+- **Strings are never freed.** A `Str` is copied freely, and its copies share one buffer, so freeing needs counts or another representation. A few arrays are also kept rather than freed, where their owner is not clear: values in `Shared` cells and channels, function values, and parts of a matched value that no name binds (decision 279).
+- **WebAssembly, JavaScript and native code** do not free by ownership. JavaScript has its garbage collector; the other two keep what they allocate until the program ends.
+- **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, text or types that hold themselves are not exported, and Rocq and Isabelle are not started.
+- **Not every check in the examples is proved by Z3.** Some can really fail on extreme inputs (`fib` overflows for a large `n`), and some need a longer specification (the player's loop in codebreaker.vr) or a fact Z3 does not find (`gcd`'s divisors, which Lean proves). `veri prove` lists them, and they stay in the program as checks at run time.
+- **The prover** models string contents only in part (lengths, and bytes read with `s.byte(i)`), does not model `==` on values holding arrays or floats, or float `%`, and is slow on float goals. These are reported as undecided (V0301), never as proved.
+- **Pages** are tested under Node.js with a stand-in DOM and against the interpreter, not in a real browser.
+- **Not started:** hashed maps, network access, wiping secrets from memory, `stack <= n`, incremental checking, and WASI.
 
-1. **Prove contracts with Z3.** This is the heart of phase 2. Translate each function's typed AST into verification conditions: weakest preconditions over the existing `TExprKind`, loops cut at their `invariant`s, `decreases` for termination, integers as bounded bit-vectors or as integers with overflow side conditions. Report each unproved clause as a diagnostic with a counterexample. The typed AST already keeps every contract with its span and source text, and `old(...)` values are explicit locals, so the encoding can start from what exists.
-2. **Drop proved checks, and save counterexamples as tests.** Once a clause is proved, the interpreter and C backend can skip its runtime check; a decision table per contract keeps the two backends in step, and the differential test still guards them. Each counterexample Z3 finds becomes a golden run test, so failures found by the prover become permanent regressions. This also delivers the spec's `veri explain`.
-3. **Grow the core so real programs can be specified.** Add growable arrays (`push`, slices, `[x; n]`) and `Str` length and indexing, with bounds as contracts (`requires i < xs.len`) that phase 2 can then prove. Add structured fix-its: each diagnostic's hint as a machine-applicable edit in the JSON. These are the smallest additions that let the examples become realistic verification targets and let an AI close the write, check, fix loop without a human.
+## What to do next
+
+1. Free strings: decide how `Str` is held in C, then follow the arrays' design.
+2. The driver in Veri: `--threads`, x86-64 and LLVM, so that it matches the Rust compiler on every target.
+
+The rest of this report is a history of the phases, each with what it left for later.
 
 ## Phase 2
 
-**P2.1, `veri prove`** (crates/veri-prove, decisions 76 to 82): Z3 over SMT-LIB proves, function by function, that every runtime check can never fail. That covers each `requires` at each call, `ensures`, loop invariants and `decreases`, `assert`, integer ranges, division by zero, and index and slice bounds. Each unproved goal is an error with a counterexample in Veri syntax. Loops are cut at their invariants with the same timing as the interpreter. Arrays are a heap model with frame rules, so `push` through an alias is seen without forgetting everything at each call. In examples/, clamp, max_of, point, queue, shapes and ledger prove completely. The rest fail on real gaps: `fib` overflows for large `n`, `gcd`'s `ensures` needs a divisibility invariant, and sums of unbounded inputs can overflow. Known limits: string contents, `==` on values holding arrays or floats, and float `%` are not modeled (V0301); call depth is not proved; and a loop that changes arrays reached through other arrays forgets the whole heap.
+**P2.1, `veri prove`** (crates/veri-prove, decisions 76 to 82): Z3 over SMT-LIB proves, function by function, that every runtime check can never fail. That covers each `requires` at each call, `ensures`, loop invariants and `decreases`, `assert`, integer ranges, division by zero, and index and slice bounds. Each unproved goal is an error with a counterexample in Veri syntax. Loops are cut at their invariants with the same timing as the interpreter. Arrays are a heap model with frame rules, so `push` through an alias is seen without forgetting everything at each call. In examples/, clamp, max_of, point, queue, shapes and ledger proved completely then. The rest failed on real gaps: `fib` overflows for large `n`, `gcd`'s `ensures` needs a fact about divisors, and sums of unbounded inputs can overflow. Known limits: string contents beyond lengths and bytes, `==` on values holding arrays or floats, and float `%`, are not modeled (V0301); call depth is not proved; and a loop that changes arrays reached through other arrays forgets the whole heap.
 
 **P2.2, erasure and found tests** (decisions 83 to 86): `veri build --target c --proved` leaves out every check whose goals were all proved (ledger: all 15). The differential test builds every program that way too and requires output identical to the interpreter's. Every counterexample that can be written as a call is replayed in the interpreter, so the hint tells a real bug ("running `next(2147483647)` traps: integer overflow") from a weak spec ("running `gcd(2, 3)` does not trap"). `veri prove --save` keeps confirmed calls in `tests/found/`, and `veri test` reruns them.
 
@@ -66,9 +72,9 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 
 **P4.1, WebAssembly** (decisions 132 to 138): `veri build --target wasm` writes a `.wasm` module, encoded by the compiler itself, and a small Node.js runner that supplies output, input, traps and float formatting. Values live in linear memory; struct boxes are copied before a field is written, so they behave as values without copying on every assignment. All 79 golden run programs and examples print exactly what the interpreter prints, traps and exit codes included, with and without `--proved`. Not done yet: WASI (the module needs the runner), freeing memory, and the shared VIR the spec describes.
 
-**P4.2, JavaScript** (decisions 139 to 141): `veri build --target js` writes one self-contained ES module for Node.js, with `i64` as `BigInt` and strings as UTF-8 bytes. Its Node.js host is shared with the WebAssembly runner (now `NAME.wasm.mjs`). All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Not done yet: browsers (the module uses `node:fs` for output and input), and `Number` for `i64` values proved small.
+**P4.2, JavaScript** (decisions 139 to 141): `veri build --target js` writes one self-contained ES module for Node.js, with `i64` as `BigInt` and strings as UTF-8 bytes. Its Node.js host is shared with the WebAssembly runner (now `NAME.wasm.mjs`). All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Later, pages run in browsers (P6.1), and `--proved` builds use `Number` where every `i64` is proved small.
 
-**P4.3, native code** (decisions 142 to 144): `veri build --target native` compiles the program's WebAssembly module ahead of time to AArch64 assembly and links it with a small C host, on arm64 macOS and Linux. All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Phase 4 is complete. Not done yet: x86-64, register allocation, and Cranelift or LLVM.
+**P4.3, native code** (decisions 142 to 144): `veri build --target native` compiles the program's WebAssembly module ahead of time to AArch64 assembly and links it with a small C host, on arm64 macOS and Linux. All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Later: x86-64 (`--arch x86-64`) and LLVM (`--target llvm`), whose optimizer allocates registers. Not done: Cranelift.
 
 ## Phase 5
 
@@ -86,16 +92,34 @@ Updated after M8. M6 added growable arrays (`push`, `pop`), slices, `Str` length
 
 **P5.8 and P5.9, examples and property tests** (decisions 167 to 173): `examples:` lines and `test "name":` blocks run with `veri test`; every function with an `ensures` is also called 100 times with generated arguments.
 
-**P5.10 and P5.11, tasks and the explorer** (decisions 175 to 183): `scope:` and `spawn:`, `Shared[T]` cells and locks, with lock misuse trapping in every backend. `veri check --explore` runs the tasks in every order with up to two changes from the default and reports a lost update, a deadlock or an order-dependent result, with the order that causes it. Later, `Channel[T]` (decision 196) carries values, arrays included, from tasks back to the code that ran them. Lock levels (decision 197) came later too: `Lock[n]` locks are taken in increasing order of level, checked at compile time through calls. Not done: real threads.
+**P5.10 and P5.11, tasks and the explorer** (decisions 175 to 183): `scope:` and `spawn:`, `Shared[T]` cells and locks, with lock misuse trapping in every backend. `veri check --explore` runs the tasks in every order with up to two changes from the default and reports a lost update, a deadlock or an order-dependent result, with the order that causes it. Later, `Channel[T]` (decision 196) carries values, arrays included, from tasks back to the code that ran them. Lock levels (decision 197) came later too: `Lock[n]` locks are taken in increasing order of level, checked at compile time through calls. Real threads came later in C (`--threads`).
 
 ## Phase 6
 
-**P6.1, the view layer** (decisions 184 to 191, 195): `style`, `theme:` and `view` declarations, built by `veri build --target web` into one HTML page: scoped CSS, the program's functions from the JavaScript backend in a browser mode, and a small runtime that redraws after each event and keeps states by place. Each view expression and click handler is an ordinary checked function, pure, with only handlers changing states, so the checker and the JavaScript backend were reused unchanged. The checker enforces WCAG AA contrast, `alt` text on images, labels on inputs and links to views that exist. Pages are tested under Node.js with a stand-in DOM that clicks and types through them; examples/todo.vr is a to-do list. Views in modules came later (decision 203). Not done: a differential test of views against the interpreter, and a check in a real browser (headless browsers do not run in this environment).
+**P6.1, the view layer** (decisions 184 to 191, 195): `style`, `theme:` and `view` declarations, built by `veri build --target web` into one HTML page: scoped CSS, the program's functions from the JavaScript backend in a browser mode, and a small runtime that redraws after each event and keeps states by place. Each view expression and click handler is an ordinary checked function, pure, with only handlers changing states, so the checker and the JavaScript backend were reused unchanged. The checker enforces WCAG AA contrast, `alt` text on images, labels on inputs and links to views that exist. Pages are tested under Node.js with a stand-in DOM that clicks and types through them; examples/todo.vr is a to-do list. Views in modules came later (decision 203). The interpreter draws views too, and a test compares every page with it. Not done: a check in a real browser.
 
-**P6.2, proof export** to Lean, Rocq and Isabelle is not started: none of them is installed here, so exported proofs could not be checked.
+**P6.2, proof export** (`veri export --lean`, decisions 278, 280 and 281 for the latest parts): pure functions over integers, booleans, structs, sum types and arrays become Lean 4 definitions, loops become helpers with invariant lemmas, and each `ensures` a theorem that Lean checks again. Code at `@level certified` builds only when Lean accepts all of it. Not done: Rocq and Isabelle.
 
 **Smaller additions after P6.1.** `random(lo, hi)` and `now()` (decision 198) with the effects `rand` and `clock`: one seeded generator gives the same numbers in every backend, tests fix the seed and clock, and traces keep both, so a replay sees the same draws. `s.byte(i)` (decision 200) reads a string's bytes, with a bounds check the prover models. `veri grammar --json-schema` (decision 199) describes the syntax trees of `veri ast --json`, so a model can be held to well-formed trees as well as to the GBNF.
 
-**The standard library** (decisions 201 and 202) is written in Veri and built into the compiler: `std.math` (proved completely), `std.text` (find, split, trim, replace, ...) and `std.collections` (`Map`, `Set`). Each module is held to the rules of any program file by the compiler's own tests: format, grammar, no anti-slop warning, examples and property tests, and proof. Those tests found a weak spec on the first run (`sign`'s `ensures` could overflow). Not done: hashed maps, file and network access (they need platform effects), and text case and parsing beyond `to_i64`.
+**The standard library** (decisions 201 and 202) is written in Veri and built into the compiler: `std.math` (proved completely), `std.text` (find, split, trim, replace, ...) and `std.collections` (`Map`, `Set`). Each module is held to the rules of any program file by the compiler's own tests: format, grammar, no anti-slop warning, examples and property tests, and proof. Those tests found a weak spec on the first run (`sign`'s `ensures` could overflow). File access came later as built-in functions with the effect `fs` (P7.8). Not done: hashed maps, network access, and text case and parsing beyond `to_i64`.
 
 **Trust and determinism** (decisions 203 to 205). Views and styles can live in modules (`pub view`, used as `parts.Counter(...)`). The prover now limits each Z3 check by Z3's deterministic work count instead of a time limit, so the same goals are decided on any machine. `unsafe:` blocks, which must start with `trusted ensures` lines, let code the solver cannot follow sit inside proved code: the prover assumes the lines, every run still checks them and the block's own runtime checks, and `veri trust` lists each block. Not done: imported theorems and foreign functions in the trust report, and `veri trust --diff`.
+
+## Phase 7
+
+**The toolchain in Veri** (selfhost/): each stage was rewritten in Veri and compared with the Rust one on every file in the repository, from the lexer (P7.1) to the checker (P7.4, P7.5) and the C backend (P7.6). Built once by Rust, the compiler compiles itself to the same C (P7.7). `read_file`, `write_file`, `run_program` and `program_args` (P7.8) let it be a real command-line program, and selfhost/veri.vr (P7.9) has every command. `VERI_DRIVER=veri` makes the `veri` binary hand its command line to it.
+
+**What the port found.** Comparing two compilers found errors in both. The latest: work done to check an `assert` counted as `steps` in the C written in Veri, so a correct `ensures steps < 3` could trap.
+
+## Phase 8
+
+**Macros** (P8.1 to P8.3): template macros copy a block or an expression with the names they declare kept apart. A `macro fn` is an ordinary pure function that runs in the compiler and gives code, as text or as a `Syntax` tree written with `quote:`. Expanded code is checked like any other, and `veri expand` shows it.
+
+## Phase 9
+
+**Function values** (P9.1): `fn(x: i64) -> i64: x + n` copies what it captures. The checker turns each function type into a sum type and a function that calls it, so no backend needed new code.
+
+**The proof cache** (P9.2) keeps Z3's answers by the exact text of the question, so proving again asks only about what changed.
+
+**Smaller parts** (P9.3): `collections.filled`, traits on built-in types, sum types and arrays in the Lean export, and freeing arrays in C (decision 279), in the C of both compilers.

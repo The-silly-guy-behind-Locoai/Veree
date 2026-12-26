@@ -30,6 +30,9 @@ pub fn score(code: &[i64], guess: &[i64]) -> Score:
     var near = 0
     for c in 0..6:
         invariant 0 <= near <= c * (code.len - exact)
+        invariant exact <= code.len and in_code.len == 6 and in_guess.len == 6
+        invariant forall k in 0..6: 0 <= in_code[k] <= code.len - exact
+        invariant forall k in 0..6: 0 <= in_guess[k] <= code.len - exact
         if in_code[c] < in_guess[c]: near += in_code[c]
         else: near += in_guess[c]
     Score(exact: exact, near: near)

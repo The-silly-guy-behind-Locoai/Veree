@@ -1,5 +1,5 @@
-# Euclid's algorithm. `decreases b` says why the loop ends; the contracts
-# say what the result is.
+# Euclid's algorithm. `decreases y` says why the recursion ends; the
+# contracts say what the result is.
 fn gcd(x: i64, y: i64) -> i64:
     requires x >= 0 and y >= 0
     ensures result >= 0
@@ -7,15 +7,9 @@ fn gcd(x: i64, y: i64) -> i64:
         x == 0 and y == 0
         or result > 0 and x % result == 0 and y % result == 0
     )
-    var a = x
-    var b = y
-    for b > 0:
-        invariant a >= 0 and b >= 0
-        decreases b
-        let r = a % b
-        a = b
-        b = r
-    a
+    decreases y
+    if y == 0: x
+    else: gcd(y, x % y)
 
 fn main():
     let pairs = [[12, 18], [17, 5], [0, 9], [1071, 462], [0, 0]]
