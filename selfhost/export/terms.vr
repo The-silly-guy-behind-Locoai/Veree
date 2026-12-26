@@ -1,9 +1,9 @@
 module export.terms
 
 # Expressions as Lean terms, as crates/veri-export/src/terms.rs writes
-# them: `val` for a value (`Int`, `Bool`, a structure, an inductive type
-# or an `Option`), `prop` for a condition (`Prop`). Every compound term
-# is in parentheses.
+# them: `val` for a value (`Int`, `Bool`, a structure, an inductive
+# type, an `Option` or a `List`), `prop` for a condition (`Prop`). Every
+# compound term is in parentheses.
 
 use check.state
 use emit.text
@@ -137,7 +137,34 @@ pub fn val(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
     if k == "Is": return sums.is_term(&c, &mut w, &n)
     if k == "Match": return sums.match_term(&c, &mut w, &n, false, &[])
     if k == "If" or k == "Block": return body.block(&c, &mut w, &n, false, &[])
-    Untrusted("sorry")
+    if k == "Clone": return val(&c, &mut w, &n.kids[0])
+    array_term(&c, &mut w, &n)
+
+# An array as a `List`; an element past its end is the default value
+# (Veri's prover shows no index is).
+fn array_term(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Array":
+        var items: [Untrusted[Str]] = []
+        for kid in n.kids: items.push(val(&c, &mut w, &kid))
+        return "([{body.joined(&items, ", ")}] : {ty(&c, n.ty)})"
+    if k == "Index":
+        let a = val(&c, &mut w, &n.kids[0])
+        return "({a}[(Int.toNat {val(&c, &mut w, &n.kids[1])})]!)"
+    if k == "Len": return "(({val(&c, &mut w, &n.kids[0])}).length : Int)"
+    if k != "Slice": return Untrusted("sorry")
+    var out = val(&c, &mut w, &n.kids[0])
+    var next = 1
+    var lo = Untrusted("")
+    if n.text[0..2] == "lo":
+        lo = val(&c, &mut w, &n.kids[next])
+        next += 1
+        out = "(List.drop (Int.toNat {lo}) {out})"
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        var count = val(&c, &mut w, &n.kids[next])
+        if lo.len > 0: count = "({count} - {lo})"
+        out = "(List.take (Int.toNat {count}) {out})"
+    out
 
 fn unit_term(as_prop: bool) -> Untrusted[Str]:
     var w = new_writer([], [])
@@ -303,10 +330,19 @@ pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
             from = i + 1
     out
 
-# Whether every local `n` reads is one of `reads`.
+# Whether every local `n` reads is one of `reads`, a quantifier's own
+# variable apart.
 pub fn only_reads(n: &state.TNode, reads: &[i64]) -> bool:
     examples: only_reads(&state.error_node(0, 0), &[])
-    if n.kind == "Local" and not fragment.has(&reads, n.local): return false
-    for kid in n.kids:
-        if not only_reads(&kid, &reads): return false
+    var locals: [i64] = []
+    var bound: [i64] = []
+    locals_in(&n, &mut locals, &mut bound)
+    for id in locals:
+        if not fragment.has(&bound, id) and not fragment.has(&reads, id):
+            return false
     true
+
+fn locals_in(n: &state.TNode, locals: &mut [i64], bound: &mut [i64]):
+    if n.kind == "Local": locals.push(n.local)
+    if n.kind == "Forall" or n.kind == "Exists": bound.push(n.locals[0])
+    for kid in n.kids: locals_in(&kid, &mut locals, &mut bound)

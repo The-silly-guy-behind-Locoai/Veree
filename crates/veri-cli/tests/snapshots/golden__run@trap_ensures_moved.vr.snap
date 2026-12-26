@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_ensures_moved.vr
+---
+--- stderr ---
+runtime error at trap_ensures_moved.vr:9:5: ensures of `add` failed: result.items.len == b.items.len + 1
+--- exit code 101 ---

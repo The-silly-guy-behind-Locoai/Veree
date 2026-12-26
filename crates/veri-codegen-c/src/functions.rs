@@ -121,15 +121,11 @@ pub(crate) fn wrapper_fn(
         g.line(&format!("{ty} {name} = {v}; (void){name};"));
     }
     g.spec_end();
-    let read = ensured_params(prog, f, erased);
-    let mut saved = Vec::new();
-    for p in &read {
-        let ty = f.locals[p.0 as usize].ty.clone();
-        let (t, n) = (g.temp(), local_name(f, *p));
-        let clone = crate::clone::clone_fn(prog, &ty);
-        g.line(&format!("{} {t} = {clone}({n});", g.cty(&ty)));
-        saved.push((t, n.clone()));
-        copies.push((ty, n));
+    // An `ensures` reading a parameter the body owns sees it after the
+    // body, so what the body frees waits until the check (runtime.c).
+    let defer = !ensured_params(prog, f, erased).is_empty();
+    if defer {
+        g.line("veri_defer++;");
     }
     let args: Vec<String> = f.params.iter().map(|p| local_name(f, *p)).collect();
     let result = local_name(f, f.result);
@@ -138,9 +134,6 @@ pub(crate) fn wrapper_fn(
         g.cty(&f.ret),
         args.join(", ")
     ));
-    for (t, n) in saved {
-        g.line(&format!("{n} = {t};"));
-    }
     g.spec_begin();
     for c in f
         .ensures
@@ -153,6 +146,9 @@ pub(crate) fn wrapper_fn(
         g.line(&format!("veri_check({cond}, {loc}, {msg});"));
     }
     g.spec_end();
+    if defer {
+        g.line("veri_defer_end();");
+    }
     for (ty, n) in copies {
         g.drop_value(&ty, &n);
     }

@@ -1,9 +1,6 @@
 # What the export leaves out, and why.
 
-fn total(xs: &[i64]) -> i64:
-    var t = 0
-    for x in xs: t += x
-    t
+fn label(n: i64) -> Str: "n{n}"
 
 fn first_negative(a: i64, b: i64) -> i64:
     if a < 0: return a
@@ -19,9 +16,9 @@ fn twice(n: i64) -> i64:
     ensures result == 2 * n
     n + n
 
-fn uses_total(n: i64) -> i64: total(&[n, twice(n)])
+fn uses_label(n: i64) -> i64: label(twice(n)).len
 
 fn main():
-    print(uses_total(1))
+    print(uses_label(1))
     print(first_negative(-1, 2))
     print(fact(5))

@@ -1,5 +1,5 @@
 //! Expressions as Lean terms: `val` for a value (`Int`, `Bool`, a
-//! structure, an inductive type or an `Option`), `prop` for a condition
+//! structure, an inductive type, an `Option` or a `List`), `prop` for a condition
 //! (`Prop`). Every compound term is in parentheses, so
 //! terms can be put together without precedence rules.
 
@@ -84,6 +84,29 @@ impl Writer<'_> {
             }
             TExprKind::Match(..) => self.match_term(e, None),
             TExprKind::If(..) | TExprKind::Block(_) => self.block(e, None),
+            // An array is a `List`; an element past its end is the
+            // default value (Veri's prover shows no index is).
+            TExprKind::Array(items) => {
+                let items: Vec<String> = items.iter().map(|&a| self.val(a)).collect();
+                format!("([{}] : {})", items.join(", "), self.ty(&x.ty))
+            }
+            TExprKind::Index(a, i) => format!("({}[(Int.toNat {})]!)", self.val(*a), self.val(*i)),
+            TExprKind::Len(a) => format!("(({}).length : Int)", self.val(*a)),
+            TExprKind::Slice(a, lo, hi) => {
+                let mut out = self.val(*a);
+                if let Some(lo) = lo {
+                    out = format!("(List.drop (Int.toNat {}) {out})", self.val(*lo));
+                }
+                if let Some(hi) = hi {
+                    let count = match lo {
+                        Some(lo) => format!("({} - {})", self.val(*hi), self.val(*lo)),
+                        None => self.val(*hi),
+                    };
+                    out = format!("(List.take (Int.toNat {count}) {out})");
+                }
+                out
+            }
+            TExprKind::Clone(a) => self.val(*a),
             _ => "sorry".into(),
         }
     }
@@ -184,6 +207,7 @@ pub(crate) fn lean_ty(prog: &TProgram, ty: &Ty) -> String {
     match ty {
         Ty::Struct(id) | Ty::Sum(id) => ident(prog.type_def(*id).name()),
         Ty::Option(inner) => format!("(Option {})", lean_ty(prog, inner)),
+        Ty::Array(inner) => format!("(List {})", lean_ty(prog, inner)),
         t if prog.base(t) == Ty::Bool => "Bool".into(),
         _ => "Int".into(),
     }

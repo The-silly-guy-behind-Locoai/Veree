@@ -219,6 +219,38 @@ VERI_RT void *veri_realloc(void *p, int64_t bytes) {
     return q;
 }
 
+/* Frees wait while the body of a function whose `ensures` reads a
+   parameter it owns runs (decision 279): that check then reads the
+   parameter's arrays as they are after the body, as the interpreter does,
+   even those the body let go of. They are freed when the outermost such
+   function has checked its `ensures`. */
+VERI_STATE(VERI_TLS int64_t, veri_defer, 0);
+VERI_STATE(VERI_TLS void **, veri_deferred, NULL);
+VERI_STATE(VERI_TLS int64_t, veri_deferred_len, 0);
+VERI_STATE(VERI_TLS int64_t, veri_deferred_cap, 0);
+
+VERI_RT void veri_free(void *p) {
+    if (veri_defer == 0) {
+        free(p);
+        return;
+    }
+    if (veri_deferred_len == veri_deferred_cap) {
+        veri_deferred_cap = veri_deferred_cap * 2 + 16;
+        veri_deferred = veri_realloc(veri_deferred, veri_deferred_cap * (int64_t)sizeof(void *));
+    }
+    veri_deferred[veri_deferred_len++] = p;
+}
+
+VERI_RT void veri_defer_end(void) {
+    if (--veri_defer > 0) {
+        return;
+    }
+    for (int64_t i = 0; i < veri_deferred_len; i++) {
+        free(veri_deferred[i]);
+    }
+    veri_deferred_len = 0;
+}
+
 /* Check the bounds of a slice lo..hi of something of length len. */
 VERI_RT void veri_slice_check(int64_t lo, int64_t hi, int64_t len, const char *what, const char *loc) {
     if (lo < 0 || hi < lo || hi > len) {

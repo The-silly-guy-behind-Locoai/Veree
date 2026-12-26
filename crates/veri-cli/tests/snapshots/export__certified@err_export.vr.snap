@@ -4,15 +4,15 @@ expression: shown
 input_file: tests/golden/certified/err_export.vr
 ---
 --- stderr ---
-[V0303] Error: `total` is at level `certified`, but it cannot be exported to Lean: its parameter type `[i64]` has no Lean form here
-    ╭─[ err_export.vr:3:1 ]
-    │
-  3 │ ╭─▶ fn total(xs: &[i64]) -> i64:
-    ┆ ┆   
- 11 │ ├─▶     t
-    │ │           
-    │ ╰─────────── not_certified
-    │     
-    │     Help: certified code is pure and uses integers, booleans, `if`, `let`, `var` and loops with `decreases`; or lower the module to `@level proved`
-────╯
+[V0303] Error: `first_big` is at level `certified`, but it cannot be exported to Lean: it uses `return`
+   ╭─[ err_export.vr:3:1 ]
+   │
+ 3 │ ╭─▶ fn first_big(xs: &[i64]) -> i64:
+   ┆ ┆   
+ 7 │ ├─▶     -1
+   │ │            
+   │ ╰──────────── not_certified
+   │     
+   │     Help: certified code is pure and uses integers, booleans, arrays, structs and sum types, `if`, `match`, `let`, `var`, and loops over a range, over an array or with `decreases`; or lower the module to `@level proved`
+───╯
 --- exit code 1 ---

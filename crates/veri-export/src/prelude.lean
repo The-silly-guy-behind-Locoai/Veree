@@ -126,6 +126,47 @@ elab "veri_products" : tactic => withMainContext do
 
 end VeriTactics
 
+section VeriSpecs
+open Lean Elab Tactic Meta
+
+/-- Each application in `e`, of a constant to all its arguments, that has
+no loose bound variables. -/
+partial def veriApps (e : Expr) (acc : Array Expr) : Array Expr :=
+  let acc := if e.isApp && e.getAppFn.isConst && !e.hasLooseBVars && !acc.contains e
+    then acc.push e else acc
+  match e with
+  | .app f a => veriApps a (veriApps f acc)
+  | .lam _ t b _ => veriApps b (veriApps t acc)
+  | .forallE _ t b _ => veriApps b (veriApps t acc)
+  | .letE _ t v b _ => veriApps b (veriApps v (veriApps t acc))
+  | .mdata _ b => veriApps b acc
+  | .proj _ _ b => veriApps b acc
+  | _ => acc
+
+/-- For each call `F a b ...` in the goal or a hypothesis of a function
+with a lemma `F_spec` over the same parameters (a loop's helper), that
+lemma for these arguments. -/
+elab "veri_specs" : tactic => withMainContext do
+  let mut es := #[← instantiateMVars (← getMainTarget)]
+  for h in ← getLCtx do
+    if !h.isImplementationDetail then es := es.push (← instantiateMVars h.type)
+  let env ← getEnv
+  for app in es.foldl (fun acc e => veriApps e acc) #[] do
+    let .const n us := app.getAppFn | continue
+    let spec := n.appendAfter "_spec"
+    let some info := env.find? spec | continue
+    let some def_ := env.find? n | continue
+    let args := app.getAppArgs
+    if (← forallTelescope def_.type fun xs _ => pure xs.size) != args.size then continue
+    let pf := mkAppN (mkConst spec us) args
+    try
+      let t ← inferType pf
+      if (← getLCtx).any (fun d => d.type == t) then continue
+      veriAssert pf
+    catch _ => pure ()
+
+end VeriSpecs
+
 /-- Every proof ends with this: split the `if`s, then linear arithmetic,
 with the hypotheses simplified and the facts above added if needed;
 failing that, `grind`, which also knows rings. -/

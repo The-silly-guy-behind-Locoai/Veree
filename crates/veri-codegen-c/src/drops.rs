@@ -92,7 +92,7 @@ fn drop_body(prog: &TProgram, ty: &Ty) -> String {
             if !each.is_empty() {
                 let _ = writeln!(s, "    for (int64_t i = 0; i < a->len; i++) {each}");
             }
-            s.push_str("    free(a->ptr);\n    free(a);\n");
+            s.push_str("    veri_free(a->ptr);\n    veri_free(a);\n");
         }
         Ty::Secret(t) | Ty::Untrusted(t) | Ty::Measure(t, _) => {
             let _ = writeln!(s, "    {}", free(t, "a"));
@@ -318,7 +318,8 @@ pub(crate) fn fresh(prog: &TProgram, e: TExprId) -> bool {
         | TExprKind::Struct(_)
         | TExprKind::Variant(..)
         | TExprKind::Clone(_)
-        | TExprKind::Slice(..) => true,
+        | TExprKind::Slice(..)
+        | TExprKind::Pop(_) => true,
         _ => false,
     }
 }

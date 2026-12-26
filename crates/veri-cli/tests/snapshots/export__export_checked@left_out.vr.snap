@@ -1,12 +1,11 @@
 ---
 source: crates/veri-cli/tests/export.rs
-assertion_line: 72
 expression: "show(&veri_cli::export_lean(&file))"
 input_file: tests/golden/export/left_out.vr
 ---
 wrote left_out.lean: 1 definition, 1 theorem, 0 loop lemmas
-left out `total`: its parameter type `[i64]` has no Lean form here
+left out `label`: its result type `Str` has no Lean form here
 left out `first_negative`: it uses `return`
 left out `fact`: it calls itself and has no `decreases`
-left out `uses_total`: it uses a value of type `[i64]`
+left out `uses_label`: it uses a value that is not an integer, a boolean, or an array, struct or sum type of them
 Lean re-checked 1 of 1 proofs

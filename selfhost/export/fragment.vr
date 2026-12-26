@@ -1,8 +1,9 @@
 module export.fragment
 
 # Which functions the export can write: pure functions over integers,
-# booleans and structs and sum types of them whose bodies use only what
-# has a Lean meaning here, as crates/veri-export/src/fragment.rs decides.
+# booleans, arrays, and structs and sum types of them whose bodies use
+# only what has a Lean meaning here, as crates/veri-export/src/fragment.rs
+# decides.
 
 use check.state
 use check.ty
@@ -113,19 +114,35 @@ pub fn number_or_bool(c: &state.Checker, written: Untrusted[Str]) -> bool:
     false
 
 # Whether values of type `t` have a Lean form: integers and booleans,
-# structs and sum types (not copies of generic ones) whose fields have
-# one, and `Option` of such a type.
+# structs and sum types (not copies of generic ones, and not holding
+# themselves) whose fields have one, and `Option` and arrays of such a
+# type.
 pub fn lean_type(c: &state.Checker, written: Untrusted[Str]) -> bool:
     examples: not lean_type(&state.Checker.new(), Untrusted("Str"))
+    var outer: [Untrusted[Str]] = []
+    lean_type_in(&c, written, &mut outer)
+
+# `lean_type`, inside the types `outer`.
+fn lean_type_in(
+    c: &state.Checker,
+    written: Untrusted[Str],
+    outer: &mut [Untrusted[Str]],
+) -> bool:
     # Secret and untrusted values are their values here, as in Rust.
     let t = types.erase(written)
     if number_or_bool(&c, t): return true
-    if ty.wraps(t, "Option"): return lean_type(&c, ty.first(t))
+    if ty.wraps(t, "Option"): return lean_type_in(&c, ty.first(t), &mut outer)
+    if ty.is_array(t): return lean_type_in(&c, ty.elem(t), &mut outer)
     let d = sums.type_def(&c, t)
     if d < 0 or not plain(t): return false
+    for o in outer:
+        if o == t: return false
+    outer.push(t)
+    var ok = true
     for f in sums.fields_of(&c, d):
-        if not lean_type(&c, f.ty): return false
-    true
+        if ok and not lean_type_in(&c, f.ty, &mut outer): ok = false
+    let left = outer.pop()
+    ok and left is Some
 
 # Whether a type's name is one written in the program: not a copy of a
 # generic type (`Pair[i64]`) or the sum type of a function type
@@ -145,11 +162,12 @@ pub fn struct_def(c: &state.Checker, t: Untrusted[Str]) -> i64:
         if c.types[i].name == t and c.types[i].kind == "struct": return i
     -1
 
-# The local a place of field reads (`p`, `p.a`, `p.a.b`) starts at, or -1.
+# The local a place of field and element reads (`p`, `p.a`, `p.a[i]`)
+# starts at, or -1.
 pub fn root(n: &state.TNode) -> i64:
     examples: root(&state.error_node(0, 0)) == -1
     if n.kind == "Local": return n.local
-    if n.kind == "Field": return root(&n.kids[0])
+    if n.kind == "Field" or n.kind == "Index": return root(&n.kids[0])
     -1
 
 # The struct and sum types `t` is or holds, added to `out` once each.
@@ -162,6 +180,9 @@ pub fn types_in(
     let t = types.erase(written)
     if ty.wraps(t, "Option"):
         types_in(&c, ty.first(t), &mut out)
+        return
+    if ty.is_array(t):
+        types_in(&c, ty.elem(t), &mut out)
         return
     let d = sums.type_def(&c, t)
     if d < 0: return
@@ -205,7 +226,10 @@ fn after_fields(
     if d < 0: return
     for f in sums.fields_of(&c, d):
         var inner = types.erase(f.ty)
-        if ty.wraps(inner, "Option"): inner = ty.first(inner)
+        for ty.wraps(inner, "Option") or ty.is_array(inner):
+            decreases inner.len
+            if ty.is_array(inner): inner = ty.elem(inner)
+            else: inner = ty.first(inner)
         if sums.type_def(&c, inner) >= 0: after_fields(&c, inner, &mut out)
     out.push(t)
 
@@ -244,6 +268,8 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
         "Arm",
         "If",
         "Let",
+        "Array",
+        "Clone",
         "Forall",
         "Exists",
         "Invariant",
@@ -251,17 +277,19 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
     ]
     for word in fine:
         if k == word: return Untrusted("")
-    var what = "a value that is not an integer, a boolean, or a struct or sum type of them"
+    var what = "a value that is not an integer, a boolean, or an array, struct or sum type of them"
+    let of_array = n.kids.len > 0 and ty.is_array(types.erase(n.kids[0].ty))
+    let measured = k == "Index" or k == "Len" or k == "Slice"
+    if measured and of_array: return Untrusted("")
     if k == "Block" and n.text != "unsafe": return Untrusted("")
     if k == "Block": what = "an `unsafe:` block"
-    elif k == "Assign":
+    elif k == "Assign" or k == "Push":
         if root(&n.kids[0]) >= 0: return Untrusted("")
-        what = "an assignment to an element"
+        what = "a change to a value that is not a variable's"
     elif k == "Loop":
-        if n.text == "range": return Untrusted("")
+        if n.text == "range" or n.text == "each": return Untrusted("")
         if n.text == "while" and has_decreases(&n): return Untrusted("")
         if n.text == "while": what = "a loop without `decreases`"
-        elif n.text == "each": what = "a loop over an array"
         else: what = "a `for:` loop"
     elif k == "Return": what = "`return`"
     elif k == "Break" or k == "Continue": what = "`break` or `continue`"

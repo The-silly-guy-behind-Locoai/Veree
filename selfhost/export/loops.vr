@@ -1,0 +1,222 @@
+module export.loops
+
+# Loops as Lean helpers, as crates/veri-export/src/loops.rs writes them:
+# each loop a recursive function from the variables it reads and changes
+# to the values of those it changes, with its measure (the range, the
+# array's length, or `decreases`), and a lemma that it keeps its
+# invariants, proved by `fun_induction`.
+
+use check.state
+use export.body
+use export.fragment
+use export.lean
+use export.terms
+use prove.exec
+
+# Write the helper for loop `s`, which changes `m`; the call that runs
+# it.
+pub fn helper(
+    c: &state.Checker,
+    w: &mut terms.W,
+    s: &state.TNode,
+    m: &[i64],
+) -> Untrusted[Str]:
+    examples: helper_named()
+    w.loops += 1
+    let f_name = exec.shown_name(&c, w.k)
+    let name = terms.ident("{f_name}_loop{w.loops}")
+    var reads: [i64] = []
+    for id in body.read(&s):
+        if not fragment.has(&m, id): reads.push(id)
+    let range = s.text == "range"
+    # A loop over an array goes along the list `each₀` from `at₀`.
+    let each = s.text == "each"
+    # Parameters: what it reads, then the range's end and variable (or
+    # the list and the place in it), then what it changes.
+    var binders: [Untrusted[Str]] = []
+    var params: [Untrusted[Str]] = []
+    var call = [name]
+    for id in reads:
+        let n = terms.local(&w, id)
+        binders.push("({n} : {terms.ty(&c, w.locals[id].ty)})")
+        params.push(n)
+        call.push(n)
+    var v = Untrusted("")
+    if range:
+        binders.push(Untrusted("(hi₀ : Int)"))
+        params.push(Untrusted("hi₀"))
+        call.push(terms.val(&c, &mut w, &s.kids[1]))
+        v = terms.local(&w, s.locals[0])
+        binders.push("({v} : Int)")
+        params.push(v)
+        call.push(terms.val(&c, &mut w, &s.kids[0]))
+    if each:
+        binders.push("(each₀ : {terms.ty(&c, s.kids[0].ty)})")
+        binders.push(Untrusted("(at₀ : Int)"))
+        params.push(Untrusted("each₀"))
+        params.push(Untrusted("at₀"))
+        call.push(terms.val(&c, &mut w, &s.kids[0]))
+        call.push(Untrusted("0"))
+    for id in m:
+        let n = terms.local(&w, id)
+        binders.push("({n} : {terms.ty(&c, w.locals[id].ty)})")
+        params.push(n)
+        call.push(n)
+    let ret = body.tuple_ty(&c, &w, &m)
+    let state_text = body.tuple(&w, &m)
+    let inner = body.lines(&c, &mut w, &s.kids[s.local], true, &m)
+    var lets = Untrusted("")
+    if inner.lets.len > 0: lets = "{body.joined(&inner.lets, "; ")}; "
+    var text = Untrusted("")
+    var measure = Untrusted("")
+    if each:
+        var again = [name]
+        for p in params:
+            if p == "at₀": again.push(Untrusted("(at₀ + 1)"))
+            else: again.push(p)
+        let x = terms.local(&w, s.locals[0])
+        text = "if h₀ : at₀ < (each₀.length : Int) then (let {x} := (each₀[(Int.toNat at₀)]!); {lets}{body.joined(&again, " ")}) else {state_text}"
+        measure = Untrusted("((each₀.length : Int) - at₀).toNat")
+    elif range:
+        var again = [name]
+        for p in params:
+            if p == v: again.push("({v} + 1)")
+            else: again.push(p)
+        text = "if h₀ : {v} < hi₀ then ({lets}{body.joined(&again, " ")}) else {state_text}"
+        measure = "(hi₀ - {v}).toNat"
+    else:
+        var d = state.error_node(0, 0)
+        for kid in s.kids:
+            if kid.kind == "Decreases": d = kid.kids[0].clone()
+        let d0 = terms.val(&c, &mut w, &d)
+        let cond = terms.prop(&c, &mut w, &s.kids[0])
+        let d1 = terms.val(&c, &mut w, &d)
+        text = "if {cond} then (let measure₀ := {d0}; {lets}if h₀ : 0 ≤ measure₀ ∧ {d1} < measure₀ then {name} {body.joined(&params, " ")} else {state_text}) else {state_text}"
+        measure = "({d0}).toNat"
+    let def = "def {name} {body.joined(&binders, " ")} : {ret} :=\n  {text}\ntermination_by {measure}\ndecreasing_by all_goals (try simp_wf); omega"
+    var invariants: [state.TNode] = []
+    for kid in s.kids:
+        if kid.kind == "Invariant": invariants.push(kid.kids[0].clone())
+    var h = terms.Helper(
+        name: name,
+        def: def,
+        has_lemma: false,
+        head: Untrusted(""),
+        proof: Untrusted(""),
+    )
+    if invariants.len > 0:
+        h.has_lemma = true
+        let said = loop_lemma(
+            &c,
+            &mut w,
+            &s,
+            &invariants,
+            &m,
+            &reads,
+            &binders,
+            &params,
+            name,
+        )
+        h.head = said[0]
+        h.proof = said[1]
+    w.helpers.push(h)
+    "({body.joined(&call, " ")})"
+
+fn helper_named() -> bool:
+    var w = terms.new_writer([], [])
+    var s = state.node("Loop", Untrusted("()"), 0, 0)
+    s.text = Untrusted("while")
+    s.kids = [
+        state.node("Bool", Untrusted("bool"), 0, 0),
+        state.node("Block", Untrusted("()"), 0, 0),
+    ]
+    s.local = 1
+    let call = helper(&state.Checker.new(), &mut w, &s, &[])
+    call == "(?_loop1)" and w.helpers.len == 1
+
+# The statement and proof that the loop keeps its invariants (and, for
+# a loop with a condition, that the condition is false after it). It
+# assumes the range and the function's `requires` about locals the loop
+# only reads.
+fn loop_lemma(
+    c: &state.Checker,
+    w: &mut terms.W,
+    s: &state.TNode,
+    invariants: &[state.TNode],
+    m: &[i64],
+    reads: &[i64],
+    binders: &[Untrusted[Str]],
+    params: &[Untrusted[Str]],
+    name: Untrusted[Str],
+) -> [Untrusted[Str]]:
+    var known = Untrusted("")
+    for line in c.bodies[w.k].contracts:
+        if line.kind == "Requires" and terms.only_reads(&line.kids[0], &reads):
+            known = "{known}{terms.prop(&c, &mut w, &line.kids[0])} → "
+    let before = conjunction(&c, &mut w, &invariants)
+    let result = "({name} {body.joined(&params, " ")})"
+    let saved_ids = w.sub_ids.clone()
+    let saved_texts = w.sub_texts.clone()
+    for i in 0..m.len: terms.set(&mut w, m[i], project(result, i, m.len))
+    var statement = Untrusted("")
+    if s.text == "range":
+        let v = terms.local(&w, s.locals[0])
+        var start = Untrusted("")
+        if terms.only_reads(&s.kids[0], &reads):
+            start = "{terms.val(&c, &mut w, &s.kids[0])} ≤ {v} → "
+        # The end, likewise: `hi₀` is its value when the loop starts.
+        var end = Untrusted("")
+        if terms.only_reads(&s.kids[1], &reads):
+            end = "hi₀ = {terms.val(&c, &mut w, &s.kids[1])} → "
+        terms.set(&mut w, s.locals[0], Untrusted("hi₀"))
+        let after = conjunction(&c, &mut w, &invariants)
+        statement = "{start}{v} ≤ hi₀ → {end}{known}{before} → {after}"
+    elif s.text == "each":
+        var list = Untrusted("")
+        if terms.only_reads(&s.kids[0], &reads):
+            list = "each₀ = {terms.val(&c, &mut w, &s.kids[0])} → "
+        let after = conjunction(&c, &mut w, &invariants)
+        statement = "0 ≤ at₀ → at₀ ≤ (each₀.length : Int) → {list}{known}{before} → {after}"
+    else:
+        let after = conjunction(&c, &mut w, &invariants)
+        let cond = terms.prop(&c, &mut w, &s.kids[0])
+        statement = "{known}{before} → {after} ∧ ¬{cond}"
+    w.sub_ids = saved_ids
+    w.sub_texts = saved_texts
+    let head = "theorem {name}_spec {body.joined(&binders, " ")} :\n    {statement}"
+    # The lemmas of inner loops, for the calls of their helpers.
+    var inner = Untrusted("")
+    for h in w.helpers:
+        if h.has_lemma:
+            inner = Untrusted("    try dsimp only\n    veri_specs\n")
+    # What the functions the loop calls ensure, as Veri's prover knows a
+    # call by its contract.
+    var called: [i64] = []
+    fragment.calls_in(&s, &mut called)
+    for g in called:
+        if g == w.k: continue
+        var count = 0
+        for line in c.bodies[g].contracts:
+            if line.kind == "Ensures":
+                count += 1
+                let theorem = lean.dotless(exec.shown_name(&c, g))
+                inner = "{inner}    have := @{theorem}_ensures_{count}\n"
+    let proof = "by\n  fun_induction {name} {body.joined(&params, " ")}\n  all_goals\n    intros\n{inner}    veri_close"
+    [head, proof]
+
+fn conjunction(
+    c: &state.Checker,
+    w: &mut terms.W,
+    invariants: &[state.TNode],
+) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for n in invariants: parts.push(terms.prop(&c, &mut w, &n))
+    "({body.joined(&parts, " ∧ ")})"
+
+# Part `k` of a tuple of `n` values.
+fn project(tuple_text: Untrusted[Str], k: i64, n: i64) -> Untrusted[Str]:
+    if n == 1: return tuple_text
+    var out = tuple_text
+    for i in 0..k: out = "{out}.2"
+    if k + 1 < n: return "{out}.1"
+    out

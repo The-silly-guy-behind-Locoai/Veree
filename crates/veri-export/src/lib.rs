@@ -13,6 +13,7 @@
 
 mod body;
 mod fragment;
+mod loops;
 mod terms;
 
 use std::collections::BTreeMap;
@@ -330,9 +331,15 @@ impl Writer<'_> {
             self.binders()
         );
         let mut proof = String::from("by\n");
-        for l in lemmas {
-            proof.push_str(&format!("  have := @{l}_spec\n"));
-        }
+        // The lemmas of the loops, for the calls of their helpers that
+        // the unfolded body makes (`veri_specs`).
+        let specs = |indent: &str| {
+            if lemmas.is_empty() {
+                String::new()
+            } else {
+                format!("{indent}try dsimp only\n{indent}veri_specs\n")
+            }
+        };
         if fragment::recursive(self.prog, self.f) {
             // Induction along the recursion: each recursive call's result
             // meets the `ensures` when its arguments meet the `requires`.
@@ -346,6 +353,7 @@ impl Writer<'_> {
                 "  fun_induction {}\n  all_goals\n    intros\n",
                 call
             ));
+            proof.push_str(&specs("    "));
             for u in unfolds {
                 proof.push_str(&format!("    try unfold {u} at *\n"));
             }
@@ -372,6 +380,7 @@ impl Writer<'_> {
             "  "
         };
         proof.push_str(&format!("{indent}unfold {name}\n"));
+        proof.push_str(&specs(indent));
         for u in unfolds {
             proof.push_str(&format!("{indent}try unfold {u} at *\n"));
         }

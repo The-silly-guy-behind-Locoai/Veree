@@ -257,7 +257,7 @@ pub fn require_certified(
                     f.span,
                     format!("`{}` is at level `certified`, but it cannot be exported to Lean: {why}", f.name),
                 )
-                .with_hint("certified code is pure and uses integers, booleans, `if`, `let`, `var` and loops with `decreases`; or lower the module to `@level proved`"),
+                .with_hint("certified code is pure and uses integers, booleans, arrays, structs and sum types, `if`, `match`, `let`, `var`, and loops over a range, over an array or with `decreases`; or lower the module to `@level proved`"),
             );
         }
     }

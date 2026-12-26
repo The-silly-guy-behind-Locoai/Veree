@@ -1,6 +1,6 @@
 //! Which functions the export can write: pure functions over integers,
-//! booleans and structs and sum types of them whose bodies use only what has a Lean
-//! meaning here.
+//! booleans, arrays, and structs and sum types of them whose bodies use
+//! only what has a Lean meaning here.
 
 use veri_ast::tast::*;
 
@@ -81,28 +81,32 @@ pub(crate) fn number_or_bool(prog: &TProgram, ty: &Ty) -> bool {
 
 /// Whether values of `ty` have a Lean form: integers and booleans
 /// ([`number_or_bool`]), structs and sum types (not copies of generic
-/// ones) whose fields have one, which become Lean structures and
-/// inductive types, and `Option` of such a type.
+/// ones, and not holding themselves) whose fields have one, which become
+/// Lean structures and inductive types, and `Option` and arrays (`List`)
+/// of such a type.
 pub(crate) fn lean_type(prog: &TProgram, ty: &Ty) -> bool {
+    lean_type_in(prog, ty, &mut Vec::new())
+}
+
+/// [`lean_type`], inside the types `outer`.
+fn lean_type_in(prog: &TProgram, ty: &Ty, outer: &mut Vec<TypeId>) -> bool {
     if number_or_bool(prog, ty) {
         return true;
     }
-    match ty {
-        Ty::Option(inner) => lean_type(prog, inner),
-        Ty::Struct(id) | Ty::Sum(id) => match prog.type_def(*id) {
-            TypeDef::Struct { name, fields } => {
-                plain(name) && fields.iter().all(|f| lean_type(prog, &f.ty))
-            }
-            TypeDef::Sum { name, variants } => {
-                plain(name)
-                    && variants
-                        .iter()
-                        .all(|v| v.fields.iter().all(|f| lean_type(prog, &f.ty)))
-            }
-            _ => false,
-        },
-        _ => false,
+    let id = match ty {
+        Ty::Option(inner) | Ty::Array(inner) => return lean_type_in(prog, inner, outer),
+        Ty::Struct(id) | Ty::Sum(id) => *id,
+        _ => return false,
+    };
+    if outer.contains(&id) || !plain(prog.type_def(id).name()) {
+        return false;
     }
+    outer.push(id);
+    let ok = fields_of(prog, id)
+        .iter()
+        .all(|f| lean_type_in(prog, &f.ty, outer));
+    outer.pop();
+    ok
 }
 
 /// Whether a type's name is one written in the program: not a copy of a
@@ -113,11 +117,12 @@ fn plain(name: &str) -> bool {
         .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
 }
 
-/// The local a place of field reads (`p`, `p.a`, `p.a.b`) starts at.
+/// The local a place of field and element reads (`p`, `p.a`, `p.a[i]`)
+/// starts at.
 pub(crate) fn root(prog: &TProgram, place: TExprId) -> Option<LocalId> {
     match prog.expr(place).kind {
         TExprKind::Local(id) => Some(id),
-        TExprKind::Field(base, _) => root(prog, base),
+        TExprKind::Field(base, _) | TExprKind::Index(base, _) => root(prog, base),
         _ => None,
     }
 }
@@ -125,7 +130,7 @@ pub(crate) fn root(prog: &TProgram, place: TExprId) -> Option<LocalId> {
 /// The struct and sum types `ty` is or holds, added to `out` once each.
 pub(crate) fn types_in(prog: &TProgram, ty: &Ty, out: &mut Vec<TypeId>) {
     let id = match ty {
-        Ty::Option(inner) => return types_in(prog, inner, out),
+        Ty::Option(inner) | Ty::Array(inner) => return types_in(prog, inner, out),
         Ty::Struct(id) | Ty::Sum(id) => *id,
         _ => return,
     };
@@ -165,7 +170,7 @@ fn after_fields(prog: &TProgram, id: TypeId, out: &mut Vec<TypeId>) {
     }
     for f in fields_of(prog, id) {
         let mut inner = &f.ty;
-        if let Ty::Option(t) = inner {
+        while let Ty::Option(t) | Ty::Array(t) = inner {
             inner = t;
         }
         if let Ty::Struct(t) | Ty::Sum(t) = inner {
@@ -203,21 +208,28 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         | TExprKind::Block(_)
         | TExprKind::If(..)
         | TExprKind::Let(..)
+        | TExprKind::Array(_)
+        | TExprKind::Clone(_)
         | TExprKind::Quantified { .. } => return None,
-        TExprKind::Assign(place, _, _) => {
+        // Of arrays, not strings.
+        TExprKind::Index(a, _) | TExprKind::Len(a) | TExprKind::Slice(a, ..)
+            if matches!(prog.expr(*a).ty, Ty::Array(_)) =>
+        {
+            return None;
+        }
+        TExprKind::Assign(place, _, _) | TExprKind::Push(place, _) => {
             if root(prog, *place).is_some() {
                 return None;
             }
-            "an assignment to an element"
+            "a change to a value that is not a variable's"
         }
         TExprKind::Loop {
             kind, decreases, ..
         } => match kind {
             TLoop::While(_) if decreases.is_some() => return None,
-            TLoop::Range { .. } => return None,
+            TLoop::Range { .. } | TLoop::Each { .. } => return None,
             TLoop::While(_) => "a loop without `decreases`",
             TLoop::Forever => "a `for:` loop",
-            TLoop::Each { .. } => "a loop over an array",
         },
         TExprKind::Return(_) => "`return`",
         TExprKind::Break | TExprKind::Continue => "`break` or `continue`",
@@ -226,7 +238,7 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
         TExprKind::Todo => "`todo()`",
         TExprKind::Steps => "`steps`",
-        _ => "a value that is not an integer, a boolean, or a struct or sum type of them",
+        _ => "a value that is not an integer, a boolean, or an array, struct or sum type of them",
     };
     if !matches!(x.ty, Ty::Unit | Ty::Never) && !lean_type(prog, &x.ty) {
         return Some(format!("it uses a value of type `{}`", prog.ty_name(&x.ty)));

@@ -1,14 +1,10 @@
 @level certified
 
-fn total(xs: &[i64]) -> i64:
-    requires xs.len <= 100
-    requires forall i in 0..xs.len: 0 <= xs[i] <= 100
-    ensures result >= 0
-    var t = 0
+fn first_big(xs: &[i64]) -> i64:
+    ensures result >= -1
     for i in 0..xs.len:
-        invariant 0 <= t <= i * 100
-        t += xs[i]
-    t
+        if xs[i] > 100: return i
+    -1
 
 fn sign(x: i64) -> i64:
     ensures result == 1 or result == -1 or result == 0
@@ -17,5 +13,5 @@ fn sign(x: i64) -> i64:
     else: 0
 
 fn main():
-    print(total(&[1, 2]))
+    print(first_big(&[1, 200]))
     print(sign(3))

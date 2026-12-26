@@ -42,6 +42,7 @@ pub fn lean_ty(c: &state.Checker, written: Untrusted[Str]) -> Untrusted[Str]:
         lean_ty(&state.Checker.new(), Untrusted("Option[bool]")) == "(Option Bool)"
     let t = types.erase(written)
     if ty.wraps(t, "Option"): return "(Option {lean_ty(&c, ty.first(t))})"
+    if ty.is_array(t): return "(List {lean_ty(&c, ty.elem(t))})"
     if type_def(&c, t) >= 0: return terms.ident(t)
     if t == "bool": return Untrusted("Bool")
     for d in c.types:
