@@ -1,0 +1,43 @@
+# A local moved by one part of a statement and read by a later part:
+# the read sees the value, and the local is given up only when the
+# statement ends. Also a move in the head of a loop.
+
+type Box:
+    id: i64
+    items: [i64]
+
+fn made(id: i64, kids: [Box]) -> Box:
+    var items: [i64] = []
+    for k in kids:
+        for x in k.items: items.push(x)
+    Box(id: id, items: items)
+
+fn sorted(xs: [i64]) -> [i64]:
+    var out = xs
+    for i in 1..out.len:
+        var j = i
+        for j > 0 and out[j - 1] > out[j]:
+            decreases j
+            let t = out[j]
+            out[j] = out[j - 1]
+            out[j - 1] = t
+            j -= 1
+    out
+
+fn total(xs: &[i64]) -> i64:
+    var s = 0
+    for x in xs: s += x
+    s
+
+fn main():
+    var sum = 0
+    for i in 0..2000:
+        let b = Box(id: i, items: [i, i + 1, i + 2])
+        let c = made(b.id, [b])
+        sum += total(&c.items) + c.id
+        var kept: [i64] = []
+        if i % 2 == 0: kept = c.items.clone()
+        var doubled: [i64] = []
+        for a in sorted(kept): doubled.push(2 * a)
+        sum += total(&doubled)
+    print(sum)
