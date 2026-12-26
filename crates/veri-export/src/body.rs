@@ -120,6 +120,14 @@ impl Writer<'_> {
                 }
                 Some(format!("let {} := {out}", self.tuple(&m)))
             }
+            TExprKind::Match(..) => {
+                let m = self.changed(s);
+                if m.is_empty() {
+                    return None;
+                }
+                let out = self.match_term(s, Some(&m));
+                Some(format!("let {} := {out}", self.tuple(&m)))
+            }
             TExprKind::Block(_) => {
                 let m = self.changed(s);
                 if m.is_empty() {
@@ -179,6 +187,13 @@ impl Writer<'_> {
             }
             TExprKind::Let(id, _) => {
                 declared.insert(*id);
+            }
+            TExprKind::Match(_, arms) => {
+                for arm in arms {
+                    if let TPattern::Tag { bindings, .. } = &arm.pattern {
+                        declared.extend(bindings.iter().map(|(_, id)| *id));
+                    }
+                }
             }
             TExprKind::Loop {
                 kind: TLoop::Range { var, .. },
@@ -315,6 +330,7 @@ impl Writer<'_> {
             None
         } else {
             let lemma = Lemma {
+                looped: s,
                 name: &name,
                 binders: &binders,
                 params: &params,
@@ -343,6 +359,7 @@ impl Writer<'_> {
         m: &[LocalId],
     ) -> (String, String) {
         let Lemma {
+            looped,
             name,
             binders,
             params,
@@ -404,8 +421,27 @@ impl Writer<'_> {
             .filter(|h| h.lemma.is_some())
             .map(|h| format!("      have := @{}_spec\n", h.name))
             .collect();
+        // What the functions the loop calls ensure, as Veri's prover
+        // knows a call by its contract.
+        let mut facts = String::new();
+        let mut called: Vec<FnId> = Vec::new();
+        crate::fragment::walk(self.prog, looped, &mut |e| {
+            if let TExprKind::Call(g, _) = &self.prog.expr(e).kind
+                && !called.contains(g)
+                && self.prog.func(*g).name != self.f.name
+            {
+                called.push(*g);
+            }
+        });
+        for g in called {
+            let callee = self.prog.func(g);
+            for k in 1..=callee.ensures.len() {
+                let theorem = callee.name.replace('.', "_");
+                facts.push_str(&format!("    have := @{theorem}_ensures_{k}\n"));
+            }
+        }
         let proof = format!(
-            "by\n  fun_induction {name} {}\n  all_goals\n    intros\n{}    veri_close",
+            "by\n  fun_induction {name} {}\n  all_goals\n    intros\n{}{facts}    veri_close",
             params.join(" "),
             inner.concat().replace("      ", "    ")
         );
@@ -413,9 +449,10 @@ impl Writer<'_> {
     }
 }
 
-/// What names a loop's lemma: the helper, its binders and parameters,
-/// and the locals it only reads.
+/// What names a loop's lemma: the loop, the helper, its binders and
+/// parameters, and the locals it only reads.
 struct Lemma<'a> {
+    looped: TExprId,
     name: &'a str,
     binders: &'a [String],
     params: &'a [String],

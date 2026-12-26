@@ -7,6 +7,8 @@ module export.body
 
 use check.state
 use export.fragment
+use export.lean
+use export.sums
 use export.terms
 use prove.exec
 
@@ -118,6 +120,10 @@ fn statement(
             let then = block(&c, &mut w, &s.kids[2 * i + 1], true, &m)
             out = "(if {terms.prop(&c, &mut w, &s.kids[2 * i])} then {then} else {out})"
         return "let {tuple(&w, &m)} := {out}"
+    if k == "Match":
+        let m = changed(&s)
+        if m.len == 0: return Untrusted("")
+        return "let {tuple(&w, &m)} := {sums.match_term(&c, &mut w, &s, true, &m)}"
     if k == "Block":
         let m = changed(&s)
         if m.len == 0: return Untrusted("")
@@ -168,6 +174,8 @@ fn scan(n: &state.TNode, assigned: &mut [i64], declared: &mut [i64]):
         if not fragment.has(&assigned, fragment.root(&n.kids[0])):
             assigned.push(fragment.root(&n.kids[0]))
     if n.kind == "Let": declared.push(n.local)
+    if n.kind == "Arm":
+        for id in n.locals: declared.push(id)
     let range = n.kind == "Loop" and n.text == "range"
     if range or n.kind == "Forall" or n.kind == "Exists":
         declared.push(n.locals[0])
@@ -324,6 +332,18 @@ fn loop_lemma(
     var inner = Untrusted("")
     for h in w.helpers:
         if h.has_lemma: inner = "{inner}    have := @{h.name}_spec\n"
+    # What the functions the loop calls ensure, as Veri's prover knows a
+    # call by its contract.
+    var called: [i64] = []
+    fragment.calls_in(&s, &mut called)
+    for g in called:
+        if g == w.k: continue
+        var count = 0
+        for line in c.bodies[g].contracts:
+            if line.kind == "Ensures":
+                count += 1
+                let theorem = lean.dotless(exec.shown_name(&c, g))
+                inner = "{inner}    have := @{theorem}_ensures_{count}\n"
     let proof = "by\n  fun_induction {name} {joined(&params, " ")}\n  all_goals\n    intros\n{inner}    veri_close"
     [head, proof]
 

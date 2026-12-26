@@ -1,0 +1,276 @@
+---
+source: crates/veri-cli/tests/export.rs
+expression: "show(&veri_cli::export_text(&load(path)))"
+input_file: tests/golden/export/sums.vr
+---
+import Lean
+
+-- Written by `veri export --lean sums.vr`: the pure functions of the program
+-- and their contracts. Integers are `Int`: that no step overflows is proved
+-- by Veri's prover, not here.
+
+set_option linter.unusedVariables false
+
+theorem veri_tmod_lt (a b : Int) (h : 0 < b) : Int.tmod a b < b :=
+  Int.tmod_lt_of_pos a h
+
+theorem veri_tmod_lt_neg (a b : Int) (h : b < 0) : Int.tmod a b < -b := by
+  have := Int.tmod_lt_of_pos a (b := -b) (by omega)
+  simpa [Int.tmod_neg] using this
+
+theorem veri_tmod_nonneg (a b : Int) (h : 0 ≤ a) : 0 ≤ Int.tmod a b :=
+  Int.tmod_nonneg b h
+
+theorem veri_tmod_nonpos (a b : Int) (h : a ≤ 0) : Int.tmod a b ≤ 0 := by
+  have := Int.tmod_nonneg b (a := -a) (by omega)
+  rw [Int.neg_tmod] at this
+  omega
+
+theorem veri_product (p q r s : Int) (h₁ : p ≤ q) (h₂ : r ≤ s) :
+    0 ≤ q * s - q * r - p * s + p * r := by
+  have := Int.mul_nonneg (Int.sub_nonneg_of_le h₁) (Int.sub_nonneg_of_le h₂)
+  simp only [Int.sub_mul, Int.mul_sub] at this
+  omega
+
+theorem veri_square (a : Int) : 0 ≤ a * a := by
+  rcases Int.le_total 0 a with h | h
+  · exact Int.mul_nonneg h h
+  · have := Int.mul_nonneg (Int.neg_nonneg_of_nonpos h) (Int.neg_nonneg_of_nonpos h)
+    simpa [Int.neg_mul_neg] using this
+
+section VeriTactics
+open Lean Elab Tactic Meta
+
+/-- The pairs `a, b` of each `Int.tmod a b` and `Int.tdiv a b` in `e`. -/
+partial def veriDivisions (e : Expr) (acc : Array (Expr × Expr)) : Array (Expr × Expr) :=
+  let found := (e.isAppOfArity ``Int.tmod 2 || e.isAppOfArity ``Int.tdiv 2) && !e.hasLooseBVars
+  let pair := (e.appFn!.appArg!, e.appArg!)
+  let acc := if found && !acc.contains pair then acc.push pair else acc
+  match e with
+  | .app f a => veriDivisions a (veriDivisions f acc)
+  | .lam _ t b _ => veriDivisions b (veriDivisions t acc)
+  | .forallE _ t b _ => veriDivisions b (veriDivisions t acc)
+  | .letE _ t v b _ => veriDivisions b (veriDivisions v (veriDivisions t acc))
+  | .mdata _ b => veriDivisions b acc
+  | .proj _ _ b => veriDivisions b acc
+  | _ => acc
+
+/-- Each `a` of a square `a * a` in `e`. -/
+partial def veriSquares (e : Expr) (acc : Array Expr) : Array Expr :=
+  let found := e.isAppOfArity ``HMul.hMul 6 && e.appFn!.appArg! == e.appArg! && !e.hasLooseBVars
+  let acc := if found && !acc.contains e.appArg! then acc.push e.appArg! else acc
+  match e with
+  | .app f a => veriSquares a (veriSquares f acc)
+  | .lam _ t b _ => veriSquares b (veriSquares t acc)
+  | .forallE _ t b _ => veriSquares b (veriSquares t acc)
+  | .letE _ t v b _ => veriSquares b (veriSquares v (veriSquares t acc))
+  | .mdata _ b => veriSquares b acc
+  | .proj _ _ b => veriSquares b acc
+  | _ => acc
+
+def veriAssert (pf : Expr) : TacticM Unit := do
+  let t ← inferType pf
+  liftMetaTactic fun g => do
+    let g ← g.assert `veri_fact t pf
+    let (_, g) ← g.intro1P
+    return [g]
+
+/-- A proof of `p` by `omega`, if it finds one. -/
+def veriByOmega (p : Expr) : TacticM (Option Expr) := do
+  let m ← mkFreshExprMVar p
+  let saved ← saveState
+  try
+    let goals ← Tactic.run m.mvarId! (evalTactic (← `(tactic| omega)))
+    if goals.isEmpty then
+      return some (← instantiateMVars m)
+    saved.restore
+    return none
+  catch _ =>
+    saved.restore
+    return none
+
+/-- For each `Int.tmod a b` or `Int.tdiv a b` in the goal or a
+hypothesis, how they make up `a`, and the bounds on `tmod a b` whose
+condition `omega` proves; for each square, that it is not negative.
+Only plain facts are added: `omega` splits cases on every implication. -/
+elab "veri_facts" : tactic => withMainContext do
+  let mut es := #[← getMainTarget]
+  for h in ← getLCtx do
+    if !h.isImplementationDetail then es := es.push h.type
+  for (a, b) in es.foldl (fun acc e => veriDivisions e acc) #[] do
+    veriAssert (← mkAppM ``Int.tdiv_mul_add_tmod #[a, b])
+    for lemma in [``veri_tmod_lt, ``veri_tmod_lt_neg, ``veri_tmod_nonneg, ``veri_tmod_nonpos] do
+      let f ← mkAppM lemma #[a, b]
+      let .forallE _ p _ _ ← whnf (← inferType f) | continue
+      if let some h ← veriByOmega p then
+        veriAssert (mkApp f h)
+  for a in es.foldl (fun acc e => veriSquares e acc) #[] do
+    if (← inferType a) == mkConst ``Int then
+      veriAssert (← mkAppM ``veri_square #[a])
+
+/-- The proofs of `p ≤ q` that a proof `h` of `t` gives: itself, the
+parts of a conjunction, `<` weakened. -/
+partial def veriBounds (h t : Expr) : MetaM (Array Expr) := do
+  let t ← whnfR t
+  if t.isAppOfArity ``And 2 then
+    let l ← veriBounds (← mkAppM ``And.left #[h]) t.appFn!.appArg!
+    let r ← veriBounds (← mkAppM ``And.right #[h]) t.appArg!
+    return l ++ r
+  if t.isAppOfArity ``LE.le 4 && t.appFn!.appFn!.appFn!.appArg! == mkConst ``Int then
+    return #[h]
+  if t.isAppOfArity ``LT.lt 4 && t.appFn!.appFn!.appFn!.appArg! == mkConst ``Int then
+    return #[← mkAppM ``Int.le_of_lt #[h]]
+  return #[]
+
+/-- For each two bounds `p ≤ q` and `r ≤ s` among the hypotheses, the
+fact that `(q - p) * (s - r)` is not negative, multiplied out. -/
+elab "veri_products" : tactic => withMainContext do
+  let mut bounds := #[]
+  for h in ← getLCtx do
+    if !h.isImplementationDetail then
+      bounds := bounds ++ (← veriBounds h.toExpr h.type)
+  for i in [0:bounds.size] do
+    for j in [i:bounds.size] do
+      let ti ← inferType bounds[i]!
+      let tj ← inferType bounds[j]!
+      let (p, q) := (ti.appFn!.appArg!, ti.appArg!)
+      let (r, s) := (tj.appFn!.appArg!, tj.appArg!)
+      veriAssert (mkAppN (mkConst ``veri_product) #[p, q, r, s, bounds[i]!, bounds[j]!])
+
+end VeriTactics
+
+/-- Every proof ends with this: split the `if`s, then linear arithmetic,
+with the hypotheses simplified and the facts above added if needed;
+failing that, `grind`, which also knows rings. -/
+macro "veri_close" : tactic =>
+  `(tactic| first
+    | ((try dsimp only) <;> (repeat' split) <;> (try veri_facts) <;>
+      first
+      | omega
+      | (simp_all (config := { zetaDelta := true }); done)
+      | ((try simp_all (config := { zetaDelta := true })); veri_facts; omega)
+      | ((try simp_all (config := { zetaDelta := true })); veri_products; veri_facts; omega))
+    | grind (splits := 4) (ematch := 2) (gen := 2) (instances := 200))
+
+namespace sums
+
+inductive Shape where
+  | Circle (r : Int)
+  | Rect (w : Int) (h : Int)
+deriving DecidableEq, Inhabited
+
+inductive Sign where
+  | Negative
+  | Zero
+  | Positive
+deriving DecidableEq, Inhabited
+
+def sign (n : Int) : Sign :=
+  (if (n < 0) then Sign.Negative else (if (n = 0) then Sign.Zero else Sign.Positive))
+
+theorem sign_ensures_1 (n : Int) :
+    ((match (sign n) with | Sign.Zero => true | _ => false) = (decide (n = 0))) := by
+  unfold sign
+  veri_close
+
+theorem sign_ensures_2 (n : Int) :
+    (((match (sign n) with | Sign.Positive => true | _ => false) = true) → (n > 0)) := by
+  unfold sign
+  veri_close
+
+def flip (s : Sign) : Sign :=
+  (match s with | Sign.Negative => Sign.Positive | Sign.Zero => Sign.Zero | Sign.Positive => Sign.Negative)
+
+theorem flip_ensures_1 (s : Sign) :
+    ((match (flip s) with | Sign.Zero => true | _ => false) = (match s with | Sign.Zero => true | _ => false)) := by
+  cases s
+  all_goals
+    unfold flip
+    veri_close
+
+def value (s : Sign) : Int :=
+  (match s with | Sign.Negative => (-1) | Sign.Zero => 0 | Sign.Positive => 1)
+
+theorem value_ensures_1 (s : Sign) :
+    (((-1) ≤ (value s)) ∧ ((value s) ≤ 1)) := by
+  cases s
+  all_goals
+    unfold value
+    veri_close
+
+def positives (a : Sign) (b : Sign) : Int :=
+  let n := 0
+  let n := (if ((match a with | Sign.Positive => true | _ => false) = true) then (let n := (n + 1); n) else n)
+  let n := (match b with | Sign.Positive => (let n := (n + 1); n) | Sign.Zero => (let n := (n + 0); n) | Sign.Negative => (let n := (n + 0); n))
+  n
+
+theorem positives_ensures_1 (a : Sign) (b : Sign) :
+    ((0 ≤ (positives a b)) ∧ ((positives a b) ≤ 2)) := by
+  cases a
+  all_goals cases b
+  all_goals
+    unfold positives
+    veri_close
+
+def positives_below_loop1 (n : Int) (hi₀ : Int) (i : Int) (c : Int) : Int :=
+  if h₀ : i < hi₀ then (let c := (match (sign i) with | Sign.Positive => (let c := (c + 1); c) | Sign.Zero => (let c := (c + 0); c) | Sign.Negative => (let c := (c + 0); c)); positives_below_loop1 n hi₀ (i + 1) c) else c
+termination_by (hi₀ - i).toNat
+decreasing_by all_goals (try simp_wf); omega
+
+theorem positives_below_loop1_spec (n : Int) (hi₀ : Int) (i : Int) (c : Int) :
+    0 ≤ i → i ≤ hi₀ → ((0 ≤ n) ∧ (n ≤ 1000)) → (((0 ≤ c) ∧ (c ≤ i))) → (((0 ≤ (positives_below_loop1 n hi₀ i c)) ∧ ((positives_below_loop1 n hi₀ i c) ≤ hi₀))) := by
+  fun_induction positives_below_loop1 n hi₀ i c
+  all_goals
+    intros
+    have := @sign_ensures_1
+    have := @sign_ensures_2
+    veri_close
+
+def positives_below (n : Int) : Int :=
+  let c := 0
+  let c := (positives_below_loop1 n n 0 c)
+  c
+
+theorem positives_below_ensures_1 (n : Int) (h1 : ((0 ≤ n) ∧ (n ≤ 1000))) :
+    ((0 ≤ (positives_below n)) ∧ ((positives_below n) ≤ n)) := by
+  have := @positives_below_loop1_spec
+  unfold positives_below
+  try unfold sign at *
+  veri_close
+
+def parity (n : Int) : Sign :=
+  (if (n = 0) then Sign.Zero else (if (n = 1) then Sign.Positive else (let n__next := (n - 2); (if h₀ : ((0 ≤ n__next) ∧ (n__next < n)) then (parity n__next) else default))))
+termination_by (n).toNat
+decreasing_by all_goals (try simp_wf); omega
+
+theorem parity_ensures_1 (n : Int) (h1 : ((0 ≤ n) ∧ (n ≤ 1000))) :
+    (¬((match (parity n) with | Sign.Negative => true | _ => false) = true)) := by
+  revert h1
+  fun_induction parity n
+  all_goals
+    intros
+    veri_close
+
+def width (s : Shape) : Int :=
+  (match s with | Shape.Circle r => r | Shape.Rect w _ => w)
+
+def half (n : Int) : (Option Int) :=
+  (if ((Int.tmod n 2) = 0) then (Option.some (Int.tdiv n 2)) else Option.none)
+
+theorem half_ensures_1 (n : Int) (h1 : (((-1000) ≤ n) ∧ (n ≤ 1000))) :
+    (((match (half n) with | Option.some _ => true | _ => false) = true) → ((Int.tmod n 2) = 0)) := by
+  unfold half
+  veri_close
+
+def grow (s : Shape) (n : Int) : Shape :=
+  (match s with | Shape.Circle r => (Shape.Circle (r + n)) | Shape.Rect w h => (Shape.Rect (w + n) h))
+
+theorem grow_ensures_1 (s : Shape) (n : Int) (h1 : ((0 ≤ n) ∧ (n ≤ 1000))) (h2 : (((-1000) ≤ (width s)) ∧ ((width s) ≤ 1000))) :
+    ((width (grow s n)) = ((width s) + n)) := by
+  cases s
+  all_goals
+    unfold grow
+    try unfold width at *
+    veri_close
+
+end sums

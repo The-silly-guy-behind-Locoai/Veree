@@ -83,11 +83,14 @@ struct Pass<'a> {
     /// Locals declared so far, in order.
     declared: Vec<LocalId>,
     diags: Vec<Diagnostic>,
+    /// Reads that move a local, with the local a binding is part of.
+    moved: Vec<(TExprId, Option<LocalId>)>,
 }
 
 impl Checker<'_> {
     pub(crate) fn check_ownership(&mut self) {
         let mut out: Vec<Diagnostic> = Vec::new();
+        let mut moved = Vec::new();
         for f in &self.prog.fns {
             let mut origin = vec![Origin::Owned; f.locals.len()];
             for (p, mode) in f.params.iter().zip(&f.modes) {
@@ -104,6 +107,7 @@ impl Checker<'_> {
                 loops: Vec::new(),
                 declared: f.params.clone(),
                 diags: Vec::new(),
+                moved: Vec::new(),
             };
             for (pid, mode) in f.params.iter().zip(&f.modes) {
                 if *mode == ParamMode::Owned {
@@ -114,6 +118,7 @@ impl Checker<'_> {
             p.visit(f.body, true);
             let end = p.body_end();
             p.leave_function(end);
+            moved.append(&mut p.moved);
             for d in p.diags {
                 // A generic function's copies share its spans: report once.
                 if !out
@@ -125,6 +130,8 @@ impl Checker<'_> {
             }
         }
         self.diags.extend(out);
+        self.prog.moved.extend(moved);
+        self.prog.owned = (0..self.prog.fns.len() as u32).collect();
     }
 }
 
@@ -149,7 +156,7 @@ impl Pass<'_> {
         let e = self.prog.expr(id);
         let moves = moves && !is_copy(self.prog, &e.ty);
         match &e.kind {
-            TExprKind::Local(l) => self.local(*l, e.span, moves),
+            TExprKind::Local(l) => self.local(*l, id, moves),
             TExprKind::Field(base, _) | TExprKind::Index(base, _) => {
                 for c in children(self.prog, id) {
                     self.visit(c, false);
@@ -271,7 +278,8 @@ impl Pass<'_> {
         }
     }
 
-    fn local(&mut self, l: LocalId, span: Span, moves: bool) {
+    fn local(&mut self, l: LocalId, id: TExprId, moves: bool) {
+        let span = self.prog.expr(id).span;
         if let Some(&at) = self.state.moved.get(&l) {
             let name = self.name(l).to_string();
             let line = format!("`{name}` was moved earlier");
@@ -298,10 +306,12 @@ impl Pass<'_> {
         }
         match self.origin[l.0 as usize] {
             Origin::Owned => {
+                self.moved.push((id, None));
                 self.state.moved.insert(l, span);
                 self.state.live.remove(&l);
             }
             Origin::PartOf(owner) => {
+                self.moved.push((id, Some(owner)));
                 self.state.moved.insert(l, span);
                 self.state.moved.insert(owner, span);
                 self.state.live.remove(&l);

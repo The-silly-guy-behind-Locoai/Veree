@@ -4,9 +4,12 @@ module export.lean
 # and their contracts as theorems, as crates/veri-export writes them.
 
 use check.state
+use check.ty
 use emit.program
+use emit.types
 use export.body
 use export.fragment
+use export.sums
 use export.terms
 use prove.exec
 
@@ -145,15 +148,15 @@ pub fn export(
             reasons.push(why[k])
     var used: [Untrusted[Str]] = []
     for k in order:
-        for l in c.bodies[k].locals: fragment.structs_in(&c, l.ty, &mut used)
-        fragment.structs_in(&c, c.fns[k].ret, &mut used)
+        for l in c.bodies[k].locals: fragment.types_in(&c, l.ty, &mut used)
+        fragment.types_in(&c, c.fns[k].ret, &mut used)
         for want in ["Requires", "Ensures"]:
             for line in c.bodies[k].contracts:
-                if line.kind == want: types_in(&c, &line.kids[0], &mut used)
-        types_in(&c, &c.bodies[k].body, &mut used)
+                if line.kind == want: node_types(&c, &line.kids[0], &mut used)
+        node_types(&c, &c.bodies[k].body, &mut used)
     var structures: [Untrusted[Str]] = []
     for t in fragment.in_order(&c, &used):
-        structures.push(terms.structure(&c, t))
+        structures.push(sums.declaration(&c, t))
     Export(
         structures: structures,
         parts: parts,
@@ -162,10 +165,11 @@ pub fn export(
         namespace: terms.ident(namespace),
     )
 
-# The struct types of `n` and the nodes under it, added to `out`.
-fn types_in(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
-    fragment.structs_in(&c, n.ty, &mut out)
-    for kid in n.kids: types_in(&c, &kid, &mut out)
+# The struct and sum types of `n` and the nodes under it, added to
+# `out`.
+fn node_types(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
+    fragment.types_in(&c, n.ty, &mut out)
+    for kid in n.kids: node_types(&c, &kid, &mut out)
 
 # The functions with bodies, generic templates left out, in the order of
 # the source; copies of a generic function share its place and go by
@@ -277,18 +281,30 @@ fn theorem(
             for i in 2..j + 1: hs = "{hs} h{i}"
             proof = "{proof}  revert {hs}\n"
         proof = "{proof}  fun_induction {call}\n  all_goals\n    intros\n"
-        for u in unfolds: proof = "{proof}    try unfold {u}\n"
+        for u in unfolds: proof = "{proof}    try unfold {u} at *\n"
         return ["{head}", "{proof}    veri_close"]
-    # A struct parameter as its fields.
+    # A struct parameter as its fields; a sum type's or an Option's as
+    # one case per variant, each proved alike.
+    var split = false
     for i in 0..f.params.len:
-        if fragment.struct_def(&c, b.locals[i].ty) >= 0:
-            proof = "{proof}  cases {terms.ident(b.locals[i].name)}\n"
-    proof = "{proof}  unfold {name}\n"
-    for u in unfolds: proof = "{proof}  try unfold {u}\n"
-    ["{head}", "{proof}  veri_close"]
+        let t = types.erase(b.locals[i].ty)
+        let cased = sums.type_def(&c, t) >= 0 or ty.wraps(t, "Option")
+        if cased:
+            var each = Untrusted("")
+            if split: each = Untrusted("all_goals ")
+            proof = "{proof}  {each}cases {terms.ident(b.locals[i].name)}\n"
+            if fragment.struct_def(&c, t) < 0: split = true
+    var indent = Untrusted("  ")
+    if split:
+        proof = "{proof}  all_goals\n"
+        indent = Untrusted("    ")
+    proof = "{proof}{indent}unfold {name}\n"
+    for u in unfolds: proof = "{proof}{indent}try unfold {u} at *\n"
+    ["{head}", "{proof}{indent}veri_close"]
 
 # Theorem names are flat: `money.tax.tax` gives `money_tax_tax`.
-fn dotless(name: Untrusted[Str]) -> Untrusted[Str]:
+pub fn dotless(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: dotless(Untrusted("a.b")) == "a_b"
     var out = Untrusted("")
     var from = 0
     for i in 0..name.len + 1:

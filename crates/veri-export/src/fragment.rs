@@ -1,5 +1,5 @@
 //! Which functions the export can write: pure functions over integers,
-//! booleans and structs of them whose bodies use only what has a Lean
+//! booleans and structs and sum types of them whose bodies use only what has a Lean
 //! meaning here.
 
 use veri_ast::tast::*;
@@ -80,21 +80,37 @@ pub(crate) fn number_or_bool(prog: &TProgram, ty: &Ty) -> bool {
 }
 
 /// Whether values of `ty` have a Lean form: integers and booleans
-/// ([`number_or_bool`]), and structs (not copies of generic ones) whose
-/// fields have one, which become Lean structures.
+/// ([`number_or_bool`]), structs and sum types (not copies of generic
+/// ones) whose fields have one, which become Lean structures and
+/// inductive types, and `Option` of such a type.
 pub(crate) fn lean_type(prog: &TProgram, ty: &Ty) -> bool {
     if number_or_bool(prog, ty) {
         return true;
     }
-    let Ty::Struct(id) = ty else {
-        return false;
-    };
-    match prog.type_def(*id) {
-        TypeDef::Struct { name, fields } => {
-            !name.contains('[') && fields.iter().all(|f| lean_type(prog, &f.ty))
-        }
+    match ty {
+        Ty::Option(inner) => lean_type(prog, inner),
+        Ty::Struct(id) | Ty::Sum(id) => match prog.type_def(*id) {
+            TypeDef::Struct { name, fields } => {
+                plain(name) && fields.iter().all(|f| lean_type(prog, &f.ty))
+            }
+            TypeDef::Sum { name, variants } => {
+                plain(name)
+                    && variants
+                        .iter()
+                        .all(|v| v.fields.iter().all(|f| lean_type(prog, &f.ty)))
+            }
+            _ => false,
+        },
         _ => false,
     }
+}
+
+/// Whether a type's name is one written in the program: not a copy of a
+/// generic type (`Pair[i64]`) or the sum type of a function type
+/// (`fn(i64) -> i64`, veri-check src/closures/lower.rs).
+fn plain(name: &str) -> bool {
+    name.chars()
+        .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
 }
 
 /// The local a place of field reads (`p`, `p.a`, `p.a.b`) starts at.
@@ -106,24 +122,33 @@ pub(crate) fn root(prog: &TProgram, place: TExprId) -> Option<LocalId> {
     }
 }
 
-/// The struct types `ty` is or holds, added to `out` once each.
-pub(crate) fn structs_in(prog: &TProgram, ty: &Ty, out: &mut Vec<TypeId>) {
-    let Ty::Struct(id) = ty else {
-        return;
+/// The struct and sum types `ty` is or holds, added to `out` once each.
+pub(crate) fn types_in(prog: &TProgram, ty: &Ty, out: &mut Vec<TypeId>) {
+    let id = match ty {
+        Ty::Option(inner) => return types_in(prog, inner, out),
+        Ty::Struct(id) | Ty::Sum(id) => *id,
+        _ => return,
     };
-    if out.contains(id) {
+    if out.contains(&id) {
         return;
     }
-    out.push(*id);
-    if let TypeDef::Struct { fields, .. } = prog.type_def(*id) {
-        for f in fields {
-            structs_in(prog, &f.ty, out);
-        }
+    out.push(id);
+    for f in fields_of(prog, id) {
+        types_in(prog, &f.ty, out);
     }
 }
 
-/// The struct types `used` in the order Lean needs: by name, each after
-/// the structs its fields hold.
+/// Every field of struct or sum type `id`, the variants' in order.
+fn fields_of(prog: &TProgram, id: TypeId) -> Vec<&FieldDef> {
+    match prog.type_def(id) {
+        TypeDef::Struct { fields, .. } => fields.iter().collect(),
+        TypeDef::Sum { variants, .. } => variants.iter().flat_map(|v| &v.fields).collect(),
+        TypeDef::Distinct { .. } => Vec::new(),
+    }
+}
+
+/// The types `used` in the order Lean needs: by name, each after the
+/// types its fields hold.
 pub(crate) fn in_order(prog: &TProgram, used: &[TypeId]) -> Vec<TypeId> {
     let mut by_name = used.to_vec();
     by_name.sort_by(|a, b| prog.type_def(*a).name().cmp(prog.type_def(*b).name()));
@@ -138,11 +163,13 @@ fn after_fields(prog: &TProgram, id: TypeId, out: &mut Vec<TypeId>) {
     if out.contains(&id) {
         return;
     }
-    if let TypeDef::Struct { fields, .. } = prog.type_def(id) {
-        for f in fields {
-            if let Ty::Struct(inner) = &f.ty {
-                after_fields(prog, *inner, out);
-            }
+    for f in fields_of(prog, id) {
+        let mut inner = &f.ty;
+        if let Ty::Option(t) = inner {
+            inner = t;
+        }
+        if let Ty::Struct(t) | Ty::Sum(t) = inner {
+            after_fields(prog, *t, out);
         }
     }
     out.push(id);
@@ -170,6 +197,9 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         | TExprKind::Convert(_)
         | TExprKind::Field(..)
         | TExprKind::Struct(_)
+        | TExprKind::Variant(..)
+        | TExprKind::Is(..)
+        | TExprKind::Match(..)
         | TExprKind::Block(_)
         | TExprKind::If(..)
         | TExprKind::Let(..)
@@ -193,11 +223,10 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         TExprKind::Break | TExprKind::Continue => "`break` or `continue`",
         TExprKind::Assert(c) if c.recursion.is_some() => return None,
         TExprKind::Assert(_) => "`assert`",
-        TExprKind::Match(..) => "`match`",
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
         TExprKind::Todo => "`todo()`",
         TExprKind::Steps => "`steps`",
-        _ => "a value that is not an integer, a boolean or a struct of them",
+        _ => "a value that is not an integer, a boolean, or a struct or sum type of them",
     };
     if !matches!(x.ty, Ty::Unit | Ty::Never) && !lean_type(prog, &x.ty) {
         return Some(format!("it uses a value of type `{}`", prog.ty_name(&x.ty)));

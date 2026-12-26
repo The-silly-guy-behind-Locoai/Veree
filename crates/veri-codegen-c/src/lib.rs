@@ -13,11 +13,14 @@
 //! interpreter's left-to-right order. C itself leaves the order of
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
+mod calls;
 mod clone;
 mod collections;
+mod drops;
 mod erase;
 mod exprs;
 mod functions;
+mod matching;
 mod stmts;
 mod system;
 mod tasks;
@@ -96,6 +99,8 @@ fn generate_erasing(
     types::emit_equality(prog, &mut out);
     out.push_str("/* ---- Copies ---- */\n\n");
     clone::emit_clones(prog, &mut out);
+    out.push_str("/* ---- Freeing ---- */\n\n");
+    drops::emit_drops(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
     // Trait laws are proved, never run.
     let laws: Vec<usize> = prog.not_compiled();
@@ -113,7 +118,15 @@ fn generate_erasing(
     out.push('\n');
     for (i, f) in fns() {
         let name = fn_c_name(prog, FnId(i as u32));
-        out.push_str(&functions::body_fn(prog, file, f, &name, erased, threads));
+        let id = FnId(i as u32);
+        out.push_str(&functions::body_fn(
+            prog,
+            file,
+            (f, id),
+            &name,
+            erased,
+            threads,
+        ));
         out.push_str(&functions::wrapper_fn(prog, file, f, &name, erased));
     }
     if let Some(main) = prog.main {
@@ -198,6 +211,14 @@ pub(crate) struct FnGen<'a> {
     pub steps: bool,
     /// Tasks run on threads (threads.rs).
     pub threads: Option<threads::Threads>,
+    /// The blocks being emitted and the locals they own, in a function
+    /// that frees what it owns (drops.rs).
+    pub scopes: Option<Vec<drops::Scope>>,
+    /// The zeroing of locals moved in the statement being emitted.
+    pub zeros: Vec<(usize, String)>,
+    /// A refinement predicate: it frees nothing, so what it gives to a
+    /// parameter that owns its value is a copy.
+    pub predicate: bool,
 }
 
 impl<'a> FnGen<'a> {
@@ -220,6 +241,9 @@ impl<'a> FnGen<'a> {
                 .iter()
                 .any(|e| matches!(e.kind, TExprKind::Steps)),
             threads: None,
+            scopes: None,
+            zeros: Vec::new(),
+            predicate: false,
         }
     }
 

@@ -1,0 +1,177 @@
+module export.sums
+
+# Lean types and sum types, as crates/veri-export/src/terms.rs writes
+# them: a struct is a structure, a sum type an inductive type with a
+# constructor per variant, `Option[T]` Lean's `Option`; `match` is
+# Lean's `match`, and `x is V` a match to `true` or `false`.
+
+use check.state
+use check.ty
+use emit.types
+use export.body
+use export.fragment
+use export.terms
+
+# The index of the sum type named `t`, or -1.
+pub fn sum_def(c: &state.Checker, t: Untrusted[Str]) -> i64:
+    examples: sum_def(&state.Checker.new(), Untrusted("i64")) == -1
+    for i in 0..c.types.len:
+        if c.types[i].name == t and c.types[i].kind == "sum": return i
+    -1
+
+# The index of the struct or sum type named `t`, or -1.
+pub fn type_def(c: &state.Checker, t: Untrusted[Str]) -> i64:
+    examples: type_def(&state.Checker.new(), Untrusted("i64")) == -1
+    let d = fragment.struct_def(&c, t)
+    if d >= 0: return d
+    sum_def(&c, t)
+
+# Every field of struct or sum type `d`, the variants' in order.
+pub fn fields_of(c: &state.Checker, d: i64) -> [state.Field]:
+    examples: fields_of(&state.Checker.new(), -1).len == 0
+    var out: [state.Field] = []
+    if d < 0 or d >= c.types.len: return out
+    for f in c.types[d].fields: out.push(f)
+    for v in c.types[d].variants:
+        for f in v.fields: out.push(f)
+    out
+
+# The Lean type of a value of type `t`, which has one.
+pub fn lean_ty(c: &state.Checker, written: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        lean_ty(&state.Checker.new(), Untrusted("Option[bool]")) == "(Option Bool)"
+    let t = types.erase(written)
+    if ty.wraps(t, "Option"): return "(Option {lean_ty(&c, ty.first(t))})"
+    if type_def(&c, t) >= 0: return terms.ident(t)
+    if t == "bool": return Untrusted("Bool")
+    for d in c.types:
+        if d.name == t and d.kind == "distinct": return lean_ty(&c, d.base)
+    Untrusted("Int")
+
+# The Lean declaration of the struct or sum type `t`, whose fields have
+# Lean types: a structure, or an inductive type.
+pub fn declaration(c: &state.Checker, t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: declaration(&state.Checker.new(), Untrusted("P")).len == 0
+    let d = type_def(&c, t)
+    if d < 0: return Untrusted("")
+    var out = Untrusted("")
+    if c.types[d].kind == "struct":
+        out = "structure {terms.ident(t)} where\n"
+        for f in c.types[d].fields:
+            out = "{out}  {terms.ident(f.name)} : {lean_ty(&c, f.ty)}\n"
+    else:
+        out = "inductive {terms.ident(t)} where\n"
+        for v in c.types[d].variants:
+            out = "{out}  | {terms.ident(v.name)}"
+            for f in v.fields:
+                out = "{out} ({terms.ident(f.name)} : {lean_ty(&c, f.ty)})"
+            out = "{out}\n"
+    "{out}deriving DecidableEq, Inhabited"
+
+# The names of the variants of sum type or Option `t`, by tag.
+fn variants(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    if ty.wraps(t, "Option"):
+        out.push(Untrusted("none"))
+        out.push(Untrusted("some"))
+        return out
+    let d = sum_def(&c, t)
+    if d < 0: return out
+    for v in c.types[d].variants: out.push(v.name)
+    out
+
+# The constructor of variant `tag` of `t`: `Shape.Circle`, `Option.some`.
+fn constructor(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    tag: i64,
+) -> Untrusted[Str]:
+    let names = variants(&c, t)
+    if tag < 0 or tag >= names.len: return Untrusted("?")
+    var head = terms.ident(t)
+    if ty.wraps(t, "Option"): head = Untrusted("Option")
+    "{head}.{terms.ident(names[tag])}"
+
+# The pattern of variant `tag` of `t` binding field `places[i]` to local
+# `locals[i]`, and `_` for the others.
+fn pattern(
+    c: &state.Checker,
+    w: &terms.W,
+    t: Untrusted[Str],
+    tag: i64,
+    locals: &[i64],
+    places: &[i64],
+) -> Untrusted[Str]:
+    var count = tag
+    let d = sum_def(&c, t)
+    if d >= 0 and tag >= 0 and tag < c.types[d].variants.len:
+        count = c.types[d].variants[tag].fields.len
+    var out = constructor(&c, t, tag)
+    for k in 0..count:
+        var bound = Untrusted("_")
+        for i in 0..places.len:
+            if places[i] == k: bound = terms.local(&w, locals[i])
+        out = "{out} {bound}"
+    out
+
+# A variant's value: `Sign.Zero`, `(Shape.Rect a b)`.
+pub fn variant(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    examples: variant_text() == "?"
+    var out = constructor(&c, types.erase(n.ty), n.local)
+    if n.kids.len == 0: return out
+    for kid in n.kids: out = "{out} {terms.val(&c, &mut w, &kid)}"
+    "({out})"
+
+fn variant_text() -> Untrusted[Str]:
+    var w = terms.new_writer([], [])
+    let n = state.node("Variant", Untrusted("T"), 0, 0)
+    variant(&state.Checker.new(), &mut w, &n)
+
+# `x is V`: a match to `true` or `false`, or `true` for a type of one
+# variant.
+pub fn is_term(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    examples: is_term_text() == "(match () with | ? => true | _ => false)"
+    let t = types.erase(n.kids[0].ty)
+    if variants(&c, t).len == 1: return Untrusted("true")
+    let head = pattern(&c, &w, t, n.local, &[], &[])
+    "(match {terms.val(&c, &mut w, &n.kids[0])} with | {head} => true | _ => false)"
+
+fn is_term_text() -> Untrusted[Str]:
+    var w = terms.new_writer([], [])
+    var n = state.node("Is", Untrusted("bool"), 0, 0)
+    n.kids.push(state.node("Unit", Untrusted("()"), 0, 0))
+    is_term(&state.Checker.new(), &mut w, &n)
+
+# `match` `n` as a term. With `tail`, each arm runs for what it changes
+# (`m`) and gives the tuple of those locals.
+pub fn match_term(
+    c: &state.Checker,
+    w: &mut terms.W,
+    n: &state.TNode,
+    tail: bool,
+    m: &[i64],
+) -> Untrusted[Str]:
+    examples: match_text() == "(match () with)"
+    let t = types.erase(n.kids[0].ty)
+    var out = "(match {terms.val(&c, &mut w, &n.kids[0])} with"
+    for i in 1..n.kids.len:
+        let arm = n.kids[i].clone()
+        var head = Untrusted("_")
+        if arm.local >= 0:
+            head = pattern(&c, &w, t, arm.local, &arm.locals, &arm.places)
+        out = "{out} | {head} => {body.block(&c, &mut w, &arm.kids[0], tail, &m)}"
+    "{out})"
+
+fn match_text() -> Untrusted[Str]:
+    var w = terms.new_writer([], [])
+    var n = state.node("Match", Untrusted("()"), 0, 0)
+    n.kids.push(state.node("Unit", Untrusted("()"), 0, 0))
+    match_term(&state.Checker.new(), &mut w, &n, false, &[])

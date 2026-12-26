@@ -157,12 +157,12 @@ namespace structs
 structure Point where
   x : Int
   y : Int
-deriving DecidableEq
+deriving DecidableEq, Inhabited
 
 structure Box where
   low : Point
   high : Point
-deriving DecidableEq
+deriving DecidableEq, Inhabited
 
 def shift (p : Point) (dx : Int) : Point :=
   (Point.mk ((p.x) + dx) (p.y))
@@ -198,7 +198,7 @@ theorem grow_ensures_1 (b : Box) (n : Int) (h1 : (n â‰¥ 0)) (h2 : (((b.low).x) â
     ((width (grow b n)) = ((width b) + (2 * n))) := by
   cases b
   unfold grow
-  try unfold width
+  try unfold width at *
   veri_close
 
 def same (p : Point) (q : Point) : Bool :=

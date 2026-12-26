@@ -1,0 +1,30 @@
+# Arrays made and dropped in a loop: built for C, the program runs in
+# constant memory and frees every array it makes.
+
+type Bag:
+    name: Str
+    items: [i64]
+
+fn make(n: i64) -> [i64]:
+    var out: [i64] = []
+    for i in 0..n: out.push(i)
+    out
+
+fn total(xs: &[i64]) -> i64:
+    var t = 0
+    for x in xs: t += x
+    t
+
+fn keep(b: Bag) -> Bag: b
+
+fn main():
+    var sum = 0
+    for k in 0..100000:
+        let xs = make(10)
+        sum += total(&xs)
+        sum += total(&make(3))
+        let b = keep(Bag(name: "a", items: xs))
+        var grid: [[i64]] = [b.items.clone(), make(2)]
+        grid[0] = make(1)
+        sum += grid.len
+    print(sum)

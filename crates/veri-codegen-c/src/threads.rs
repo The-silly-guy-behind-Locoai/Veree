@@ -66,6 +66,11 @@ impl FnGen<'_> {
         inner.count = self.threads.as_ref().expect("threaded").count;
         g.threads = Some(inner);
         g.temps = self.temps;
+        // The task owns its copies of what it captures (drops.rs).
+        g.scopes = self
+            .scopes
+            .as_ref()
+            .map(|_| vec![crate::drops::Scope::default()]);
         g.line(&format!("struct {name}_env *e = p;"));
         for l in &captured {
             let (cty, n) = (self.cty(&ty(l)), local_name(f, *l));
@@ -78,12 +83,14 @@ impl FnGen<'_> {
                 g.line(&format!("{cty} {n}_v = e->c{}; {cty} *{n} = &{n}_v;", l.0));
             } else {
                 g.line(&format!("{cty} {n} = e->c{}; (void){n};", l.0));
+                g.own(*l);
             }
         }
         if g.steps {
             g.line("int64_t veri_start = veri_steps; (void)veri_start;");
         }
         g.emit_into(body, None);
+        g.close_scope(&[]);
         g.holding_check(span, END_HOLDING);
         let done = g.threads.take().expect("threaded");
         let t = self.threads.as_mut().expect("threaded");

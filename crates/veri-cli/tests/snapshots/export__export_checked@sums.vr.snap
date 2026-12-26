@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/export.rs
+expression: "show(&veri_cli::export_lean(&file))"
+input_file: tests/golden/export/sums.vr
+---
+wrote sums.lean: 10 definitions, 9 theorems, 1 loop lemma
+Lean re-checked 10 of 10 proofs

@@ -172,6 +172,13 @@ pub struct TProgram {
     /// expression) reads, in order: a backend that runs the task on a
     /// thread copies them when it starts.
     pub captures: std::collections::BTreeMap<TExprId, Vec<LocalId>>,
+    /// Ownership as the checker found it (veri-check src/ownership.rs),
+    /// for backends that free memory: the reads of a local that move its
+    /// value, each with the local a `match` binding is part of (moving
+    /// the binding moves it too), and the functions it was found for (by
+    /// index).
+    pub moved: std::collections::BTreeMap<TExprId, Option<LocalId>>,
+    pub owned: std::collections::BTreeSet<u32>,
 }
 
 /// One line of the `examples:` of function `function`.

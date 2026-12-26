@@ -19,10 +19,17 @@ impl FnGen<'_> {
             TExprKind::Block(items) => {
                 self.line("{");
                 self.indent += 1;
+                self.open_scope(false);
                 for (i, item) in items.iter().enumerate() {
                     let last = i + 1 == items.len();
                     self.emit_into(*item, if last { dest } else { None });
+                    self.flush_zeros();
                 }
+                let mut kept = Vec::new();
+                if dest.is_some() {
+                    self.tail_locals(id, &mut kept);
+                }
+                self.close_scope(&kept);
                 self.indent -= 1;
                 self.line("}");
             }
@@ -50,15 +57,24 @@ impl FnGen<'_> {
                     format!("{} {name} = {value}; (void){name};", self.cty(&ty))
                 };
                 self.line(&line);
+                self.flush_zeros();
+                self.own(*local);
             }
             TExprKind::Assign(target, op, v) => self.assign(id, *target, *op, *v),
             TExprKind::Return(v) => match v {
                 Some(v) => {
-                    let value = self.expr(*v);
+                    let mut value = self.expr(*v);
+                    if self.frees() {
+                        // Read before what it may read is freed.
+                        let ty = self.prog.expr(*v).ty.clone();
+                        value = self.bind(&ty, &value);
+                    }
+                    self.free_leaving(true);
                     self.leave_scopes(true, span);
                     self.line(&format!("return {value};"));
                 }
                 None => {
+                    self.free_leaving(true);
                     self.leave_scopes(true, span);
                     self.line("return 0;");
                 }
@@ -68,6 +84,7 @@ impl FnGen<'_> {
             TExprKind::Spawn(body) if self.threads.is_some() => self.spawn_thread(id, *body, span),
             TExprKind::Spawn(body) => self.spawn(*body, span),
             TExprKind::Break => {
+                self.free_leaving(false);
                 self.leave_scopes(false, span);
                 self.line("break;");
             }
@@ -76,6 +93,7 @@ impl FnGen<'_> {
                 self.line(&line);
             }
             TExprKind::Continue => {
+                self.free_leaving(false);
                 self.leave_scopes(false, span);
                 self.line("continue;");
             }
@@ -92,6 +110,10 @@ impl FnGen<'_> {
                 let value = self.expr(id);
                 if let Some(d) = dest {
                     self.line(&format!("{d} = {value};"));
+                } else if self.dropped(&e.ty) && crate::drops::fresh(self.prog, id) {
+                    // A new value nothing takes.
+                    let ty = e.ty.clone();
+                    self.drop_value(&ty, &value);
                 }
             }
         }
@@ -125,60 +147,6 @@ impl FnGen<'_> {
         self.line("}");
     }
 
-    fn match_arms(&mut self, scrutinee: TExprId, arms: &[TArm], dest: Option<&str>) {
-        let sty = self.prog.expr(scrutinee).ty.clone();
-        let value = self.expr(scrutinee);
-        let s = self.bind(&sty, &value);
-        for (i, arm) in arms.iter().enumerate() {
-            let last = i + 1 == arms.len();
-            let opener = match (&arm.pattern, i, last) {
-                (_, 0, true) | (TPattern::Wildcard, _, _) => {
-                    if i == 0 {
-                        "{".to_string()
-                    } else {
-                        "} else {".to_string()
-                    }
-                }
-                (TPattern::Tag { tag, .. }, 0, false) => format!("if ({s}.tag == {tag}) {{"),
-                (TPattern::Tag { tag, .. }, _, false) => {
-                    format!("}} else if ({s}.tag == {tag}) {{")
-                }
-                (TPattern::Tag { .. }, _, true) => "} else {".to_string(),
-            };
-            self.line(&opener);
-            self.indent += 1;
-            if let TPattern::Tag { tag, bindings } = &arm.pattern {
-                for (field, local) in bindings {
-                    let source = self.variant_field(&sty, &s, *tag, *field);
-                    let ty = self.f.locals[local.0 as usize].ty.clone();
-                    let name = self.local(*local);
-                    let line = format!("{} {name} = {source}; (void){name};", self.cty(&ty));
-                    self.line(&line);
-                }
-            }
-            self.emit_into(arm.body, dest);
-            self.indent -= 1;
-        }
-        self.line("}");
-    }
-
-    /// The C expression for field `field` of variant `tag` of `s`.
-    fn variant_field(&self, sty: &Ty, s: &str, tag: u32, field: u32) -> String {
-        match sty {
-            Ty::Option(_) => format!("{s}.value"),
-            Ty::Result(..) if tag == 0 => format!("{s}.ok"),
-            Ty::Result(..) => format!("{s}.err"),
-            Ty::Sum(id) => {
-                let TypeDef::Sum { variants, .. } = self.prog.type_def(*id) else {
-                    unreachable!("sum id")
-                };
-                let name = &variants[tag as usize].fields[field as usize].name;
-                format!("{s}.u.v{tag}.f_{name}")
-            }
-            _ => unreachable!("match on a variant type"),
-        }
-    }
-
     fn loop_stmt(
         &mut self,
         kind: &TLoop,
@@ -189,6 +157,7 @@ impl FnGen<'_> {
         self.line("{");
         self.indent += 1;
         let decreases = decreases.filter(|c| self.keeps(Check::Contract(c.cond)));
+        let mut iterated = String::new();
         let measure = decreases.map(|_| {
             let (has, prev) = (self.temp(), self.temp());
             self.line(&format!("bool {has} = false;"));
@@ -211,6 +180,7 @@ impl FnGen<'_> {
                 let ty = self.prog.expr(*array).ty.clone();
                 let a = self.expr(*array);
                 let a = self.bind(&ty, &a);
+                iterated = a.clone();
                 // The length is read once; each element is read (and
                 // bounds-checked) when its turn comes.
                 let (k, n) = (self.temp(), self.temp());
@@ -260,9 +230,19 @@ impl FnGen<'_> {
         }
         self.spec_end();
         self.count_step();
+        self.open_scope(true);
         self.emit_into(body, None);
+        self.close_scope(&[]);
         self.indent -= 1;
         self.line("}");
+        if let TLoop::Each { array, .. } = kind
+            && crate::drops::fresh(self.prog, *array)
+            && self.dropped(&self.prog.expr(*array).ty)
+        {
+            // A new array the loop goes over is freed after it.
+            let (ty, a) = (self.prog.expr(*array).ty.clone(), iterated.clone());
+            self.drop_value(&ty, &a);
+        }
         self.indent -= 1;
         self.line("}");
     }
@@ -272,11 +252,17 @@ impl FnGen<'_> {
     fn assign(&mut self, id: TExprId, target: TExprId, op: Option<ArithOp>, value: TExprId) {
         let mut checks = Vec::new();
         let lvalue = self.place(target, &mut checks);
-        let v = self.expr(value);
+        let mut v = self.expr(value);
         for (index, base, loc) in checks {
             self.line(&format!("veri_index({index}, {base}->len, {loc});"));
         }
         let full = self.prog.expr(target).ty.clone();
+        if op.is_none() && self.dropped(&full) {
+            // The value it replaces has no other owner.
+            v = self.bind(&full, &v);
+            self.flush_zeros();
+            self.drop_value(&full, &lvalue);
+        }
         let ty = self.prog.base(&full);
         let span = self.prog.expr(target).span;
         let new_value = match op {

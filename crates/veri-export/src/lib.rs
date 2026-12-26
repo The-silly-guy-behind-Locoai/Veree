@@ -20,8 +20,8 @@ use veri_ast::tast::*;
 
 /// The Lean file and what is in it.
 pub struct Export {
-    /// The Lean structures of the struct types the parts use, those a
-    /// structure holds first.
+    /// The Lean structures and inductive types of the struct and sum
+    /// types the parts use, those a type holds first.
     pub structures: Vec<String>,
     pub parts: Vec<Part>,
     /// Functions left out, with the reason.
@@ -185,10 +185,10 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
     for &i in &order {
         let f = &prog.fns[i];
         for l in &f.locals {
-            fragment::structs_in(prog, &l.ty, &mut types);
+            fragment::types_in(prog, &l.ty, &mut types);
         }
-        fragment::structs_in(prog, &f.ret, &mut types);
-        let mut seen = |e: TExprId| fragment::structs_in(prog, &prog.expr(e).ty, &mut types);
+        fragment::types_in(prog, &f.ret, &mut types);
+        let mut seen = |e: TExprId| fragment::types_in(prog, &prog.expr(e).ty, &mut types);
         for c in f.requires.iter().chain(&f.ensures) {
             fragment::walk(prog, c.cond, &mut seen);
         }
@@ -196,7 +196,7 @@ pub fn lean(prog: &TProgram, namespace: &str) -> Export {
     }
     let structures = fragment::in_order(prog, &types)
         .into_iter()
-        .map(|t| terms::structure(prog, t))
+        .map(|t| terms::declaration(prog, t))
         .collect();
     let mut skipped: Vec<(FnId, String)> = reasons
         .into_iter()
@@ -347,24 +347,35 @@ impl Writer<'_> {
                 call
             ));
             for u in unfolds {
-                proof.push_str(&format!("    try unfold {u}\n"));
+                proof.push_str(&format!("    try unfold {u} at *\n"));
             }
             proof.push_str("    veri_close");
             return (head, proof);
         }
         // A struct parameter as its fields, so that equal fields make equal
-        // structs and projections of a construction reduce.
+        // structs and projections of a construction reduce; a sum type's
+        // or an Option's as one case per variant, each proved alike.
+        let mut split = false;
         for &p in &self.f.params {
             let l = &self.f.locals[p.0 as usize];
-            if matches!(l.ty, Ty::Struct(_)) {
-                proof.push_str(&format!("  cases {}\n", terms::ident(&l.name)));
+            if matches!(l.ty, Ty::Struct(_) | Ty::Sum(_) | Ty::Option(_)) {
+                // After a split, every case is split again.
+                let each = if split { "all_goals " } else { "" };
+                proof.push_str(&format!("  {each}cases {}\n", terms::ident(&l.name)));
+                split |= !matches!(l.ty, Ty::Struct(_));
             }
         }
-        proof.push_str(&format!("  unfold {name}\n"));
+        let indent = if split {
+            proof.push_str("  all_goals\n");
+            "    "
+        } else {
+            "  "
+        };
+        proof.push_str(&format!("{indent}unfold {name}\n"));
         for u in unfolds {
-            proof.push_str(&format!("  try unfold {u}\n"));
+            proof.push_str(&format!("{indent}try unfold {u} at *\n"));
         }
-        proof.push_str("  veri_close");
+        proof.push_str(&format!("{indent}veri_close"));
         (head, proof)
     }
 }

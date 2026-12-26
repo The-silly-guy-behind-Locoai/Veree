@@ -1,0 +1,31 @@
+# Moving averages over a stream of readings. Each window is a new array,
+# made and dropped once per reading; built for C, every window is freed
+# when its loop pass ends, so the program needs the same memory however
+# long the stream is.
+
+## The `size` readings that end at `end`.
+fn window(xs: &[i64], end: i64, size: i64) -> [i64]:
+    requires 0 < size <= end <= xs.len
+    ensures result.len == size
+    xs[end - size..end]
+
+## The mean of some readings, rounded toward zero.
+fn mean(xs: &[i64]) -> i64:
+    requires 0 < xs.len <= 1000
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 1000
+    var total = 0
+    for i in 0..xs.len:
+        invariant 0 <= total <= 1000 * i
+        total += xs[i]
+    total / xs.len
+
+fn main():
+    var readings: [i64] = []
+    for i in 0..5000: readings.push(i * 37 % 101)
+    var highest = 0
+    for end in 8..readings.len + 1:
+        let w = window(&readings, end, 8)
+        let m = mean(&w)
+        if m > highest: highest = m
+        if end % 1000 == 0: print("mean of the 8 readings before {end}: {m}")
+    print("highest mean: {highest}")

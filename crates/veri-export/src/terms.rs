@@ -1,5 +1,6 @@
-//! Expressions as Lean terms: `val` for a value (`Int`, `Bool` or a
-//! structure), `prop` for a condition (`Prop`). Every compound term is in parentheses, so
+//! Expressions as Lean terms: `val` for a value (`Int`, `Bool`, a
+//! structure, an inductive type or an `Option`), `prop` for a condition
+//! (`Prop`). Every compound term is in parentheses, so
 //! terms can be put together without precedence rules.
 
 use crate::Writer;
@@ -60,6 +61,28 @@ impl Writer<'_> {
                 }
                 format!("({out})")
             }
+            TExprKind::Variant(tag, values) => {
+                let mut out = constructor(self.prog, &x.ty, *tag);
+                if values.is_empty() {
+                    return out;
+                }
+                for &v in values {
+                    out = format!("{out} {}", self.val(v));
+                }
+                format!("({out})")
+            }
+            TExprKind::Is(a, tag) => {
+                let ty = self.prog.expr(*a).ty.clone();
+                if variants(self.prog, &ty).len() == 1 {
+                    return "true".into();
+                }
+                let pattern = pattern(self.prog, &ty, *tag, &[], &|_| String::new());
+                format!(
+                    "(match {} with | {pattern} => true | _ => false)",
+                    self.val(*a)
+                )
+            }
+            TExprKind::Match(..) => self.match_term(e, None),
             TExprKind::If(..) | TExprKind::Block(_) => self.block(e, None),
             _ => "sorry".into(),
         }
@@ -119,14 +142,28 @@ impl Writer<'_> {
 
     /// The Lean type of a local or result.
     pub(crate) fn ty(&self, ty: &Ty) -> String {
-        if let Ty::Struct(id) = ty {
-            return ident(self.prog.type_def(*id).name());
+        lean_ty(self.prog, ty)
+    }
+
+    /// `match` `e` as a term. With `tail`, each arm runs for what it
+    /// changes and gives the tuple of those locals (see
+    /// [`Writer::block`]).
+    pub(crate) fn match_term(&mut self, e: TExprId, tail: Option<&[LocalId]>) -> String {
+        let TExprKind::Match(scrutinee, arms) = &self.prog.expr(e).kind else {
+            unreachable!("a match");
+        };
+        let ty = self.prog.expr(*scrutinee).ty.clone();
+        let mut out = format!("(match {} with", self.val(*scrutinee));
+        for arm in arms {
+            let head = match &arm.pattern {
+                TPattern::Tag { tag, bindings } => {
+                    pattern(self.prog, &ty, *tag, bindings, &|id| self.local(id))
+                }
+                TPattern::Wildcard => "_".into(),
+            };
+            out = format!("{out} | {head} => {}", self.block(arm.body, tail));
         }
-        if self.prog.base(ty) == Ty::Bool {
-            "Bool".into()
-        } else {
-            "Int".into()
-        }
+        format!("{out})")
     }
 
     /// The name of field `k` of the struct type `ty`.
@@ -141,21 +178,98 @@ impl Writer<'_> {
     }
 }
 
-/// The Lean structure for struct type `id`, whose fields have Lean types.
-pub(crate) fn structure(prog: &TProgram, id: TypeId) -> String {
-    let TypeDef::Struct { name, fields } = prog.type_def(id) else {
-        unreachable!("a struct type")
-    };
-    let mut out = format!("structure {} where\n", ident(name));
-    for f in fields {
-        let ty = match &f.ty {
-            Ty::Struct(s) => ident(prog.type_def(*s).name()),
-            t if prog.base(t) == Ty::Bool => "Bool".into(),
-            _ => "Int".into(),
-        };
-        out.push_str(&format!("  {} : {ty}\n", ident(&f.name)));
+/// The Lean type of a value of `ty`, which has one
+/// ([`crate::fragment::lean_type`]).
+pub(crate) fn lean_ty(prog: &TProgram, ty: &Ty) -> String {
+    match ty {
+        Ty::Struct(id) | Ty::Sum(id) => ident(prog.type_def(*id).name()),
+        Ty::Option(inner) => format!("(Option {})", lean_ty(prog, inner)),
+        t if prog.base(t) == Ty::Bool => "Bool".into(),
+        _ => "Int".into(),
     }
-    out.push_str("deriving DecidableEq");
+}
+
+/// The Lean declaration of struct or sum type `id`, whose fields have
+/// Lean types: a structure, or an inductive type with a constructor per
+/// variant.
+pub(crate) fn declaration(prog: &TProgram, id: TypeId) -> String {
+    let mut out = match prog.type_def(id) {
+        TypeDef::Struct { name, fields } => {
+            let mut out = format!("structure {} where\n", ident(name));
+            for f in fields {
+                out.push_str(&format!(
+                    "  {} : {}\n",
+                    ident(&f.name),
+                    lean_ty(prog, &f.ty)
+                ));
+            }
+            out
+        }
+        TypeDef::Sum { name, variants } => {
+            let mut out = format!("inductive {} where\n", ident(name));
+            for v in variants {
+                out.push_str(&format!("  | {}", ident(&v.name)));
+                for f in &v.fields {
+                    out.push_str(&format!(" ({} : {})", ident(&f.name), lean_ty(prog, &f.ty)));
+                }
+                out.push('\n');
+            }
+            out
+        }
+        TypeDef::Distinct { .. } => unreachable!("a struct or sum type"),
+    };
+    out.push_str("deriving DecidableEq, Inhabited");
+    out
+}
+
+/// The names of the variants of sum type or `Option` `ty`, by tag.
+fn variants(prog: &TProgram, ty: &Ty) -> Vec<String> {
+    match ty {
+        Ty::Option(_) => vec!["none".into(), "some".into()],
+        Ty::Sum(id) => match prog.type_def(*id) {
+            TypeDef::Sum { variants, .. } => variants.iter().map(|v| v.name.clone()).collect(),
+            _ => unreachable!("a sum type"),
+        },
+        _ => unreachable!("a sum type or Option"),
+    }
+}
+
+/// The constructor of variant `tag` of `ty`: `Shape.Circle`,
+/// `Option.some`.
+fn constructor(prog: &TProgram, ty: &Ty, tag: u32) -> String {
+    let head = match ty {
+        Ty::Option(_) => "Option".to_string(),
+        Ty::Sum(id) => ident(prog.type_def(*id).name()),
+        _ => unreachable!("a sum type or Option"),
+    };
+    format!("{head}.{}", ident(&variants(prog, ty)[tag as usize]))
+}
+
+/// The pattern of variant `tag` of `ty` binding the fields `bindings`
+/// lists to the names `name` gives, and `_` for the others.
+fn pattern(
+    prog: &TProgram,
+    ty: &Ty,
+    tag: u32,
+    bindings: &[(u32, LocalId)],
+    name: &dyn Fn(LocalId) -> String,
+) -> String {
+    let count = match ty {
+        Ty::Option(_) => tag as usize,
+        Ty::Sum(id) => match prog.type_def(*id) {
+            TypeDef::Sum { variants, .. } => variants[tag as usize].fields.len(),
+            _ => unreachable!("a sum type"),
+        },
+        _ => unreachable!("a sum type or Option"),
+    };
+    let mut out = constructor(prog, ty, tag);
+    for k in 0..count {
+        let bound = bindings.iter().find(|(f, _)| *f as usize == k);
+        match bound {
+            Some((_, id)) => out = format!("{out} {}", name(*id)),
+            None => out.push_str(" _"),
+        }
+    }
     out
 }
 

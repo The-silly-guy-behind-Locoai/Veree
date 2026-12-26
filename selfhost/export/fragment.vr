@@ -1,11 +1,13 @@
 module export.fragment
 
 # Which functions the export can write: pure functions over integers,
-# booleans and structs of them whose bodies use only what has a Lean
-# meaning here, as crates/veri-export/src/fragment.rs decides.
+# booleans and structs and sum types of them whose bodies use only what
+# has a Lean meaning here, as crates/veri-export/src/fragment.rs decides.
 
 use check.state
+use check.ty
 use emit.types
+use export.sums
 
 # Why function `k` is left out, or "" if it can be exported given that
 # the functions it calls are.
@@ -55,9 +57,16 @@ pub fn callees(c: &state.Checker, k: i64) -> [i64]:
         if g != k: others.push(g)
     others
 
-fn calls_in(n: &state.TNode, out: &mut [i64]):
+# The functions `n` calls, added to `out` once each, in walk order.
+pub fn calls_in(n: &state.TNode, out: &mut [i64]):
+    examples: no_calls()
     if n.kind == "Call" and not has(&out, n.local): out.push(n.local)
     for i in kid_order(&n): calls_in(&n.kids[i], &mut out)
+
+fn no_calls() -> bool:
+    var out: [i64] = []
+    calls_in(&state.error_node(0, 0), &mut out)
+    out.len == 0
 
 # Whether `n` calls function `k`.
 pub fn calls(n: &state.TNode, k: i64) -> bool:
@@ -104,16 +113,29 @@ pub fn number_or_bool(c: &state.Checker, written: Untrusted[Str]) -> bool:
     false
 
 # Whether values of type `t` have a Lean form: integers and booleans,
-# and structs (not copies of generic ones) whose fields have one.
+# structs and sum types (not copies of generic ones) whose fields have
+# one, and `Option` of such a type.
 pub fn lean_type(c: &state.Checker, written: Untrusted[Str]) -> bool:
     examples: not lean_type(&state.Checker.new(), Untrusted("Str"))
     # Secret and untrusted values are their values here, as in Rust.
     let t = types.erase(written)
     if number_or_bool(&c, t): return true
-    let d = struct_def(&c, t)
-    if d < 0 or has_byte(t, 91): return false
-    for f in c.types[d].fields:
+    if ty.wraps(t, "Option"): return lean_type(&c, ty.first(t))
+    let d = sums.type_def(&c, t)
+    if d < 0 or not plain(t): return false
+    for f in sums.fields_of(&c, d):
         if not lean_type(&c, f.ty): return false
+    true
+
+# Whether a type's name is one written in the program: not a copy of a
+# generic type (`Pair[i64]`) or the sum type of a function type
+# (`fn(i64) -> i64`, check/lowering.vr).
+fn plain(t: Untrusted[Str]) -> bool:
+    for i in 0..t.len:
+        let b = t.byte(i)
+        let letter = b >= 97 and b <= 122 or b >= 65 and b <= 90
+        let other = b >= 48 and b <= 57 or b == 95 or b == 46 or b >= 128
+        if not letter and not other: return false
     true
 
 # The index of the struct type named `t`, or -1.
@@ -130,28 +152,31 @@ pub fn root(n: &state.TNode) -> i64:
     if n.kind == "Field": return root(&n.kids[0])
     -1
 
-# The struct types `t` is or holds, added to `out` once each.
-pub fn structs_in(
+# The struct and sum types `t` is or holds, added to `out` once each.
+pub fn types_in(
     c: &state.Checker,
     written: Untrusted[Str],
     out: &mut [Untrusted[Str]],
 ):
-    examples: no_structs()
+    examples: no_types()
     let t = types.erase(written)
-    let d = struct_def(&c, t)
+    if ty.wraps(t, "Option"):
+        types_in(&c, ty.first(t), &mut out)
+        return
+    let d = sums.type_def(&c, t)
     if d < 0: return
     for name in out:
         if name == t: return
     out.push(t)
-    for f in c.types[d].fields: structs_in(&c, f.ty, &mut out)
+    for f in sums.fields_of(&c, d): types_in(&c, f.ty, &mut out)
 
-fn no_structs() -> bool:
+fn no_types() -> bool:
     var out: [Untrusted[Str]] = []
-    structs_in(&state.Checker.new(), Untrusted("i64"), &mut out)
+    types_in(&state.Checker.new(), Untrusted("i64"), &mut out)
     out.len == 0
 
-# The struct types `used` in the order Lean needs: by name, each after
-# the structs its fields hold.
+# The types `used` in the order Lean needs: by name, each after the
+# types its fields hold.
 pub fn in_order(c: &state.Checker, used: &[Untrusted[Str]]) -> [Untrusted[Str]]:
     examples: in_order(&state.Checker.new(), &[]).len == 0
     var names: [Untrusted[Str]] = []
@@ -176,10 +201,12 @@ fn after_fields(
 ):
     for name in out:
         if name == t: return
-    let d = struct_def(&c, t)
+    let d = sums.type_def(&c, t)
     if d < 0: return
-    for f in c.types[d].fields:
-        if struct_def(&c, f.ty) >= 0: after_fields(&c, f.ty, &mut out)
+    for f in sums.fields_of(&c, d):
+        var inner = types.erase(f.ty)
+        if ty.wraps(inner, "Option"): inner = ty.first(inner)
+        if sums.type_def(&c, inner) >= 0: after_fields(&c, inner, &mut out)
     out.push(t)
 
 # The first node of `n`, in walk order, that makes it unexportable.
@@ -211,6 +238,10 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
         "Convert",
         "Field",
         "Struct",
+        "Variant",
+        "Is",
+        "Match",
+        "Arm",
         "If",
         "Let",
         "Forall",
@@ -220,7 +251,7 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
     ]
     for word in fine:
         if k == word: return Untrusted("")
-    var what = "a value that is not an integer, a boolean or a struct of them"
+    var what = "a value that is not an integer, a boolean, or a struct or sum type of them"
     if k == "Block" and n.text != "unsafe": return Untrusted("")
     if k == "Block": what = "an `unsafe:` block"
     elif k == "Assign":
@@ -236,7 +267,6 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
     elif k == "Break" or k == "Continue": what = "`break` or `continue`"
     elif k == "Assert" and n.text.len > 0: return Untrusted("")
     elif k == "Assert": what = "`assert`"
-    elif k == "Match": what = "`match`"
     elif k == "Todo": what = "`todo()`"
     elif k == "Steps": what = "`steps`"
     if n.ty != "()" and n.ty != "!" and not lean_type(&c, n.ty):
