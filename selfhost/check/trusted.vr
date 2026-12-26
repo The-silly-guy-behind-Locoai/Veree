@@ -69,5 +69,6 @@ pub fn unsafe_block(
     for a in asserts: out.kids.push(a.clone())
     var value = state.node("Local", t, e.start, e.end)
     value.local = result
+    value.places = c.read()
     out.kids.push(value)
     out

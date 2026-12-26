@@ -13,6 +13,8 @@ mod exports;
 mod home;
 #[path = "driver/js.rs"]
 mod js;
+#[path = "driver/memory.rs"]
+mod memory;
 #[path = "driver/proofs.rs"]
 mod proofs;
 #[path = "driver/recovery.rs"]

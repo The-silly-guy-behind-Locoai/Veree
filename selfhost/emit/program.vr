@@ -13,6 +13,7 @@ use check.levels
 use check.owner
 use check.signatures
 use check.state
+use emit.drops
 use emit.exprs
 use emit.gen
 use emit.stmts
@@ -24,6 +25,7 @@ use syntax.tree
 pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
     g.types = c.types.clone()
+    g.reads = c.reads.clone()
     for b in c.bodies:
         if uses_steps(&b.body): g.steps = true
         for line in b.contracts:
@@ -32,6 +34,8 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     types.define(&mut g, &c, &set)
     types.equalities(&mut g, &c, &set)
     types.copies(&mut g, &c, &set)
+    g.dropped = drops.holding(&c, &set)
+    drops.define(&mut g, &c)
     # The marker, then the prototypes up to a blank line, as the Rust
     # backend writes them: a large program is compiled in parts there.
     g.out.push(Untrusted("/* ---- Functions ---- */"))
@@ -45,7 +49,13 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     g.out.push(Untrusted(""))
     for k in 0..c.fns.len:
         if c.fns[k].generics.len == 0:
+            # The body owns the parameters it takes by value. A function
+            # that calls a function value hands them on.
+            g.predicate = drops.is_predicate(&g, k)
+            g.frees = not g.predicate and not c.is_dispatch(k)
             body_fn(&mut g, &c.bodies[k], k)
+            g.frees = false
+            g.predicate = false
             wrapper_fn(&mut g, &c.bodies[k], k)
     for k in 0..c.fns.len:
         let f = c.fns[k].clone()
@@ -95,13 +105,21 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.open(head[0])
     if g.steps:
         g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
-    let ret = g.fns[k].ret
+    let f = g.fns[k].clone()
+    let ret = f.ret
+    drops.open_scope(&mut g, false)
+    for i in 0..f.params.len:
+        if f.modes[i] == "owned": drops.own(&mut g, i)
     if ret == "()" or ret == "!":
         stmts.into(&mut g, &b.body, Untrusted(""))
+        drops.close_scope(&mut g, &[])
         g.line(Untrusted("return 0;"))
     else:
         g.line("{types.cname(ret)} t0;")
         stmts.into(&mut g, &b.body, Untrusted("t0"))
+        var kept: [i64] = []
+        drops.tail_locals(&g, &b.body, &mut kept)
+        drops.close_scope(&mut g, &kept)
         g.line(Untrusted("return t0;"))
     g.close()
 
@@ -124,17 +142,26 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
             )
             let v = exprs.expr(&mut g, &cond)
             g.line("veri_check({v}, site, {msg});")
+    # The body may free or change what it is given, so `old(x)` is a copy
+    # made before it runs, freed after the checks.
+    var copies: [drops.Lent] = []
     for line in b.contracts:
         if line.kind == "Old":
-            let v = exprs.expr(&mut g, &line.kids[0])
-            let t = types.cname(line.ty)
-            g.line("{t} {g.raw_local(line.local)} = {v};")
+            var v = exprs.expr(&mut g, &line.kids[0])
+            let name = g.raw_local(line.local)
+            if drops.needs_drop(&g, line.ty):
+                if not drops.fresh(&line.kids[0]):
+                    v = "vclone_{types.mangle(line.ty)}({v})"
+                copies.push(drops.Lent(ty: line.ty, value: name))
+            g.line("{types.cname(line.ty)} {name} = {v};")
     var args = Untrusted("")
     for i in 0..f.params.len:
         if i == 0: args = g.raw_local(i)
         else: args = "{args}, {g.raw_local(i)}"
     let result = g.raw_local(result_local(&b, f.params.len))
     g.spec_end()
+    let defers = drops.defers(&g, &b)
+    if defers: g.line(Untrusted("veri_defer++;"))
     g.line("{types.cname(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
     g.spec_begin()
     for line in b.contracts:
@@ -147,6 +174,8 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
             let v = exprs.expr(&mut g, &cond)
             g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
     g.spec_end()
+    if defers: g.line(Untrusted("veri_defer_end();"))
+    for l in copies: drops.drop_value(&mut g, l.ty, l.value)
     g.line(Untrusted("veri_depth--;"))
     g.line("return {result};")
     g.close()

@@ -81,6 +81,7 @@ fn lowered(
             block.kids.push(bind)
             var read = state.node("Local", p.ty, call.start, call.end)
             read.local = copy
+            read.places = c.read()
             inner.kids.push(read)
             copies.push(copy)
     c.push_scope()

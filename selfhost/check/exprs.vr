@@ -137,6 +137,7 @@ fn name_expr(
     if id >= 0:
         var n = state.made("Local", c.locals[id].ty, &e, [])
         n.local = id
+        n.places = c.read()
         return n
     if e.text == "None":
         if ty.wraps(hint, "Option"):

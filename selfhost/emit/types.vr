@@ -137,7 +137,8 @@ fn add(set: &mut [Untrusted[Str]], c: &state.Checker, given: Untrusted[Str]):
     for m in members(&c, t): add(&mut set, &c, m)
 
 # The types stored in a user type.
-fn members(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+pub fn members(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: members(&state.Checker.new(), Untrusted("i64")).len == 0
     var out: [Untrusted[Str]] = []
     let i = c.find_type(t)
     if i < 0: return out

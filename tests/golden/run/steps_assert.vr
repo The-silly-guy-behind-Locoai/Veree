@@ -1,0 +1,12 @@
+fn work(n: i64) -> i64:
+    var sum = 0
+    for i in 0..n: sum += i
+    sum
+
+# Work done to check an `assert` is not counted.
+fn f() -> i64:
+    ensures steps < 3
+    assert work(10) == 45
+    1
+
+fn main(): print(f())

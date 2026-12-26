@@ -1,0 +1,68 @@
+module emit.tasks
+
+# Cells, locks and channels in C. A task runs to completion where it is
+# spawned, so their operations need no waiting.
+
+use check.state
+use check.ty
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.text
+use emit.types
+
+# An operation on a cell, lock or channel.
+pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        program.emitted("fn main():\n    let c = Shared.new(1)\n    print(c.get())\n").len > 5
+    var values: [Untrusted[Str]] = []
+    for k in n.kids: values.push(exprs.expr(&mut g, &k))
+    let op = n.text
+    if op == "new":
+        let size = "(int64_t)sizeof(struct vs_{types.mangle(n.ty)})"
+        let cell = g.bind(n.ty, "veri_alloc({size})")
+        g.line("{cell}->value = {values[0]};")
+        return cell
+    if op == "get": return "{values[0]}->value"
+    if op == "set":
+        g.line("{values[0]}->value = {values[1]};")
+        return Untrusted("0")
+    if op == "send":
+        let a = "{values[0]}->value"
+        let elem = types.cname(ty.elem(ty.first(n.kids[0].ty)))
+        g.line("if ({a}->len == {a}->cap) \{")
+        g.line("    {a}->cap = {a}->cap * 2 + 4;")
+        g.line(
+            "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({elem}));",
+        )
+        g.line(Untrusted("\}"))
+        g.line("{a}->ptr[{a}->len++] = {values[1]};")
+        return Untrusted("0")
+    if op == "receive":
+        let a = "{values[0]}->value"
+        let t = g.temp()
+        g.line("{types.cname(n.ty)} {t} = \{0\};")
+        g.line("if ({a}->len > 0) \{")
+        g.line("    {t}.tag = 1;")
+        g.line("    {t}.value = {a}->ptr[0];")
+        g.line("    {a}->len--;")
+        g.line(
+            "    memmove({a}->ptr, {a}->ptr + 1, (size_t){a}->len * sizeof({a}->ptr[0]));",
+        )
+        g.line(Untrusted("\}"))
+        return t
+    # `acquire` and `release`: the cell says whether the lock is held.
+    let c = g.bind(Untrusted("Shared[bool]"), values[0])
+    var held = "!{c}->value"
+    var msg = Untrusted("lock acquired again by the task that holds it")
+    var now = "true"
+    var step = "+= 1"
+    if op == "release":
+        held = "{c}->value"
+        msg = Untrusted("lock released by a task that does not hold it")
+        now = "false"
+        step = "-= 1"
+    g.line("veri_check({held}, {g.loc(n.start)}, {text.quote(msg)});")
+    g.line("{c}->value = {now};")
+    g.line(Untrusted("*veri_held_count() {step};"))
+    Untrusted("0")

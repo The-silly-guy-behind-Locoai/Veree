@@ -4,6 +4,7 @@ module emit.gen
 # the temporaries made, and how its locals are named.
 
 use check.state
+use emit.drops
 use emit.text
 use emit.types
 
@@ -37,6 +38,16 @@ pub type Gen:
     # prove/erase.vr names them, and the function being written.
     erased: [Str]
     owner: i64
+    # Freeing arrays (emit/drops.vr): the types that hold one; whether
+    # the function being written frees what it owns, by the scopes it is
+    # in; the locals to zero; and whether it is a refinement's predicate,
+    # which keeps what it is given. `reads` are the checker's.
+    dropped: [Untrusted[Str]]
+    frees: bool
+    scopes: [drops.Scope]
+    zeros: [drops.Zero]
+    predicate: bool
+    reads: [i64]
 
 # A file of the program and the offset its spans start at.
 pub type Placed:
@@ -70,6 +81,12 @@ impl Gen:
             owned: [],
             erased: [],
             owner: -1,
+            dropped: [],
+            frees: false,
+            scopes: [],
+            zeros: [],
+            predicate: false,
+            reads: [],
         )
 
     # Whether the check of kind `kind` at the node from `start` to `end`

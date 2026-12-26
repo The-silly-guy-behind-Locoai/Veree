@@ -1,0 +1,303 @@
+module emit.drops
+
+# Freeing arrays, as crates/veri-codegen-c's drops.rs does: a value
+# holding an array has one owner, a local or the value it is in, and is
+# freed (`vdrop_T`) when its owner ends: a local at the end of its block
+# or at a jump out of it, a field or element when it is replaced, a new
+# value after the call that borrows it. A read that moves a local (found
+# by check/owner.vr) takes its value and leaves zero behind, which
+# `vdrop_T` skips. Where the owner is not clear the value is kept: a
+# leak, never a second free.
+
+use check.state
+use check.ty
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.types
+
+# The locals one block owns, and whether it is a loop's body, which
+# `break` and `continue` leave.
+pub type Scope:
+    locals: [i64]
+    is_loop: bool
+
+# A local to zero when the statement that moved it ends, and how deep in
+# C blocks it was moved.
+pub type Zero:
+    depth: i64
+    code: Untrusted[Str]
+
+# A new value lent to a call.
+pub type Lent:
+    ty: Untrusted[Str]
+    value: Untrusted[Str]
+
+# The types among `set` whose values hold an array that they own.
+pub fn holding(c: &state.Checker, set: &[Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples:
+        holding(&state.Checker.new(), &[Untrusted("[i64]"), Untrusted("Str")]).len == 1
+    var out: [Untrusted[Str]] = []
+    for t in set:
+        if holds(&c, t, 0): out.push(t)
+    out
+
+fn holds(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
+    if ty.is_array(t): return true
+    # A function value is copied freely, so arrays in one are shared.
+    if depth > 32 or ty.is_fn(t) or ty.wraps(t, "Shared"): return false
+    if ty.wraps(t, "Option"): return holds(&c, ty.first(t), depth + 1)
+    if ty.wraps(t, "Result"):
+        return (
+            holds(&c, ty.first(t), depth + 1)
+            or holds(&c, ty.second(t), depth + 1)
+        )
+    for m in types.members(&c, t):
+        if holds(&c, types.erase(m), depth + 1): return true
+    false
+
+# `vdrop_T(a)` for every type that holds an array: the prototypes, then
+# the bodies (a type may hold itself through an array).
+pub fn define(g: &mut gen.Gen, c: &state.Checker):
+    examples: freed() > 0
+    let set = g.dropped.clone()
+    for t in set:
+        g.line("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a);")
+    for t in set:
+        g.open("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a)")
+        drop_body(&mut g, &c, t)
+        g.close()
+
+fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
+    if ty.is_array(t):
+        g.line(Untrusted("if (a == NULL) return;"))
+        part(
+            &mut g,
+            Untrusted("for (int64_t i = 0; i < a->len; i++) "),
+            ty.elem(t),
+            Untrusted("a->ptr[i]"),
+        )
+        g.line(Untrusted("veri_free(a->ptr);"))
+        return g.line(Untrusted("veri_free(a);"))
+    let ok = Untrusted("if (a.tag == 0) ")
+    let one = Untrusted("if (a.tag == 1) ")
+    if ty.wraps(t, "Option"):
+        return part(&mut g, one, ty.first(t), Untrusted("a.value"))
+    if ty.wraps(t, "Result"):
+        part(&mut g, ok, ty.first(t), Untrusted("a.ok"))
+        return part(&mut g, one, ty.second(t), Untrusted("a.err"))
+    let i = c.find_type(t)
+    if i < 0: return
+    let d = c.types[i].clone()
+    if d.kind == "distinct":
+        return part(&mut g, Untrusted(""), d.base, Untrusted("a"))
+    for f in d.fields: part(&mut g, Untrusted(""), f.ty, "a.f_{f.name}")
+    for k in 0..d.variants.len:
+        let only = Untrusted("if (a.tag == {k}) ")
+        for f in d.variants[k].fields:
+            part(&mut g, only, f.ty, "a.u.v{k}.f_{f.name}")
+
+# Free `value`, a part of type `t`, after `head`.
+fn part(
+    g: &mut gen.Gen,
+    head: Untrusted[Str],
+    t: Untrusted[Str],
+    value: Untrusted[Str],
+):
+    if needs_drop(&g, t): g.line("{head}vdrop_{types.mangle(t)}({value});")
+
+# Whether values of `t` hold an array that they own.
+pub fn needs_drop(g: &gen.Gen, t: Untrusted[Str]) -> bool:
+    examples: freed() > 0
+    if g.dropped.len == 0: return false
+    let e = types.erase(t)
+    for d in g.dropped:
+        if d == e: return true
+    false
+
+# `vdrop_T(value);` for a value that holds an array.
+pub fn drop_value(g: &mut gen.Gen, t: Untrusted[Str], value: Untrusted[Str]):
+    examples: freed() > 0
+    part(&mut g, Untrusted(""), t, value)
+
+pub fn open_scope(g: &mut gen.Gen, is_loop: bool):
+    examples: freed() > 0
+    if g.frees: g.scopes.push(Scope(locals: [], is_loop: is_loop))
+
+# Free the locals of the innermost scope, except `kept`, and leave it.
+pub fn close_scope(g: &mut gen.Gen, kept: &[i64]):
+    examples: freed() > 0
+    flush_zeros(&mut g)
+    match g.scopes.pop():
+        Some(s): free_locals(&mut g, &s.locals, &kept)
+        None: ()
+
+# The innermost scope owns `local`.
+pub fn own(g: &mut gen.Gen, local: i64):
+    examples: freed() > 0
+    if not g.frees or not needs_drop(&g, g.locals[local].ty): return
+    g.scopes[g.scopes.len - 1].locals.push(local)
+
+# Free what the scopes being left own: all of them for `return`, those
+# inside the innermost loop for `break` and `continue`.
+pub fn free_leaving(g: &mut gen.Gen, all: bool):
+    examples: freed() > 0
+    # They stay on the list: the path that does not jump zeroes them
+    # where they belong.
+    for z in g.zeros.clone(): g.line(z.code)
+    for i in 0..g.scopes.len:
+        let s = g.scopes[g.scopes.len - 1 - i].clone()
+        free_locals(&mut g, &s.locals, &[])
+        if s.is_loop and not all: return
+
+fn free_locals(g: &mut gen.Gen, locals: &[i64], kept: &[i64]):
+    for i in 0..locals.len:
+        let l = locals[locals.len - 1 - i]
+        var keep = false
+        for k in kept:
+            if k == l: keep = true
+        if not keep: drop_value(&mut g, g.locals[l].ty, g.local(l))
+
+# Whether `n`, a read of a local, moves it.
+pub fn moves(g: &gen.Gen, n: &state.TNode) -> bool:
+    examples: freed() > 0
+    n.places.len > 0 and g.reads[n.places[0]] > -2
+
+# A read of a local: one that moves it takes its value and leaves zero
+# behind, also in the local it is part of.
+pub fn read(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: freed() > 0
+    let name = g.local(n.local)
+    let t = g.locals[n.local].ty
+    if not g.frees or not moves(&g, &n) or not needs_drop(&g, t): return name
+    let v = g.bind(t, name)
+    zero(&mut g, n.local)
+    let whole = g.reads[n.places[0]]
+    if whole >= 0: zero(&mut g, whole)
+    v
+
+# Zero local `l` when the statement ends: what the statement has read of
+# it so far may still be in the text of a later operand, which C runs
+# after this point.
+fn zero(g: &mut gen.Gen, l: i64):
+    let code = "{g.local(l)} = ({types.cname(g.locals[l].ty)})\{0\};"
+    g.zeros.push(Zero(depth: g.depth, code: code))
+
+# Zero the locals moved at this depth of C blocks or inside it: at the
+# end of each statement, and before anything that may free them.
+pub fn flush_zeros(g: &mut gen.Gen):
+    examples: freed() > 0
+    if g.zeros.len == 0: return
+    var later: [Zero] = []
+    for z in g.zeros.clone():
+        if z.depth >= g.depth: g.line(z.code)
+        else: later.push(z)
+    g.zeros = later
+
+# The locals a block gives as its value without moving them, where it is
+# only read: they must outlive the block, so its end does not free them.
+pub fn tail_locals(g: &gen.Gen, n: &state.TNode, out: &mut [i64]):
+    examples: tails() == 1
+    let k = n.kind
+    if k == "Local" and not moves(&g, &n): out.push(n.local)
+    elif k == "Wrap" or k == "Unwrap" or k == "Refine":
+        tail_locals(&g, &n.kids[0], &mut out)
+    elif k == "Block" and n.kids.len > 0:
+        tail_locals(&g, &n.kids[n.kids.len - 1], &mut out)
+    elif k == "If":
+        for i in 0..n.kids.len:
+            if i % 2 == 1 or i == n.kids.len - 1:
+                tail_locals(&g, &n.kids[i], &mut out)
+    elif k == "Match":
+        for i in 1..n.kids.len: tail_locals(&g, &n.kids[i].kids[0], &mut out)
+
+# Whether `n` makes a new value, which it owns until something takes it.
+pub fn fresh(n: &state.TNode) -> bool:
+    examples: not fresh(&state.node("Local", Untrusted("[i64]"), 0, 1))
+    let k = n.kind
+    if k == "Wrap" or k == "Unwrap" or k == "Refine": return fresh(&n.kids[0])
+    (
+        k == "Call"
+        or k == "Array"
+        or k == "Struct"
+        or k == "Variant"
+        or k == "Clone"
+        or k == "Slice"
+        or k == "Pop"
+    )
+
+# Whether `n` is a place read without moving it. Given to a parameter
+# that owns its value, as only a contract does, it is passed as a copy.
+fn kept_place(g: &gen.Gen, n: &state.TNode) -> bool:
+    let k = n.kind
+    if k == "Wrap" or k == "Unwrap" or k == "Refine":
+        return kept_place(&g, &n.kids[0])
+    k == "Local" and not moves(&g, &n) or k == "Field" or k == "Index"
+
+# A value given to a parameter with mode `mode`: a copy where the caller
+# keeps it, and a new value lent to the call in a temporary, added to
+# `lent` to be freed after the call.
+pub fn argument(
+    g: &mut gen.Gen,
+    n: &state.TNode,
+    mode: Str,
+    lent: &mut [Lent],
+) -> Untrusted[Str]:
+    examples: freed() > 0
+    let v = exprs.expr(&mut g, &n)
+    if not needs_drop(&g, n.ty): return v
+    if mode == "shared" and g.frees and fresh(&n):
+        let t = g.bind(n.ty, v)
+        lent.push(Lent(ty: n.ty, value: t))
+        return t
+    if mode == "owned" and (g.predicate or kept_place(&g, &n)):
+        return "vclone_{types.mangle(n.ty)}({v})"
+    v
+
+# Whether function `k` is the predicate of a refinement type, which the
+# checks call on values they keep.
+pub fn is_predicate(g: &gen.Gen, k: i64) -> bool:
+    examples:
+        not is_predicate(&gen.Gen.new(Untrusted(""), Untrusted("a.vr"), []), 0)
+    for t in g.types:
+        if t.pred == k: return true
+    false
+
+# Whether an `ensures` still checked reads a parameter the body owns: it
+# sees it after the body, so what the body frees waits until then.
+pub fn defers(g: &gen.Gen, b: &state.Body) -> bool:
+    examples:
+        program.emitted("fn f(xs: [i64]) -> i64:\n    ensures xs.len >= 0\n    1\n").len > 0
+    let f = g.fns[b.sig].clone()
+    for i in 0..f.params.len:
+        if f.modes[i] == "owned" and needs_drop(&g, f.params[i]):
+            for line in b.contracts:
+                let cond = line.kids[0].clone()
+                if (
+                    line.kind == "Ensures"
+                    and g.keeps("contract", cond.start, cond.end)
+                    and reads(&cond, i)
+                ): return true
+    false
+
+fn reads(n: &state.TNode, l: i64) -> bool:
+    if n.kind == "Local" and n.local == l: return true
+    for k in n.kids:
+        if reads(&k, l): return true
+    false
+
+# How many frees a function with one array has, for the examples.
+fn freed() -> i64:
+    var count = 0
+    let src = "fn f() -> i64:\n    let xs = [1]\n    xs.len\n"
+    for line in program.emitted(src):
+        if line == "        vdrop_arr_i64_(xs_0);": count += 1
+    count
+
+fn tails() -> i64:
+    var out: [i64] = []
+    var body = state.node("Block", Untrusted("[i64]"), 0, 1)
+    body.kids.push(state.node("Local", Untrusted("[i64]"), 0, 1))
+    let g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    tail_locals(&g, &body, &mut out)
+    out.len

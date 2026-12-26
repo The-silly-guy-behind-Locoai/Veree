@@ -265,6 +265,9 @@ fn dispatcher(c: &mut state.Checker, t: Untrusted[Str], made: &Made) -> i64:
         for i in 0..params.len:
             var a = state.node("Local", params[i], 0, 0)
             a.local = i + 1
+            # Handed on to the one function called.
+            a.places = c.read()
+            c.reads[a.places[0]] = -1
             call.kids.push(a)
         arm.kids.push(block(call))
         matched.kids.push(arm)

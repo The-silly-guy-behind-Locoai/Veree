@@ -7,11 +7,13 @@ module emit.exprs
 
 use check.state
 use check.ty
+use emit.drops
 use emit.gen
 use emit.operators
 use emit.program
 use emit.stmts
 use emit.system
+use emit.tasks
 use emit.text
 use emit.types
 
@@ -23,11 +25,11 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     # A literal is its source text; a made one (`Lock.new()`) its own.
     if k == "Bool" and n.text.len > 0: return n.text
     if k == "Bool": return g.text(n.start, n.end)
-    if k == "Task": return task(&mut g, &n)
+    if k == "Task": return tasks.task(&mut g, &n)
     if k == "SafeText": return safe_text(&mut g, &n)
     if k == "Unit": return Untrusted("0")
     if k == "Str": return string(text.literal(n.text))
-    if k == "Local": return g.local(n.local)
+    if k == "Local": return drops.read(&mut g, &n)
     if k == "Interp": return interp(&mut g, &n)
     if k == "Print": return print_value(&mut g, &n)
     if k == "Not": return "(!{expr(&mut g, &n.kids[0])})"
@@ -319,12 +321,17 @@ pub fn suffix(t: Untrusted[Str]) -> Str:
 fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let f = g.fns[n.local].clone()
     var args = g.loc(n.start)
+    var lent: [drops.Lent] = []
     for i in 0..n.kids.len:
         if f.modes[i] == "mut":
             var unused: [Untrusted[Str]] = []
             args = "{args}, &{stmts.place_of(&mut g, &n.kids[i], &mut unused)}"
-        else: args = "{args}, {expr(&mut g, &n.kids[i])}"
-    g.bind(f.ret, "v_{g.fn_name(n.local)}({args})")
+        else:
+            let v = drops.argument(&mut g, &n.kids[i], f.modes[i], &mut lent)
+            args = "{args}, {v}"
+    let out = g.bind(f.ret, "v_{g.fn_name(n.local)}({args})")
+    for l in lent: drops.drop_value(&mut g, l.ty, l.value)
+    out
 
 # `a.ct_eq(b)`: the bytes of both values compared in constant time.
 fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
@@ -337,60 +344,6 @@ fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let size = "(int64_t)sizeof({e})"
         return "veri_ct_eq({x}->ptr, {x}->len * {size}, {y}->ptr, {y}->len * {size})"
     "veri_ct_eq(&{x}, (int64_t)sizeof({x}), &{y}, (int64_t)sizeof({y}))"
-
-# An operation on a cell, lock or channel.
-fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    var values: [Untrusted[Str]] = []
-    for k in n.kids: values.push(expr(&mut g, &k))
-    let op = n.text
-    if op == "new":
-        let size = "(int64_t)sizeof(struct vs_{types.mangle(n.ty)})"
-        let cell = g.bind(n.ty, "veri_alloc({size})")
-        g.line("{cell}->value = {values[0]};")
-        return cell
-    if op == "get": return "{values[0]}->value"
-    if op == "set":
-        g.line("{values[0]}->value = {values[1]};")
-        return Untrusted("0")
-    if op == "send":
-        let a = "{values[0]}->value"
-        let elem = types.cname(ty.elem(ty.first(n.kids[0].ty)))
-        g.line("if ({a}->len == {a}->cap) \{")
-        g.line("    {a}->cap = {a}->cap * 2 + 4;")
-        g.line(
-            "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({elem}));",
-        )
-        g.line(Untrusted("\}"))
-        g.line("{a}->ptr[{a}->len++] = {values[1]};")
-        return Untrusted("0")
-    if op == "receive":
-        let a = "{values[0]}->value"
-        let t = g.temp()
-        g.line("{types.cname(n.ty)} {t} = \{0\};")
-        g.line("if ({a}->len > 0) \{")
-        g.line("    {t}.tag = 1;")
-        g.line("    {t}.value = {a}->ptr[0];")
-        g.line("    {a}->len--;")
-        g.line(
-            "    memmove({a}->ptr, {a}->ptr + 1, (size_t){a}->len * sizeof({a}->ptr[0]));",
-        )
-        g.line(Untrusted("\}"))
-        return t
-    # `acquire` and `release`: the cell says whether the lock is held.
-    let c = g.bind(Untrusted("Shared[bool]"), values[0])
-    var held = "!{c}->value"
-    var msg = Untrusted("lock acquired again by the task that holds it")
-    var now = "true"
-    var step = "+= 1"
-    if op == "release":
-        held = "{c}->value"
-        msg = Untrusted("lock released by a task that does not hold it")
-        now = "false"
-        step = "-= 1"
-    g.line("veri_check({held}, {g.loc(n.start)}, {text.quote(msg)});")
-    g.line("{c}->value = {now};")
-    g.line(Untrusted("*veri_held_count() {step};"))
-    Untrusted("0")
 
 # Text made safe: escaped, quoted, or a path checked.
 fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:

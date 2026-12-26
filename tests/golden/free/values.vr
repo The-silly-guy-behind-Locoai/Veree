@@ -1,0 +1,38 @@
+# Arrays given to function values, moved into refinement types, and
+# recursion measured by `decreases`.
+
+type Full = [i64] where self.len > 0
+
+fn total(xs: [i64]) -> i64:
+    var sum = 0
+    for x in xs: sum += x
+    sum
+
+fn longer(xs: [i64]) -> [i64]:
+    var out = xs
+    out.push(out.len)
+    out
+
+fn twice(f: fn([i64]) -> [i64], xs: [i64]) -> [i64]: f(f(xs))
+
+fn first(xs: Full) -> i64: xs[0]
+
+fn drain(xs: [i64], n: i64) -> [i64]:
+    decreases n
+    if n <= 0: xs
+    else:
+        var rest = xs
+        rest.push(n)
+        drain(rest, n - 1)
+
+fn main():
+    for i in 0..3:
+        let f = longer
+        let g = fn(xs: [i64]) -> i64: xs.len + i
+        let more = twice(f, [i, i + 1])
+        print(total(more.clone()))
+        print(g(more))
+        let full: Full = [i, 7]
+        print(first(full))
+        let kept: Full = drain([], i + 1)
+        print(kept.len)

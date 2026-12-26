@@ -198,7 +198,10 @@ fn dispatcher(
             });
         }
         for a in &arg_ids {
-            args.push(prog.add_expr(TExprKind::Local(*a), locals[a.0 as usize].ty.clone(), span));
+            let read = prog.add_expr(TExprKind::Local(*a), locals[a.0 as usize].ty.clone(), span);
+            // Handed on to the one function called (veri-codegen-c drops.rs).
+            prog.moved.insert(read, None);
+            args.push(read);
         }
         let body = prog.add_expr(TExprKind::Call(*func, args), ret.clone(), span);
         arms.push(TArm {

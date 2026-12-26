@@ -191,6 +191,7 @@ pub type TNode:
     kids: [TNode]
     locals: [i64]
     # For each local a match arm binds, the field of the variant it reads.
+    # In a `Local`, its number in `Checker.reads`.
     places: [i64]
 
 # A checked function: its signature's index, its locals (the parameters
@@ -293,6 +294,10 @@ pub type Checker:
     ui: [ui.View]
     # Each trait law checked for a type that implements the trait.
     laws: [Law]
+    # For each read of a local (its number is in the node's `places`)
+    # whether it moves the local, as check/owner.vr finds: -2 if not, else
+    # the local it is part of, or -1. The C backend frees arrays by it.
+    reads: [i64]
     # What `veri names` looks for (check/probe.vr).
     cursor: probe.Probe
     # Whether a generic template is being checked (its lambdas are
@@ -377,6 +382,7 @@ impl Checker:
             css: [],
             ui: [],
             laws: [],
+            reads: [],
             cursor: probe.off(),
             template: false,
             home: Untrusted(""),
@@ -526,6 +532,12 @@ impl Checker:
         let id = self.hidden(name, t, mutable)
         self.visible.push(id)
         id
+
+    # The `places` of a new read of a local: its number.
+    pub fn read(&mut self) -> [i64]:
+        examples: first_read() == 0
+        self.reads.push(-2)
+        [self.reads.len - 1]
 
     # A local no name reaches, like the result of `old(x)`.
     pub fn hidden(
@@ -828,6 +840,10 @@ pub fn made(
     var n = node(kind, t, e.start, e.end)
     n.kids = kids
     n
+
+fn first_read() -> i64:
+    var c = Checker.new()
+    c.read()[0]
 
 # The items of a source text, for examples.
 pub fn parsed(src: Str) -> [tree.Node] ! diverge:

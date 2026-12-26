@@ -7,6 +7,8 @@ module check.owner
 # parameters are parts of something else: they are cloned, never moved.
 # The pass follows control flow: a value moved on one path of an `if` is
 # moved after it, and a loop body must not move a local from outside.
+# The reads that move a local are kept (`Checker.reads`): the C backend
+# frees arrays by them (emit/drops.vr).
 
 use check.flows
 use check.holders
@@ -158,7 +160,7 @@ fn visit(
 ):
     let moves = moving and not c.is_copy(n.ty)
     let k = n.kind
-    if k == "Local": local(&mut c, &mut p, n.local, n.start, n.end, moves)
+    if k == "Local": local(&mut c, &mut p, &n, moves)
     elif k == "Field" or k == "Index":
         for kid in n.kids: visit(&mut c, &mut p, &kid, false)
         if moves:
@@ -198,7 +200,8 @@ fn visit(
         # A value sent on a channel leaves the sender.
         visit(&mut c, &mut p, &n.kids[0], false)
         visit(&mut c, &mut p, &n.kids[1], true)
-    elif k == "Wrap" or k == "Unwrap": visit(&mut c, &mut p, &n.kids[0], moves)
+    elif k == "Wrap" or k == "Unwrap" or k == "Refine":
+        visit(&mut c, &mut p, &n.kids[0], moves)
     elif k == "Block":
         for i in 0..n.kids.len:
             visit(&mut c, &mut p, &n.kids[i], moves and i + 1 == n.kids.len)
@@ -222,11 +225,12 @@ fn visit(
 fn local(
     c: &mut state.Checker,
     p: &mut flows.Pass,
-    l: i64,
-    start: i64,
-    end: i64,
+    n: &state.TNode,
     moves: bool,
 ):
+    let l = n.local
+    let start = n.start
+    let end = n.end
     let name = p.locals[l].name
     if flows.find(&p.flow, l) >= 0:
         let line = "`{name}` was moved earlier"
@@ -246,6 +250,9 @@ fn local(
             "take a copy with `{name}.clone()`",
         )
     else:
+        if n.places.len > 0:
+            c.reads[n.places[0]] = -1
+            if origin >= 0: c.reads[n.places[0]] = origin
         flows.insert(&mut p.flow, l, start, end)
         flows.unlive(&mut p.flow, l)
         if origin >= 0:
