@@ -6,6 +6,7 @@ module emit.gen
 use check.state
 use emit.drops
 use emit.text
+use emit.threads
 use emit.types
 
 pub type Gen:
@@ -48,6 +49,8 @@ pub type Gen:
     zeros: [drops.Zero]
     predicate: bool
     reads: [i64]
+    # Tasks on threads (`veri build --threads`, emit/threads.vr).
+    threads: threads.Threads
 
 # A file of the program and the offset its spans start at.
 pub type Placed:
@@ -87,6 +90,7 @@ impl Gen:
             zeros: [],
             predicate: false,
             reads: [],
+            threads: threads.none(),
         )
 
     # Whether the check of kind `kind` at the node from `start` to `end`

@@ -1,0 +1,143 @@
+module native.llvm_num
+
+# Values and numeric instructions in LLVM's language, as
+# crates/veri-codegen-native/src/llvm/num.rs writes them. Its float
+# comparisons say what WebAssembly's do: ordered ones (`oeq`, `olt`, ...)
+# are false when either operand is NaN, and `une` is true then. Where
+# LLVM leaves a result undefined and WebAssembly does not, the operands
+# are made safe first: shift counts are taken modulo the width, and a
+# remainder by -1 is computed as one by 1 (both are 0). Division by zero
+# and the one overflowing division never get here: the code generator
+# checks first.
+
+use native.asm
+use wasm.instr
+
+# LLVM's name of a WebAssembly value type.
+pub fn ty(v: i64) -> Str:
+    examples: ty(124) == "double"
+    if v == instr.i32_ty(): return "i32"
+    if v == instr.i64_ty(): return "i64"
+    "double"
+
+# A new value, computed by `how`.
+pub fn value(a: &mut asm.Asm, how: Str) -> Str:
+    examples: written("i64.add").len > 5
+    let name = "%t{a.fresh()}"
+    a.ins("{name} = {how}")
+    name
+
+fn place(a: &mut asm.Asm, at: i64) -> Str:
+    value(&mut a, "getelementptr inbounds i8, ptr %frame, i64 {at}")
+
+# The value of type `v` at frame place `at`.
+pub fn get(a: &mut asm.Asm, v: i64, at: i64) -> Str:
+    examples: written("i64.add")[1] == "    %t2 = load i64, ptr %t1"
+    let p = place(&mut a, at)
+    value(&mut a, "load {ty(v)}, ptr {p}")
+
+# Store `x`, of type `v`, at frame place `at`.
+pub fn put(a: &mut asm.Asm, v: i64, x: Str, at: i64):
+    examples: written("i64.add")[6] == "    store i64 %t5, ptr %t6"
+    let p = place(&mut a, at)
+    a.ins("store {ty(v)} {x}, ptr {p}")
+
+# The code for numeric instruction `name` on the operands at `x` and `y`,
+# its result at `to`.
+pub fn num(a: &mut asm.Asm, name: Str, x: i64, y: i64, to: i64):
+    examples: written("i64.add")[4] == "    %t5 = add i64 %t2, %t4"
+    if name.len < 5: return
+    var v = instr.f64_ty()
+    if name[0..3] == "i32": v = instr.i32_ty()
+    elif name[0..3] == "i64": v = instr.i64_ty()
+    let op = name[4..name.len]
+    if one_operand(&mut a, v, op, x, to): return
+    let p = get(&mut a, v, x)
+    let q = get(&mut a, v, y)
+    let compare = comparison(name)
+    if compare.len > 0:
+        let c = value(&mut a, "{compare} {ty(v)} {p}, {q}")
+        flag(&mut a, c, to)
+        return
+    var second = q
+    if op == "shl" or op == "shr_u": second = value(&mut a, "and i32 {q}, 31")
+    elif op == "rem_s":
+        let minus = value(&mut a, "icmp eq {ty(v)} {q}, -1")
+        second = value(&mut a, "select i1 {minus}, {ty(v)} 1, {ty(v)} {q}")
+    let r = value(&mut a, "{plain(name)} {ty(v)} {p}, {second}")
+    put(&mut a, v, r, to)
+
+fn written(name: Str) -> [Str]:
+    var a = asm.Asm.new(false)
+    num(&mut a, name, 0, 8, 0)
+    a.lines.clone()
+
+# Store the truth `c` as an i32.
+fn flag(a: &mut asm.Asm, c: Str, to: i64):
+    let r = value(&mut a, "zext i1 {c} to i32")
+    put(&mut a, instr.i32_ty(), r, to)
+
+# Write an instruction on one operand; false when `op` takes two. `v` is
+# the type it is named after: the result's, but for `eqz`.
+fn one_operand(a: &mut asm.Asm, v: i64, op: Str, x: i64, to: i64) -> bool:
+    let i32 = instr.i32_ty()
+    let i64 = instr.i64_ty()
+    var from = v
+    var how = ""
+    if op == "eqz": how = "icmp eq {ty(v)}"
+    elif op == "abs": how = "call double @llvm.fabs.f64(double"
+    elif op == "neg": how = "fneg double"
+    elif op == "wrap_i64":
+        from = i64
+        how = "trunc i64"
+    elif op == "extend_i32_s":
+        from = i32
+        how = "sext i32"
+    elif op == "extend_i32_u":
+        from = i32
+        how = "zext i32"
+    elif op == "convert_i32_s":
+        from = i32
+        how = "sitofp i32"
+    elif op == "convert_i64_s":
+        from = i64
+        how = "sitofp i64"
+    else: return false
+    let p = get(&mut a, from, x)
+    if op == "eqz":
+        let c = value(&mut a, "{how} {p}, 0")
+        flag(&mut a, c, to)
+        return true
+    var end = " to {ty(v)}"
+    if op == "abs": end = ")"
+    elif op == "neg": end = ""
+    let r = value(&mut a, "{how} {p}{end}")
+    put(&mut a, v, r, to)
+    true
+
+# LLVM's test for a comparison, or "".
+fn comparison(name: Str) -> Str:
+    examples:
+        comparison("f64.ne") == "fcmp une"
+        comparison("i32.gt_u") == "icmp ugt"
+    let op = name[4..name.len]
+    if name[0..3] == "f64":
+        for o in ["eq", "lt", "gt", "le", "ge"]:
+            if o == op: return "fcmp o{op}"
+        if op == "ne": return "fcmp une"
+        return ""
+    if op == "eq" or op == "ne": return "icmp {op}"
+    for o in ["lt_s", "gt_s", "gt_u", "le_s", "ge_s"]:
+        if o == op: return "icmp {op[3..4]}{op[0..2]}"
+    ""
+
+# LLVM's instruction for arithmetic on two values.
+fn plain(name: Str) -> Str:
+    examples:
+        plain("i64.div_u") == "udiv"
+        plain("f64.add") == "fadd"
+    let op = name[4..name.len]
+    if name[0..3] == "f64": return "f{op}"
+    if op == "shr_u": return "lshr"
+    if op.len == 5: return "{op[4..5]}{op[0..3]}"
+    op

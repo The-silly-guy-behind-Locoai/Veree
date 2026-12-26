@@ -19,6 +19,8 @@ mod memory;
 mod proofs;
 #[path = "driver/recovery.rs"]
 mod recovery;
+#[path = "driver/threads.rs"]
+mod threads;
 #[path = "driver/tooling.rs"]
 mod tooling;
 #[path = "driver/tools.rs"]

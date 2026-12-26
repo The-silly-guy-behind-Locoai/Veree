@@ -27,7 +27,8 @@ pub fn scope_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     state.made("Scope", Untrusted("()"), &s, [b])
 
 # `spawn:`, directly inside a `scope:` (else V0148). Locals declared
-# before it belong to the code that spawns it.
+# before it belong to the code that spawns it; the node's `local` is the
+# first that is the task's own.
 pub fn spawn_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     examples: code.first_code("fn f():\n    spawn: print(1)\n") == "V0148"
     if c.conc.len == 0 or c.conc[c.conc.len - 1] != -1:
@@ -42,14 +43,17 @@ pub fn spawn_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
                 "put the tasks in a `scope:` block, which waits for all of them",
             ),
         )
-    c.conc.push(c.locals.len)
+    let start = c.locals.len
+    c.conc.push(start)
     # `break` and `continue` cannot reach a loop outside the task.
     let loops = c.loops.clone()
     c.loops = []
     let b = code.block(&mut c, &s.kids[0], true, Untrusted(""), false)
     c.loops = loops
     c.conc = c.conc[0..c.conc.len - 1]
-    state.made("Spawn", Untrusted("()"), &s, [b])
+    var n = state.made("Spawn", Untrusted("()"), &s, [b])
+    n.local = start
+    n
 
 # The first local of the innermost task around the code being checked,
 # or -1 outside every task.

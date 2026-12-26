@@ -1,10 +1,11 @@
-//! `veri build --target js`, `--target wasm` and `--target native` in
-//! the driver: the programs of tests/golden/run and examples it builds
+//! `veri build --target js`, `wasm`, `native` and `llvm` in the driver: the programs of tests/golden/run and examples it builds
 //! run as the interpreter runs them (under Node.js, skipped without
-//! `node`; natively, only on arm64 macOS and Linux).
+//! `node`; natively, only on macOS and Linux; x86-64 also on an arm64 Mac, under
+//! Rosetta; LLVM only with `clang`).
 
 use super::{copy_tree, driver, load, repo_root, run, run_with, work};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[test]
 fn driver_builds_javascript() {
@@ -19,7 +20,32 @@ fn driver_builds_webassembly() {
 #[test]
 fn driver_builds_native_code() {
     if veri_codegen_native::Os::host().is_some() {
-        runs_like_the_interpreter("native", "");
+        runs_like_the_interpreter("native", &["--target", "native"], "");
+    }
+}
+
+/// On an arm64 Mac that has Rosetta; elsewhere the machine's own
+/// processor is the only one, which the test above covers.
+#[test]
+fn driver_builds_x86_code() {
+    let rosetta = std::process::Command::new("arch")
+        .args(["-x86_64", "/usr/bin/true"])
+        .status()
+        .is_ok_and(|s| s.success());
+    if cfg!(all(target_os = "macos", target_arch = "aarch64")) && rosetta {
+        let args = ["--target", "native", "--arch", "x86-64"];
+        runs_like_the_interpreter("x86", &args, "");
+    }
+}
+
+#[test]
+fn driver_builds_llvm_code() {
+    let clang = std::process::Command::new("clang")
+        .arg("--version")
+        .output()
+        .is_ok();
+    if clang && veri_codegen_native::Os::host().is_some() {
+        runs_like_the_interpreter("llvm", &["--target", "llvm"], "");
     }
 }
 
@@ -31,52 +57,83 @@ fn runs_under_node(target: &str, runner: &str) {
     {
         return;
     }
-    runs_like_the_interpreter(target, runner);
+    runs_like_the_interpreter(target, &["--target", target], runner);
 }
 
-/// Build every program for `target` and run the file with extension
-/// `runner` under Node.js, or the program itself when `runner` is empty.
-fn runs_like_the_interpreter(target: &str, runner: &str) {
-    let exe = driver();
-    let dir = work(&format!("node-{target}"));
-    let mut built = 0;
-    let mut wrong = Vec::new();
+/// Build every program with `args`, in the folder `node-NAME`, and run
+/// the file with extension `runner` under Node.js, or the program itself
+/// when `runner` is empty. Four programs at once.
+fn runs_like_the_interpreter(name: &str, args: &[&str], runner: &str) {
+    let dir = work(&format!("node-{name}"));
+    let mut paths: Vec<PathBuf> = Vec::new();
     for folder in ["tests/golden/run", "examples"] {
         let copy = dir.join(folder);
         copy_tree(&repo_root().join(folder), &copy);
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(&copy)
-            .expect("folder is readable")
-            .flatten()
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|e| e == "vr"))
-            .collect();
-        paths.sort();
-        for path in paths {
-            let said = run(exe, &["build", "--target", target, path.to_str().unwrap()]);
-            if !said.starts_with("built ") {
-                continue;
-            }
-            built += 1;
-            let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
-            let module = path.with_extension(runner);
-            let ours = if runner.is_empty() {
-                run_with(&module, &[], &input)
-            } else {
-                run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
-            };
-            let theirs = veri_cli::run_input(&load(&path), &input);
-            if (ours.0.as_str(), ours.1.as_str(), ours.2)
-                != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
-            {
-                wrong.push(format!(
-                    "{}: code {}, stdout {:?}, stderr {:?}; the interpreter: code {}, stdout {:?}, stderr {:?}",
-                    path.display(), ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
-                ));
-            }
-        }
+        paths.extend(
+            std::fs::read_dir(&copy)
+                .expect("folder is readable")
+                .flatten()
+                .map(|e| e.path())
+                .filter(|p| p.extension().is_some_and(|e| e == "vr")),
+        );
     }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    paths.sort();
+    driver();
+    let next = AtomicUsize::new(0);
+    let results: Vec<Result<(), String>> = std::thread::scope(|s| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                s.spawn(|| {
+                    let mut mine = Vec::new();
+                    while let Some(path) = paths.get(next.fetch_add(1, Ordering::Relaxed)) {
+                        mine.extend(compare(path, args, runner));
+                    }
+                    mine
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .flat_map(|w| w.join().expect("a worker finishes"))
+            .collect()
+    });
+    let wrong: Vec<&String> = results.iter().filter_map(|r| r.as_ref().err()).collect();
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    let built = results.len();
     assert!(built >= 100, "only {built} programs built");
+}
+
+/// Build and run one program; `None` when the driver does not build it.
+fn compare(path: &Path, args: &[&str], runner: &str) -> Option<Result<(), String>> {
+    let mut command = vec!["build"];
+    command.extend(args);
+    command.push(path.to_str().unwrap());
+    if !run(driver(), &command).starts_with("built ") {
+        return None;
+    }
+    let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+    let module = path.with_extension(runner);
+    let ours = if runner.is_empty() {
+        run_with(&module, &[], &input)
+    } else {
+        run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
+    };
+    let theirs = veri_cli::run_input(&load(path), &input);
+    if (ours.0.as_str(), ours.1.as_str(), ours.2)
+        == (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+    {
+        return Some(Ok(()));
+    }
+    Some(Err(format!(
+        "{}: code {}, stdout {:?}, stderr {:?}; the interpreter: code {}, stdout {:?}, stderr {:?}",
+        path.display(),
+        ours.2,
+        ours.0,
+        ours.1,
+        theirs.code,
+        theirs.stdout,
+        theirs.stderr
+    )))
 }
 
 /// The driver builds itself to JavaScript; under Node.js that module

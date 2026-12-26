@@ -10,6 +10,7 @@ use emit.gen
 use emit.operators
 use emit.program
 use emit.text
+use emit.threads
 use emit.types
 
 pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
@@ -17,7 +18,11 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     let k = n.kind
     if k == "Block": return block(&mut g, &n, dest)
     if k == "If": return if_into(&mut g, &n, 0, dest)
-    if k == "Loop": return loop_into(&mut g, &n)
+    if k == "Loop":
+        g.threads.loops += 1
+        loop_into(&mut g, &n)
+        g.threads.loops -= 1
+        return
     if k == "Match": return match_into(&mut g, &n, dest)
     if k == "Let":
         let v = exprs.expr(&mut g, &n.kids[0])
@@ -35,11 +40,15 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         # Read before what it may read is freed.
         if n.kids.len > 0 and g.frees: v = g.bind(n.kids[0].ty, v)
         drops.free_leaving(&mut g, true)
+        threads.leave_scopes(&mut g, true, n.start)
         return g.line("return {v};")
+    if g.threads.on and k == "Scope": return threads.scope_block(&mut g, &n)
+    if g.threads.on and k == "Spawn": return threads.spawn(&mut g, &n)
     if k == "Scope": return into(&mut g, &n.kids[0], Untrusted(""))
     if k == "Spawn": return spawn(&mut g, &n)
     if k == "Break" or k == "Continue":
         drops.free_leaving(&mut g, false)
+        threads.leave_scopes(&mut g, false, n.start)
         if k == "Break": return g.line(Untrusted("break;"))
         return g.line(Untrusted("continue;"))
     if (

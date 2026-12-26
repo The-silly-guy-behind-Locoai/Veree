@@ -1,8 +1,9 @@
 module driver.targets
 
-# `veri build --target js` and `--target web` in the driver: a module
-# for Node.js, or a page for the browser, from the JavaScript backend in
-# Veri (selfhost/js, selfhost/web).
+# `veri build` for every target but C in the driver: a module for
+# Node.js or a page for the browser (selfhost/js, selfhost/web), a
+# WebAssembly module (selfhost/wasm), and native code, for a processor
+# or through LLVM (selfhost/native).
 
 use check.state
 use driver.building
@@ -14,6 +15,7 @@ use emit.gen
 use emit.text
 use js.script
 use native.assembly
+use native.step
 use wasm.program
 use web.page
 
@@ -82,67 +84,101 @@ pub fn build_wasm(
     save(runner, &lines)
     print(building.built(runner, &e))
 
-# `veri build --target native FILE`: the assembly FILE.s, linked with the
-# C host (given to `cc` on its input) into the program FILE.
+# `veri build --target native [--arch A] FILE`: the assembly FILE.s for
+# `arch` ("": this machine's processor), linked with the C host into the
+# program FILE. On macOS the C compiler links for either processor; on
+# Linux only for the machine's own.
 pub fn build_native(
     path: Str,
     src: Untrusted[Str],
     proved: bool,
+    arch: Str,
 ) ! clock, diverge, fs, io, proc, rand:
-    let mac = machine()
+    let own = word_of("-m")
+    var host = ""
+    if own == "arm64" or own == "aarch64": host = "arm64"
+    elif own == "x86_64" or own == "amd64": host = "x86_64"
+    var chosen = arch
+    if arch.len == 0: chosen = host
+    if chosen.len == 0:
+        commands.fail(Untrusted(
+            "native code is made for arm64 and x86-64 only; use `--target c`",
+        ))
+    let mac = on_mac("native code is made")
+    if not mac and chosen != host:
+        commands.fail(Untrusted(
+            "native code for {chosen} is linked only on such a machine here; use `--target c`",
+        ))
+    var isa = step.Arm64
+    if chosen == "x86_64": isa = step.X86
+    var compiler = building.c_compiler([])
+    if mac: compiler = building.c_compiler(["-arch", chosen])
+    link_module(path, src, proved, &isa, mac, compiler)
+
+# `veri build --target llvm FILE`: the program in LLVM's language,
+# FILE.ll, which clang (`CLANG` if it is set) optimizes and links with
+# the C host into the program FILE.
+pub fn build_llvm(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, proc, rand:
+    let mac = on_mac("LLVM code is linked")
+    let compiler = ["-c", "exec \"$\{CLANG:-clang\}\" \"$@\"", "sh"]
+    link_module(path, src, proved, &step.Llvm, mac, compiler)
+
+# Write the program's code for `isa` and link it with the C host, which
+# the C compiler (`sh` arguments that run it) reads on its input.
+fn link_module(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+    isa: &step.Arch,
+    mac: bool,
+    compiler: [Str],
+):
     let k = ready(path, src)
     var has_main = false
     for f in k.c.fns:
         if f.owner.len == 0 and f.name == "main": has_main = true
+    let stem = path[0..path.len - 3]
+    var code_path = "{stem}.s"
+    var what = "native code"
+    if isa == step.Llvm:
+        code_path = "{stem}.ll"
+        what = "LLVM code"
     if not has_main:
-        commands.fail(Untrusted(
-            "a program built for native code needs a `main`",
-        ))
+        commands.fail(Untrusted("a program built for {what} needs a `main`"))
     let e = building.erasure(&k, path, proved)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     let m = program.module_of(&k.c, &k.parsed, g)
-    let stem = path[0..path.len - 3]
-    let asm_path = "{stem}.s"
     var lines: [Untrusted[Str]] = []
-    for line in assembly.generate(&m, mac): lines.push(Untrusted(line))
-    save(asm_path, &lines)
+    for line in assembly.generate(&m, &isa, mac): lines.push(Untrusted(line))
+    save(code_path, &lines)
     var host: [Str] = []
     for line in home.runtime(): host.push(line)
     for line in home.native_host(): host.push(line)
-    let args = [
-        "-O2",
-        "-w",
-        "-o",
-        stem,
-        "-x",
-        "c",
-        "-",
-        "-x",
-        "none",
-        asm_path,
-        "-lm",
-        "-lpthread",
-    ]
-    match run_program("sh", building.c_compiler(args), "{Str.join(host, "\n")}\n"):
+    var args = compiler
+    for a in ["-O2", "-w", "-o", stem, "-x", "c", "-", "-x", "none", code_path]:
+        args.push(a)
+    args.push("-lm")
+    args.push("-lpthread")
+    match run_program("sh", args, "{Str.join(host, "\n")}\n"):
         Ok(exit):
             if exit.code == 0: print(building.built(stem, &e))
-            else: commands.fail("linking {asm_path} failed:\n{exit.err}")
+            else: commands.fail("linking {code_path} failed:\n{exit.err}")
         Err(why): commands.fail(Untrusted(why))
 
-# Whether this machine is an arm64 Mac (true) or arm64 Linux (false);
-# the command ends on any other machine.
-fn machine() -> bool:
-    let arch = word_of("-m")
+# Whether this machine runs macOS, not Linux; the command ends on any
+# other, saying that `what` is so only on these.
+fn on_mac(what: Str) -> bool:
     let os = word_of("-s")
-    if (
-        (arch == "arm64" or arch == "aarch64")
-        and (os == "Darwin" or os == "Linux")
-    ): return os == "Darwin"
-    commands.fail(Untrusted(
-        "native code is made only for arm64 macOS and Linux; use `--target c`",
-    ))
-    false
+    if os != "Darwin" and os != "Linux":
+        commands.fail(Untrusted(
+            "{what} only on macOS and Linux; use `--target c`",
+        ))
+    os == "Darwin"
 
 # What `uname FLAG` prints, without the line break.
 fn word_of(flag: Str) -> Untrusted[Str]:

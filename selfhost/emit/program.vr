@@ -18,6 +18,7 @@ use emit.exprs
 use emit.gen
 use emit.stmts
 use emit.text
+use emit.threads
 use emit.types
 use syntax.tree
 
@@ -53,7 +54,11 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
             # that calls a function value hands them on.
             g.predicate = drops.is_predicate(&g, k)
             g.frees = not g.predicate and not c.is_dispatch(k)
+            let at = g.out.len
+            g.threads.label = g.fn_name(k)
+            g.threads.count = 0
             body_fn(&mut g, &c.bodies[k], k)
+            threads.place_tasks(&mut g, at)
             g.frees = false
             g.predicate = false
             wrapper_fn(&mut g, &c.bodies[k], k)
@@ -200,6 +205,11 @@ pub fn result_local(b: &state.Body, params: i64) -> i64:
 # list; for examples.
 pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
     examples: emitted("fn f() -> i64:\n    1\n").len > 3
+    emitted_with(src, false)
+
+# The same, with tasks on threads if `lifted`.
+pub fn emitted_with(src: Str, lifted: bool) -> [Untrusted[Str]] ! diverge:
+    examples: emitted_with("fn f() -> i64:\n    1\n", true).len > 3
     let file = state.parsed(src)
     var c = state.Checker.new()
     levels.read_level(&mut c, &file)
@@ -211,5 +221,6 @@ pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
     owner.check_ownership(&mut c, &files)
     var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())
     if c.diags.len > 0: return []
+    g.threads.on = lifted
     generate(&c, &files, &mut g)
     g.out.clone()

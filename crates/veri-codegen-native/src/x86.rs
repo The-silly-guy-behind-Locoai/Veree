@@ -163,8 +163,9 @@ impl Isa for X86 {
             Some(_) => ("qword", q(from), "rcx"),
             None => ("byte", d(from), "ecx"),
         };
-        a.ins(&format!("mov {reg}, {load}"));
+        // An offset past 31 bits goes through rcx, so it comes first.
         let m = memory(a, size, offset);
+        a.ins(&format!("mov {reg}, {load}"));
         let reg = if v.is_none() { "cl" } else { reg };
         a.ins(&format!("mov {m}, {reg}"));
     }

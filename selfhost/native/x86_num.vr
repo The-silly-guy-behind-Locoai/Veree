@@ -1,0 +1,156 @@
+module native.x86_num
+
+# Numeric instructions on x86-64, as
+# crates/veri-codegen-native/src/x86/num.rs writes them. Comparisons of
+# floats are false when either operand is NaN, as WebAssembly requires:
+# `ucomisd` sets the parity flag then, which `==` and `!=` test, and `<`,
+# `<=` compare the operands the other way round so that unordered reads
+# as false. The code generator checks for zero and overflow before it
+# divides; a remainder by -1 is computed as one by 1 (both are 0), which
+# `idiv` does not trap on.
+
+use native.asm
+
+# A frame place of 4 bytes, and one of 8.
+pub fn d(at: i64) -> Str:
+    examples: d(4) == "dword ptr [rsp + 4]"
+    "dword ptr [rsp + {at}]"
+
+pub fn q(at: i64) -> Str:
+    examples: q(8) == "qword ptr [rsp + 8]"
+    "qword ptr [rsp + {at}]"
+
+# The code for numeric instruction `name` on the operands at `x` and `y`,
+# its result at `to`.
+pub fn num(a: &mut asm.Asm, name: Str, x: i64, y: i64, to: i64):
+    examples: written("i32.add")[1] == "    add eax, dword ptr [rsp + 8]"
+    if name.len < 5: return
+    let op = name[4..name.len]
+    if name[0..3] == "f64": return float(&mut a, op, x, y, to)
+    # The operands, and the registers they pass through.
+    let wide = name[0..3] == "i64"
+    var ax = "eax"
+    var cx = "ecx"
+    var px = d(x)
+    var py = d(y)
+    var pt = d(to)
+    if wide:
+        ax = "rax"
+        cx = "rcx"
+        px = q(x)
+        py = q(y)
+        pt = q(to)
+    let cc = condition(op)
+    if op == "eqz":
+        a.ins("cmp {px}, 0")
+        flag(&mut a, &["sete al"], to)
+    elif cc.len > 0:
+        a.ins("mov {ax}, {px}")
+        a.ins("cmp {ax}, {py}")
+        flag(&mut a, &["set{cc} al"], to)
+    elif plain(op).len > 0:
+        a.ins("mov {ax}, {px}")
+        a.ins("{plain(op)} {ax}, {py}")
+        a.ins("mov {pt}, {ax}")
+    elif op == "shl" or op == "shr_u":
+        a.ins("mov {ax}, {px}")
+        a.ins("mov {cx}, {py}")
+        a.ins("{op[0..3]} {ax}, cl")
+        a.ins("mov {pt}, {ax}")
+    elif op == "wrap_i64":
+        if x != to:
+            a.ins("mov eax, {px}")
+            a.ins("mov {pt}, eax")
+    elif op == "extend_i32_s":
+        a.ins("movsxd rax, {d(x)}")
+        a.ins("mov {pt}, rax")
+    elif op == "extend_i32_u":
+        a.ins("mov eax, {d(x)}")
+        a.ins("mov {pt}, rax")
+    else:
+        a.ins("mov {ax}, {px}")
+        a.ins("mov {cx}, {py}")
+        let rem = op[0..3] == "rem"
+        divide(&mut a, wide, op[4..op.len] == "s", rem)
+        var from = ax
+        if rem: from = "{ax[0..1]}dx"
+        a.ins("mov {pt}, {from}")
+
+fn written(name: Str) -> [Str]:
+    var a = asm.Asm.new(false)
+    num(&mut a, name, 0, 8, 0)
+    a.lines.clone()
+
+# Divide eax or rax by ecx or rcx.
+fn divide(a: &mut asm.Asm, wide: bool, signed: bool, rem: bool):
+    var cx = "ecx"
+    var one = "edx"
+    var extend = "cdq"
+    if wide:
+        cx = "rcx"
+        one = "rdx"
+        extend = "cqo"
+    if rem and signed:
+        a.ins("mov edx, 1")
+        a.ins("cmp {cx}, -1")
+        a.ins("cmove {cx}, {one}")
+    if signed:
+        a.ins(extend)
+        a.ins("idiv {cx}")
+    else:
+        a.ins("xor edx, edx")
+        a.ins("div {cx}")
+
+# Run `set`, which leaves a truth in al, and store it as an i32.
+fn flag(a: &mut asm.Asm, set: &[Str], to: i64):
+    for s in set: a.ins(s)
+    a.ins("movzx eax, al")
+    a.ins("mov {d(to)}, eax")
+
+fn float(a: &mut asm.Asm, op: Str, x: i64, y: i64, to: i64):
+    if op == "abs" or op == "neg":
+        var ins = "btr"
+        if op == "neg": ins = "btc"
+        a.ins("mov rax, {q(x)}")
+        a.ins("{ins} rax, 63")
+        a.ins("mov {q(to)}, rax")
+    elif op == "convert_i32_s":
+        a.ins("cvtsi2sd xmm0, {d(x)}")
+        a.ins("movsd {q(to)}, xmm0")
+    elif op == "convert_i64_s":
+        a.ins("cvtsi2sd xmm0, {q(x)}")
+        a.ins("movsd {q(to)}, xmm0")
+    elif op == "add" or op == "sub" or op == "mul" or op == "div":
+        a.ins("movsd xmm0, {q(x)}")
+        a.ins("{op}sd xmm0, {q(y)}")
+        a.ins("movsd {q(to)}, xmm0")
+    else:
+        let turned = op == "lt" or op == "le"
+        var first = q(x)
+        var second = q(y)
+        if turned:
+            first = q(y)
+            second = q(x)
+        a.ins("movsd xmm0, {first}")
+        a.ins("ucomisd xmm0, {second}")
+        if op == "eq": flag(&mut a, &["sete al", "setnp cl", "and al, cl"], to)
+        elif op == "ne": flag(&mut a, &["setne al", "setp cl", "or al, cl"], to)
+        elif op == "lt" or op == "gt": flag(&mut a, &["seta al"], to)
+        else: flag(&mut a, &["setae al"], to)
+
+# The condition `set` tests after comparing whole numbers, or "".
+fn condition(op: Str) -> Str:
+    examples: condition("lt_s") == "l"
+    let ops = ["eq", "ne", "lt_s", "gt_s", "gt_u", "le_s", "ge_s"]
+    let codes = ["e", "ne", "l", "g", "a", "le", "ge"]
+    for i in 0..ops.len:
+        if ops[i] == op: return codes[i]
+    ""
+
+# The instruction that works on two whole numbers in one step, or "".
+fn plain(op: Str) -> Str:
+    examples: plain("mul") == "imul"
+    if op == "mul": return "imul"
+    for o in ["add", "sub", "and", "or", "xor"]:
+        if o == op: return o
+    ""

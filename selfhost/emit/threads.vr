@@ -1,0 +1,174 @@
+module emit.threads
+
+# Tasks on threads (`veri build --target c --threads`), as
+# crates/veri-codegen-c/src/threads.rs writes them. Each `spawn:` body
+# becomes a C function of its own, `veri_task_F_K(env)`, which gets
+# copies of the locals it reads (deep copies of those that hold arrays),
+# and runs on a thread of its own while there are processors to spare,
+# inline otherwise. A `scope:` waits for its tasks at its end, and before
+# any `return`, `break` or `continue` that leaves it. Cells, locks and
+# channels are behind one mutex in the runtime.
+
+use check.state
+use emit.drops
+use emit.gen
+use emit.program
+use emit.stmts
+use emit.text
+use emit.types
+
+# Whether tasks run on threads; the name of the function being written
+# and its tasks so far; their C, to go before it; the `scope:` blocks
+# open, each with how many loops it is in; the loops open.
+pub type Threads:
+    on: bool
+    label: Untrusted[Str]
+    count: i64
+    lifted: [Untrusted[Str]]
+    scopes: [Waiting]
+    loops: i64
+
+pub type Waiting:
+    name: Untrusted[Str]
+    loops: i64
+
+# Tasks run where they are spawned.
+pub fn none() -> Threads:
+    examples: not none().on
+    Threads(
+        on: false,
+        label: Untrusted(""),
+        count: 0,
+        lifted: [],
+        scopes: [],
+        loops: 0,
+    )
+
+# `scope:`: its tasks are waited for at the end.
+pub fn scope_block(g: &mut gen.Gen, n: &state.TNode):
+    examples: threaded("veri_scope_end(&t1, \"t.vr:2:5\");") == 1
+    let name = g.temp()
+    g.line("veri_scope {name}; veri_scope_begin(&{name});")
+    g.threads.scopes.push(Waiting(name: name, loops: g.threads.loops))
+    stmts.into(&mut g, &n.kids[0], Untrusted(""))
+    g.threads.scopes = g.threads.scopes[0..g.threads.scopes.len - 1]
+    g.line("veri_scope_end(&{name}, {g.loc(n.start)});")
+
+# Before a jump: wait for the tasks of the scopes it leaves, all of them
+# for a `return`, those inside the innermost loop otherwise.
+pub fn leave_scopes(g: &mut gen.Gen, all: bool, at: i64):
+    examples: threaded("veri_scope_end(&t1, \"t.vr:5:9\");") == 1
+    for i in 0..g.threads.scopes.len:
+        let w = g.threads.scopes[g.threads.scopes.len - 1 - i]
+        if all or w.loops == g.threads.loops:
+            g.line("veri_scope_end(&{w.name}, {g.loc(at)});")
+
+# Take or give back the mutex shared state is behind.
+pub fn guard(g: &mut gen.Gen, lock: bool):
+    examples: threaded("VERI_LOCK();") == 1
+    if not g.threads.on: return
+    if lock: g.line(Untrusted("VERI_LOCK();"))
+    else: g.line(Untrusted("VERI_UNLOCK();"))
+
+# `spawn:`: the task's function, then the code that starts it.
+pub fn spawn(g: &mut gen.Gen, n: &state.TNode):
+    examples: threaded("veri_spawn(veri_task_0_f_0, t2);") == 1
+    let name = "veri_task_{g.threads.label}_{g.threads.count}"
+    g.threads.count += 1
+    var used: [bool] = []
+    for i in 0..n.local: used.push(false)
+    mark(&n.kids[0], &mut used)
+    lift(&mut g, &n, name, &used)
+    holding(&mut g, n.start, "spawn while holding a lock")
+    let e = g.temp()
+    g.line(
+        "struct {name}_env *{e} = veri_alloc((int64_t)sizeof(struct {name}_env));",
+    )
+    for l in 0..used.len:
+        if used[l]:
+            let t = g.locals[l].ty
+            var value = g.local(l)
+            if drops.needs_drop(&g, t):
+                value = "vclone_{types.mangle(t)}({value})"
+            g.line("{e}->c{l} = {value};")
+    g.line("veri_spawn({name}, {e});")
+
+# Mark the locals of the spawning code that `n` reads.
+fn mark(n: &state.TNode, used: &mut [bool]):
+    if n.kind == "Local" and n.local < used.len: used[n.local] = true
+    for k in n.kids: mark(&k, &mut used)
+
+fn holding(g: &mut gen.Gen, at: i64, message: Str):
+    let said = text.quote(Untrusted(message))
+    g.line("veri_check(*veri_held_count() == 0, {g.loc(at)}, {said});")
+
+# Write the task `n` as the function `name`, which owns its copies of
+# the locals `used`, with their struct, to go before the function being
+# written.
+fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
+    let out = g.out.clone()
+    let depth = g.depth
+    let scopes = g.scopes.clone()
+    let zeros = g.zeros.clone()
+    let waiting = g.threads.scopes.clone()
+    let loops = g.threads.loops
+    g.out = []
+    g.depth = 0
+    g.scopes = []
+    g.zeros = []
+    g.threads.scopes = []
+    g.threads.loops = 0
+    g.open("struct {name}_env")
+    g.line(Untrusted("char unused;"))
+    for l in 0..used.len:
+        if used[l]: g.line("{types.cname(g.locals[l].ty)} c{l};")
+    g.depth = 0
+    g.line(Untrusted("\};"))
+    g.open("static void {name}(void *p)")
+    g.line("struct {name}_env *e = p; (void)e;")
+    drops.open_scope(&mut g, false)
+    for l in 0..used.len:
+        if used[l]:
+            let c = types.cname(g.locals[l].ty)
+            let to = g.raw_local(l)
+            if g.lent[l]: g.line("{c} {to}_v = e->c{l}; {c} *{to} = &{to}_v;")
+            else:
+                g.line("{c} {to} = e->c{l}; (void){to};")
+                drops.own(&mut g, l)
+    if g.steps:
+        g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
+    stmts.into(&mut g, &n.kids[0], Untrusted(""))
+    drops.close_scope(&mut g, &[])
+    holding(&mut g, n.start, "task ended holding a lock")
+    g.close()
+    for line in g.out: g.threads.lifted.push(line)
+    g.out = out
+    g.depth = depth
+    g.scopes = scopes
+    g.zeros = zeros
+    g.threads.scopes = waiting
+    g.threads.loops = loops
+
+# Put the tasks lifted out of the function written from line `at` on
+# before it.
+pub fn place_tasks(g: &mut gen.Gen, at: i64):
+    examples: threaded("struct veri_task_0_f_0_env \{") == 1
+    if g.threads.lifted.len == 0: return
+    let body = g.out[at..g.out.len]
+    g.out = g.out[0..at]
+    for line in g.threads.lifted: g.out.push(line)
+    for line in body: g.out.push(line)
+    g.threads.lifted = []
+
+# How many lines of a small threaded program are `line`, for the
+# examples.
+fn threaded(line: Str) -> i64:
+    let src = "fn f(c: Shared[i64]):\n    scope:\n        spawn: c.set(1)\n        spawn: print(2)\n        return\n"
+    var count = 0
+    for l in program.emitted_with(src, true):
+        var from = 0
+        for from < l.len and l.byte(from) == 32:
+            decreases l.len - from
+            from += 1
+        if l[from..l.len] == line: count += 1
+    count

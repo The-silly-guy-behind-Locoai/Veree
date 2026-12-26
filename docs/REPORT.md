@@ -8,7 +8,7 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 - **Contracts,** checked at run time, proved by Z3 (`veri prove`), left out of the build once proved (`--proved`), explained in English (`veri explain`), tested for strength by mutation (`veri check --strength`), and exported to Lean (`veri export --lean`).
 - **Targets:** C (with real threads if asked), WebAssembly, JavaScript, HTML pages, native code for AArch64 and x86-64, and LLVM.
 - **Memory:** the C both compilers write frees arrays by ownership, with no garbage collector.
-- **The toolchain in Veri** (selfhost/veri.vr): lexer, parser, formatter, checker, interpreter, prover, every tool and every target except x86-64, LLVM and `--threads`. It compiles itself, and the compiler it makes writes the same C again.
+- **The toolchain in Veri** (selfhost/veri.vr): lexer, parser, formatter, checker, interpreter, prover, every tool and every target. It compiles itself, and the compiler it makes writes the same C again.
 
 ## How it is checked
 
@@ -30,7 +30,6 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 ## What to do next
 
 1. Free strings: decide how `Str` is held in C, then follow the arrays' design.
-2. The driver in Veri: `--threads`, x86-64 and LLVM, so that it matches the Rust compiler on every target.
 
 The rest of this report is a history of the phases, each with what it left for later.
 

@@ -1,18 +1,21 @@
 module native.asm
 
-# AArch64 assembly text, as crates/veri-codegen-native/src/asm.rs writes
-# it, in the syntax both Apple's and the GNU assembler accept. They differ
-# only in names: on macOS, C symbols start with `_` and local labels with
-# `L`; elsewhere, C symbols are bare and local labels start with `.L`.
+# The text of an assembly or LLVM file, as
+# crates/veri-codegen-native/src/asm.rs writes it, in the syntax both
+# Apple's and the GNU assembler accept. They differ only in names: on
+# macOS, C symbols start with `_` and local labels with `L`; elsewhere, C
+# symbols are bare and local labels start with `.L`. `temps` counts the
+# values named so far, for LLVM.
 
 pub type Asm:
     mac: bool
     lines: [Str]
+    temps: i64
 
 impl Asm:
     pub fn new(mac: bool) -> Asm:
         examples: Asm.new(true).lines.len == 0
-        Asm(mac: mac, lines: [])
+        Asm(mac: mac, lines: [], temps: 0)
 
     # The assembly name of a C symbol.
     pub fn sym(self, name: Str) -> Str:
@@ -20,11 +23,11 @@ impl Asm:
         if self.mac: return "_{name}"
         name
 
-    # The assembly name of a label local to this file.
-    pub fn local(self, name: Str) -> Str:
-        examples: Asm.new(false).local("f1") == ".Lf1"
-        if self.mac: return "L{name}"
-        ".L{name}"
+    # A new number to name a value or a block with.
+    pub fn fresh(&mut self) -> i64:
+        examples: moved(5).len == 1
+        self.temps += 1
+        self.temps
 
     # One instruction or directive, indented.
     pub fn ins(&mut self, text: Str):
@@ -93,6 +96,12 @@ impl Asm:
                 if i < data.len: list.push("{data[i]}")
             self.ins(".byte {Str.join(list, ", ")}")
             at += 16
+
+# The assembly name of label `name`, local to the file.
+pub fn local(mac: bool, name: Str) -> Str:
+    examples: local(false, "f1") == ".Lf1"
+    if mac: return "L{name}"
+    ".L{name}"
 
 # The `count` 16-bit parts of `v` in two's complement, low first.
 pub fn parts(v: i64, count: i64) -> [i64]:

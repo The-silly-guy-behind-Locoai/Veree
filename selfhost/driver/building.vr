@@ -26,19 +26,27 @@ pub type Erased:
     left: i64
     total: i64
 
-# `veri build [--target T] [--proved] [--depth N] FILE`.
+# `veri build [--target T] [--proved] [--depth N] [--arch A] [--threads]
+# FILE`.
 pub fn command(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     var target = "c"
     var depth = 0
+    var arch = ""
     var proved = false
+    var threads = false
     var i = 1
     for i < args.len - 1:
         decreases args.len - i
         let a = args[i]
         if a == "--proved": proved = true
-        elif (a == "--target" or a == "--depth") and i + 2 < args.len:
+        elif a == "--threads": threads = true
+        elif (
+            (a == "--target" or a == "--depth" or a == "--arch")
+            and i + 2 < args.len
+        ):
             i += 1
             if a == "--target": target = args[i]
+            elif a == "--arch": arch = processor(args[i])
             else:
                 match args[i].to_i64():
                     Some(n): depth = n
@@ -49,31 +57,53 @@ pub fn command(args: [Str]) ! clock, diverge, fs, io, proc, rand:
                     ))
         else: commands.usage()
         i += 1
+    if arch.len > 0 and target != "native":
+        commands.fail(Untrusted("`--arch A` needs `build --target native`"))
+    if threads and target != "c":
+        commands.fail(Untrusted("`--threads` needs `build --target c`"))
     let path = args[args.len - 1]
     match read_file(path):
         Ok(src):
-            if target == "c": build_c(path, src, proved, depth)
+            if target == "c": build_c(path, src, proved, depth, threads)
             elif target == "js": targets.build_js(path, src, proved)
             elif target == "web": targets.build_web(path, src)
             elif target == "wasm": targets.build_wasm(path, src, proved)
-            elif target == "native": targets.build_native(path, src, proved)
+            elif target == "native":
+                targets.build_native(path, src, proved, arch)
+            elif target == "llvm": targets.build_llvm(path, src, proved)
             else:
                 commands.fail(Untrusted(
-                    "the driver in Veri builds for `c`, `js`, `native`, `wasm` and `web`, not `{target}`",
+                    "the driver in Veri builds for `c`, `js`, `llvm`, `native`, `wasm` and `web`, not `{target}`",
                 ))
         Err(e): commands.fail(Untrusted(e))
 
+# The processor `--arch` names, as `cc -arch` does.
+fn processor(name: Str) -> Str:
+    if name == "arm64" or name == "aarch64": return "arm64"
+    if name != "x86-64" and name != "x86_64":
+        commands.fail(Untrusted("`--arch A` needs `arm64` or `x86-64`"))
+    "x86_64"
+
 # Check, write the C next to the file and compile it; with `depth`
-# above 0, calls may nest that deep instead of 10000.
-fn build_c(path: Str, src: Untrusted[Str], proved: bool, depth: i64):
+# above 0, calls may nest that deep instead of 10000; with `threads`,
+# each task runs on a thread of its own.
+fn build_c(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+    depth: i64,
+    threads: bool,
+):
     let k = targets.ready(path, src)
     let e = erasure(&k, path, proved)
     var g = targets.emitter(&k)
     g.erased = e.checks.clone()
+    g.threads.on = threads
     program.generate(&k.c, &k.parsed, &mut g)
     let stem = path[0..path.len - 3]
     let c_path = "{stem}.c"
     var runtime = Str.join(home.runtime(), "\n")
+    if threads: runtime = "#define VERI_THREADS 1\n{runtime}"
     if depth > 0: runtime = "#define VERI_MAX_DEPTH {depth}\n{runtime}"
     let code = Str.join(g.out, "\n")
     match write_file(c_path, "{runtime}\n\n{code}\n"):
