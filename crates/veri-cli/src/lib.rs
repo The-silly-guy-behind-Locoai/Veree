@@ -18,6 +18,7 @@ mod publish;
 mod record;
 mod replay;
 mod testing;
+mod tls;
 mod trust;
 
 pub use build::{
@@ -289,6 +290,7 @@ pub fn run(file: &SourceFile) -> Outcome {
 pub fn run_input(file: &SourceFile, input: &[u8]) -> Outcome {
     let mut out = Vec::new();
     let mut outside = veri_interp::Outside::test();
+    outside.tls = Some(tls::exchange_tls);
     let mut outcome = run_to(file, &mut &input[..], &mut out, &mut outside);
     outcome.stdout = String::from_utf8_lossy(&out).into_owned();
     outcome
@@ -324,7 +326,9 @@ pub fn outside_from_env() -> veri_interp::Outside {
             .map_or(0, |d| d.as_nanos() as u64);
         nanos ^ u64::from(std::process::id()).rotate_left(32)
     });
-    veri_interp::Outside::new(seed, number(CLOCK_VAR).map(|c| c as i64))
+    let mut outside = veri_interp::Outside::new(seed, number(CLOCK_VAR).map(|c| c as i64));
+    outside.tls = Some(tls::exchange_tls);
+    outside
 }
 
 /// Run a checked program in the interpreter, on a thread with a deep

@@ -157,6 +157,47 @@ uint32_t veri_host_exchange(uint32_t address, uint32_t data) {
     return veri_new_result(ok ? 0 : 1, veri_new_str(t));
 }
 
+uint32_t veri_host_exchange_tls(uint32_t address, uint32_t data) {
+    veri_drain(0);
+    veri_str t;
+    bool ok = veri_exchange_tls(veri_mem_str(address), veri_mem_str(data), &t);
+    return veri_new_result(ok ? 0 : 1, veri_new_str(t));
+}
+
+static uint32_t veri_new_number(int64_t n) {
+    uint32_t p = veri_new_result(0, 0);
+    memcpy(veri_mem + p + 8, &n, 8);
+    return p;
+}
+
+uint32_t veri_host_open_port(uint32_t address) {
+    veri_drain(0);
+    int64_t n;
+    veri_str e;
+    if (veri_open_port(veri_mem_str(address), &n, &e)) return veri_new_number(n);
+    return veri_new_result(1, veri_new_str(e));
+}
+
+uint32_t veri_host_next_request(int64_t port) {
+    veri_drain(0);
+    int64_t n;
+    veri_str e;
+    if (veri_next_request(port, &n, &e)) return veri_new_number(n);
+    return veri_new_result(1, veri_new_str(e));
+}
+
+uint32_t veri_host_read_request(int64_t conn) {
+    veri_drain(0);
+    return veri_new_str(veri_read_request(conn));
+}
+
+uint32_t veri_host_send_reply(int64_t conn, uint32_t text) {
+    veri_drain(0);
+    veri_str e;
+    if (veri_send_reply(conn, veri_mem_str(text), &e)) return veri_new_result(0, 0);
+    return veri_new_result(1, veri_new_str(e));
+}
+
 uint32_t veri_host_write_file(uint32_t path, uint32_t text) {
     veri_drain(0);
     veri_str e;

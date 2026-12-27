@@ -155,6 +155,11 @@ impl FnGen<'_, '_> {
                     SysOp::WriteFile => host::WRITE_FILE,
                     SysOp::RunProgram => host::RUN_PROGRAM,
                     SysOp::Exchange => host::EXCHANGE,
+                    SysOp::ExchangeTls => host::EXCHANGE_TLS,
+                    SysOp::OpenPort => host::OPEN_PORT,
+                    SysOp::NextRequest => host::NEXT_REQUEST,
+                    SysOp::ReadRequest => host::READ_REQUEST,
+                    SysOp::SendReply => host::SEND_REPLY,
                     SysOp::Eprint | SysOp::Exit => unreachable!("handled above"),
                 });
             }

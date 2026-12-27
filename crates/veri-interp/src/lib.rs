@@ -11,6 +11,7 @@ mod control;
 mod eval;
 mod explore;
 mod format;
+mod net;
 mod ops;
 mod outside;
 mod page;
@@ -22,7 +23,7 @@ mod text;
 mod value;
 
 pub use format::format_f64;
-pub use outside::Outside;
+pub use outside::{Outside, Tls};
 pub use page::drive;
 
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};

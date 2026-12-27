@@ -95,7 +95,7 @@ fn selfhost_dir() -> Result<PathBuf, Outcome> {
 
 /// Where built drivers are kept: `VERI_CACHE`, else `$XDG_CACHE_HOME/veri`,
 /// else `~/.cache/veri`.
-fn cache_dir() -> Result<PathBuf, Outcome> {
+pub(crate) fn cache_dir() -> Result<PathBuf, Outcome> {
     if let Some(d) = std::env::var_os("VERI_CACHE") {
         return Ok(PathBuf::from(d));
     }

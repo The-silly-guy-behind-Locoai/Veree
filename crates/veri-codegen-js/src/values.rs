@@ -107,6 +107,13 @@ impl FnGen<'_, '_> {
                         values[0], values[1], values[2]
                     ),
                     SysOp::Exchange => format!("veriExchange({}, {})", values[0], values[1]),
+                    SysOp::ExchangeTls => {
+                        format!("veriExchangeTls({}, {})", values[0], values[1])
+                    }
+                    SysOp::OpenPort => format!("veriOpenPort({})", values[0]),
+                    SysOp::NextRequest => format!("veriNextRequest({})", values[0]),
+                    SysOp::ReadRequest => format!("veriReadRequest({})", values[0]),
+                    SysOp::SendReply => format!("veriSendReply({}, {})", values[0], values[1]),
                     SysOp::Eprint => format!("veriEprint({})", values[0]),
                     SysOp::Exit => format!("veriExit({}, {})", values[0], self.loc(span)),
                 };

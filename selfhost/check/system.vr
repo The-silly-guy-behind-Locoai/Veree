@@ -5,7 +5,8 @@ module check.system
 # `Result[Untrusted[Str], Str]` and `write_file(path, text)`
 # `Result[(), Str]` (effect `fs`), and `run_program(name, args, input)`
 # gives `Result[Exit, Str]` (effect `proc`), `exchange(address, data)`
-# gives `Result[Untrusted[Str], Str]` (effect `net`); `eprint(x)` prints any value
+# and the other functions of the network give text or numbers from it
+# (effect `net`); `eprint(x)` prints any value
 # `print` takes on the error output and `exit(code)` ends the program
 # (effect `io`). A path is a `Str` or a
 # `SafePath`; the text written and the input given may come from
@@ -29,6 +30,11 @@ pub fn is_system(name: Untrusted[Str]) -> bool:
         "write_file",
         "run_program",
         "exchange",
+        "exchange_tls",
+        "open_port",
+        "next_request",
+        "read_request",
+        "send_reply",
         "eprint",
         "exit",
     ]
@@ -41,8 +47,8 @@ pub fn effect_of(name: Untrusted[Str]) -> Str:
     examples: effect_of(Untrusted("run_program")) == "proc"
     if name == "program_args" or name == "eprint" or name == "exit": return "io"
     if name == "run_program": return "proc"
-    if name == "exchange": return "net"
-    "fs"
+    if name == "read_file" or name == "write_file": return "fs"
+    "net"
 
 # The struct `Exit { code: i64, out: Untrusted[Str], err: Untrusted[Str] }`.
 pub fn exit_type(c: &mut state.Checker) -> Untrusted[Str]:
@@ -122,7 +128,12 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     var count = 1
     if name == "program_args": count = 0
     if name == "eprint" or name == "exit": count = 1
-    if name == "write_file" or name == "exchange": count = 2
+    if (
+        name == "write_file"
+        or name == "exchange"
+        or name == "exchange_tls"
+        or name == "send_reply"
+    ): count = 2
     if name == "run_program": count = 3
     if not rules.positional(&mut c, &e, count):
         return state.error_node(e.start, e.end)
@@ -154,7 +165,7 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         kids.push(list)
         kids.push(outside_text(&mut c, &e.kids[2], "the program's input"))
         t = "Result[{exit_type(&mut c)}, Str]"
-    elif name == "exchange":
+    elif name == "exchange" or name == "exchange_tls" or name == "open_port":
         let address = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
         rules.require(
             &mut c,
@@ -163,23 +174,34 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             Untrusted("the address"),
         )
         kids.push(address)
-        kids.push(outside_text(&mut c, &e.kids[1], "the data sent"))
-        t = Untrusted("Result[Untrusted[Str], Str]")
+        t = Untrusted("Result[i64, Str]")
+        if name != "open_port":
+            kids.push(outside_text(&mut c, &e.kids[1], "the data sent"))
+            t = Untrusted("Result[Untrusted[Str], Str]")
+    elif name == "next_request":
+        kids.push(number(&mut c, &e.kids[0], "the port's number"))
+        t = Untrusted("Result[i64, Str]")
+    elif name == "read_request":
+        kids.push(number(&mut c, &e.kids[0], "the connection's number"))
+        t = Untrusted("Untrusted[Str]")
+    elif name == "send_reply":
+        kids.push(number(&mut c, &e.kids[0], "the connection's number"))
+        kids.push(outside_text(&mut c, &e.kids[1], "the reply"))
+        t = Untrusted("Result[(), Str]")
     elif name == "eprint":
         kids.push(printed(&mut c, &e.kids[0]))
         t = Untrusted("()")
     elif name == "exit":
-        let status = exprs.expr(&mut c, &e.kids[0], Untrusted("i64"))
-        kids.push(rules.coerce(
-            &mut c,
-            status,
-            Untrusted("i64"),
-            Untrusted("the exit code"),
-        ))
+        kids.push(number(&mut c, &e.kids[0], "the exit code"))
         t = Untrusted("!")
     var n = state.made("System", t, &e, kids)
     n.text = name
     n
+
+# A whole number, `what` it stands for.
+fn number(c: &mut state.Checker, a: &tree.Node, what: Str) -> state.TNode:
+    let v = exprs.expr(&mut c, &a, Untrusted("i64"))
+    rules.coerce(&mut c, v, Untrusted("i64"), Untrusted(what))
 
 # What `eprint` prints, as a plain Str: any value `print` takes, written
 # out as interpolation would (a measure with its unit).

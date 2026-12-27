@@ -30,9 +30,7 @@ pub fn header(name: Untrusted[Str]) -> [Untrusted[Str]]:
         ),
         Untrusted("import \{ spawnSync \} from 'node:child_process';"),
         Untrusted("import \{ constants \} from 'node:os';"),
-        Untrusted(
-            "import \{ isMainThread, Worker \} from 'node:worker_threads';\n",
-        ),
+        Untrusted("import * as threads from 'node:worker_threads';\n"),
     ]
 
 # The program's functions and its start, after its constant strings.

@@ -52,6 +52,8 @@ pub const RUNTIME_TEXT: &str = include_str!("runtime_text.c");
 pub const RUNTIME_OUTSIDE: &str = concat!(
     include_str!("runtime_outside.c"),
     include_str!("runtime_system.c"),
+    include_str!("runtime_tls.c"),
+    include_str!("runtime_net.c"),
     include_str!("runtime_threads.c")
 );
 

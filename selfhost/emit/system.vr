@@ -34,23 +34,32 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             "for (int64_t i = 0; i < {a}->len; i++) {a}->ptr[i] = veri_from_c(veri_argv[i + 1]);",
         )
         return a
+    if op == "read_request":
+        return counts.made(&mut g, n.ty, "veri_read_request({values[0]})")
     let t = g.temp()
-    if op == "read_file" or op == "exchange":
+    if op == "open_port" or op == "next_request":
+        let e = g.temp()
+        g.line("int64_t {t} = 0;")
+        g.line("veri_str {e};")
+        return counts.made(
+            &mut g,
+            n.ty,
+            "veri_{op}({values[0]}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
+        )
+    if op == "read_file" or op == "exchange" or op == "exchange_tls":
         g.line("veri_str {t};")
-        var call = "veri_read_file({values[0]}, &{t})"
-        if op == "exchange":
-            call = "veri_exchange({values[0]}, {values[1]}, &{t})"
+        let call = "veri_{op}({Str.join(values, ", ")}, &{t})"
         return counts.made(
             &mut g,
             n.ty,
             "{call} ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
         )
-    if op == "write_file":
+    if op == "write_file" or op == "send_reply":
         g.line("veri_str {t};")
         return counts.made(
             &mut g,
             n.ty,
-            "veri_write_file({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
+            "veri_{op}({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
         )
     let out = g.temp()
     let err = g.temp()

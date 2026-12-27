@@ -18,6 +18,20 @@
 //!   closes, as `Untrusted[Str]`, or a message (effect `net`). It gives up
 //!   after [`NET_SECONDS`] without progress. The address is trusted text:
 //!   data from outside cannot choose where a program connects.
+//! - `exchange_tls(address, data)`: the same over TLS (1.2 or later). The
+//!   other side must show a certificate that is valid, made out to the
+//!   host of the address, and signed by an authority the system trusts
+//!   (or one in the file the variable [`CERTS_VAR`] names); if not,
+//!   nothing is sent and the reason is `certificate not trusted`.
+//! - `open_port(address)`: listens on `address` and gives the number of
+//!   the port opened, 1 for the first. `next_request(port)` waits until a
+//!   client has sent a whole HTTP request (its head, and as many bytes
+//!   more as its `Content-Length` says) and gives the number of its
+//!   connection; `read_request(conn)` is the request's text, as
+//!   `Untrusted[Str]`; `send_reply(conn, text)` answers and closes the
+//!   connection. A client that sends something else gets [`REFUSAL`], one
+//!   that takes longer than [`NET_SECONDS`] is dropped, and neither holds
+//!   up the others: all connections are read at once. Effect `net`.
 //! - `eprint(x)`: prints a value and a line break on the error output, as
 //!   `print` does on the output (effect `io`).
 //! - `exit(code)`: ends the program with exit code `code`, which must be
@@ -34,6 +48,11 @@ pub enum SysOp {
     WriteFile,
     RunProgram,
     Exchange,
+    ExchangeTls,
+    OpenPort,
+    NextRequest,
+    ReadRequest,
+    SendReply,
     Eprint,
     Exit,
 }
@@ -47,6 +66,11 @@ impl SysOp {
             SysOp::WriteFile => "write_file",
             SysOp::RunProgram => "run_program",
             SysOp::Exchange => "exchange",
+            SysOp::ExchangeTls => "exchange_tls",
+            SysOp::OpenPort => "open_port",
+            SysOp::NextRequest => "next_request",
+            SysOp::ReadRequest => "read_request",
+            SysOp::SendReply => "send_reply",
             SysOp::Eprint => "eprint",
             SysOp::Exit => "exit",
         }
@@ -58,7 +82,12 @@ impl SysOp {
             SysOp::Args | SysOp::Eprint | SysOp::Exit => "io",
             SysOp::ReadFile | SysOp::WriteFile => "fs",
             SysOp::RunProgram => "proc",
-            SysOp::Exchange => "net",
+            SysOp::Exchange
+            | SysOp::ExchangeTls
+            | SysOp::OpenPort
+            | SysOp::NextRequest
+            | SysOp::ReadRequest
+            | SysOp::SendReply => "net",
         }
     }
 
@@ -70,6 +99,11 @@ impl SysOp {
             SysOp::WriteFile,
             SysOp::RunProgram,
             SysOp::Exchange,
+            SysOp::ExchangeTls,
+            SysOp::OpenPort,
+            SysOp::NextRequest,
+            SysOp::ReadRequest,
+            SysOp::SendReply,
             SysOp::Eprint,
             SysOp::Exit,
         ]
@@ -84,8 +118,74 @@ impl SysOp {
 pub const EXIT_TYPE: &str = "Exit";
 pub const EXIT_FIELDS: [&str; 3] = ["code", "out", "err"];
 
-/// How long `exchange` waits for the other side, in seconds.
+/// How long the network waits for the other side, in seconds.
 pub const NET_SECONDS: u64 = 30;
+
+/// The variable that names a file of certificates (PEM) to trust instead
+/// of the system's, as OpenSSL and curl read it.
+pub const CERTS_VAR: &str = "SSL_CERT_FILE";
+
+/// The longest head and body of a request a server takes, in bytes.
+pub const HEAD_MAX: usize = 65536;
+pub const BODY_MAX: usize = 16_777_216;
+
+/// What a client is told whose request is not taken.
+pub const REFUSAL: &str =
+    "HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+
+/// What [`request_len`] finds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RequestLen {
+    /// The head is not whole yet.
+    Unknown,
+    Bytes(usize),
+    Refused,
+}
+
+/// The length of the HTTP request that starts `bytes`: unknown until
+/// its head is whole, and refused for a head over [`HEAD_MAX`], a
+/// length that is no number up to [`BODY_MAX`] or is given twice, a body
+/// in chunks. The C and JavaScript hosts follow the same rules.
+pub fn request_len(bytes: &[u8]) -> RequestLen {
+    let head = &bytes[..bytes.len().min(HEAD_MAX)];
+    let mut length = None;
+    let mut line = 0;
+    for i in 1..head.len() {
+        if &head[i - 1..=i] != b"\r\n" {
+            continue;
+        }
+        let text = &head[line..(i - 1).max(line)];
+        if text.is_empty() {
+            return RequestLen::Bytes(i + 1 + length.unwrap_or(0));
+        }
+        if line > 0 {
+            let (name, value) = match text.iter().position(|b| *b == b':') {
+                Some(c) => (&text[..c], &text[c + 1..]),
+                None => (text, &[][..]),
+            };
+            if name.eq_ignore_ascii_case(b"transfer-encoding") {
+                return RequestLen::Refused;
+            }
+            if name.eq_ignore_ascii_case(b"content-length") {
+                let value = String::from_utf8_lossy(value);
+                let value = value.trim_matches([' ', '\t']);
+                let digits =
+                    (1..=8).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit());
+                let n = value.parse().ok().filter(|n| digits && *n <= BODY_MAX);
+                if length.is_some() || n.is_none() {
+                    return RequestLen::Refused;
+                }
+                length = n;
+            }
+        }
+        line = i + 1;
+    }
+    if bytes.len() >= HEAD_MAX {
+        RequestLen::Refused
+    } else {
+        RequestLen::Unknown
+    }
+}
 
 /// The host and port of an address `host:port`: the host letters, digits,
 /// `-`, `.` and `_`, the port 1 to 65535.
@@ -106,6 +206,10 @@ pub enum Reason {
     Refused,
     TimedOut,
     BadAddress,
+    BadCertificate,
+    NoTls,
+    InUse,
+    NotOpen,
     Other,
 }
 
@@ -117,6 +221,10 @@ impl Reason {
             Reason::Refused => "connection refused",
             Reason::TimedOut => "timed out",
             Reason::BadAddress => "not an address like `host:80`",
+            Reason::BadCertificate => "certificate not trusted",
+            Reason::NoTls => "no TLS library",
+            Reason::InUse => "already in use",
+            Reason::NotOpen => "not open",
             Reason::Other => "failed",
         }
     }
@@ -127,7 +235,8 @@ pub fn exit_out_of_range(code: i64) -> String {
     format!("exit code {code} is not between 0 and 255")
 }
 
-/// The message of a failure: `verb` is `read`, `write`, `run` or `reach`.
+/// The message of a failure: `verb` is `read`, `write`, `run`, `reach`,
+/// `listen on`, `take a request from` or `reply to`.
 pub fn failure(verb: &str, what: &str, reason: Reason) -> String {
     format!("cannot {verb} `{what}`: {}", reason.as_str())
 }
@@ -144,6 +253,11 @@ mod tests {
             "write_file",
             "run_program",
             "exchange",
+            "exchange_tls",
+            "open_port",
+            "next_request",
+            "read_request",
+            "send_reply",
             "eprint",
             "exit",
         ] {
@@ -153,6 +267,42 @@ mod tests {
             failure("read", "a.txt", Reason::NotFound),
             "cannot read `a.txt`: not found"
         );
+    }
+
+    #[test]
+    fn requests_are_measured() {
+        let len = |s: &str| request_len(s.as_bytes());
+        assert_eq!(len("GET / HTTP/1.1\r\nHost: a\r\n"), RequestLen::Unknown);
+        assert_eq!(
+            len("GET / HTTP/1.1\r\nHost: a\r\n\r\nmore"),
+            RequestLen::Bytes(27)
+        );
+        assert_eq!(
+            len("P\r\nContent-length: \t12 \r\n\r\nab"),
+            RequestLen::Bytes(39)
+        );
+        assert_eq!(len("\r\n"), RequestLen::Bytes(2));
+        for bad in [
+            "",
+            "x",
+            "-1",
+            "+1",
+            "1 2",
+            "123456789",
+            "16777217",
+            "1\r\nContent-Length: 1",
+        ] {
+            assert_eq!(
+                len(&format!("P\r\nContent-Length: {bad}\r\n\r\n")),
+                RequestLen::Refused,
+                "{bad}"
+            );
+        }
+        assert_eq!(
+            len("P\r\nTransfer-Encoding: chunked\r\n\r\n"),
+            RequestLen::Refused
+        );
+        assert_eq!(len(&"a".repeat(HEAD_MAX)), RequestLen::Refused);
     }
 
     #[test]

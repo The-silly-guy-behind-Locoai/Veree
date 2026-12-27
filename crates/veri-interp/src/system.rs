@@ -2,15 +2,14 @@
 //! the messages every backend gives.
 
 use crate::eval::{Interp, R};
+use crate::net::{exchange, reason};
 use crate::value::Value;
 use std::cell::RefCell;
-use std::io::{ErrorKind, Read, Write};
-use std::net::{TcpStream, ToSocketAddrs};
+use std::io::Write;
 use std::process::{Command, Stdio};
 use std::rc::Rc;
-use std::time::Duration;
 use veri_ast::tast::SysOp;
-use veri_ast::tast::system::{NET_SECONDS, Reason, exit_out_of_range, failure, split_address};
+use veri_ast::tast::system::{Reason, exit_out_of_range, failure, split_address};
 use veri_diagnostics::Span;
 
 impl Interp<'_> {
@@ -53,6 +52,41 @@ impl Interp<'_> {
                     Err(why) => err(failure("reach", &address, why)),
                 }
             }
+            SysOp::ExchangeTls => {
+                let address = args[0].text();
+                let reached = match (split_address(&address), self.outside.tls) {
+                    (None, _) => Err(failure("reach", &address, Reason::BadAddress)),
+                    (_, None) => Err(failure("reach", &address, Reason::NoTls)),
+                    (_, Some(tls)) => tls(&address, args[1].text().as_bytes()),
+                };
+                match reached {
+                    Ok(reply) => ok(str_value(&reply)),
+                    Err(message) => err(message),
+                }
+            }
+            SysOp::OpenPort => {
+                let address = args[0].text();
+                match self.net.open(&address) {
+                    Ok(port) => ok(Value::Int(port)),
+                    Err(why) => err(failure("listen on", &address, why)),
+                }
+            }
+            SysOp::NextRequest => {
+                let _ = self.out.flush();
+                let port = args[0].int();
+                match self.net.next(port) {
+                    Ok(conn) => ok(Value::Int(conn)),
+                    Err(why) => err(failure("take a request from", &port.to_string(), why)),
+                }
+            }
+            SysOp::ReadRequest => str_value(&self.net.request(args[0].int())),
+            SysOp::SendReply => {
+                let conn = args[0].int();
+                match self.net.reply(conn, args[1].text().as_bytes()) {
+                    Ok(()) => ok(Value::Unit),
+                    Err(why) => err(failure("reply to", &conn.to_string(), why)),
+                }
+            }
             SysOp::Eprint => {
                 let line = format!("{}\n", args[0].text());
                 if self.outside.echo_errors {
@@ -71,38 +105,6 @@ impl Interp<'_> {
             }
         })
     }
-}
-
-/// Send `data` to `address` and take what comes back until the other side
-/// closes.
-fn exchange(address: &str, data: &[u8]) -> Result<Vec<u8>, Reason> {
-    let target = split_address(address).ok_or(Reason::BadAddress)?;
-    let limit = Duration::from_secs(NET_SECONDS);
-    let mut last = Reason::NotFound;
-    for addr in target.to_socket_addrs().map_err(|_| Reason::NotFound)? {
-        match TcpStream::connect_timeout(&addr, limit) {
-            Ok(stream) => return talk(stream, data, limit).map_err(|e| reason(e.kind())),
-            Err(e) => last = reason(e.kind()),
-        }
-    }
-    Err(last)
-}
-
-fn talk(mut stream: TcpStream, data: &[u8], limit: Duration) -> std::io::Result<Vec<u8>> {
-    stream.set_read_timeout(Some(limit))?;
-    stream.set_write_timeout(Some(limit))?;
-    // Sent from another thread, so a side that answers before it has read
-    // everything cannot block both.
-    let mut to = stream.try_clone()?;
-    let data = data.to_vec();
-    let sender = std::thread::spawn(move || {
-        let _ = to.write_all(&data);
-    });
-    let mut reply = Vec::new();
-    let read = stream.read_to_end(&mut reply);
-    let _ = stream.shutdown(std::net::Shutdown::Both);
-    let _ = sender.join();
-    read.map(|_| reply)
 }
 
 /// Run a program, giving it `input` and taking what it writes.
@@ -154,17 +156,6 @@ fn exit_code(status: &std::process::ExitStatus) -> i64 {
 #[cfg(not(unix))]
 fn exit_code(status: &std::process::ExitStatus) -> i64 {
     status.code().map_or(-1, |c| c as i64)
-}
-
-fn reason(kind: ErrorKind) -> Reason {
-    match kind {
-        ErrorKind::NotFound => Reason::NotFound,
-        ErrorKind::PermissionDenied => Reason::Denied,
-        ErrorKind::ConnectionRefused => Reason::Refused,
-        // A read past its time limit is `WouldBlock` on Unix.
-        ErrorKind::TimedOut | ErrorKind::WouldBlock => Reason::TimedOut,
-        _ => Reason::Other,
-    }
 }
 
 fn str_value(s: &str) -> Value {

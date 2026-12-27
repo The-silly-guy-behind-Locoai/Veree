@@ -21,18 +21,16 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 
 - **Some memory is kept until a C program ends:** cells that keep each other in a ring, and the arrays inside function values (decisions 279, 286 and 293). Strings, cells, channels and all other arrays are freed.
 - **WebAssembly and native code** give memory back at the end of calls and of each iteration of a loop (decision 300), but not in code that stores text or boxes in shared cells, and not before the end of a loop that goes over an array it changes. JavaScript has its garbage collector.
-- **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, floats or types that hold themselves are not exported, and Rocq and Isabelle are not started.
+- **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, floats or types that hold themselves are not exported.
 - **Not every check in the examples is proved by Z3.** Some can really fail on extreme inputs (`fib` overflows for a large `n`). `veri prove` lists them, and they stay in the program as checks at run time.
 - **The prover** models string contents only in part (lengths, bytes read with `s.byte(i)`, where characters start, and the pieces of interpolated text, but not that equal bytes make equal text), does not model `==` on values holding arrays or floats, or float `%`. Float goals are quick when they follow from bounds of rounding (decision 306) and slow when they need the exact bits. These are reported as undecided (V0301), never as proved.
 - **Pages** are tested in WebKit on macOS, under Node.js with a stand-in DOM, and against the interpreter; not in Chrome or Firefox.
 - **WASI** modules (decision 303) use preview 1, not components, and cannot start programs or use the network.
-- **Not started:** TLS and network servers. `veri check` is not incremental, on purpose (decision 304).
+- **The network:** servers speak plain HTTP and close each connection after its reply (no TLS, no WebSockets); a client on macOS uses TLS 1.2, not 1.3 (decisions 310 and 311). The interpreter in Veri does not run network functions. `veri check` is not incremental, on purpose (decision 304).
 
 ## What to do next
 
-1. TLS and servers for the network (`exchange` and `std.http` are clients over plain TCP).
-2. Proof export to Rocq and Isabelle, on a machine that has them to check it.
-3. More of text in the prover: that equal bytes make equal text.
+1. More of text in the prover: that equal bytes make equal text.
 
 The rest of this report is a history of the phases, each with what it left for later.
 

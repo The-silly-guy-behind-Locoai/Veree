@@ -138,6 +138,12 @@ fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "run_program":
         return bind(&mut g, "veriRunProgram({v[0]}, {v[1]}, {v[2]})")
     if op == "exchange": return bind(&mut g, "veriExchange({v[0]}, {v[1]})")
+    if op == "exchange_tls":
+        return bind(&mut g, "veriExchangeTls({v[0]}, {v[1]})")
+    if op == "open_port": return bind(&mut g, "veriOpenPort({v[0]})")
+    if op == "next_request": return bind(&mut g, "veriNextRequest({v[0]})")
+    if op == "read_request": return bind(&mut g, "veriReadRequest({v[0]})")
+    if op == "send_reply": return bind(&mut g, "veriSendReply({v[0]}, {v[1]})")
     if op == "eprint": return bind(&mut g, "veriEprint({v[0]})")
     bind(&mut g, "veriExit({v[0]}, {exprs.loc(&g, n.start)})")
 

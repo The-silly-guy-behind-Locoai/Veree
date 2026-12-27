@@ -27,11 +27,19 @@ impl FnGen<'_> {
                 ));
                 a
             }
-            SysOp::ReadFile | SysOp::Exchange => {
-                let call = match op {
-                    SysOp::ReadFile => "veri_read_file",
-                    _ => "veri_exchange",
-                };
+            SysOp::ReadRequest => self.made(&ty, &format!("veri_read_request({})", values[0])),
+            SysOp::OpenPort | SysOp::NextRequest => {
+                let (n, t) = (self.temp(), self.temp());
+                self.line(&format!("int64_t {n} = 0;"));
+                self.line(&format!("veri_str {t};"));
+                let call = format!("veri_{}({}, &{n}, &{t})", op.as_str(), values[0]);
+                let value = format!(
+                    "{call} ? ({oty}){{.tag = 0, .ok = {n}}} : ({oty}){{.tag = 1, .err = {t}}}"
+                );
+                self.made(&ty, &value)
+            }
+            SysOp::ReadFile | SysOp::Exchange | SysOp::ExchangeTls => {
+                let call = format!("veri_{}", op.as_str());
                 let t = self.temp();
                 self.line(&format!("veri_str {t};"));
                 let value = format!(
@@ -40,12 +48,14 @@ impl FnGen<'_> {
                 );
                 self.made(&ty, &value)
             }
-            SysOp::WriteFile => {
+            SysOp::WriteFile | SysOp::SendReply => {
                 let t = self.temp();
                 self.line(&format!("veri_str {t};"));
                 let value = format!(
-                    "veri_write_file({}, {}, &{t}) ? ({oty}){{.tag = 0, .ok = 0}} : ({oty}){{.tag = 1, .err = {t}}}",
-                    values[0], values[1]
+                    "veri_{}({}, {}, &{t}) ? ({oty}){{.tag = 0, .ok = 0}} : ({oty}){{.tag = 1, .err = {t}}}",
+                    op.as_str(),
+                    values[0],
+                    values[1]
                 );
                 self.made(&ty, &value)
             }

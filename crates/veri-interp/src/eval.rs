@@ -48,6 +48,8 @@ pub struct Interp<'a> {
     pub sched: Option<crate::sched::Sched>,
     /// Random numbers and the clock.
     pub outside: &'a mut crate::Outside,
+    /// The ports and connections of a server.
+    pub(crate) net: crate::net::Net,
 }
 
 /// One call's local slots.
@@ -76,6 +78,7 @@ impl<'a> Interp<'a> {
             held: 0,
             sched: None,
             outside,
+            net: Default::default(),
         }
     }
 

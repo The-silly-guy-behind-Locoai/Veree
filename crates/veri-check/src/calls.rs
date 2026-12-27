@@ -69,8 +69,7 @@ impl Checker<'_> {
             "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
                 self.safe_new(name, args, span)
             }
-            "program_args" | "read_file" | "write_file" | "run_program" | "exchange" | "eprint"
-            | "exit" => self
+            _ if SysOp::from_name(name).is_some() => self
                 .system_call(name, args, span)
                 .unwrap_or_else(|| self.error_expr(span)),
             _ => {

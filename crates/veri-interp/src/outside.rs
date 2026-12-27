@@ -29,7 +29,13 @@ pub struct Outside {
     /// Also write the error output to the process's own as it is printed
     /// (`veri run`).
     pub echo_errors: bool,
+    /// `exchange_tls`: the reply, or the message of the failure. The
+    /// interpreter has no TLS of its own.
+    pub tls: Option<Tls>,
 }
+
+/// An exchange with an address over TLS.
+pub type Tls = fn(&str, &[u8]) -> Result<String, String>;
 
 impl Outside {
     /// A run from `seed`, with a fake clock from `clock` or the real one.
@@ -43,6 +49,7 @@ impl Outside {
             args: Vec::new(),
             errors: Vec::new(),
             echo_errors: false,
+            tls: None,
         }
     }
 

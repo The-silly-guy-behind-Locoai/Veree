@@ -1,0 +1,6 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/notes_server.vr
+---
+usage: notes_server ADDRESS, such as 127.0.0.1:8080

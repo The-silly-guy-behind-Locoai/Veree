@@ -5,7 +5,7 @@
 import { readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { constants } from 'node:os';
-import { isMainThread, Worker } from 'node:worker_threads';
+import * as threads from 'node:worker_threads';
 
 __HOST__
 // ---- Strings in the module's memory: a 4-byte length, then the bytes.
@@ -46,6 +46,13 @@ function strings(a) {
   const out = [];
   for (let i = 0; i < len; i++) out.push(bytes(view.getInt32(data + 8 * i, true)).slice());
   return out;
+}
+
+// The Result `Ok(n)`.
+function newNumber(n) {
+  const p = newResult(0, 0);
+  new DataView(memory.buffer).setBigInt64(p + 8, n, true);
+  return p;
 }
 
 function newResult(tag, value) {
@@ -95,6 +102,23 @@ const imports = {
     exchange(address, data) {
       const [tag, v] = veriExchange(bytes(address).slice(), bytes(data).slice());
       return newResult(tag, newStr(v));
+    },
+    exchange_tls(address, data) {
+      const [tag, v] = veriExchangeTls(bytes(address).slice(), bytes(data).slice());
+      return newResult(tag, newStr(v));
+    },
+    open_port(address) {
+      const [tag, v] = veriOpenPort(bytes(address).slice());
+      return tag === 0 ? newNumber(v) : newResult(1, newStr(v));
+    },
+    next_request(port) {
+      const [tag, v] = veriNextRequest(port);
+      return tag === 0 ? newNumber(v) : newResult(1, newStr(v));
+    },
+    read_request: (conn) => newStr(veriReadRequest(conn)),
+    send_reply(conn, text) {
+      const [tag, v] = veriSendReply(conn, bytes(text).slice());
+      return newResult(tag, tag === 0 ? 0 : newStr(v));
     },
     eprint: (s) => veriEprint(bytes(s)),
     exit: (code, loc) => veriExit(code, bytes(loc)),

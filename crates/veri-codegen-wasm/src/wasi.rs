@@ -340,6 +340,11 @@ const LAYER: &[(&str, &str, &str, &str)] = &[
     // Refused before a module is made (veri-cli src/build.rs).
     ("run_program", "a b c > i", "", "unreachable"),
     ("exchange", "a b > i", "", "unreachable"),
+    ("exchange_tls", "a b > i", "", "unreachable"),
+    ("open_port", "a > i", "", "unreachable"),
+    ("next_request", "a:l > i", "", "unreachable"),
+    ("read_request", "a:l > i", "", "unreachable"),
+    ("send_reply", "a:l b > i", "", "unreachable"),
 ];
 
 /// Which functions stand for the host's (by index), and the one to call

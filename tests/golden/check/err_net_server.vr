@@ -1,0 +1,14 @@
+# Ports and connections are numbers, and an address is trusted text.
+
+fn open_port(): print("mine")
+
+fn main():
+    match read_line():
+        Some(line): print(open_port(line) is Ok)
+        None: print("no input")
+    print(next_request("1") is Ok)
+    print(read_request(true).len)
+    print(send_reply(1, 2) is Ok)
+    print(exchange_tls("a:443") is Ok)
+    let text: Str = read_request(1)
+    send_reply(1, text)

@@ -127,11 +127,12 @@ fn compile(stem: Str, c_path: Str, e: &Erased):
         Err(why): commands.fail(Untrusted(why))
 
 # `sh` arguments that run the C compiler on `args`: `CC` if it is set,
-# as the Rust `veri` runs it, else `cc`.
+# as the Rust `veri` runs it, else `cc`. The runtime finds the TLS library
+# with `dlopen`, which older Linux systems keep in `libdl`.
 pub fn c_compiler(args: [Str]) -> [Str]:
-    examples:
-        c_compiler(["-c"]) == ["-c", "exec \"$\{CC:-cc\}\" \"$@\"", "sh", "-c"]
-    var out = ["-c", "exec \"$\{CC:-cc\}\" \"$@\"", "sh"]
+    examples: c_compiler(["-c"])[2..] == ["sh", "-c"]
+    let script = "if [ \"$(uname)\" = Linux ]; then set -- \"$@\" -ldl; fi; exec \"$\{CC:-cc\}\" \"$@\""
+    var out = ["-c", script, "sh"]
     for a in args: out.push(a)
     out
 

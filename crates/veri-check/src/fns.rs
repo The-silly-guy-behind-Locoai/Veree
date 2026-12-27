@@ -21,6 +21,11 @@ const BUILTIN_FNS: &[&str] = &[
     "write_file",
     "run_program",
     "exchange",
+    "exchange_tls",
+    "open_port",
+    "next_request",
+    "read_request",
+    "send_reply",
     "eprint",
     "exit",
 ];

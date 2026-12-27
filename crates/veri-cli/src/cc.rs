@@ -10,6 +10,14 @@ use std::process::{Command, Output};
 /// Function lines at which a program is worth compiling in parts.
 const SPLIT_LINES: usize = 20_000;
 
+/// What generated C is linked with: the runtime finds the system's TLS
+/// library with `dlopen`, which older Linux systems keep in `libdl`.
+pub(crate) const LIBRARIES: &[&str] = if cfg!(target_os = "linux") {
+    &["-lm", "-ldl"]
+} else {
+    &["-lm"]
+};
+
 /// The marker the C backend puts before the prototypes.
 const FUNCTIONS: &str = "/* ---- Functions ---- */\n\n";
 
@@ -34,7 +42,7 @@ pub fn compile(cc: &str, code: &str, c_path: &Path, exe: &Path) -> Result<(), Fa
         .args(["-std=c11", "-O2", "-o"])
         .arg(exe)
         .arg(c_path)
-        .arg("-lm")
+        .args(LIBRARIES)
         .output()
         .map_err(Failure::Start)?;
     if out.status.success() {
@@ -181,7 +189,7 @@ fn compile_parts(cc: &str, parts: &[String], exe: &Path) -> std::io::Result<bool
             .arg("-o")
             .arg(exe)
             .args(&objects)
-            .arg("-lm")
+            .args(LIBRARIES)
             .output()?;
         Ok(linked.status.success())
     })();

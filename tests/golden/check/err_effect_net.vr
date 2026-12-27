@@ -2,6 +2,8 @@
 
 pub fn ask(address: Str) -> bool: exchange(address, "hi") is Ok
 
+pub fn serve(port: i64) -> bool: next_request(port) is Ok
+
 pub fn quiet() -> i64 ! net: 1
 
 fn wrong(address: Str) -> i64:

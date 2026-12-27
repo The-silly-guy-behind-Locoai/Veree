@@ -62,15 +62,22 @@ VERI_RT veri_str veri_from_c(const char *p) {
     return s;
 }
 
-/* An error of `exchange` that is none of the system's. */
+/* Errors of the network (runtime_net.c) that are none of the system's. */
 #define VERI_NO_ADDRESS (-1)
+#define VERI_BAD_CERT (-2)
+#define VERI_NO_TLS (-3)
+#define VERI_NOT_OPEN (-4)
 
 VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
     const char *reason = err == ENOENT                   ? "not found"
                          : err == EACCES || err == EPERM ? "permission denied"
                          : err == ECONNREFUSED           ? "connection refused"
                          : err == ETIMEDOUT              ? "timed out"
+                         : err == EADDRINUSE             ? "already in use"
                          : err == VERI_NO_ADDRESS        ? "not an address like `host:80`"
+                         : err == VERI_BAD_CERT          ? "certificate not trusted"
+                         : err == VERI_NO_TLS            ? "no TLS library"
+                         : err == VERI_NOT_OPEN          ? "not open"
                                                          : "failed";
     veri_sb sb = {0};
     veri_sb_push(&sb, "cannot ", 7);
@@ -218,94 +225,6 @@ VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, v
     *code = WIFEXITED(status) ? WEXITSTATUS(status) : WIFSIGNALED(status) ? 128 + WTERMSIG(status) : -1;
     *out = veri_sb_text(&so);
     *err = veri_sb_text(&se);
-    return true;
-}
-
-/* Whether `fd` is ready for one of `events` within 30 seconds; if not,
-   `errno` says why. */
-VERI_RT short veri_ready(int fd, short events) {
-    struct pollfd p = {fd, events, 0};
-    int n;
-    while ((n = poll(&p, 1, 30000)) < 0 && errno == EINTR) {
-    }
-    if (n == 0) errno = ETIMEDOUT;
-    return n > 0 ? p.revents : 0;
-}
-
-/* A connection to one address, or -1 with `errno` set. Its reads and
-   writes do not wait. */
-VERI_RT int veri_connect(const struct addrinfo *a) {
-    int fd = socket(a->ai_family, a->ai_socktype, a->ai_protocol);
-    if (fd < 0) return -1;
-    fcntl(fd, F_SETFD, FD_CLOEXEC);
-    fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK);
-    int bad = connect(fd, a->ai_addr, a->ai_addrlen) == 0 ? 0 : errno;
-    if (bad == EINPROGRESS || bad == EINTR) {
-        socklen_t n = sizeof bad;
-        if (!veri_ready(fd, POLLOUT) || getsockopt(fd, SOL_SOCKET, SO_ERROR, &bad, &n) != 0) bad = errno;
-    }
-    if (bad == 0) return fd;
-    close(fd);
-    errno = bad;
-    return -1;
-}
-
-/* `exchange(address, data)`: send `data` to `host:port` and take what
-   comes back until the other side closes. */
-VERI_RT bool veri_exchange(veri_str address, veri_str data, veri_str *out) {
-    int64_t colon = -1, port = 0;
-    bool good = true;
-    for (int64_t i = 0; i < address.len; i++) {
-        char c = address.ptr[i];
-        bool digit = c >= '0' && c <= '9';
-        if (c == ':' && colon < 0) colon = i;
-        else if (colon >= 0 && (!digit || (port = port * 10 + (c - '0')) > 65535)) good = false;
-        else if (!digit && !((c | 32) >= 'a' && (c | 32) <= 'z') && c != '-' && c != '.' && c != '_') good = false;
-        if (!good) break;
-    }
-    if (!good || colon < 1 || port == 0 || address.len - colon > 6) {
-        *out = veri_failure("reach", address, VERI_NO_ADDRESS);
-        return false;
-    }
-    char *host = veri_cstr(address);
-    host[colon] = 0;
-    struct addrinfo hints = {0}, *found = NULL;
-    hints.ai_socktype = SOCK_STREAM;
-    int fd = -1, bad = getaddrinfo(host, host + colon + 1, &hints, &found) == 0 ? 0 : ENOENT;
-    for (struct addrinfo *a = bad ? NULL : found; a && fd < 0; a = a->ai_next) {
-        fd = veri_connect(a);
-        bad = fd < 0 ? errno : 0;
-    }
-    if (found) freeaddrinfo(found);
-    veri_dispose(host);
-    /* A side that stops reading must not stop this program. */
-    void (*old)(int) = signal(SIGPIPE, SIG_IGN);
-    veri_sb sb = {0};
-    int64_t sent = 0;
-    while (bad == 0) {
-        short ready = veri_ready(fd, sent < data.len ? POLLIN | POLLOUT : POLLIN);
-        if (ready == 0) bad = errno;
-        if (ready & POLLOUT) {
-            ssize_t w = write(fd, data.ptr + sent, (size_t)(data.len - sent));
-            if (w > 0) sent += w;
-            else if (errno != EAGAIN && errno != EINTR) sent = data.len;
-        }
-        if (ready & ~POLLOUT) {
-            char buf[4096];
-            ssize_t r = read(fd, buf, sizeof buf);
-            if (r == 0) break;
-            if (r > 0) veri_sb_push(&sb, buf, r);
-            else if (errno != EAGAIN && errno != EINTR) bad = errno;
-        }
-    }
-    signal(SIGPIPE, old);
-    if (fd >= 0) close(fd);
-    if (bad) {
-        veri_dispose(sb.owner);
-        *out = veri_failure("reach", address, bad);
-        return false;
-    }
-    *out = veri_sb_text(&sb);
     return true;
 }
 

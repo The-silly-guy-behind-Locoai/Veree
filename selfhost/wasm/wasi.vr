@@ -97,7 +97,7 @@ fn linked() -> i64:
 fn place(f: i64, host: &[i64]) -> i64:
     examples:
         place(system() + 2, &places()) == 2
-        place(1000, &places()) == 994
+        place(1000, &places()) == 989
     if f >= system(): return f - system()
     var own = f
     if f < binary.import_count(): own = host[f + 1]
@@ -106,7 +106,7 @@ fn place(f: i64, host: &[i64]) -> i64:
 # `code` with every call's function given by `place`.
 fn renumber(code: &[i64], host: &[i64]) -> [i64]:
     examples:
-        renumber(&[65, 16, 16, 232, 7, 11], &places()) == [65, 16, 16, 226, 7, 11]
+        renumber(&[65, 16, 16, 232, 7, 11], &places()) == [65, 16, 16, 221, 7, 11]
     var out: [i64] = []
     var at = 0
     for at < code.len:

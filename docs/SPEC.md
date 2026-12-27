@@ -171,6 +171,12 @@ A toolchain written in Veri reads and writes files and runs other programs (`cc`
 | `read_file(path)` | `Result[Untrusted[Str], Str]`: the file's text, or a message | `fs` |
 | `write_file(path, text)` | `Result[(), Str]` | `fs` |
 | `run_program(name, args, input)` | `Result[Exit, Str]`: `Exit { code, out, err }` once the program has finished (a program ended by signal `n` has code `128 + n`), or a message when it cannot start | `proc` |
+| `exchange(address, data)` | `Result[Untrusted[Str], Str]`: connects to `host:port`, sends, and gives what comes back until the other side closes | `net` |
+| `exchange_tls(address, data)` | the same over TLS; the certificate must be valid for the host and trusted by the system | `net` |
+| `open_port(address)` | `Result[i64, Str]`: listens there; the port's number | `net` |
+| `next_request(port)` | `Result[i64, Str]`: waits for a whole HTTP request; its connection's number | `net` |
+| `read_request(conn)` | `Untrusted[Str]`: the request | `net` |
+| `send_reply(conn, text)` | `Result[(), Str]`: answers, and closes the connection | `net` |
 | `eprint(x)` | `()`: prints what `print` prints, on the error output | `io` |
 | `exit(code)` | never returns: ends the program with `code`, which must be between 0 and 255 (a runtime check, proved by `veri prove`) | `io` |
 

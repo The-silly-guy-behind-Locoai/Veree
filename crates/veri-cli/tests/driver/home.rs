@@ -189,7 +189,7 @@ fn home_text() -> String {
         "# The function a module for WASI calls first, then those that stand\n\
          # for each host import.\n",
         "pub fn wasi_places() -> [Str]:\n",
-        Some("wasi_places().len == 20"),
+        Some(&format!("wasi_places().len == {}", places.len())),
         &places.join("\n"),
     );
     lines_fn(

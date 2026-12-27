@@ -33,7 +33,7 @@ use veri_diagnostics::{Sources, Span};
 /// The Veri host in JavaScript: output, input, traps, float formatting
 /// and the functions on text from outside. The WebAssembly runner uses it
 /// too, so both targets print exactly the same.
-pub const HOST: &str = include_str!("host.js");
+pub const HOST: &str = concat!(include_str!("host.js"), include_str!("net.js"));
 /// The runtime both node targets share the layout of (runtime.js).
 pub const RUNTIME: &str = include_str!("runtime.js");
 
@@ -69,7 +69,7 @@ pub fn generate_numbers(
     out.push_str("import { readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';\n");
     out.push_str("import { spawnSync } from 'node:child_process';\n");
     out.push_str("import { constants } from 'node:os';\n");
-    out.push_str("import { isMainThread, Worker } from 'node:worker_threads';\n\n");
+    out.push_str("import * as threads from 'node:worker_threads';\n\n");
     out.push_str(HOST);
     out.push('\n');
     out.push_str(RUNTIME);
