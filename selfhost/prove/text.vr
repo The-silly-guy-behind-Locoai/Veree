@@ -1,0 +1,127 @@
+module prove.text
+
+# Text in the solver, as crates/veri-prove/src/text.rs has it: known by
+# its length and its bytes. Interpolated text is its pieces joined from
+# the left with `str_cat`, so that text made of the same pieces is the
+# same text; a number's text is a function of the number.
+
+use check.state
+use prove.exec
+use prove.exprs
+use prove.smt
+use prove.sorts
+use run.eval
+
+# Whether the program looks into text: only then are facts about the
+# bytes of new text worth what they cost the solver.
+pub fn reads_text(c: &state.Checker) -> bool:
+    examples: not reads_text(&state.Checker.new())
+    for b in c.bodies:
+        if reads(&c, &b.body): return true
+        for line in b.contracts:
+            if reads(&c, &line): return true
+    false
+
+fn reads(c: &state.Checker, n: &state.TNode) -> bool:
+    if n.kind == "Byte": return true
+    if n.kind == "Slice" and sorts.resolve(&c, n.kids[0].ty) == "Str":
+        return true
+    for k in n.kids:
+        if reads(&c, &k): return true
+    false
+
+# The constant for a string literal, declared on first use with its
+# length, its first 64 bytes, and that it differs from the others.
+pub fn literal(x: &mut exec.Exec, s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: literal_name() == "strlit_0"
+    for i in 0..x.strings.len:
+        if x.strings[i] == s: return x.string_names[i]
+    let name = Untrusted("strlit_{x.strings.len}")
+    x.smt.send("(declare-const {name} Str)")
+    x.smt.send("(assert (= (str_len {name}) {s.len}))")
+    var n = s.len
+    if n > 64: n = 64
+    for i in 0..n: x.smt.send("(assert (= (str_byte {name} {i}) {s.byte(i)}))")
+    for other in x.string_names: x.smt.send("(assert (not (= {name} {other})))")
+    x.strings.push(s)
+    x.string_names.push(name)
+    name
+
+fn literal_name() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    literal(&mut x, Untrusted("hi"))
+
+# Interpolated text, or "" when no path gets past a piece.
+pub fn interpolated(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    var whole = Untrusted("")
+    for part in n.kids:
+        var piece = Untrusted("")
+        if part.kind == "Text":
+            let words = eval.literal(part.text)
+            if words.len == 0: continue
+            piece = literal(&mut x, words)
+        else:
+            let v = exprs.run(&c, &mut x, &part)
+            if v.len == 0: return v
+            piece = shown(&mut x, v, sorts.resolve(&c, part.ty))
+        if whole.len == 0: whole = piece
+        else: whole = joined(&mut x, whole, piece)
+    if whole.len == 0: return literal(&mut x, Untrusted(""))
+    whole
+
+# The text interpolation writes for the value `v`.
+fn shown(
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+    ty: Untrusted[Str],
+) -> Untrusted[Str]:
+    if ty == "Str": v
+    elif ty == "bool":
+        let yes = literal(&mut x, Untrusted("true"))
+        let no = literal(&mut x, Untrusted("false"))
+        "(ite {v} {yes} {no})"
+    elif ty == "i32" or ty == "i64":
+        # A sign and up to 19 digits.
+        let t = "(int_text {v})"
+        exec.assume(&mut x, "(<= 1 (str_len {t}) 20)")
+        plain(&mut x, t, "(or (= b 45) (<= 48 b 57))")
+        t
+    elif ty == "f64":
+        # From `1.0` or `NaN` to `-2.2250738585072014e-308`.
+        let t = "(float_text {v})"
+        exec.assume(&mut x, "(<= 3 (str_len {t}) 24)")
+        plain(&mut x, t, "(<= 45 b 122)")
+        t
+    else: exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+
+# Every byte `b` of the text `t` is as `rule` says.
+fn plain(x: &mut exec.Exec, t: Untrusted[Str], rule: Str):
+    if x.reads_text:
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {t}))) (let ((b (str_byte {t} k))) {rule})) :pattern ((str_byte {t} k))))",
+        )
+
+# The text `a`, then the text `b`.
+fn joined(
+    x: &mut exec.Exec,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+) -> Untrusted[Str]:
+    let s = "(str_cat {a} {b})"
+    exec.assume(&mut x, "(= (str_len {s}) (+ (str_len {a}) (str_len {b})))")
+    if x.reads_text:
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {s}))) (= (str_byte {s} k) (ite (< k (str_len {a})) (str_byte {a} k) (str_byte {b} (- k (str_len {a})))))) :pattern ((str_byte {s} k))))",
+        )
+        # A character starts where a text starts.
+        exec.assume(
+            &mut x,
+            "(=> (< 0 (str_len {b})) (or (< (str_byte {b} 0) 128) (<= 192 (str_byte {b} 0))))",
+        )
+    s

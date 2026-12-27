@@ -13,6 +13,7 @@ mod calls;
 mod control;
 mod exec;
 mod exprs;
+pub mod floats;
 mod heap;
 mod loops;
 pub mod model;
@@ -21,6 +22,7 @@ mod smt;
 mod sorts;
 pub mod strength;
 mod tasks;
+mod text;
 mod values;
 mod walk;
 
@@ -143,6 +145,7 @@ fn prove_with(
     let mut goals = Vec::new();
     let keeps_arrays = walk::keeps_arrays(prog);
     let inlinable = walk::inlinable(prog);
+    let reads_text = text::reads_text(prog);
     for (i, f) in prog.fns.iter().enumerate() {
         // Examples and tests run; they are not proved.
         if !which(FnId(i as u32)) || prog.is_test(FnId(i as u32)) {
@@ -153,7 +156,7 @@ fn prove_with(
         // the functions before it.
         smt.restart();
         for line in &prelude {
-            smt.send(line);
+            smt.tell(line);
         }
         let mut counter = 0;
         let mut strings = BTreeMap::new();
@@ -188,6 +191,7 @@ fn prove_with(
             spec: 0,
             narrow,
             rems: BTreeMap::new(),
+            reads_text,
         };
         x.prove_fn();
     }

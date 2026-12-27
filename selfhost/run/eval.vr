@@ -20,10 +20,7 @@ pub fn eval(
 ) -> value.Value ! clock, diverge, io, rand:
     let k = n.kind
     if k == "Int": return value.Num(n: arith.int_literal(n.text, n.flag))
-    if k == "Float":
-        match arith.float_literal(n.text):
-            Some(x): return value.Real(x: x)
-            None: return value.Real(x: 0.0)
+    if k == "Float": return value.Real(x: arith.float_literal(n.text))
     if k == "Bool" and n.text.len > 0: return value.Flag(b: n.text == "true")
     if k == "Bool": return value.Flag(b: w.g.text(n.start, n.end) == "true")
     if k == "Unit": return value.unit()

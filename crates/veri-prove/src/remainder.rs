@@ -30,7 +30,7 @@ impl Exec<'_> {
         }
         if let Some((a, b)) = self.rems.get(x) {
             let (whole, by) = (remainder(a, d), remainder(b, d));
-            self.smt.send(&format!(
+            self.smt.tell(&format!(
                 "(assert (=> (and (not (= {b} 0)) (not (= {d} 0)) (= {by} 0) (= {r} 0)) (= {whole} 0)))"
             ));
         }

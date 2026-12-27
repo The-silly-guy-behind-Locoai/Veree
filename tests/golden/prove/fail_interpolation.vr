@@ -1,0 +1,7 @@
+# A number's text can have more than one character.
+fn labelled(n: i64) -> Str:
+    requires 0 <= n
+    ensures result.len == 2
+    "#{n}"
+
+fn main(): print(labelled(7))

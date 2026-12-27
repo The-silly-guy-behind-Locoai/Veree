@@ -12,9 +12,9 @@ use prove.exec
 use prove.heap
 use prove.obligations
 use prove.paths
-use prove.smt
 use prove.sorts
 use prove.terms
+use prove.text
 use run.arith
 use run.eval
 
@@ -46,18 +46,19 @@ pub fn run(
             or n.text.len == 0 and exec.text(&x, n.start, n.end) == "true"
         ): return Untrusted("true")
         return Untrusted("false")
-    if k == "Str": return str_literal(&mut x, eval.literal(n.text))
+    if k == "Str": return text.literal(&mut x, eval.literal(n.text))
     if k == "Unit": return Untrusted("0")
     if k == "Steps": return "(- {x.state.steps} {x.steps_base})"
-    if k == "Interp":
-        for part in n.kids:
-            if part.kind != "Text":
-                if run(&c, &mut x, &part).len == 0: return none
-        return exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+    if k == "Interp": return text.interpolated(&c, &mut x, &n)
     if k == "Local": return exec.local(&x, n.local)
     if k == "Call": return calls.call(&c, &mut x, &n)
     if k == "Print":
-        if run(&c, &mut x, &n.kids[0]).len == 0: return none
+        if n.kids[0].kind == "Interp":
+            # Nothing looks at the text again.
+            for part in n.kids[0].kids:
+                if part.kind != "Text":
+                    if run(&c, &mut x, &part).len == 0: return none
+        elif run(&c, &mut x, &n.kids[0]).len == 0: return none
         return Untrusted("0")
     if k == "Neg":
         let v = run(&c, &mut x, &n.kids[0])
@@ -197,7 +198,7 @@ pub fn run(
         let goal = "(and (<= 0 {i}) (< {i} (str_len {s})))"
         let key = Untrusted("byte {n.kids[1].start} {n.kids[0].start}")
         let index = exec.said(&x, n.kids[1].start, n.kids[1].end)
-        let text = exec.said(&x, n.kids[0].start, n.kids[0].end)
+        let written = exec.said(&x, n.kids[0].start, n.kids[0].end)
         obligations.goal(
             &c,
             &mut x,
@@ -205,7 +206,7 @@ pub fn run(
             n.start,
             n.end,
             key,
-            "byte `{index}` is within the bounds of `{text}`",
+            "byte `{index}` is within the bounds of `{written}`",
         )
         return "(str_byte {s} {i})"
     if k == "ParseInt" or k == "SafeText":
@@ -321,24 +322,3 @@ fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
             from = i + 1
     out.push(s[from..s.len])
     out
-
-# The constant for a string literal's bytes, declared on first use with
-# its length, its first 64 bytes, and that it differs from the others.
-pub fn str_literal(x: &mut exec.Exec, s: Untrusted[Str]) -> Untrusted[Str]:
-    examples: literal_name() == "strlit_0"
-    for i in 0..x.strings.len:
-        if x.strings[i] == s: return x.string_names[i]
-    let name = Untrusted("strlit_{x.strings.len}")
-    x.smt.send("(declare-const {name} Str)")
-    x.smt.send("(assert (= (str_len {name}) {s.len}))")
-    var n = s.len
-    if n > 64: n = 64
-    for i in 0..n: x.smt.send("(assert (= (str_byte {name} {i}) {s.byte(i)}))")
-    for other in x.string_names: x.smt.send("(assert (not (= {name} {other})))")
-    x.strings.push(s)
-    x.string_names.push(name)
-    name
-
-fn literal_name() -> Untrusted[Str]:
-    var x = exec.new_exec(smt.Session.new())
-    str_literal(&mut x, Untrusted("hi"))

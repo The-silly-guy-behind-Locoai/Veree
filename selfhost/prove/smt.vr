@@ -9,6 +9,8 @@ module prove.smt
 # digest of Z3's version, its limits and the whole text Z3 is given, in a
 # file the `sh` script around each run reads or writes.
 
+use prove.floats
+
 # The resource units and milliseconds Z3 may spend on one question, as
 # in crates/veri-prove.
 fn rlimit() -> i64:
@@ -54,6 +56,8 @@ impl Session:
     pub fn check(&mut self, formula: Untrusted[Str]) -> Str ! proc:
         self.asked += 1
         if self.broken.len > 0: return "unknown"
+        let first = floats.script(&self.said, formula)
+        if first.len > 0 and self.run(first) == "unsat": return "unsat"
         let answer = self.ask(formula, Untrusted(""))
         if answer == "unsat": return "unsat"
         if answer == "sat":
@@ -79,14 +83,17 @@ impl Session:
         formula: Untrusted[Str],
         more: Untrusted[Str],
     ) -> Untrusted[Str]:
+        let said = Str.join(self.said.clone(), "\n")
+        self.run("{said}\n(push 1)\n(assert {formula})\n(check-sat)\n{more}\n")
+
+    # Z3's output for `script`, trimmed.
+    fn run(&mut self, script: Untrusted[Str]) -> Untrusted[Str]:
         if self.version.len == 0:
             match run_program("z3", ["--version"], ""):
                 Ok(done): self.version = trimmed(done.out)
                 Err(e):
                     self.broken = Untrusted(e)
                     return Untrusted("")
-        let said = Str.join(self.said.clone(), "\n")
-        let script = "{said}\n(push 1)\n(assert {formula})\n(check-sat)\n{more}\n"
         var d = Digest.new()
         d.add(Untrusted("veri proof cache 1"))
         d.add(self.version)

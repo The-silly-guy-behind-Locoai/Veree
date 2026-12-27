@@ -6,6 +6,7 @@ module run.arith
 # COLUMN: MESSAGE` on the error output and ends the run with code 101.
 
 use run.value
+use wasm.decimal
 
 # The largest and smallest i64.
 fn max() -> i64: 9223372036854775807
@@ -40,14 +41,26 @@ pub fn int_literal(digits: Untrusted[Str], negative: bool) -> i64:
     if negative: return -n
     n
 
-# A float literal, when it reads back exactly with one rounding: at most
-# 15 digits and a power of ten up to 22 (larger ones are outside the
-# interpreter for now).
-pub fn float_literal(text: Untrusted[Str]) -> Option[f64]:
+# The value of a float literal.
+pub fn float_literal(text: Untrusted[Str]) -> f64:
     examples:
-        read(Untrusted("2.5")).near(2.5, 0.0)
-        read(Untrusted("1e3")).near(1000.0, 0.0)
-        read(Untrusted("0.1")).near(0.1, 0.0)
+        float_literal(Untrusted("2.5")).near(2.5, 0.0)
+        float_literal(Untrusted("0.1")).near(0.1, 0.0)
+        float_literal(Untrusted("5.0e-324")) > 0.0
+        float_literal(Untrusted("1.7976931348623157e308")).near(
+            1.7976931348623157e308,
+            0.0,
+        )
+    match short_literal(text):
+        Some(x): x
+        None: exact(text)
+
+# A literal that one rounding gives: at most 15 digits and a power of
+# ten up to 22.
+fn short_literal(text: Untrusted[Str]) -> Option[f64]:
+    examples:
+        short_literal(Untrusted("0.1")) is Some
+        short_literal(Untrusted("1e23")) is None
     var x = 0.0
     var digits = 0
     var scale = 0
@@ -75,10 +88,22 @@ pub fn float_literal(text: Untrusted[Str]) -> Option[f64]:
     if e < 0: return Some(x / p)
     Some(x * p)
 
-fn read(text: Untrusted[Str]) -> f64:
-    match float_literal(text):
-        Some(x): x
-        None: -1.0
+# Any literal, from its exact bits (wasm/decimal.vr): a whole number and
+# a power of two.
+fn exact(text: Untrusted[Str]) -> f64:
+    examples: exact(Untrusted("0.1")).near(0.1, 0.0)
+    let bytes = decimal.bits(text)
+    var exp = bytes[7] % 128 * 16 + bytes[6] / 16
+    # The mantissa's leading bit is not written, but for the smallest.
+    var x = digit(bytes[6] % 16)
+    if exp > 0: x += 16.0
+    else: exp = 1
+    for k in 0..6: x = x * 256.0 + digit(bytes[5 - k])
+    # Every step is exact: the bits below the smallest float are zeros.
+    for k in 0..exp - 1075: x *= 2.0
+    for k in 0..1075 - exp: x = x / 2.0
+    if bytes[7] >= 128: -x
+    else: x
 
 fn digit(d: i64) -> f64:
     match d.try_into[i32]():

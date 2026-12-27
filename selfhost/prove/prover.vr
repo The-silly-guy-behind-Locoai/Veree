@@ -14,6 +14,7 @@ use prove.heap
 use prove.obligations
 use prove.smt
 use prove.sorts
+use prove.text
 use prove.walk
 
 # The goals of every function, one per check and place (a check reached
@@ -62,6 +63,7 @@ fn some(
                 x.heap_sorts.push(sorts.sort(&c, ty.elem(t)))
     x.keeps = walk.keeps_arrays(&c)
     x.inlinable = walk.inlinable(&c)
+    x.reads_text = text.reads_text(&c)
     let prelude = x.smt.said.clone()
     for k in 0..c.fns.len:
         # Generic functions are proved as their copies.

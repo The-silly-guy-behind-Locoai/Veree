@@ -206,6 +206,14 @@ fn home_text() -> String {
         Some("lean_prelude().len > 50"),
         veri_export::PRELUDE,
     );
+    lines_fn(
+        &mut out,
+        "# What is true of all rounding, for the prover's first try at\n\
+         # questions about floats, line by line.\n",
+        "pub fn float_facts() -> [Str]:\n",
+        Some("float_facts().len > 30"),
+        veri_prove::floats::FACTS,
+    );
     let mut dispatch = String::from(
         "# The lines of module `path` of the standard library, or none.\n\
          pub fn std_module(path: Untrusted[Str]) -> [Str]:\n    \

@@ -33,6 +33,14 @@ struct Solver {
     output: BufReader<ChildStdout>,
 }
 
+impl Solver {
+    fn stop(mut self) {
+        let _ = writeln!(self.input, "(exit)");
+        drop(self.input);
+        let _ = self.child.wait();
+    }
+}
+
 /// A conversation with Z3, in parts: each part starts as if Z3 had just
 /// started. Commands are held until a question is not in the proof cache;
 /// then Z3 is told every held command first, so it is in the state the
@@ -49,6 +57,9 @@ pub struct Session {
     /// The version of Z3, part of every key.
     version: String,
     digest: Digest,
+    /// The declarations and assertions of this part, for questions that
+    /// are asked apart (floats.rs).
+    facts: Vec<String>,
     cache: Option<Cache>,
     /// Every command sent, for `VERI_SMT_LOG` and debugging.
     pub log: String,
@@ -73,6 +84,7 @@ impl Session {
             synced: false,
             version: String::from_utf8_lossy(&version.stdout).trim().to_string(),
             digest: Digest::new(),
+            facts: Vec::new(),
             cache: cache::folder().map(Cache::new),
             log: String::new(),
         };
@@ -84,18 +96,30 @@ impl Session {
     pub fn restart(&mut self) {
         self.held.clear();
         self.synced = false;
-        self.digest = Digest::new();
-        self.digest.add(&format!(
-            "veri proof cache 1\n{}\n{RLIMIT}\n{TIMEOUT_MS}",
-            self.version
-        ));
+        self.facts.clear();
+        self.digest = self.new_digest();
         self.send("(reset)");
         self.send("(set-option :produce-models true)");
         self.send(&format!("(set-option :rlimit {RLIMIT})"));
     }
 
+    fn new_digest(&self) -> Digest {
+        let mut d = Digest::new();
+        d.add(&format!(
+            "veri proof cache 1\n{}\n{RLIMIT}\n{TIMEOUT_MS}",
+            self.version
+        ));
+        d
+    }
+
+    /// Declare or assert something for the rest of this part.
+    pub fn tell(&mut self, cmd: &str) {
+        self.facts.push(cmd.to_string());
+        self.send(cmd);
+    }
+
     /// Send a command that prints nothing.
-    pub fn send(&mut self, cmd: &str) {
+    fn send(&mut self, cmd: &str) {
         self.log.push_str(cmd);
         self.log.push('\n');
         self.digest.add(cmd);
@@ -189,6 +213,11 @@ impl Session {
     /// then read values with [`Session::values`] and call
     /// [`Session::pop`].
     pub fn check(&mut self, formula: &str) -> Answer {
+        if let Some(script) = crate::floats::script(&self.facts, formula)
+            && self.apart(&script) == "unsat"
+        {
+            return Answer::Unsat;
+        }
         self.send("(push 1)");
         self.send(&format!("(assert {formula})"));
         let answer = match self.ask("(check-sat)").as_str() {
@@ -198,6 +227,28 @@ impl Session {
         };
         if answer != Answer::Sat {
             self.pop();
+        }
+        answer
+    }
+
+    /// The answer to a question asked of a solver of its own.
+    fn apart(&mut self, script: &str) -> String {
+        let mut digest = self.new_digest();
+        digest.add(script);
+        let key = digest.hex();
+        if let Some(answer) = self.cache.as_ref().and_then(|c| c.get(&key)) {
+            return answer;
+        }
+        let running = std::mem::replace(&mut self.solver, spawn(&self.z3));
+        self.write(script);
+        let answer = self.read();
+        if let Some(s) = std::mem::replace(&mut self.solver, running) {
+            s.stop();
+        }
+        if !answer.is_empty()
+            && let Some(c) = &mut self.cache
+        {
+            c.put(&key, &answer);
         }
         answer
     }
@@ -241,9 +292,8 @@ impl Drop for Session {
         if let Ok(path) = std::env::var("VERI_SMT_LOG") {
             let _ = std::fs::write(path, &self.log);
         }
-        if let Some(s) = &mut self.solver {
-            let _ = writeln!(s.input, "(exit)");
-            let _ = s.child.wait();
+        if let Some(s) = self.solver.take() {
+            s.stop();
         }
     }
 }

@@ -28,18 +28,23 @@ impl Exec<'_> {
             TExprKind::Str(s) => Some(self.str_literal(s)),
             TExprKind::Unit | TExprKind::Error => Some("0".into()),
             TExprKind::Steps => Some(format!("(- {} {})", self.state.steps, self.steps_base)),
-            TExprKind::Interp(parts) => {
-                for p in parts {
-                    if let TInterp::Value(v) = p {
-                        self.exec(*v)?;
-                    }
-                }
-                Some(self.fresh("Str", "str"))
-            }
+            TExprKind::Interp(parts) => self.interpolated(parts),
             TExprKind::Local(l) => Some(self.local(*l)),
             TExprKind::Call(f, args) => self.call(*f, args, span),
             TExprKind::Print(v) => {
-                self.exec(*v)?;
+                match &self.prog.expr(*v).kind {
+                    // Nothing looks at the text again.
+                    TExprKind::Interp(parts) => {
+                        for p in parts {
+                            if let TInterp::Value(v) = p {
+                                self.exec(*v)?;
+                            }
+                        }
+                    }
+                    _ => {
+                        self.exec(*v)?;
+                    }
+                }
                 Some("0".into())
             }
             TExprKind::Neg(v) => {
@@ -235,25 +240,6 @@ impl Exec<'_> {
             prev = next;
         }
         Some(format!("(and {})", conj.join(" ")))
-    }
-
-    pub fn str_literal(&mut self, s: &str) -> String {
-        if let Some(name) = self.strings.get(s) {
-            return name.clone();
-        }
-        let name = format!("strlit_{}", self.strings.len());
-        self.smt.send(&format!("(declare-const {name} Str)"));
-        self.smt
-            .send(&format!("(assert (= (str_len {name}) {}))", s.len()));
-        for (k, b) in s.bytes().enumerate().take(64) {
-            self.smt
-                .send(&format!("(assert (= (str_byte {name} {k}) {b}))"));
-        }
-        for other in self.strings.values() {
-            self.smt.send(&format!("(assert (not (= {name} {other})))"));
-        }
-        self.strings.insert(s.to_string(), name.clone());
-        name
     }
 
     /// Goal: integer `r` fits its type.

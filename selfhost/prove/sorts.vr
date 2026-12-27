@@ -11,6 +11,7 @@ module prove.sorts
 use check.state
 use check.ty
 use emit.types
+use wasm.decimal
 
 # The longest array or string the prover allows for: 2^56.
 pub fn max_len() -> i64:
@@ -165,11 +166,14 @@ pub fn declarations(
     c: &state.Checker,
     all: &[Untrusted[Str]],
 ) -> [Untrusted[Str]]:
-    examples: declarations(&state.Checker.new(), &[]).len == 3
+    examples: declarations(&state.Checker.new(), &[]).len == 6
     var out = [
         Untrusted("(declare-sort Str 0)"),
         Untrusted("(declare-fun str_len (Str) Int)"),
         Untrusted("(declare-fun str_byte (Str Int) Int)"),
+        Untrusted("(declare-fun str_cat (Str Str) Str)"),
+        Untrusted("(declare-fun int_text (Int) Str)"),
+        Untrusted("(declare-fun float_text (Float64) Str)"),
     ]
     var done: [Untrusted[Str]] = []
     for t in all: declare(&c, t, &mut done, &mut out)
@@ -215,45 +219,21 @@ pub fn int_literal(n: i64) -> Str:
     if n < 0: return "(- {-n})"
     "{n}"
 
-# A float literal as written (`2.5`, `1e-3`) as the nearest double, as
-# Rust reads it: the exact decimal value rounded to nearest, ties to
-# even.
+# A float literal as written (`2.5`, `1e-3`), as the exact bits of the
+# nearest double.
 pub fn float_literal(text: Untrusted[Str]) -> Untrusted[Str]:
     examples:
-        float_literal(Untrusted("1e3")) == "((_ to_fp 11 53) RNE (* 1.0 1000.0))"
-    var digits = Untrusted("")
-    var exp = 0
-    var i = 0
-    for i < text.len:
-        decreases text.len - i
-        let b = text.byte(i)
-        if b == 101 or b == 69:
-            var sign = 1
-            var j = i + 1
-            if j < text.len and text.byte(j) == 45:
-                sign = -1
-                j += 1
-            elif j < text.len and text.byte(j) == 43: j += 1
-            var e = 0
-            for j < text.len:
-                decreases text.len - j
-                let d = text.byte(j)
-                if d >= 48 and d <= 57: e = e * 10 + (d - 48)
-                j += 1
-            exp = sign * e
-            i = text.len
-        else:
-            if b != 95: digits = "{digits}{text[i..i + 1]}"
-            i += 1
-    var real = digits
-    var dot = false
-    for k in 0..digits.len:
-        if digits.byte(k) == 46: dot = true
-    if not dot: real = "{digits}.0"
-    if exp == 0: return "((_ to_fp 11 53) RNE {real})"
-    var power = Untrusted("1")
-    var n = exp
-    if n < 0: n = -n
-    for k in 0..n: power = "{power}0"
-    if exp > 0: return "((_ to_fp 11 53) RNE (* {real} {power}.0))"
-    "((_ to_fp 11 53) RNE (/ {real} {power}.0))"
+        float_literal(Untrusted("-0.5")).len > 70
+        float_literal(Untrusted("1.0")) == "(fp #b0 #b01111111111 #b0000000000000000000000000000000000000000000000000000)"
+    var bits: [Str] = []
+    let bytes = decimal.bits(text)
+    for k in 0..8:
+        var b = bytes[7 - k]
+        var weight = 128
+        for j in 0..8:
+            bits.push("{b / weight}")
+            b = b % weight
+            if weight > 1: weight = weight / 2
+    let sign = bits[0]
+    let exp = Str.join(bits[1..12], "")
+    Untrusted("(fp #b{sign} #b{exp} #b{Str.join(bits[12..64], "")})")

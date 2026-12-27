@@ -95,6 +95,8 @@ pub struct Exec<'a> {
     pub narrow: bool,
     /// The remainders written so far: `a % b` to `(a, b)` (remainder.rs).
     pub rems: BTreeMap<String, (String, String)>,
+    /// The program looks into text (text.rs).
+    pub reads_text: bool,
 }
 
 /// The largest integer a JavaScript number holds exactly with every
@@ -129,12 +131,12 @@ impl<'a> Exec<'a> {
             })
             .collect();
         if bound.is_empty() {
-            self.smt.send(&format!("(declare-const {name} {sort})"));
+            self.smt.tell(&format!("(declare-const {name} {sort})"));
             name
         } else {
             let args = vec!["Int"; bound.len()].join(" ");
             self.smt
-                .send(&format!("(declare-fun {name} ({args}) {sort})"));
+                .tell(&format!("(declare-fun {name} ({args}) {sort})"));
             format!("({name} {})", bound.join(" "))
         }
     }

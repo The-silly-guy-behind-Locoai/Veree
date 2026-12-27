@@ -161,11 +161,7 @@ pub fn reaches_array(prog: &TProgram, ty: &Ty) -> bool {
 /// The SMT declarations for every datatype in `types`, dependencies
 /// first, plus the string sort.
 pub fn declarations(prog: &TProgram, types: &[Ty]) -> Vec<String> {
-    let mut out = vec![
-        "(declare-sort Str 0)".to_string(),
-        "(declare-fun str_len (Str) Int)".to_string(),
-        "(declare-fun str_byte (Str Int) Int)".to_string(),
-    ];
+    let mut out: Vec<String> = crate::text::DECLARATIONS.map(String::from).to_vec();
     let mut done: Vec<String> = Vec::new();
     for ty in types {
         declare(prog, ty, &mut done, &mut out);

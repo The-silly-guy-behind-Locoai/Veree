@@ -3,12 +3,10 @@ module run.outside
 # What the interpreter in Veri runs: `missing` names the first thing a
 # checked program uses beyond that, or gives "". Outside: files and
 # programs (to the interpreter every text of the program is text from
-# outside, which cannot name a file or a program unchecked), string
-# escapes `\0` and `\u{...}`, and float literals that do not read back
-# with one rounding.
+# outside, which cannot name a file or a program unchecked), and string
+# escapes `\0` and `\u{...}`.
 
 use check.state
-use run.arith
 
 pub fn missing(c: &state.Checker) -> Untrusted[Str]:
     examples: missing(&state.Checker.new()) == ""
@@ -27,8 +25,6 @@ fn node(n: &state.TNode) -> Untrusted[Str]:
     let escaped = n.kind == "Str" or n.kind == "Text"
     if escaped and (has(n.text, "\\0") or has(n.text, "\\u")):
         return Untrusted("escape")
-    if n.kind == "Float" and arith.float_literal(n.text) is None:
-        return "float literal {n.text}"
     for k in n.kids:
         let found = node(&k)
         if found.len > 0: return found
