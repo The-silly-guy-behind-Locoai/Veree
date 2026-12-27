@@ -3,7 +3,7 @@
 //! operation others can see is an event, and spawned tasks wait for the
 //! explorer to run them.
 
-use crate::eval::{Frame, Interp, R};
+use crate::eval::{Flow, Frame, Interp, R};
 use crate::sched::{Pending, Step, TaskState};
 use crate::value::Value;
 use std::cell::RefCell;
@@ -160,19 +160,24 @@ impl Interp<'_> {
     }
 
     /// A `scope:` block; under the explorer its end waits for the tasks
-    /// spawned in it.
+    /// spawned in it, and so does a `return`, `break` or `continue` that
+    /// leaves it.
     pub(crate) fn scope(&mut self, frame: &mut Frame, body: TExprId, span: Span) -> R {
         if let Some(s) = &mut self.sched {
             s.scopes.push(Vec::new());
         }
-        self.eval(frame, body)?;
+        let ended = match self.eval(frame, body) {
+            Ok(_) => Ok(Value::Unit),
+            Err(jump @ (Flow::Return(_) | Flow::Break | Flow::Continue)) => Err(jump),
+            Err(stop) => return Err(stop),
+        };
         let children = self.sched.as_mut().and_then(|s| s.scopes.pop());
         if let Some(children) = children.filter(|c| !c.is_empty())
             && let Some(Step::Perform) = self.event(|| Pending::Join(children, span))?
         {
             self.performed(&Value::Unit);
         }
-        Ok(Value::Unit)
+        ended
     }
 
     pub(crate) fn print_line(&mut self, text: String, span: Span) -> R {

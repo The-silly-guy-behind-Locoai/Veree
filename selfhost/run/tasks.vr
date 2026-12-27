@@ -136,7 +136,8 @@ pub fn spawn(
     let last = m.sched.scopes.len - 1
     if last >= 0: m.sched.scopes[last].push(child)
 
-# `scope:`; under the explorer its end waits for the tasks spawned in it.
+# `scope:`; under the explorer its end waits for the tasks spawned in it,
+# and so does a `return`, `break` or `continue` that leaves it.
 pub fn scope(
     w: &value.World,
     m: &mut value.Machine,
@@ -148,14 +149,17 @@ pub fn scope(
         return
     m.sched.scopes.push([])
     eval.eval(&w, &mut m, &mut fr, &n.kids[0])
-    if m.flow > 0: return
+    if m.flow > 3: return
+    let jump = m.flow
+    m.flow = 0
     let last = m.sched.scopes.len - 1
     let children = m.sched.scopes[last].clone()
     m.sched.scopes = m.sched.scopes[0..last]
-    if children.len == 0: return
-    var p = sched.waiting("join", n.start, n.end)
-    p.children = children
-    if sched.event(&mut m, p) == 2: sched.performed(&mut m, value.unit())
+    if children.len > 0:
+        var p = sched.waiting("join", n.start, n.end)
+        p.children = children
+        if sched.event(&mut m, p) == 2: sched.performed(&mut m, value.unit())
+    if m.flow == 0: m.flow = jump
 
 # The heap place of a cell.
 fn cell_of(v: &value.Value) -> i64:
