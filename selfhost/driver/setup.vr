@@ -9,7 +9,7 @@ use driver.manifest
 # `veri approve DEP EFFECT`: allow dependency DEP the effect in
 # ./veri.toml.
 pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
-    let all = ["clock", "diverge", "fs", "io", "proc", "rand", "task"]
+    let all = ["clock", "diverge", "fs", "io", "net", "proc", "rand", "task"]
     var known = false
     var listed = ""
     for e in all:

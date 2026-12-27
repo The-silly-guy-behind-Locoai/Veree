@@ -143,7 +143,7 @@ fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
             if g.lent[l]: g.line("{c} {to}_v = e->c{l}; {c} *{to} = &{to}_v;")
             else: g.line("{c} {to} = e->c{l}; (void){to};")
             drops.own(&mut g, l)
-    g.line(Untrusted("free(e);"))
+    g.line(Untrusted("veri_dispose(e);"))
     if g.steps:
         g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
     stmts.into(&mut g, &n.kids[0], Untrusted(""))

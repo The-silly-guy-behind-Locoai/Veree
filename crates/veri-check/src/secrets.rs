@@ -186,7 +186,13 @@ impl Checker<'_> {
             self.error(codes::BAD_CALL, span, msg);
             return self.error_expr(span);
         };
+        // What someone typed is compared as the text it is.
         let bv = self.expr(*b, Some(inner));
+        let bv = if **inner == Ty::Str {
+            self.plain_text(bv)
+        } else {
+            bv
+        };
         let bty = self.ty_of(bv).clone();
         let fits = bty == rty || bty == **inner || bty.is_bottom();
         if !fits {

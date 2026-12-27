@@ -213,8 +213,46 @@ VERI_RT int64_t veri_index(int64_t i, int64_t len, const char *loc) {
     return i;
 }
 
+/* Free a block. In a program with secrets (VERI_WIPE, set where the
+   program uses `Secret`), every block is overwritten first, whatever it
+   held: text made from a secret is no `Secret` to the C code. */
+#ifdef VERI_WIPE
+#ifdef __APPLE__
+#include <malloc/malloc.h>
+#define VERI_BLOCK_SIZE(p) malloc_size(p)
+#else
+#include <malloc.h>
+#define VERI_BLOCK_SIZE(p) malloc_usable_size(p)
+#endif
+/* A block has at least the bytes asked for; the compiler, which knows how
+   many those were, must not take the rest as out of bounds. */
+#define VERI_WHOLE(p) __asm__ __volatile__("" : "+r"(p))
+VERI_RT void veri_dispose(void *p) {
+    if (p == NULL) return;
+    VERI_WHOLE(p);
+    memset(p, 0, VERI_BLOCK_SIZE(p));
+    /* The compiler must not leave the writes out. */
+    __asm__ __volatile__("" : : "r"(p) : "memory");
+    free(p);
+}
+#else
+#define veri_dispose free
+#endif
+
 VERI_RT void *veri_realloc(void *p, int64_t bytes) {
+#ifdef VERI_WIPE
+    /* The old block is wiped too, so it is never given back as it is. */
+    VERI_WHOLE(p);
+    size_t had = p == NULL ? 0 : VERI_BLOCK_SIZE(p), want = bytes > 0 ? (size_t)bytes : 1;
+    if (had >= want) return p;
+    void *q = malloc(want);
+    if (q != NULL && p != NULL) {
+        memcpy(q, p, had);
+        veri_dispose(p);
+    }
+#else
     void *q = realloc(p, bytes > 0 ? (size_t)bytes : 1);
+#endif
     if (q == NULL) {
         fflush(stdout);
         fprintf(stderr, "runtime error: out of memory\n");
@@ -230,7 +268,7 @@ VERI_RT void *veri_realloc(void *p, int64_t bytes) {
    function has checked its `ensures`. */
 typedef struct {
     void *block;
-    bool counted; /* a string's buffer: its count goes down then */
+    bool counted; /* a string's buffer or a cell: its count goes down then */
 } veri_later;
 VERI_STATE(VERI_TLS int64_t, veri_defer, 0);
 VERI_STATE(VERI_TLS veri_later *, veri_deferred, NULL);
@@ -246,15 +284,24 @@ VERI_RT void veri_wait_free(void *p, bool counted) {
 }
 
 VERI_RT void veri_free(void *p) {
-    if (veri_defer == 0) free(p);
+    if (veri_defer == 0) veri_dispose(p);
     else veri_wait_free(p, false);
 }
 
-/* ---- Strings' buffers ----
+/* ---- Strings' buffers and cells ----
    A local, field or element holding a string counts in its buffer
    (veri-codegen-c src/counts.rs). A string a statement has made or read
    is held by the pool, one entry each, until the statement ends:
-   `veri_drain` lets go of what came in after `mark`. */
+   `veri_drain` lets go of what came in after `mark`.
+
+   A cell (`Shared[T]`, locks and channels) is counted the same way. It
+   starts with its count and the function that lets go of what it holds;
+   the pool and the waiting list mark its address by adding one. */
+typedef struct {
+    int64_t count;
+    void (*end)(void *cell);
+} veri_cell;
+
 #ifdef VERI_THREADS
 #define VERI_COUNT_UP(n) ((void)__atomic_fetch_add((n), 1, __ATOMIC_RELAXED))
 #define VERI_COUNT_DOWN(n) __atomic_sub_fetch((n), 1, __ATOMIC_ACQ_REL)
@@ -263,32 +310,53 @@ VERI_RT void veri_free(void *p) {
 #define VERI_COUNT_DOWN(n) (--*(n))
 #endif
 
-VERI_STATE(VERI_TLS int64_t **, veri_pool, NULL);
+VERI_STATE(VERI_TLS void **, veri_pool, NULL);
 VERI_STATE(VERI_TLS int64_t, veri_pool_len, 0);
 VERI_STATE(VERI_TLS int64_t, veri_pool_cap, 0);
 
-VERI_RT void veri_let_go(int64_t *owner) {
+/* One place fewer keeps `owner`: free it if that was the last. */
+VERI_RT void veri_count_down(void *owner) {
+    if (((uintptr_t)owner & 1) == 0) {
+        if (VERI_COUNT_DOWN((int64_t *)owner) == 0) veri_dispose(owner);
+        return;
+    }
+    veri_cell *cell = (veri_cell *)(void *)((char *)owner - 1);
+    if (VERI_COUNT_DOWN(&cell->count) == 0) cell->end(cell);
+}
+
+VERI_RT void veri_let_go(void *owner) {
     if (owner == NULL) return;
     if (veri_defer > 0) veri_wait_free(owner, true);
-    else if (VERI_COUNT_DOWN(owner) == 0) free(owner);
+    else veri_count_down(owner);
 }
 
 VERI_RT void vdrop_str(veri_str s) { veri_let_go(s.owner); }
+
+VERI_RT void vdrop_cell(void *cell) {
+    if (cell != NULL) veri_let_go((char *)cell + 1);
+}
 
 /* What to do with each string of a value: count it for a place that
    keeps it; count it for the pool; or leave the count a place had to the
    pool. */
 enum { VERI_KEEP, VERI_HOLD, VERI_GIVE };
 
-VERI_RT void vkeep_str(veri_str s, int how) {
-    if (s.owner == NULL) return;
-    if (how != VERI_GIVE) VERI_COUNT_UP(s.owner);
+VERI_RT void veri_keep(int64_t *count, void *owner, int how) {
+    if (how != VERI_GIVE) VERI_COUNT_UP(count);
     if (how == VERI_KEEP) return;
     if (veri_pool_len == veri_pool_cap) {
         veri_pool_cap = veri_pool_cap * 2 + 64;
         veri_pool = veri_realloc(veri_pool, veri_pool_cap * (int64_t)sizeof *veri_pool);
     }
-    veri_pool[veri_pool_len++] = s.owner;
+    veri_pool[veri_pool_len++] = owner;
+}
+
+VERI_RT void vkeep_str(veri_str s, int how) {
+    if (s.owner != NULL) veri_keep(s.owner, s.owner, how);
+}
+
+VERI_RT void vkeep_cell(void *cell, int how) {
+    if (cell != NULL) veri_keep(&((veri_cell *)cell)->count, (char *)cell + 1, how);
 }
 
 VERI_RT void veri_drain(int64_t mark) {
@@ -298,8 +366,8 @@ VERI_RT void veri_drain(int64_t mark) {
 /* A thread ends: its lists go with it. */
 VERI_RT void veri_thread_end(void) {
     veri_drain(0);
-    free(veri_pool);
-    free(veri_deferred);
+    veri_dispose(veri_pool);
+    veri_dispose(veri_deferred);
     veri_pool = NULL;
     veri_deferred = NULL;
     veri_pool_cap = veri_deferred_cap = 0;
@@ -311,7 +379,8 @@ VERI_RT void veri_defer_end(void) {
     }
     for (int64_t i = 0; i < veri_deferred_len; i++) {
         void *p = veri_deferred[i].block;
-        if (!veri_deferred[i].counted || VERI_COUNT_DOWN((int64_t *)p) == 0) free(p);
+        if (veri_deferred[i].counted) veri_count_down(p);
+        else veri_dispose(p);
     }
     veri_deferred_len = 0;
 }

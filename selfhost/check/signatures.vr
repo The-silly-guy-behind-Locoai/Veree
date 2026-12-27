@@ -254,6 +254,7 @@ fn declare_fn(
         "read_file",
         "write_file",
         "run_program",
+        "exchange",
         "eprint",
         "exit",
     ]
@@ -263,6 +264,18 @@ fn declare_fn(
     if is_builtin:
         let message = "`{name.text}` is a built-in function"
         c.say("V0102", name.start, name.end, message, Untrusted(""))
+    elif (
+        every_value(name.text)
+        and owner.len > 0
+        and not traits.is_builtin(owner)
+    ):
+        c.say(
+            "V0102",
+            name.start,
+            name.end,
+            "every value has a method `{name.text}` already",
+            Untrusted("choose another name"),
+        )
     elif not known:
         var shown = full
         if owner.len > 0: shown = "{owner}.{name.text}"
@@ -303,3 +316,7 @@ fn trait_named(text: Untrusted[Str]) -> Untrusted[Str]:
     for i in 0..text.len:
         if i + 5 <= text.len and text[i..i + 5] == " for ": return text[0..i]
     Untrusted("")
+
+# The methods every value has. A type cannot define its own: a copy of a
+# generic function would call that one instead.
+fn every_value(name: Untrusted[Str]) -> bool: name == "clone" or name == "hash"

@@ -150,6 +150,13 @@ uint32_t veri_host_read_file(uint32_t path) {
     return veri_new_result(ok ? 0 : 1, veri_new_str(t));
 }
 
+uint32_t veri_host_exchange(uint32_t address, uint32_t data) {
+    veri_drain(0);
+    veri_str t;
+    bool ok = veri_exchange(veri_mem_str(address), veri_mem_str(data), &t);
+    return veri_new_result(ok ? 0 : 1, veri_new_str(t));
+}
+
 uint32_t veri_host_write_file(uint32_t path, uint32_t text) {
     veri_drain(0);
     veri_str e;

@@ -1,0 +1,25 @@
+# Ask for a passphrase. It is compared in constant time, and a program
+# that uses `Secret` overwrites memory before it frees it, so the C
+# program leaves no copy of what was typed behind.
+
+type Door:
+    word: Secret[Str]
+    tries: i64
+
+impl Door:
+    # Whether `said` opens the door, with a count of the wrong ones.
+    fn open(&mut self, said: Untrusted[Str]) -> bool:
+        self.tries += 1
+        self.word.ct_eq(said)
+
+fn main():
+    # A real program would keep a hash of the passphrase, not the words.
+    var door = Door(word: Secret("open-sesame"), tries: 0)
+    var opened = false
+    for not opened and door.tries < 3:
+        decreases 3 - door.tries
+        match read_line():
+            Some(said): opened = door.open(said)
+            None: break
+    if opened: print("welcome")
+    else: print("locked after {door.tries} tries")

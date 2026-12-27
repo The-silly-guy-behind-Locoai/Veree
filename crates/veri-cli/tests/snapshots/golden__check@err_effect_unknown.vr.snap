@@ -1,17 +1,16 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 115
 expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_effect_unknown.vr
 ---
 --- stderr ---
-[V0129] Error: `net` is not an effect
+[V0131] Error: `fetch` declares the effect `net` but does not have it
    ╭─[ err_effect_unknown.vr:2:29 ]
    │
  2 │ pub fn fetch() -> i64 ! io, net:
    │                             ─┬─  
-   │                              ╰─── unknown_effect
+   │                              ╰─── unused_effect
    │ 
-   │ Help: the effects are `clock`, `diverge`, `io`, `rand` and `task`
+   │ Help: nothing in it or in what it calls uses the network; remove `net`
 ───╯
 --- exit code 1 ---

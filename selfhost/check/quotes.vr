@@ -17,9 +17,9 @@ use syntax.tree
 pub fn lower_all(parsed: &mut [[tree.Node]]):
     examples: lowered("fn f() -> Syntax:\n    quote: x\n") == "Call"
     for m in 0..parsed.len:
-        var out: [tree.Node] = []
-        for n in parsed[m]: out.push(lower(n.clone()))
-        parsed[m] = out
+        for i in 0..parsed[m].len:
+            if tree.has_kind(&parsed[m][i], "Quote"):
+                parsed[m][i] = lower(parsed[m][i].clone())
 
 fn lower(n: tree.Node) -> tree.Node:
     if n.kind == "Quote":

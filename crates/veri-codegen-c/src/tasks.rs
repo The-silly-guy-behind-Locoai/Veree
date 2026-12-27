@@ -19,17 +19,20 @@ impl FnGen<'_> {
                 self.line(&format!("{cell}->value = {};", values[0]));
                 let held = self.prog.expr(args[0]).ty.clone();
                 self.count(&held, &format!("{cell}->value"), How::Keep);
+                let end = crate::types::mangle(self.prog, ty);
+                self.line(&format!("{cell}->head = (veri_cell){{0, vend_{end}}};"));
+                self.count(ty, &cell, How::Hold);
                 cell
             }
-            // Any task may change the cell, so the pool holds its strings.
-            TaskOp::Get if self.threads.is_some() || self.counts(ty) => {
+            // Any task may change the cell, so the pool holds its strings;
+            // the cell itself may end with this statement.
+            TaskOp::Get => {
                 self.guard(true);
                 let v = self.bind(ty, &format!("{}->value", values[0]));
                 self.count(ty, &v, How::Hold);
                 self.guard(false);
                 v
             }
-            TaskOp::Get => format!("{}->value", values[0]),
             TaskOp::Send => {
                 let a = format!("{}->value", values[0]);
                 let Ty::Shared(items) = &self.prog.expr(args[0]).ty else {

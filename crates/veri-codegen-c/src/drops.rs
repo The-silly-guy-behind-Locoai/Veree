@@ -12,7 +12,7 @@
 //! not take it, temporaries other than borrowed arguments and ignored
 //! results, the parts of a matched value that no binding names, values
 //! in functions the checker made after the ownership pass (dispatch
-//! functions of function values), and values in `Shared` cells.
+//! functions of function values), and cells that hold each other.
 
 use crate::FnGen;
 use crate::counts::counted;
@@ -74,6 +74,9 @@ pub(crate) fn emit_drops(prog: &TProgram, out: &mut String) {
     }
     out.push('\n');
     for ty in &types {
+        if let Ty::Shared(held) = ty {
+            cell_end(prog, ty, held, out);
+        }
         let (f, t) = (drop_fn(prog, ty), c_type(prog, ty));
         let _ = writeln!(
             out,
@@ -83,6 +86,24 @@ pub(crate) fn emit_drops(prog: &TProgram, out: &mut String) {
     }
 }
 
+/// `vend_T(cell)`: the last place that kept a cell is gone, so what it
+/// holds goes, and the cell. A thread may still have a lock it took and
+/// lost on its list of held ones, so that one stays.
+fn cell_end(prog: &TProgram, ty: &Ty, held: &Ty, out: &mut String) {
+    let (m, t) = (mangle(prog, ty), c_type(prog, ty));
+    let _ = writeln!(
+        out,
+        "VERI_RT void vend_{m}(void *cell) {{\n    {t} a = cell;"
+    );
+    if *held == Ty::Bool {
+        out.push_str("#ifdef VERI_THREADS\n    if (a->value) return;\n#endif\n");
+    }
+    if droppable(prog, held) {
+        let _ = writeln!(out, "    {}(a->value);", drop_fn(prog, held));
+    }
+    out.push_str("    veri_free(a);\n}\n\n");
+}
+
 fn drop_body(prog: &TProgram, ty: &Ty) -> String {
     // The arrays in a counted type (a function value's) are shared.
     let owns = needs_drop(prog, ty);
@@ -90,6 +111,9 @@ fn drop_body(prog: &TProgram, ty: &Ty) -> String {
         (counted(prog, t) || owns && needs_drop(prog, t))
             .then(|| format!("{}({v});", drop_fn(prog, t)))
     };
+    if matches!(ty, Ty::Shared(_)) {
+        return "    vdrop_cell(a);\n".into();
+    }
     let Ty::Array(elem) = ty else {
         return parts(prog, ty, &free);
     };
@@ -340,6 +364,8 @@ pub(crate) fn fresh(prog: &TProgram, e: TExprId) -> bool {
         | TExprKind::Variant(..)
         | TExprKind::Clone(_)
         | TExprKind::Slice(..)
+        | TExprKind::System(..)
+        | TExprKind::Task(TaskOp::Receive, _)
         | TExprKind::Pop(_) => true,
         _ => false,
     }

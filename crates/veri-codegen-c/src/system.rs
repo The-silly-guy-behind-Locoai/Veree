@@ -27,12 +27,16 @@ impl FnGen<'_> {
                 ));
                 a
             }
-            SysOp::ReadFile => {
+            SysOp::ReadFile | SysOp::Exchange => {
+                let call = match op {
+                    SysOp::ReadFile => "veri_read_file",
+                    _ => "veri_exchange",
+                };
                 let t = self.temp();
                 self.line(&format!("veri_str {t};"));
                 let value = format!(
-                    "veri_read_file({}, &{t}) ? ({oty}){{.tag = 0, .ok = {t}}} : ({oty}){{.tag = 1, .err = {t}}}",
-                    values[0]
+                    "{call}({}, &{t}) ? ({oty}){{.tag = 0, .ok = {t}}} : ({oty}){{.tag = 1, .err = {t}}}",
+                    values.join(", ")
                 );
                 self.made(&ty, &value)
             }

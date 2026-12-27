@@ -36,11 +36,18 @@ struct Change {
     text: String,
 }
 
+/// The functions of the standard library are left out: whoever runs the
+/// check on their own file cannot change them.
 pub fn strength(prog: &TProgram, sources: &Sources) -> Result<Report, String> {
     let goals = prove(prog, sources)?;
     let mut report = Report::default();
+    let in_std = |at: u32| {
+        let holds = |f: &&veri_diagnostics::SourceFile| f.base <= at && at < f.end();
+        let file = sources.files.iter().find(holds);
+        file.is_some_and(|f| f.name.starts_with("std/"))
+    };
     for (i, f) in prog.fns.iter().enumerate() {
-        if f.ensures.is_empty() {
+        if f.ensures.is_empty() || in_std(f.span.start) {
             continue;
         }
         let mine: Vec<_> = goals.iter().filter(|g| g.function == f.name).collect();

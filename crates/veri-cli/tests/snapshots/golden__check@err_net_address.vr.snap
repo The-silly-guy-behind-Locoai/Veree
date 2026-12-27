@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_net_address.vr
+---
+--- stderr ---
+[V0103] Error: the address: expected Str, found Untrusted[Str]
+   ╭─[ err_net_address.vr:8:28 ]
+   │
+ 8 │             print(exchange(line, "hi") is Ok)
+   │                            ──┬─  
+   │                              ╰─── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+--- exit code 1 ---

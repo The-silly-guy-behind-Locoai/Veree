@@ -6,6 +6,7 @@
 /// Every module, by path, with its source.
 pub const MODULES: &[(&str, &str)] = &[
     ("std.collections", include_str!("../std/collections.vr")),
+    ("std.http", include_str!("../std/http.vr")),
     ("std.math", include_str!("../std/math.vr")),
     ("std.text", include_str!("../std/text.vr")),
 ];

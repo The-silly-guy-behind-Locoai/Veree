@@ -11,6 +11,7 @@ use check.code
 use check.decls
 use check.effects
 use check.expand
+use check.hashing
 use check.holders
 use check.levels
 use check.lock_order
@@ -142,6 +143,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         owner.check_ownership(&mut c, &parsed)
     if c.diags.len == 0: lowering.lower(&mut c)
     units.erase_all(&mut c)
+    if c.diags.len == 0: hashing.lower(&mut c)
 
 # The stages `veri names` runs, as names.rs: declarations, bodies and
 # tests, with `c.cursor` looking for the place.

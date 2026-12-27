@@ -105,6 +105,45 @@ fn goal_count() -> i64:
     )
     x.scopes.len
 
+# A goal about something the prover models only in part: where it finds
+# no proof, that says nothing against the program, so the goal is
+# undecided, for the reason `why`.
+pub fn goal_or_unknown(
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+    why: Str,
+) ! proc:
+    examples: partial_count() == 1
+    if x.goals_on:
+        let wrapped = exec.wrap(&x, term)
+        if x.smt.check("(not {wrapped})") == "unsat":
+            x.goals.push(exec.Goal(
+                function: x.top,
+                check: "op {start} {end} {x.f}",
+                key: key,
+                start: start,
+                end: end,
+                status: "proved",
+                why: "",
+                message: message,
+                inputs: Untrusted(""),
+                iteration: Untrusted(""),
+                call: Untrusted(""),
+            ))
+        else: unsupported(&mut x, start, end, key, message, why)
+    exec.assume(&mut x, term)
+
+fn partial_count() -> i64:
+    var x = exec.new_exec(smt.Session.new())
+    x.goals_on = false
+    let s = Untrusted("(< 0 1)")
+    goal_or_unknown(&mut x, s, 0, 1, Untrusted("k"), Untrusted("m"), "why")
+    x.scopes.len
+
 # A goal about something the prover does not model.
 pub fn unsupported(
     x: &mut exec.Exec,

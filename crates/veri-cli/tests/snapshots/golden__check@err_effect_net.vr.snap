@@ -1,0 +1,34 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_effect_net.vr
+---
+--- stderr ---
+[V0130] Error: `ask` has the effect `net`, but its signature does not say so
+   ╭─[ err_effect_net.vr:3:8 ]
+   │
+ 3 │ pub fn ask(address: Str) -> bool: exchange(address, "hi") is Ok
+   │        ─┬─  
+   │         ╰─── undeclared_effect
+   │ 
+   │ Help: a `pub fn` lists its effects: add `! net` before the `:`
+───╯
+[V0131] Error: `quiet` declares the effect `net` but does not have it
+   ╭─[ err_effect_net.vr:5:25 ]
+   │
+ 5 │ pub fn quiet() -> i64 ! net: 1
+   │                         ─┬─  
+   │                          ╰─── unused_effect
+   │ 
+   │ Help: nothing in it or in what it calls uses the network; remove `net`
+───╯
+[V0133] Error: a contract cannot read files, write them, run programs, use the network, read the command line, print errors or exit
+   ╭─[ err_effect_net.vr:8:14 ]
+   │
+ 8 │     requires exchange(address, "") is Ok
+   │              ──────────┬──────────  
+   │                        ╰──────────── impure_contract
+   │ 
+   │ Help: a contract must say the same thing every time it is checked; do it in the body and pass the result in
+───╯
+--- exit code 1 ---

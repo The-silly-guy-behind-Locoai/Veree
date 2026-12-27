@@ -36,10 +36,23 @@ pub fn contract(
     let was_ensures = c.in_ensures
     c.in_contract = true
     c.in_ensures = after
-    let cond = exprs.expr(&mut c, &e, Untrusted("bool"))
+    let before = c.diags.len
+    var cond = exprs.expr(&mut c, &e, Untrusted("bool"))
     rules.require(&mut c, &cond, Untrusted("bool"), Untrusted("a condition"))
     c.in_contract = was_contract
     c.in_ensures = was_ensures
+    # In a copy of a generic function for a type `==` does not compare
+    # (floats, cells, function values), a line that compares its values
+    # says nothing: `filled(0.0, n)` works, its elements not promised.
+    var incomparable = c.in_instance and c.diags.len > before
+    for i in before..c.diags.len:
+        let code = c.diags[i].code
+        if code != "V0137" and code != "V0150" and code != "V0161":
+            incomparable = false
+    if incomparable:
+        c.diags = c.diags[0..before]
+        cond = state.made("Bool", Untrusted("bool"), &e, [])
+        cond.text = Untrusted("true")
     cond
 
 # Statements as a block with its own scope; its value is the last one's.

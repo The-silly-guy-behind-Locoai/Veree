@@ -71,11 +71,13 @@ pub fn trim(s: Str) -> Str:
     var hi = s.len
     for lo < hi:
         invariant 0 <= lo <= hi and hi == s.len
+        invariant lo == 0 or is_space(s.byte(lo - 1))
         decreases hi - lo
         if not is_space(s.byte(lo)): break
         lo += 1
     for hi > lo:
         invariant 0 <= lo <= hi <= s.len
+        invariant hi == s.len or is_space(s.byte(hi))
         decreases hi - lo
         if not is_space(s.byte(hi - 1)): break
         hi -= 1

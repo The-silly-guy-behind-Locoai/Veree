@@ -105,9 +105,25 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
     for t in set:
         g.line("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a);")
     for t in set:
+        if ty.wraps(t, "Shared"): cell_end(&mut g, t)
         g.open("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a)")
         drop_body(&mut g, &c, t)
         g.close()
+
+# `vend_T(cell)`: the last place that kept a cell is gone, so what it
+# holds goes, and the cell. A thread may still have a lock it took and
+# lost on its list of held ones, so that one stays.
+fn cell_end(g: &mut gen.Gen, t: Untrusted[Str]):
+    let held = ty.first(t)
+    g.open("VERI_RT void vend_{types.mangle(t)}(void *cell)")
+    g.line("{types.cname(t)} a = cell;")
+    if held == "bool":
+        g.line(Untrusted("#ifdef VERI_THREADS"))
+        g.line(Untrusted("if (a->value) return;"))
+        g.line(Untrusted("#endif"))
+    drop_value(&mut g, held, Untrusted("a->value"))
+    g.line(Untrusted("veri_free(a);"))
+    g.close()
 
 fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
     if ty.is_array(t):
@@ -118,6 +134,7 @@ fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
             g.line("{each} vdrop_{types.mangle(e)}(a->ptr[i]);")
         g.line(Untrusted("veri_free(a->ptr);"))
         return g.line(Untrusted("veri_free(a);"))
+    if ty.wraps(t, "Shared"): return g.line(Untrusted("vdrop_cell(a);"))
     # The arrays in a counted type (a function value's) are shared.
     let owns = needs_drop(&g, t)
     for p in parts(&c, t):
@@ -254,6 +271,8 @@ pub fn fresh(n: &state.TNode) -> bool:
         or k == "Variant"
         or k == "Clone"
         or k == "Slice"
+        or k == "System"
+        or k == "Task" and n.text == "receive"
         or k == "Pop"
     )
 

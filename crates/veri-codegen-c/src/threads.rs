@@ -84,7 +84,7 @@ impl FnGen<'_> {
             }
             g.own(*l);
         }
-        g.line("free(e);");
+        g.line("veri_dispose(e);");
         if g.steps {
             g.line("int64_t veri_start = veri_steps; (void)veri_start;");
         }

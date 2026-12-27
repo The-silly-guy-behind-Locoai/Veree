@@ -5,6 +5,7 @@ use crate::fns::Checked;
 use crate::{Checker, FnCtx, Mode};
 use veri_ast::tast::*;
 use veri_ast::{ContractKind, FnDecl, StmtKind};
+use veri_diagnostics::codes;
 
 impl Checker<'_> {
     /// Check the body of `decl`, function `id` (`None` for a generic
@@ -90,7 +91,10 @@ impl Checker<'_> {
     }
 
     /// Check a contract condition: a `bool` expression, where quantifiers
-    /// are allowed, and `result` and `old` too if `ensures` is true.
+    /// are allowed, and `result` and `old` too if `ensures` is true. In a
+    /// copy of a generic function for a type `==` does not compare (floats,
+    /// cells, function values), a line that compares its values says
+    /// nothing: `filled(0.0, n)` works, its elements not promised.
     pub(crate) fn contract(
         &mut self,
         e: veri_ast::ExprId,
@@ -100,8 +104,22 @@ impl Checker<'_> {
         let saved = (self.f.in_contract, self.f.in_ensures);
         self.f.in_contract = true;
         self.f.in_ensures = ensures;
-        let cond = self.expr_mode(e, Mode::Value(Some(Ty::Bool)), false);
+        let before = self.diags.len();
+        let mut cond = self.expr_mode(e, Mode::Value(Some(Ty::Bool)), false);
         self.require(cond, &Ty::Bool, "a condition");
+        let incomparable = [
+            codes::FLOAT_EQUALITY,
+            codes::NOT_SHAREABLE,
+            codes::BAD_FN_VALUE,
+        ];
+        let found = &self.diags[before..];
+        if self.in_instance
+            && !found.is_empty()
+            && found.iter().all(|d| incomparable.contains(&d.code))
+        {
+            self.diags.truncate(before);
+            cond = self.add(TExprKind::Bool(true), Ty::Bool, span);
+        }
         (self.f.in_contract, self.f.in_ensures) = saved;
         TContract {
             cond,

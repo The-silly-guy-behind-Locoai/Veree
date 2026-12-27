@@ -4,7 +4,8 @@ module emit.types
 # struct with fields `f_<name>`; a sum type is `{ tag; union { struct
 # {...} v0; ... } u; }`; `Option[T]` is `{ tag; value; }` and
 # `Result[T, E]` is `{ tag; ok; err; }`; `[T]` is a pointer to a header
-# `{ ptr; len; cap; }`; `Shared[T]` is a pointer to a cell `{ value; }`
+# `{ ptr; len; cap; }`; `Shared[T]` is a pointer to a cell
+# `{ head; value; }`
 # (copies of the pointer reach the same cell); a distinct type is a
 # `typedef` of its base.
 # Every type also gets an equality function `veq_` and a copy `vclone_`.
@@ -194,6 +195,7 @@ fn definition(
         g.line(Untrusted("int64_t cap;"))
     elif ty.wraps(t, "Shared"):
         g.open("struct vs_{mangle(t)}")
+        g.line(Untrusted("veri_cell head;"))
         g.line("{cname(ty.first(t))} value;")
     elif ty.wraps(t, "Option"):
         g.open("struct {cname(t)}")

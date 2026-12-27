@@ -8,7 +8,7 @@
 //! - `Option[T]` is `{ tag; T value; }`, `Result[T, E]` is
 //!   `{ tag; T ok; E err; }`, and `[T]` is a pointer to a shared header
 //!   `{ T *ptr; int64_t len; int64_t cap; }`, so every alias sees `push`.
-//! - `Shared[T]` is a pointer to a cell `{ T value; }`.
+//! - `Shared[T]` is a pointer to a cell `{ veri_cell head; T value; }`.
 
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -202,7 +202,7 @@ fn emit_definition(prog: &TProgram, ty: &Ty, done: &mut BTreeSet<String>, out: &
             c_type(prog, t)
         ),
         Ty::Option(t) => format!("    uint32_t tag;\n{}", field(t, "value")),
-        Ty::Shared(t) => field(t, "value"),
+        Ty::Shared(t) => format!("    veri_cell head;\n{}", field(t, "value")),
         Ty::Result(t, e) => format!("    uint32_t tag;\n{}{}", field(t, "ok"), field(e, "err")),
         Ty::Struct(id) => match prog.type_def(*id) {
             TypeDef::Struct { fields, .. } => fields

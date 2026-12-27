@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_hashed.vr
+---
+1000 squares, 49
+999 left, false, true
+36, 0
+-512000 .. 510976
+35 points, true
+false
+user7 has an age: false
+true
+true true
+false false
+false true
+-5 0 1686652054 1

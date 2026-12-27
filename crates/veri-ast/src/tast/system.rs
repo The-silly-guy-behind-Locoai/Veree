@@ -13,6 +13,11 @@
 //!   an [`EXIT_TYPE`] value with its exit code and what it wrote, `Err` a
 //!   message when it could not start (effect `proc`). A program ended by
 //!   signal `n` has exit code `128 + n`, as shells report it.
+//! - `exchange(address, data)`: connects to `address` (`host:port`) over
+//!   TCP, sends `data` and gives everything the other side sends until it
+//!   closes, as `Untrusted[Str]`, or a message (effect `net`). It gives up
+//!   after [`NET_SECONDS`] without progress. The address is trusted text:
+//!   data from outside cannot choose where a program connects.
 //! - `eprint(x)`: prints a value and a line break on the error output, as
 //!   `print` does on the output (effect `io`).
 //! - `exit(code)`: ends the program with exit code `code`, which must be
@@ -28,6 +33,7 @@ pub enum SysOp {
     ReadFile,
     WriteFile,
     RunProgram,
+    Exchange,
     Eprint,
     Exit,
 }
@@ -40,6 +46,7 @@ impl SysOp {
             SysOp::ReadFile => "read_file",
             SysOp::WriteFile => "write_file",
             SysOp::RunProgram => "run_program",
+            SysOp::Exchange => "exchange",
             SysOp::Eprint => "eprint",
             SysOp::Exit => "exit",
         }
@@ -51,6 +58,7 @@ impl SysOp {
             SysOp::Args | SysOp::Eprint | SysOp::Exit => "io",
             SysOp::ReadFile | SysOp::WriteFile => "fs",
             SysOp::RunProgram => "proc",
+            SysOp::Exchange => "net",
         }
     }
 
@@ -61,6 +69,7 @@ impl SysOp {
             SysOp::ReadFile,
             SysOp::WriteFile,
             SysOp::RunProgram,
+            SysOp::Exchange,
             SysOp::Eprint,
             SysOp::Exit,
         ]
@@ -75,11 +84,28 @@ impl SysOp {
 pub const EXIT_TYPE: &str = "Exit";
 pub const EXIT_FIELDS: [&str; 3] = ["code", "out", "err"];
 
-/// Why a file could not be read or written, or a program run.
+/// How long `exchange` waits for the other side, in seconds.
+pub const NET_SECONDS: u64 = 30;
+
+/// The host and port of an address `host:port`: the host letters, digits,
+/// `-`, `.` and `_`, the port 1 to 65535.
+pub fn split_address(address: &str) -> Option<(&str, u16)> {
+    let (host, port) = address.rsplit_once(':')?;
+    let named = |b: u8| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_');
+    let digits = (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit());
+    let port = port.parse().ok().filter(|p| digits && *p > 0)?;
+    (!host.is_empty() && host.bytes().all(named)).then_some((host, port))
+}
+
+/// Why a file could not be read or written, a program run or an address
+/// reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
     NotFound,
     Denied,
+    Refused,
+    TimedOut,
+    BadAddress,
     Other,
 }
 
@@ -88,6 +114,9 @@ impl Reason {
         match self {
             Reason::NotFound => "not found",
             Reason::Denied => "permission denied",
+            Reason::Refused => "connection refused",
+            Reason::TimedOut => "timed out",
+            Reason::BadAddress => "not an address like `host:80`",
             Reason::Other => "failed",
         }
     }
@@ -98,7 +127,7 @@ pub fn exit_out_of_range(code: i64) -> String {
     format!("exit code {code} is not between 0 and 255")
 }
 
-/// The message of a failure: `verb` is `read`, `write` or `run`.
+/// The message of a failure: `verb` is `read`, `write`, `run` or `reach`.
 pub fn failure(verb: &str, what: &str, reason: Reason) -> String {
     format!("cannot {verb} `{what}`: {}", reason.as_str())
 }
@@ -114,6 +143,7 @@ mod tests {
             "read_file",
             "write_file",
             "run_program",
+            "exchange",
             "eprint",
             "exit",
         ] {
@@ -123,5 +153,15 @@ mod tests {
             failure("read", "a.txt", Reason::NotFound),
             "cannot read `a.txt`: not found"
         );
+    }
+
+    #[test]
+    fn addresses_are_split() {
+        assert_eq!(split_address("a.b:80"), Some(("a.b", 80)));
+        for bad in [
+            "a", ":80", "a:", "a:0", "a:65536", "a:+80", "a b:80", "a\0:80", "[::1]:80",
+        ] {
+            assert_eq!(split_address(bad), None, "{bad:?}");
+        }
     }
 }

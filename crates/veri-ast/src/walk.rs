@@ -47,6 +47,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Wrap(a)
         | TExprKind::Refine(a)
         | TExprKind::Clone(a)
+        | TExprKind::Hash(a)
         | TExprKind::Unwrap(a)
         | TExprKind::Convert(a)
         | TExprKind::TryInto(a)

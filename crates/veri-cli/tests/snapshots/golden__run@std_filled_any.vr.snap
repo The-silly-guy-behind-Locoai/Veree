@@ -1,0 +1,10 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_filled_any.vr
+---
+4 0.0 1.5
+2.0
+5
+2
+2.5

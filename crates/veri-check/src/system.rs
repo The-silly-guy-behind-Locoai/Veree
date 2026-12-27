@@ -1,6 +1,6 @@
 //! Files, programs and the command line (tast/system.rs):
 //! `program_args()`, `read_file(path)`, `write_file(path, text)`,
-//! `run_program(name, args, input)`, `eprint(x)` and `exit(code)`. A path is a `Str` or a `SafePath`
+//! `run_program(name, args, input)`, `exchange(address, data)`, `eprint(x)` and `exit(code)`. A path is a `Str` or a `SafePath`
 //! (text from outside must be checked first); the text written and the
 //! input given may be text from outside. `Exit`, the struct
 //! `run_program` gives, is made on first use, like the safe types.
@@ -80,6 +80,11 @@ impl Checker<'_> {
                 self.require(list, &words, "the program's arguments");
                 vec![program, list, self.outside_text(i, "the program's input")]
             }),
+            SysOp::Exchange => self.positional::<2>(args, name, span).map(|[a, d]| {
+                let address = self.expr(a, Some(&Ty::Str));
+                self.require(address, &Ty::Str, "the address");
+                vec![address, self.outside_text(d, "the data sent")]
+            }),
             SysOp::Eprint => self
                 .positional::<1>(args, name, span)
                 .map(|[v]| vec![self.printed(v)]),
@@ -94,7 +99,9 @@ impl Checker<'_> {
         let message = || Box::new(Ty::Str);
         let ty = match op {
             SysOp::Args => Ty::Array(Box::new(Ty::Str)),
-            SysOp::ReadFile => Ty::Result(Box::new(Ty::Untrusted(Box::new(Ty::Str))), message()),
+            SysOp::ReadFile | SysOp::Exchange => {
+                Ty::Result(Box::new(Ty::Untrusted(Box::new(Ty::Str))), message())
+            }
             SysOp::WriteFile => Ty::Result(Box::new(Ty::Unit), message()),
             SysOp::RunProgram => Ty::Result(Box::new(Ty::Struct(self.exit_type())), message()),
             SysOp::Eprint => Ty::Unit,

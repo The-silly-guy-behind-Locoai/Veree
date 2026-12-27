@@ -233,3 +233,32 @@ fn sorts() -> bool:
     var d = [state.diag("V0100", 5, 6), state.diag("V0100", 1, 2)]
     sort(&mut d)
     d[0].start == 1
+
+# The program ready to run or build: without the loop invariants of the
+# standard library, which its own tests prove. Checking one like `forall
+# j in 0..i: ...` on every pass would make a loop over `n` things take
+# `n * n` steps.
+pub fn trusting(k: Checked) -> Checked:
+    examples:
+        trusting(Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+    var out = k
+    for i in 0..out.c.bodies.len:
+        let f = out.c.bodies[i].sig
+        if 0 <= f < out.c.fns.len and in_std(&out.c, out.c.fns[f].home):
+            out.c.bodies[i].body = no_invariants(out.c.bodies[i].body.clone())
+    out
+
+# Whether module `m` is one of the standard library.
+pub fn in_std(c: &state.Checker, m: i64) -> bool:
+    examples: not in_std(&state.Checker.new(), 0)
+    if m < 0 or m >= c.modules.len: return false
+    let file = c.modules[m].file
+    file.len > 4 and file[0..4] == "std/"
+
+fn no_invariants(n: state.TNode) -> state.TNode:
+    var out = n
+    var kids: [state.TNode] = []
+    for k in out.kids:
+        if k.kind != "Invariant": kids.push(no_invariants(k.clone()))
+    out.kids = kids
+    out

@@ -57,9 +57,15 @@ pub(crate) fn builtin_owner(name: &str) -> Option<Ty> {
     }
 }
 
+/// The methods every value has. A type cannot define its own: a copy of a
+/// generic function would call that one instead.
+pub(crate) const ANY_VALUE: &[&str] = &["clone", "hash"];
+
 /// Methods every value of a built-in type has, which a trait's function
 /// may not be named after when it is implemented for one.
-const BUILTIN_METHODS: &[&str] = &["clone", "to_i64", "near", "ct_eq", "byte", "try_into"];
+const BUILTIN_METHODS: &[&str] = &[
+    "clone", "hash", "to_i64", "near", "ct_eq", "byte", "try_into",
+];
 
 fn self_is(ty: &Ty) -> Bindings {
     vec![("Self".to_string(), ty.clone())]

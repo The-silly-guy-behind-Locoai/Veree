@@ -1,0 +1,27 @@
+# A slice may start and end where a character does: at a byte that does
+# not continue one, and after any byte below 128.
+
+# The part of `s` before its first comma.
+fn first_field(s: Str) -> Str:
+    ensures result.len <= s.len
+    for i in 0..s.len:
+        if s.byte(i) == 44: return s[..i]
+    s
+
+# What follows the first comma, or nothing.
+fn rest(s: Str) -> Str:
+    for i in 0..s.len:
+        if s.byte(i) == 44: return s[i + 1..]
+    ""
+
+# A slice keeps the bytes of the text it is from.
+fn shout(s: Str) -> bool:
+    requires s.len > 2 and s.byte(0) == 33 and s.byte(1) == 33
+    let t = s[1..]
+    assert t.byte(0) == 33
+    t[1..].len == s.len - 2
+
+fn main():
+    print(first_field("né,b"))
+    print(rest("né,b"))
+    print(shout("!!é"))

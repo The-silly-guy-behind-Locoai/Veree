@@ -206,7 +206,9 @@ pub fn strong(
     for f in k.files:
         srcs.push(f.text)
         bases.push(f.base)
-    let r = strength.strength(&k.c, srcs, bases)
+    var library: [bool] = []
+    for m in 0..k.c.modules.len: library.push(checking.in_std(&k.c, m))
+    let r = strength.strength(&k.c, srcs, bases, &library)
     let reviewed = reviewed_changes(path)
     var accepted = 0
     var left: [strength.Survivor] = []

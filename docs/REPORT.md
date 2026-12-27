@@ -19,18 +19,18 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 
 ## What does not work yet
 
-- **Some memory is kept until a C program ends:** `Shared` cells and channels with what they hold, and the arrays inside function values (decisions 279 and 286). Strings and all other arrays are freed.
+- **Some memory is kept until a C program ends:** cells that keep each other in a ring, and the arrays inside function values (decisions 279, 286 and 293). Strings, cells, channels and all other arrays are freed.
 - **WebAssembly, JavaScript and native code** do not free by ownership. JavaScript has its garbage collector; the other two keep what they allocate until the program ends.
 - **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, text or types that hold themselves are not exported, and Rocq and Isabelle are not started.
 - **Not every check in the examples is proved by Z3.** Some can really fail on extreme inputs (`fib` overflows for a large `n`). `veri prove` lists them, and they stay in the program as checks at run time.
-- **The prover** models string contents only in part (lengths, and bytes read with `s.byte(i)`), does not model `==` on values holding arrays or floats, or float `%`, and is slow on float goals. These are reported as undecided (V0301), never as proved.
-- **Pages** are tested under Node.js with a stand-in DOM and against the interpreter, not in a real browser.
-- **Not started:** hashed maps, network access, wiping secrets from memory, `stack <= n`, incremental checking, and WASI.
+- **The prover** models string contents only in part (lengths, bytes read with `s.byte(i)`, and where characters start, but not the text interpolation makes), does not model `==` on values holding arrays or floats, or float `%`, and is slow on float goals. These are reported as undecided (V0301), never as proved.
+- **Pages** are tested in WebKit on macOS, under Node.js with a stand-in DOM, and against the interpreter; not in Chrome or Firefox.
+- **Not started:** TLS and network servers, `stack <= n`, incremental checking, and WASI.
 
 ## What to do next
 
-1. Hashed maps and network access, which everyday programs need most.
-2. Free cells and channels in C, by counts as for strings.
+1. TLS and servers for the network (`exchange` and `std.http` are clients over plain TCP).
+2. Free memory in WebAssembly and native programs while they run, by the same rules as in C.
 
 The rest of this report is a history of the phases, each with what it left for later.
 
@@ -96,13 +96,13 @@ The rest of this report is a history of the phases, each with what it left for l
 
 ## Phase 6
 
-**P6.1, the view layer** (decisions 184 to 191, 195): `style`, `theme:` and `view` declarations, built by `veri build --target web` into one HTML page: scoped CSS, the program's functions from the JavaScript backend in a browser mode, and a small runtime that redraws after each event and keeps states by place. Each view expression and click handler is an ordinary checked function, pure, with only handlers changing states, so the checker and the JavaScript backend were reused unchanged. The checker enforces WCAG AA contrast, `alt` text on images, labels on inputs and links to views that exist. Pages are tested under Node.js with a stand-in DOM that clicks and types through them; examples/todo.vr is a to-do list. Views in modules came later (decision 203). The interpreter draws views too, and a test compares every page with it. Not done: a check in a real browser.
+**P6.1, the view layer** (decisions 184 to 191, 195): `style`, `theme:` and `view` declarations, built by `veri build --target web` into one HTML page: scoped CSS, the program's functions from the JavaScript backend in a browser mode, and a small runtime that redraws after each event and keeps states by place. Each view expression and click handler is an ordinary checked function, pure, with only handlers changing states, so the checker and the JavaScript backend were reused unchanged. The checker enforces WCAG AA contrast, `alt` text on images, labels on inputs and links to views that exist. Pages are tested under Node.js with a stand-in DOM that clicks and types through them; examples/todo.vr is a to-do list. Views in modules came later (decision 203). The interpreter draws views too, and a test compares every page with it. Every page is also run in WebKit (decision 298).
 
 **P6.2, proof export** (`veri export --lean`, decisions 278, 280 and 281 for the latest parts): pure functions over integers, booleans, structs, sum types and arrays become Lean 4 definitions, loops become helpers with invariant lemmas, and each `ensures` a theorem that Lean checks again. Code at `@level certified` builds only when Lean accepts all of it. Not done: Rocq and Isabelle.
 
 **Smaller additions after P6.1.** `random(lo, hi)` and `now()` (decision 198) with the effects `rand` and `clock`: one seeded generator gives the same numbers in every backend, tests fix the seed and clock, and traces keep both, so a replay sees the same draws. `s.byte(i)` (decision 200) reads a string's bytes, with a bounds check the prover models. `veri grammar --json-schema` (decision 199) describes the syntax trees of `veri ast --json`, so a model can be held to well-formed trees as well as to the GBNF.
 
-**The standard library** (decisions 201 and 202) is written in Veri and built into the compiler: `std.math` (proved completely), `std.text` (find, split, trim, replace, ...) and `std.collections` (`Map`, `Set`). Each module is held to the rules of any program file by the compiler's own tests: format, grammar, no anti-slop warning, examples and property tests, and proof. Those tests found a weak spec on the first run (`sign`'s `ensures` could overflow). File access came later as built-in functions with the effect `fs` (P7.8). Not done: hashed maps, network access, and text case and parsing beyond `to_i64`.
+**The standard library** (decisions 201 and 202) is written in Veri and built into the compiler: `std.math` (proved completely), `std.text` (find, split, trim, replace, ...) and `std.collections` (`Map`, `Set`). Each module is held to the rules of any program file by the compiler's own tests: format, grammar, no anti-slop warning, examples and property tests, and proof. Those tests found a weak spec on the first run (`sign`'s `ensures` could overflow). File access came later as built-in functions with the effect `fs` (P7.8). `Map` and `Set` are hashed (decision 287), and `std.http` fetches pages (decision 290). Not done: TLS, and text case and parsing beyond `to_i64`.
 
 **Trust and determinism** (decisions 203 to 205). Views and styles can live in modules (`pub view`, used as `parts.Counter(...)`). The prover now limits each Z3 check by Z3's deterministic work count instead of a time limit, so the same goals are decided on any machine. `unsafe:` blocks, which must start with `trusted ensures` lines, let code the solver cannot follow sit inside proved code: the prover assumes the lines, every run still checks them and the block's own runtime checks, and `veri trust` lists each block. Not done: imported theorems and foreign functions in the trust report, and `veri trust --diff`.
 

@@ -35,12 +35,15 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         )
         return a
     let t = g.temp()
-    if op == "read_file":
+    if op == "read_file" or op == "exchange":
         g.line("veri_str {t};")
+        var call = "veri_read_file({values[0]}, &{t})"
+        if op == "exchange":
+            call = "veri_exchange({values[0]}, {values[1]}, &{t})"
         return counts.made(
             &mut g,
             n.ty,
-            "veri_read_file({values[0]}, &{t}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
+            "{call} ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
         )
     if op == "write_file":
         g.line("veri_str {t};")

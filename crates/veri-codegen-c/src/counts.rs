@@ -1,7 +1,7 @@
-//! Freeing strings (decision 286). Copies of a string share its buffer,
+//! Freeing strings and cells (decisions 286 and 293). Copies of a string share its buffer,
 //! which counts the places that keep it: locals, and the fields, elements
-//! and cells of values that own arrays. A type that holds a string but
-//! no array is `counted`: copied freely, each kept copy counting in the
+//! and cells of values that own arrays. A cell counts the places that keep
+//! it in the same way. A type that holds a string or a cell but no array is `counted`: copied freely, each kept copy counting in the
 //! buffers of its strings (`vkeep_T`) until its place ends or changes
 //! (`vdrop_T`).
 //!
@@ -32,7 +32,7 @@ pub(crate) enum How {
 /// The pool's length when a function started.
 pub(crate) const MARK: &str = "veri_mark";
 
-/// Whether values of `ty` hold a string and own no array.
+/// Whether values of `ty` hold a string or a cell and own no array.
 pub(crate) fn counted(prog: &TProgram, ty: &Ty) -> bool {
     fn go(prog: &TProgram, ty: &Ty, depth: usize) -> bool {
         if depth > 32 {
@@ -40,7 +40,7 @@ pub(crate) fn counted(prog: &TProgram, ty: &Ty) -> bool {
         }
         let any = |t: &Ty| go(prog, t, depth + 1);
         match ty {
-            Ty::Str => true,
+            Ty::Str | Ty::Shared(_) => true,
             Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) | Ty::Measure(t, _) => any(t),
             Ty::Result(t, e) => any(t) || any(e),
             Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
@@ -74,9 +74,12 @@ pub(crate) fn emit_keeps(prog: &TProgram, out: &mut String) {
     }
     out.push('\n');
     for ty in &types {
-        let body = parts(prog, ty, &|t, v| {
+        let mut body = parts(prog, ty, &|t, v| {
             counted(prog, t).then(|| format!("vkeep_{}({v}, how);", mangle(prog, t)))
         });
+        if matches!(ty, Ty::Shared(_)) {
+            body = "    vkeep_cell(a, how);\n".into();
+        }
         let _ = writeln!(out, "{} {{\n{body}}}\n", head(ty));
     }
 }
@@ -94,7 +97,7 @@ impl FnGen<'_> {
         counted(self.prog, ty)
     }
 
-    /// Count each string of `value`, if its type is counted.
+    /// Count each string and cell of `value`, if its type is counted.
     pub(crate) fn count(&mut self, ty: &Ty, value: &str, how: How) {
         if !self.counts(ty) {
             return;

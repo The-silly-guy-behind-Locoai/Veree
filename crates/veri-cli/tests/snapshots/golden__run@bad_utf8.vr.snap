@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/bad_utf8.vr
+---
+12 ﻿a�b�c
+13 ���d�
+19 😀 �� � �
+12 ﻿a�b�c

@@ -18,3 +18,8 @@ fn freed_arrays_are_not_used_again() {
 fn every_array_is_freed() {
     free::check_leaks(Path::new(env!("CARGO_BIN_EXE_veri")), "free");
 }
+
+#[test]
+fn secrets_are_wiped() {
+    free::wipe::check(Path::new(env!("CARGO_BIN_EXE_veri")), "free");
+}

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/memory.rs
+expression: printed
+---
+<a> 2
+7
+1
+two <a>
+two <a> three <a>
+0 1
+no cell
+cell 0
+cell 1
+cell 2
+2
+exit 0

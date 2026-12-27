@@ -139,6 +139,9 @@ pub struct TProgram {
     /// as source: by function name, and by type with one list per variant.
     pub written_params: std::collections::BTreeMap<String, Vec<Ty>>,
     pub written_fields: std::collections::BTreeMap<TypeId, Vec<Vec<Ty>>>,
+    /// Whether the program has a `Secret` value: C then wipes memory
+    /// before it is freed.
+    pub secrets: bool,
     pub fns: Vec<TFn>,
     pub exprs: Vec<TExpr>,
     pub main: Option<FnId>,
@@ -405,6 +408,9 @@ pub enum TExprKind {
     Refine(TExprId),
     /// `x.clone()`: a deep copy, with new arrays.
     Clone(TExprId),
+    /// `x.hash()`: a number equal values share. Never reaches a backend:
+    /// the checker makes it a call of a function `hash T` of its own.
+    Hash(TExprId),
     /// `read_line()`: the next line of input, or `None` at its end.
     ReadLine,
     /// `random(lo, hi)`: the next number of the run's generator in

@@ -80,6 +80,7 @@ pub fn expand_all(
             public = n.kind == "Pub"
     var made_so_far = 0
     for m in 0..parsed.len:
+        if not has_macros(&parsed[m]): continue
         var e = Expander(
             macs: macs.clone(),
             here: m,
@@ -106,6 +107,12 @@ pub fn expand_all(
         made_so_far = e.copies
         for d in e.diags: diags.push(d)
     for d in diags: c.diags.push(d)
+
+# Whether a module declares or calls a macro; most do neither.
+fn has_macros(module_items: &[tree.Node]) -> bool:
+    for n in module_items:
+        if n.kind == "Macro" or tree.has_kind(&n, "MacroCall"): return true
+    false
 
 # The macro an item declares: its text is `name(a, b) =` for an
 # expression macro and `name(a, b)` for a block macro.

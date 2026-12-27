@@ -297,7 +297,7 @@ impl Checker<'_> {
             level: Level::Checked,
         });
         self.fn_instances.insert(key, id);
-        self.pending.push((id, src, args));
+        self.pending.push_back((id, src, args));
         Some(id)
     }
 

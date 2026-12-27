@@ -106,6 +106,7 @@ impl FnGen<'_, '_> {
                         "veriRunProgram({}, {}, {})",
                         values[0], values[1], values[2]
                     ),
+                    SysOp::Exchange => format!("veriExchange({}, {})", values[0], values[1]),
                     SysOp::Eprint => format!("veriEprint({})", values[0]),
                     SysOp::Exit => format!("veriExit({}, {})", values[0], self.loc(span)),
                 };

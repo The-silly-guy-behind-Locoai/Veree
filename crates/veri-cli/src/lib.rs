@@ -39,7 +39,7 @@ pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
 pub use trust::trust;
 
-use veri_ast::tast::TProgram;
+use veri_ast::tast::{TExprKind, TProgram};
 use veri_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};
 
 /// What a command prints and its exit code.
@@ -337,8 +337,32 @@ pub(crate) fn interpret(
     }
 }
 
-/// The checked program, which must have a `main` function.
+/// The checked program, ready to run: it must have a `main` function.
 pub(crate) fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
+    let (mut prog, sources) = whole_program(file)?;
+    trust_std(&mut prog, &sources);
+    Ok((prog, sources))
+}
+
+/// Leave out the loop invariants of the standard library. Its own tests
+/// prove them (tests/std.rs), and checking one like `forall j in 0..i:
+/// ...` on every pass would make a loop over `n` things take `n * n`
+/// steps. Contracts stay.
+pub(crate) fn trust_std(prog: &mut TProgram, sources: &Sources) {
+    for f in sources.files.iter().filter(|f| f.name.starts_with("std/")) {
+        for e in &mut prog.exprs {
+            if let TExprKind::Loop { invariants, .. } = &mut e.kind
+                && f.base <= e.span.start
+                && e.span.start < f.end()
+            {
+                invariants.clear();
+            }
+        }
+    }
+}
+
+/// The checked program with all that is to be proved.
+pub(crate) fn whole_program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
     let (prog, sources) = frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
     if prog.main.is_none() {
         let d = Diagnostic::new(

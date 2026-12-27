@@ -81,7 +81,7 @@ static void *veri_task_thread(void *p) {
     veri_tasks--;
     veri_wake();
     VERI_UNLOCK();
-    free(s);
+    veri_dispose(s);
     return NULL;
 }
 
@@ -119,7 +119,7 @@ VERI_RT void veri_spawn(void (*run)(void *), void *env) {
                 return;
             }
         }
-        free(s);
+        veri_dispose(s);
         VERI_LOCK();
         sc->pending--;
         veri_running--;
@@ -157,6 +157,11 @@ VERI_RT void veri_release(bool *held, const char *loc, const char *free_msg) {
     }
     if (at < 0 || !*held) veri_trap(loc, free_msg);
     veri_mine[at] = veri_mine[--veri_mine_len];
+    if (veri_mine_len == 0) {
+        veri_dispose(veri_mine);
+        veri_mine = NULL;
+        veri_mine_cap = 0;
+    }
     *held = false;
     veri_held--;
     veri_wake();

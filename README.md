@@ -153,7 +153,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Checked floats | `==` on floats (or values holding them) is an error; `a.near(b, 0.001)` compares with a tolerance |
 | State types | `type Door[S: Closed or Open]:`; `fn open(d: Door[Closed]) -> Door[Open]`; state values move, so a closed door cannot be used as open |
 | Linear types | `@linear type Tx:` values are used up exactly once, by functions in `impl Tx:`; forgetting `Tx.commit(t)` is an error. `@must_use` types cannot be ignored |
-| Secret values | `Secret[i64]`, `Secret[Str]`: never printed, compared with `==`, used as an index or to decide a branch; `a.ct_eq(b)` compares in constant time |
+| Secret values | `Secret[i64]`, `Secret[Str]`: never printed, compared with `==`, used as an index or to decide a branch; `a.ct_eq(b)` compares in constant time; C programs that use one overwrite memory before freeing it |
 | Resource contracts | `ensures alloc 0` (checked: nothing allocates); `ensures steps <= 4 * data.len` (loop iterations and calls, checked at runtime and proved) |
 | Proof levels | `@level sketch`, `checked` (default) or `proved` on a file's first line; `proved` code must finish and `veri build` proves it and drops its checks; code calls only code at its own level or higher |
 | Macros | `macro square(x) = x * x` and `macro swap(a, b):` with a block; `square!(n + 1)` is `(n + 1) * (n + 1)` because arguments are syntax trees; a macro's own names are renamed in each copy; `pub macro` and `alias.name!(x)` across modules; `veri expand file.vr` shows the expanded code |
@@ -161,6 +161,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Untrusted input | `read_line()` gives `Option[Untrusted[Str]]`; it reaches `Html`, `Sql`, `ShellArg` and `SafePath` only through `Html.escape`, `Sql.quote`, `ShellArg.quote` and `SafePath.check` |
 | Effects | `pub fn log(s: Str) ! io:`; `io` (prints), `diverge` (a loop without `decreases`), `task` (cells and locks), `rand` (`random(lo, hi)`) and `clock` (`now()`); a `pub fn` lists exactly its effects, private ones are inferred, a function without `!` is pure |
 | Files and programs | `read_file(path)` gives `Result[Untrusted[Str], Str]`, `write_file(path, text)` `Result[(), Str]` (effect `fs`); `run_program("cc", ["-o", "a", "a.c"], "")` gives `Result[Exit, Str]` with `exit.code`, `exit.out`, `exit.err` (effect `proc`); `program_args()` is the command line after the program (`veri run file.vr a b`); `eprint(x)` prints on the error output and `exit(code)` ends the program with a code. Every backend gives the same values and messages |
+| Network | `exchange("example.com:80", data)` sends text over TCP and gives what comes back until the other side closes, `Result[Untrusted[Str], Str]` (effect `net`); `std.http` has `get(url)` and `post(url, kind, body)` (HTTP only, no TLS) |
 | Random numbers, time | `random(1, 7)` draws from 1 up to 6; `now()` is milliseconds since 1970. A run is seeded by `VERI_SEED` (else the time) and `VERI_CLOCK` gives a fake clock; tests fix both, so every backend prints the same, and `veri run --record` keeps the seed and each clock reading for `veri replay` |
 
 Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in), `sieve` (the same program on every target, fully proved), `dice` (random numbers), `evaluate` (two modules that use each other), `macros` (macros, fully proved), `code_macros` (code that runs while compiling), `life` (Conway's Game of Life: a struct with methods), `rpn` (a calculator whose every mistake is a `Result` value), `roman` (a refinement type for years, with `examples:` and a `test` block), `search` (binary search, fully proved), `codebreaker` (Mastermind scored with loop invariants, and property-tested) `trip` (units: a time is a distance over a speed), `ranking` (function values), `columns` (a trait on built-in types) and `collatz` (a loop-heavy program to compare targets).
@@ -319,7 +320,8 @@ The standard library is written in Veri and built into the compiler; `use std.te
 
 | Module | Functions |
 | --- | --- |
-| `std.collections` | `filled(value, n)` (`n` copies), `Map[K, V]` (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
+| `std.collections` | `filled(value, n)` (`n` copies), `Map[K, V]`, hashed, keys in the order they were first set (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
+| `std.http` | `get(url)`, `post(url, kind, body)` (a `Reply` with `status`, `head`, `body`), `header(&reply, name)`, `parse(text)` |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
 | `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat` |
 
@@ -330,7 +332,7 @@ fn main():
     for part in text.split("a, b ,c", ","): print(text.trim(part))
 ```
 
-examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`.
+examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`).
 
 ### No slop
 

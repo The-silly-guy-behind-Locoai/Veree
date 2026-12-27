@@ -94,8 +94,9 @@ fn build_c(
     depth: i64,
     threads: bool,
 ):
-    let k = targets.ready(path, src)
+    var k = targets.ready(path, src)
     let e = erasure(&k, path, proved)
+    k = checking.trusting(k)
     var g = targets.emitter(&k)
     g.erased = e.checks.clone()
     g.threads.on = threads
@@ -103,6 +104,7 @@ fn build_c(
     let stem = path[0..path.len - 3]
     let c_path = "{stem}.c"
     var runtime = Str.join(home.runtime(), "\n")
+    if k.c.secret: runtime = "#define VERI_WIPE 1\n{runtime}"
     if threads: runtime = "#define VERI_THREADS 1\n{runtime}"
     if depth > 0: runtime = "#define VERI_MAX_DEPTH {depth}\n{runtime}"
     let code = Str.join(g.out, "\n")
@@ -187,10 +189,9 @@ fn has_level(c: &state.Checker) -> bool:
     examples: not has_level(&state.Checker.new())
     for f in c.fns:
         if f.home >= 0 and f.home < c.modules.len:
-            let m = c.modules[f.home].clone()
-            let std = m.file.len > 4 and m.file[0..4] == "std/"
-            let high = m.level == "proved" or m.level == "certified"
-            if high and not std: return true
+            let level = c.modules[f.home].level
+            let high = level == "proved" or level == "certified"
+            if high and not checking.in_std(&c, f.home): return true
     false
 
 fn at_level(c: &state.Checker, k: i64) -> bool:

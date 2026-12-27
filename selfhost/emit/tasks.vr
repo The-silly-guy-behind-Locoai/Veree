@@ -27,10 +27,11 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let cell = g.bind(n.ty, "veri_alloc({size})")
         g.line("{cell}->value = {values[0]};")
         counts.count(&mut g, n.kids[0].ty, "{cell}->value", "KEEP")
+        g.line("{cell}->head = (veri_cell)\{0, vend_{types.mangle(n.ty)}\};")
+        counts.count(&mut g, n.ty, cell, "HOLD")
         return cell
-    # Any task may change the cell, so the pool holds its strings.
-    if op == "get" and not g.threads.on and not counts.counts(&g, n.ty):
-        return "{values[0]}->value"
+    # Any task may change the cell, so the pool holds its strings; the
+    # cell itself may end with this statement.
     if op == "get":
         threads.guard(&mut g, true)
         let v = g.bind(n.ty, "{values[0]}->value")

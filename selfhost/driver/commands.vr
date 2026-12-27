@@ -224,7 +224,7 @@ pub fn ready(
         )
         drawing.show(&k.files, &none, false)
         exit(1)
-    k
+    checking.trusting(k)
 
 # `veri expand FILE`: the file with its macro calls expanded, in
 # canonical layout.

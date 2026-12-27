@@ -36,16 +36,25 @@ type Change:
     node: state.TNode
     text: Untrusted[Str]
 
+# `library` says which modules are the standard library: whoever runs the
+# check on their own file cannot change those, so they are left out.
 pub fn strength(
     c: &state.Checker,
     srcs: [Untrusted[Str]],
     bases: [i64],
+    library: &[bool],
 ) -> Report ! proc:
     let goals = prover.prove(&c, srcs.clone(), bases.clone(), "")
     var r = Report(survivors: [], tried: 0, checked: [], unproved: [])
     for k in 0..c.fns.len:
         let s = c.fns[k].clone()
-        if s.generics.len == 0 and k < c.bodies.len and c.bodies[k].sig == k:
+        let mine = s.home < 0 or s.home >= library.len or not library[s.home]
+        if (
+            mine
+            and s.generics.len == 0
+            and k < c.bodies.len
+            and c.bodies[k].sig == k
+        ):
             let b = c.bodies[k].clone()
             var ensures_some = false
             for line in b.contracts:

@@ -69,7 +69,8 @@ impl Checker<'_> {
             "Html" | "Sql" | "ShellArg" | "SafePath" if self.lookup(name).is_none() => {
                 self.safe_new(name, args, span)
             }
-            "program_args" | "read_file" | "write_file" | "run_program" | "eprint" | "exit" => self
+            "program_args" | "read_file" | "write_file" | "run_program" | "exchange" | "eprint"
+            | "exit" => self
                 .system_call(name, args, span)
                 .unwrap_or_else(|| self.error_expr(span)),
             _ => {
@@ -341,12 +342,16 @@ impl Checker<'_> {
             return v;
         }
         let r = self.expr(recv, None);
+        // Any value can be copied and hashed, type parameters and cells too.
+        let special = matches!(self.ty_of(r), Ty::Param(_) | Ty::Shared(_));
+        if args.is_empty() && name.text == "hash" {
+            return self.hash_call(r, span);
+        }
+        if args.is_empty() && name.text == "clone" && special {
+            return self.clone_call(r, span);
+        }
         if let Some(v) = self.task_method(r, name, args, span) {
             return v;
-        }
-        // Any value can be copied, so a type parameter has `.clone()`.
-        if name.text == "clone" && args.is_empty() && matches!(self.ty_of(r), Ty::Param(_)) {
-            return self.clone_call(r, span);
         }
         if let Some(v) = self.value_method(r, recv, name, args, hint, span) {
             return v;

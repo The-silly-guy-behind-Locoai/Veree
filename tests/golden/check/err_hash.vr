@@ -1,0 +1,21 @@
+type P:
+    x: f64
+
+type Q:
+    y: i64
+
+impl Q:
+    fn hash(self) -> i64: self.y
+
+fn f(g: fn(i64) -> i64) -> i64: g.hash()
+
+fn k(s: Secret[i64]) -> i64: s.hash()
+
+fn c(s: Shared[i64]) -> i64: s.hash()
+
+fn main():
+    print(P(x: 1.0).hash())
+    print(Q(y: 1).hash())
+    print(f(fn(x: i64) -> i64: x))
+    print(k(Secret(1)))
+    print(c(Shared.new(1)))

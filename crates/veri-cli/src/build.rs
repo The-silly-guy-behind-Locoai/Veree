@@ -2,7 +2,7 @@
 //! to WebAssembly (with a Node.js runner), to JavaScript, or to native
 //! AArch64 code.
 
-use crate::{Outcome, failure, program, proving};
+use crate::{Outcome, failure, proving, whole_program};
 use std::collections::BTreeSet;
 use std::path::Path;
 use veri_ast::tast::{Check, TProgram};
@@ -63,10 +63,16 @@ pub(crate) fn built(what: &Path, result: Result<Option<(usize, usize)>, Outcome>
 pub(crate) type Erasure = Option<(BTreeSet<Check>, (usize, usize))>;
 
 pub(crate) fn erasure(
-    prog: &TProgram,
+    prog: &mut TProgram,
     sources: &Sources,
     proved: bool,
 ) -> Result<Erasure, Outcome> {
+    let erasure = proved_away(prog, sources, proved)?;
+    crate::trust_std(prog, sources);
+    Ok(erasure)
+}
+
+fn proved_away(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasure, Outcome> {
     // The standard library is proved by the compiler's own tests, so a
     // program that only uses it builds without proving it again.
     let in_std = |at: u32| {
@@ -140,8 +146,8 @@ pub fn compile_c_with(
     depth: Option<u32>,
     threads: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
-    let (prog, sources) = program(file)?;
-    let erase = erasure(&prog, &sources, proved)?;
+    let (mut prog, sources) = whole_program(file)?;
+    let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
     let mut code = if threads {
@@ -175,9 +181,9 @@ pub fn compile_wasm(
     runner_path: &Path,
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
-    let (prog, sources) = program(file)?;
+    let (mut prog, sources) = whole_program(file)?;
     needs_main(&prog, "WebAssembly")?;
-    let erase = erasure(&prog, &sources, proved)?;
+    let erase = erasure(&mut prog, &sources, proved)?;
     let wasm = match &erase {
         Some((checks, _)) => veri_codegen_wasm::generate_proved(&prog, &sources, checks),
         None => veri_codegen_wasm::generate(&prog, &sources),
@@ -200,9 +206,9 @@ pub fn compile_js(
     js_path: &Path,
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
-    let (prog, sources) = program(file)?;
+    let (mut prog, sources) = whole_program(file)?;
     needs_main(&prog, "JavaScript")?;
-    let erase = erasure(&prog, &sources, proved)?;
+    let erase = erasure(&mut prog, &sources, proved)?;
     let js = match &erase {
         // A proved build also runs on numbers what is proved to fit them.
         Some((checks, _)) if proved => {
@@ -239,10 +245,11 @@ pub fn build_web(path: &str, file: &SourceFile) -> Outcome {
 /// (`veri_interp::drive`), with `actions` as the web test driver reads
 /// them: what that driver would print.
 pub fn drive_views(file: &SourceFile, actions: &str) -> Outcome {
-    let (prog, sources) = match crate::frontend(file) {
+    let (mut prog, sources) = match crate::frontend(file) {
         Ok(checked) => checked,
         Err((s, d)) => return Outcome::errors(&d, &s, false),
     };
+    crate::trust_std(&mut prog, &sources);
     if let Err(d) = veri_codegen_web::generate(&prog, &sources) {
         return Outcome::errors(&[d], &sources, false);
     }
@@ -255,7 +262,9 @@ pub fn drive_views(file: &SourceFile, actions: &str) -> Outcome {
 }
 
 pub fn compile_web(file: &SourceFile, html_path: &Path) -> Result<(), Outcome> {
-    let (prog, sources) = crate::frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
+    let (mut prog, sources) =
+        crate::frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
+    crate::trust_std(&mut prog, &sources);
     let html = veri_codegen_web::generate(&prog, &sources)
         .map_err(|d| Outcome::errors(&[d], &sources, false))?;
     write(html_path, html.as_bytes())

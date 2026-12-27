@@ -6,6 +6,8 @@
 //! interpreter prints; on macOS, `leaks` finds no block left unfreed in
 //! a plain build.
 
+pub mod wipe;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -39,7 +41,7 @@ fn sanitizing_cc(work: &Path) -> Option<PathBuf> {
     let probe = work.join("probe.c");
     std::fs::write(&probe, "int main(void) { return 0; }\n").expect("write the probe");
     let ok = Command::new("cc")
-        .args(["-fsanitize=address", "-o"])
+        .args(["-fsanitize=address,undefined", "-o"])
         .arg(work.join("probe"))
         .arg(&probe)
         .status()
@@ -50,7 +52,7 @@ fn sanitizing_cc(work: &Path) -> Option<PathBuf> {
     let script = work.join("asan-cc");
     std::fs::write(
         &script,
-        "#!/bin/sh\nexec cc -fsanitize=address -fno-omit-frame-pointer \"$@\"\n",
+        "#!/bin/sh\nexec cc -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer \"$@\"\n",
     )
     .expect("write the compiler script");
     let made = Command::new("chmod").arg("+x").arg(&script).status();

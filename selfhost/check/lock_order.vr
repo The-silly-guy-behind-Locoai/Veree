@@ -38,6 +38,11 @@ type Walk:
 pub fn check_lock_order(c: &mut state.Checker):
     examples:
         code.first_code("fn f():\n    let l = Lock.new()\n    l.acquire()\n    l.release()\n") == "ok"
+    # Only locks with a level have an order.
+    var ordered = false
+    for t in c.types:
+        if tasks.lock_level(t.name) >= 0: ordered = true
+    if not ordered: return
     var sums: [Summary] = []
     for i in 0..c.fns.len: sums.push(Summary(takes: [], leaves: []))
     # Summaries only grow, and there are finitely many levels.

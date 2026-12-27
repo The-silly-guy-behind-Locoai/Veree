@@ -20,6 +20,7 @@ const BUILTIN_FNS: &[&str] = &[
     "read_file",
     "write_file",
     "run_program",
+    "exchange",
     "eprint",
     "exit",
 ];
@@ -236,6 +237,11 @@ impl<'a> Checker<'a> {
         if owner.is_none() && BUILTIN_FNS.contains(&name.text.as_str()) {
             let msg = format!("`{}` is a built-in function", name.text);
             self.error(codes::DUPLICATE, name.span, msg);
+        } else if owner.is_some_and(|o| crate::traits::builtin_owner(&o.name).is_none())
+            && crate::traits::ANY_VALUE.contains(&name.text.as_str())
+        {
+            let msg = format!("every value has a method `{}` already", name.text);
+            self.error_hint(codes::DUPLICATE, name.span, msg, "choose another name");
         } else if taken {
             self.duplicate(&full, name.span);
         } else if let Some(o) = owner {
@@ -346,7 +352,8 @@ impl<'a> Checker<'a> {
             return;
         }
         self.in_instance = true;
-        while let Some((id, src, args)) = self.pending.pop() {
+        // In the order they were made, which is the order of their ids.
+        while let Some((id, src, args)) = self.pending.pop_front() {
             let s = self.sources[src].clone();
             self.enter(s.module);
             self.type_env = s.generics.iter().cloned().zip(args).collect();

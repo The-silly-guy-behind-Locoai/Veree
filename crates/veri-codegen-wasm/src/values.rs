@@ -154,6 +154,7 @@ impl FnGen<'_, '_> {
                     SysOp::ReadFile => host::READ_FILE,
                     SysOp::WriteFile => host::WRITE_FILE,
                     SysOp::RunProgram => host::RUN_PROGRAM,
+                    SysOp::Exchange => host::EXCHANGE,
                     SysOp::Eprint | SysOp::Exit => unreachable!("handled above"),
                 });
             }

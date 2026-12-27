@@ -18,7 +18,9 @@ use veri_ast::walk::children;
 use veri_diagnostics::codes;
 
 /// The effects there are, in the order they are listed.
-pub const EFFECTS: [&str; 7] = ["clock", "diverge", "fs", "io", "proc", "rand", "task"];
+pub const EFFECTS: [&str; 8] = [
+    "clock", "diverge", "fs", "io", "net", "proc", "rand", "task",
+];
 
 impl Checker<'_> {
     pub(crate) fn check_effects(&mut self) {
@@ -121,8 +123,8 @@ impl Checker<'_> {
                     "a contract cannot read the clock",
                     "a contract must say the same thing every time it is checked; read the time in the body and pass it in",
                 ),
-                "fs" | "proc" | "io" => (
-                    "a contract cannot read files, write them, run programs, read the command line, print errors or exit",
+                "fs" | "net" | "proc" | "io" => (
+                    "a contract cannot read files, write them, run programs, use the network, read the command line, print errors or exit",
                     "a contract must say the same thing every time it is checked; do it in the body and pass the result in",
                 ),
                 _ => (
@@ -224,6 +226,7 @@ impl Checker<'_> {
                         "fs" => {
                             "nothing in it or in what it calls reads or writes a file; remove `fs`"
                         }
+                        "net" => "nothing in it or in what it calls uses the network; remove `net`",
                         "proc" => "nothing in it or in what it calls runs a program; remove `proc`",
                         "task" => {
                             "nothing in it or in what it calls reads or changes a shared cell or lock; remove `task`"

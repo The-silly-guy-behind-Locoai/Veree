@@ -141,14 +141,12 @@ impl Exec<'_> {
         self.goal(Check::Op(at), &goal, span, msg);
         let n = format!("(- {hi_v} {lo_v})");
         if is_str {
-            self.unsupported(
-                Check::Op(at),
-                span,
-                format!("`{}` falls on character boundaries", self.text(span)),
-                "the prover does not model the characters of strings",
-            );
+            self.boundaries(at, &x, &len, [&lo_v, &hi_v], span);
             let s = self.fresh("Str", "str");
             self.assume(format!("(= (str_len {s}) {n})"));
+            self.assume(format!(
+                "(forall ((k Int)) (! (=> (and (<= 0 k) (< k {n})) (= (str_byte {s} k) (str_byte {x} (+ {lo_v} k)))) :pattern ((str_byte {s} k))))"
+            ));
             return Some(s);
         }
         let elem = Self::elem(self.ty(base)).clone();
@@ -162,6 +160,30 @@ impl Exec<'_> {
         let (contents, _) = self.contents(&elem, &x);
         let shifted = format!("(lambda ((k Int)) (select {contents} (+ k {lo_v})))");
         Some(self.allocate(&elem, &n, &shifted))
+    }
+
+    /// The ends of a slice of the string `x` are where characters start
+    /// (or its end): at a byte that continues none (128 to 191 do). Text
+    /// is valid UTF-8, so one also starts after any byte below 128.
+    fn boundaries(&mut self, at: TExprId, x: &str, len: &str, ends: [&String; 2], span: Span) {
+        let mut all = Vec::new();
+        for v in ends {
+            if v == "0" || v == len {
+                continue;
+            }
+            let starts = format!("(or (< (str_byte {x} {v}) 128) (<= 192 (str_byte {x} {v})))");
+            self.assume(format!(
+                "(=> (and (< 0 {v}) (< {v} {len}) (< (str_byte {x} (- {v} 1)) 128)) {starts})"
+            ));
+            all.push(format!("(or (= {v} 0) (= {v} {len}) {starts})"));
+        }
+        self.goal_or_unknown(
+            Check::Op(at),
+            &format!("(and true {})", all.join(" ")),
+            span,
+            format!("`{}` falls on character boundaries", self.text(span)),
+            "no proof that a character starts at both ends (one does at and after a byte below 128)",
+        );
     }
 
     /// `x.clone()`: an array of copied elements gets a new reference with

@@ -1,0 +1,24 @@
+# `collections.filled` with values `==` does not compare: a contract line
+# that compares them is left out of that copy of the function.
+
+use std.collections
+
+type Point:
+    x: f64
+    y: f64
+
+fn main():
+    var row = collections.filled(0.0, 4)
+    row[2] = 1.5
+    print("{row.len} {row[1]} {row[2]}")
+    let points = collections.filled(Point(x: 0.5, y: 2.0), 2)
+    print(points[1].y)
+    let cells = collections.filled(Shared.new(1), 2)
+    cells[0].set(5)
+    print(cells[1].get())
+    let steps = collections.filled(fn(x: i64) -> i64: x + 1, 2)
+    let step = steps[1]
+    print(step(1))
+    var prices: collections.Map[Str, f64] = collections.Map.new()
+    prices.set("tea", 2.5)
+    print(prices.get_or("tea", 0.0))

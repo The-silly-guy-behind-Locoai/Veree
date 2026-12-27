@@ -275,6 +275,10 @@ pub type Checker:
     # a unit (then `units.erase_all` takes them away at the end).
     units: [Untrusted[Str]]
     measured: bool
+    # Whether `Secret` is used: C then wipes memory before it is freed.
+    secret: bool
+    # Whether some code calls `.hash()` (check/hashing.vr).
+    hashed: bool
     # The functions with `ensures alloc 0`, and whether `steps` is out of
     # place here (in `requires` and `decreases`).
     no_alloc: [i64]
@@ -373,6 +377,8 @@ impl Checker:
             states: [],
             units: [],
             measured: false,
+            secret: false,
+            hashed: false,
             no_alloc: [],
             no_steps: false,
             conc: [],
@@ -571,8 +577,11 @@ impl Checker:
     pub fn find_generic(self, key: Untrusted[Str]) -> i64:
         examples: Checker.new().find_generic(Untrusted("Pair")) == -1
         for i in 0..self.types.len:
-            let d = self.types[i].clone()
-            if d.known and d.origin == i and d.stem == key: return i
+            if (
+                self.types[i].origin == i
+                and self.types[i].known
+                and self.types[i].stem == key
+            ): return i
         -1
 
     # The name methods of type `t` are declared under: a copy of a
@@ -684,8 +693,11 @@ impl Checker:
         examples:
             Checker.new().find_method(Untrusted("P"), Untrusted("f")) == -1
         for i in 0..self.fns.len:
-            let f = self.fns[i].clone()
-            if f.known and f.owner == owner and f.name == name: return i
+            if (
+                self.fns[i].name == name
+                and self.fns[i].owner == owner
+                and self.fns[i].known
+            ): return i
         -1
 
     # Whether values of the type are copied: it holds no array. A type
@@ -711,13 +723,13 @@ impl Checker:
         self.holds(t, "array", 0) == false and not kept
 
     # Whether function `k` is the dispatch function of a function type
-    # (check/lowering.vr): code the compiler wrote, never proved or
+    # (check/lowering.vr) or hashes a type (check/hashing.vr): code the compiler wrote, never proved or
     # exported.
     pub fn is_dispatch(self, k: i64) -> bool:
         examples: not Checker.new().is_dispatch(0)
         if k < 0 or k >= self.fns.len or self.fns[k].item >= 0: return false
         let n = self.fns[k].name
-        n.len > 8 and n[0..8] == "call fn("
+        n.len > 8 and n[0..8] == "call fn(" or n.len > 5 and n[0..5] == "hash "
 
     # Whether the type is a function type or holds one somewhere.
     pub fn holds_fn(self, t: Untrusted[Str]) -> bool:

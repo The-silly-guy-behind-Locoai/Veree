@@ -6,7 +6,8 @@
 // (node:os), and isMainThread and Worker (node:worker_threads).
 
 const enc = new TextEncoder();
-const dec = new TextDecoder();
+// A byte-order mark is a character like any other.
+const dec = new TextDecoder('utf-8', { ignoreBOM: true });
 
 // ---- Output: buffered, written synchronously so an exit loses nothing.
 const pending = [];
@@ -317,7 +318,7 @@ function veriFailure(verb, what, e) {
       ? 'not found'
       : e.code === 'EACCES' || e.code === 'EPERM'
         ? 'permission denied'
-        : 'failed';
+        : (e.reason ?? 'failed');
   return Buffer.concat([enc.encode(`cannot ${verb} \``), what, enc.encode(`\`: ${reason}`)]);
 }
 
@@ -356,6 +357,44 @@ function veriRunProgram(name, words, input) {
   if (r.error) return [1, veriFailure('run', name, r.error)];
   const code = r.status !== null ? r.status : 128 + (constants.signals[r.signal] ?? 0);
   return [0, [BigInt(code), lossy(r.stdout), lossy(r.stderr)]];
+}
+
+// Node.js has no synchronous sockets, so another node talks to the other
+// side; its exit code says what went wrong.
+const TALK = `
+const net = require('node:net');
+const chunks = [];
+process.stdin.on('data', (c) => chunks.push(c));
+process.stdin.on('end', () => {
+  const s = net.connect({ host: process.argv[1], port: Number(process.argv[2]) });
+  const end = (code) => { process.exitCode = code; s.destroy(); };
+  s.setTimeout(30000, () => end(3));
+  s.on('connect', () => s.write(Buffer.concat(chunks)));
+  s.on('data', (c) => process.stdout.write(c));
+  s.on('end', () => end(0));
+  s.on('error', (e) => {
+    const first = e.errors ? e.errors[e.errors.length - 1] : e;
+    if (first.code === 'EPIPE') return;
+    if (first.syscall === 'getaddrinfo') end(4);
+    else if (first.code === 'ECONNREFUSED') end(5);
+    else end(first.code === 'ETIMEDOUT' ? 3 : 6);
+  });
+});
+`;
+const TALK_ENDS = { 3: 'timed out', 4: 'not found', 5: 'connection refused' };
+
+function veriExchange(address, data) {
+  const m = /^([A-Za-z0-9._-]+):([0-9]{1,5})$/.exec(dec.decode(address));
+  const port = m ? Number(m[2]) : 0;
+  if (port < 1 || port > 65535) {
+    return [1, veriFailure('reach', address, { reason: 'not an address like `host:80`' })];
+  }
+  const r = spawnSync(process.execPath, ['-e', TALK, '--', m[1], m[2]], {
+    input: data,
+    maxBuffer: 1 << 30,
+  });
+  if (r.status === 0) return [0, lossy(r.stdout)];
+  return [1, veriFailure('reach', address, { reason: TALK_ENDS[r.status] })];
 }
 
 let fakeClock;

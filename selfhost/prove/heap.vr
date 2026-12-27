@@ -140,6 +140,38 @@ pub fn store_index(
     let heap = x.state.heap[h]
     x.state.heap[h] = "(store {heap} {r} (store (select {heap} {r}) {i} {v}))"
 
+# The ends of a slice of the string `b` are where characters start (or
+# its end): at a byte that continues none (128 to 191 do). Text is valid
+# UTF-8, so one also starts after any byte below 128.
+fn boundaries(
+    x: &mut exec.Exec,
+    b: Untrusted[Str],
+    len: Untrusted[Str],
+    ends: [Untrusted[Str]],
+    n: &state.TNode,
+    shown: Untrusted[Str],
+):
+    var all = Untrusted("")
+    for v in ends:
+        if v != "0" and v != len:
+            let starts = "(or (< (str_byte {b} {v}) 128) (<= 192 (str_byte {b} {v})))"
+            exec.assume(
+                &mut x,
+                "(=> (and (< 0 {v}) (< {v} {len}) (< (str_byte {b} (- {v} 1)) 128)) {starts})",
+            )
+            let one = "(or (= {v} 0) (= {v} {len}) {starts})"
+            if all.len == 0: all = one
+            else: all = "{all} {one}"
+    obligations.goal_or_unknown(
+        &mut x,
+        "(and true {all})",
+        n.start,
+        n.end,
+        Untrusted("slice characters"),
+        "`{shown}` falls on character boundaries",
+        "no proof that a character starts at both ends (one does at and after a byte below 128)",
+    )
+
 pub fn slice(
     c: &state.Checker,
     x: &mut exec.Exec,
@@ -175,17 +207,13 @@ pub fn slice(
     )
     let count = "(- {hi} {lo})"
     if is_str:
-        let why = "the prover does not model the characters of strings"
-        obligations.unsupported(
-            &mut x,
-            n.start,
-            n.end,
-            Untrusted("slice characters"),
-            "`{shown}` falls on character boundaries",
-            why,
-        )
+        boundaries(&mut x, b, len, [lo, hi], &n, shown)
         let s = exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
         exec.assume(&mut x, "(= (str_len {s}) {count})")
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k {count})) (= (str_byte {s} k) (str_byte {b} (+ {lo} k)))) :pattern ((str_byte {s} k))))",
+        )
         return s
     let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
     if not c.is_copy(elem):

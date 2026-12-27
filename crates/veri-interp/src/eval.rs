@@ -402,6 +402,7 @@ impl<'a> Interp<'a> {
             }
             TExprKind::Error => unreachable!("checked programs contain no errors"),
             TExprKind::Closure(_) => unreachable!("the checker lowers function values"),
+            TExprKind::Hash(_) => unreachable!("the checker makes hashes calls"),
         })
     }
 

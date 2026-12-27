@@ -2,6 +2,49 @@
 /* ---- Input, and text from outside (veri-ast tast/text.rs) ---- */
 
 /* The next line of input without its end (\n or \r\n); false at the end. */
+/* The bytes of the UTF-8 character at `p` (`n` are left), or minus the
+   bytes that start one but do not finish it (at least one). */
+VERI_RT int veri_utf8(const unsigned char *p, int64_t n) {
+    unsigned char a = p[0], lo = 0x80, hi = 0xBF;
+    if (a < 0x80) return 1;
+    int size = a >= 0xC2 && a <= 0xDF ? 2 : (a & 0xF0) == 0xE0 ? 3 : a >= 0xF0 && a <= 0xF4 ? 4 : 0;
+    if (size == 0) return -1;
+    if (a == 0xE0) lo = 0xA0;
+    if (a == 0xED) hi = 0x9F;
+    if (a == 0xF0) lo = 0x90;
+    if (a == 0xF4) hi = 0x8F;
+    for (int i = 1; i < size; i++) {
+        if (i >= n || p[i] < lo || p[i] > hi) return -i;
+        lo = 0x80;
+        hi = 0xBF;
+    }
+    return size;
+}
+
+/* What the builder holds, as text from outside: every sequence of bytes
+   that is no character becomes U+FFFD, as in the interpreter. */
+VERI_RT veri_str veri_sb_text(veri_sb *sb) {
+    if (sb->owner == NULL) return veri_sb_done(sb);
+    const char *p = veri_sb_bytes(sb);
+    int64_t n = sb->len, i = 0;
+    while (i < n) {
+        int k = veri_utf8((const unsigned char *)p + i, n - i);
+        if (k < 0) break;
+        i += k;
+    }
+    if (i == n) return veri_sb_done(sb);
+    veri_sb out = {0};
+    veri_sb_push(&out, p, i);
+    while (i < n) {
+        int k = veri_utf8((const unsigned char *)p + i, n - i);
+        if (k > 0) veri_sb_push(&out, p + i, k);
+        else veri_sb_push(&out, "\xEF\xBF\xBD", 3);
+        i += k > 0 ? k : -k;
+    }
+    veri_dispose(sb->owner);
+    return veri_sb_done(&out);
+}
+
 VERI_RT bool veri_read_line(veri_str *out) {
     fflush(stdout);
     veri_sb sb = {0};
@@ -15,7 +58,7 @@ VERI_RT bool veri_read_line(veri_str *out) {
     }
     if (!any) return false;
     if (c == '\n' && sb.len > 0 && veri_sb_bytes(&sb)[sb.len - 1] == '\r') sb.len--;
-    *out = veri_sb_done(&sb);
+    *out = veri_sb_text(&sb);
     return true;
 }
 

@@ -1,0 +1,14 @@
+# The network has its own effect, `net`, and no contract uses it.
+
+pub fn ask(address: Str) -> bool: exchange(address, "hi") is Ok
+
+pub fn quiet() -> i64 ! net: 1
+
+fn wrong(address: Str) -> i64:
+    requires exchange(address, "") is Ok
+    2
+
+fn main():
+    print(ask("a:80"))
+    print(quiet())
+    print(wrong("a:80"))

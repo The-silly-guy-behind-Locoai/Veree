@@ -137,6 +137,7 @@ fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "write_file": return bind(&mut g, "veriWriteFile({v[0]}, {v[1]})")
     if op == "run_program":
         return bind(&mut g, "veriRunProgram({v[0]}, {v[1]}, {v[2]})")
+    if op == "exchange": return bind(&mut g, "veriExchange({v[0]}, {v[1]})")
     if op == "eprint": return bind(&mut g, "veriEprint({v[0]})")
     bind(&mut g, "veriExit({v[0]}, {exprs.loc(&g, n.start)})")
 

@@ -268,6 +268,40 @@ impl<'a> Exec<'a> {
         }
     }
 
+    /// A goal about something the prover models only in part: where it
+    /// finds no proof, that says nothing against the program, so the goal
+    /// is undecided, for the reason `why`.
+    pub fn goal_or_unknown(
+        &mut self,
+        check: Check,
+        term: &str,
+        span: Span,
+        message: String,
+        why: &str,
+    ) {
+        if self.goals_on {
+            let wrapped = self.wrap(term);
+            let status = match self.smt.check(&format!("(not {wrapped})")) {
+                Answer::Unsat => crate::Status::Proved,
+                other => {
+                    if matches!(other, Answer::Sat) {
+                        self.smt.pop();
+                    }
+                    crate::Status::Unknown(Some(why.to_string()))
+                }
+            };
+            self.goals.push(Goal {
+                function: self.top.name.clone(),
+                message,
+                span,
+                status,
+                check,
+                also: Vec::new(),
+            });
+        }
+        self.assume(term.to_string());
+    }
+
     /// A goal that cannot be checked, because the prover does not model
     /// what it is about.
     pub fn unsupported(&mut self, check: Check, span: Span, message: String, why: &str) {

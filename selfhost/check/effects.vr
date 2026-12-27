@@ -86,7 +86,7 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
 # `list` in the order effects are listed.
 fn ordered(list: &[Str]) -> [Str]:
     var out: [Str] = []
-    for e in ["clock", "diverge", "fs", "io", "proc", "rand", "task"]:
+    for e in ["clock", "diverge", "fs", "io", "net", "proc", "rand", "task"]:
         if has(&list, e): out.push(e)
     out
 
@@ -102,7 +102,7 @@ fn impure(c: &mut state.Checker, n: &state.TNode):
         message = "a contract cannot read the clock"
         hint = "{same}read the time in the body and pass it in"
     elif n.kind == "System":
-        message = "a contract cannot read files, write them, run programs, read the command line, print errors or exit"
+        message = "a contract cannot read files, write them, run programs, use the network, read the command line, print errors or exit"
         hint = "{same}do it in the body and pass the result in"
     c.say("V0133", n.start, n.end, Untrusted(message), Untrusted(hint))
 
@@ -175,6 +175,7 @@ fn signature(
                 or e.text == "diverge"
                 or e.text == "fs"
                 or e.text == "io"
+                or e.text == "net"
                 or e.text == "proc"
                 or e.text == "rand"
                 or e.text == "task"
@@ -241,6 +242,8 @@ fn signature(
                 hint = "nothing in it or in what it calls prints; remove `io`"
             if e.text == "fs":
                 hint = "nothing in it or in what it calls reads or writes a file; remove `fs`"
+            if e.text == "net":
+                hint = "nothing in it or in what it calls uses the network; remove `net`"
             if e.text == "proc":
                 hint = "nothing in it or in what it calls runs a program; remove `proc`"
             if e.text == "task":

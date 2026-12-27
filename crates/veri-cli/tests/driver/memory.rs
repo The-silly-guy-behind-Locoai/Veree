@@ -12,3 +12,8 @@ fn driver_frees_arrays_once() {
 fn driver_frees_every_array() {
     free::check_leaks(crate::driver(), "driver/free");
 }
+
+#[test]
+fn driver_wipes_secrets() {
+    free::wipe::check(crate::driver(), "driver/free");
+}

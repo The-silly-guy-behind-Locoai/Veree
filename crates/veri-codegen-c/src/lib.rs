@@ -95,6 +95,9 @@ fn generate_erasing(
     if threads {
         out.push_str("#define VERI_THREADS 1\n");
     }
+    if prog.secrets {
+        out.push_str("#define VERI_WIPE 1\n");
+    }
     out.push_str(RUNTIME);
     out.push_str(RUNTIME_TEXT);
     out.push_str(RUNTIME_OUTSIDE);

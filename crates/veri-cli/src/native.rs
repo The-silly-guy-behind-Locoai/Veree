@@ -3,7 +3,7 @@
 //! clang to optimize; both linked with the native host.
 
 use crate::build::{built, erasure, needs_main, write};
-use crate::{Outcome, failure, program};
+use crate::{Outcome, failure, whole_program};
 use std::collections::BTreeSet;
 use std::path::Path;
 use veri_codegen_native::{Arch, Os};
@@ -65,9 +65,9 @@ pub fn compile_native_for(
             arch.name()
         )));
     }
-    let (prog, sources) = program(file)?;
+    let (mut prog, sources) = whole_program(file)?;
     needs_main(&prog, "native code")?;
-    let erase = erasure(&prog, &sources, proved)?;
+    let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
     let code = veri_codegen_native::generate_proved(&prog, &sources, checks, arch, os);
@@ -105,9 +105,9 @@ pub fn compile_llvm(
             "LLVM code is linked only on macOS and Linux; use `--target c`".into(),
         ));
     };
-    let (prog, sources) = program(file)?;
+    let (mut prog, sources) = whole_program(file)?;
     needs_main(&prog, "LLVM code")?;
-    let erase = erasure(&prog, &sources, proved)?;
+    let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
     let code = veri_codegen_native::generate_llvm(&prog, &sources, checks, os);

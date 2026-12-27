@@ -1,9 +1,10 @@
 module emit.counts
 
-# Freeing strings, as crates/veri-codegen-c's counts.rs does (decision
-# 286). Copies of a string share its buffer, which counts the places that
+# Freeing strings and cells, as crates/veri-codegen-c's counts.rs does (decision
+# 286 and 293). Copies of a string share its buffer, which counts the places that
 # keep it: locals, and the fields, elements and cells of values that own
-# arrays. A type that holds a string but no array is counted: copied
+# arrays. A cell counts the places that keep it in the same way. A type
+# that holds a string or a cell but no array is counted: copied
 # freely, each kept copy counting in its strings' buffers (`vkeep_T`)
 # until its place ends or changes (`vdrop_T`). What a statement makes, or
 # a call gives, is held by the runtime's pool until the statement ends
@@ -34,7 +35,7 @@ pub fn mark() -> Untrusted[Str]:
 # A line left out unless something is put in its place.
 fn blank() -> Untrusted[Str]: Untrusted("@")
 
-# The types among `set` whose values hold a string and own no array
+# The types among `set` whose values hold a string or a cell and own no array
 # (those of `owning` do).
 pub fn counted(
     c: &state.Checker,
@@ -52,8 +53,8 @@ pub fn counted(
     out
 
 fn holds(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
-    if t == "Str": return true
-    if depth > 32 or ty.is_array(t) or ty.wraps(t, "Shared"): return false
+    if t == "Str" or ty.wraps(t, "Shared"): return true
+    if depth > 32 or ty.is_array(t): return false
     if ty.wraps(t, "Option"): return holds(&c, ty.first(t), depth + 1)
     if ty.wraps(t, "Result"):
         return (
@@ -73,6 +74,7 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
     for t in set:
         if t != "Str":
             g.open(head(t))
+            if ty.wraps(t, "Shared"): g.line(Untrusted("vkeep_cell(a, how);"))
             for p in drops.parts(&c, t):
                 if counts(&g, p.ty):
                     let m = types.mangle(p.ty)
@@ -89,7 +91,7 @@ pub fn counts(g: &gen.Gen, t: Untrusted[Str]) -> bool:
         if d == e: return true
     false
 
-# Count each string of `value`, if its type is counted: "KEEP" for a
+# Count each string and cell of `value`, if its type is counted: "KEEP" for a
 # place that keeps it, "HOLD" for the pool, "GIVE" to leave the count of
 # a place that ends to the pool.
 pub fn count(

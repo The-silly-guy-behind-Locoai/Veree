@@ -56,7 +56,8 @@ pub(crate) mod host {
     pub const RUN_PROGRAM: u32 = 15;
     pub const EPRINT: u32 = 16;
     pub const EXIT: u32 = 17;
-    pub const COUNT: u32 = 18;
+    pub const EXCHANGE: u32 = 18;
+    pub const COUNT: u32 = 19;
 }
 
 /// Mutable globals, by index.
@@ -103,6 +104,8 @@ fn host_imports() -> Vec<Import> {
         // the program.
         f("eprint", &[I32], &[]),
         f("exit", &[I64, I32], &[]),
+        // The network: a Result, as `read_file` gives.
+        f("exchange", &[I32, I32], &[I32]),
     ]
 }
 

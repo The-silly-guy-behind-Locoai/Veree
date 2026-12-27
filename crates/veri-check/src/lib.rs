@@ -18,6 +18,7 @@ mod exprs;
 mod floats;
 mod fns;
 mod generics;
+mod hashing;
 mod laws;
 mod levels;
 mod linear;
@@ -110,6 +111,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     if c.diags.is_empty() {
         closures::lower(&mut c.prog);
         units::erase_units(&mut c.prog);
+        hashing::lower(&mut c.prog);
         Ok(c.prog)
     } else {
         c.diags.sort_by_key(|d| (d.span.start, d.span.end));
@@ -203,7 +205,7 @@ pub(crate) struct Checker<'a> {
     pub methods: HashMap<(String, String), usize>,
     /// Concrete copies of generic functions, and those still to check.
     pub fn_instances: HashMap<(usize, Vec<Ty>), FnId>,
-    pub pending: Vec<(FnId, usize, Vec<Ty>)>,
+    pub pending: std::collections::VecDeque<(FnId, usize, Vec<Ty>)>,
     /// Refinement types: module, base type, predicate and its function.
     pub refinements: Vec<(usize, Ty, veri_ast::ExprId, FnId)>,
     /// Traits by qualified name.
@@ -290,7 +292,7 @@ impl<'a> Checker<'a> {
             fn_sources: HashMap::new(),
             methods: HashMap::new(),
             fn_instances: HashMap::new(),
-            pending: Vec::new(),
+            pending: std::collections::VecDeque::new(),
             refinements: Vec::new(),
             traits: HashMap::new(),
             pending_impls: Vec::new(),

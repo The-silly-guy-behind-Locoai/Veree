@@ -218,6 +218,16 @@ fn verb(op: ArithOp) -> &'static str {
     }
 }
 
+/// Whether `Secret` is written in `ty`.
+fn holds_secret(ty: &Ty) -> bool {
+    match ty {
+        Ty::Secret(_) => true,
+        Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => holds_secret(t),
+        Ty::Result(t, e) => holds_secret(t) || holds_secret(e),
+        _ => false,
+    }
+}
+
 /// Every measure in the program becomes its number type: units are a
 /// check, not a representation.
 pub(crate) fn erase_units(prog: &mut TProgram) {
@@ -242,6 +252,7 @@ pub(crate) fn erase_units(prog: &mut TProgram) {
             _ => {}
         }
     }
+    prog.secrets = prog.exprs.iter().any(|e| holds_secret(&e.ty));
     for e in &mut prog.exprs {
         erase(&mut e.ty);
     }

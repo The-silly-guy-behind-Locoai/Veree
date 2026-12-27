@@ -59,6 +59,7 @@ pub fn system(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     elif op == "program_args": w.code.call(12)
     elif op == "read_file": w.code.call(13)
     elif op == "write_file": w.code.call(14)
+    elif op == "exchange": w.code.call(18)
     else: w.code.call(15)
 
 # Cells, locks and channels, as in the C backend: a task runs to

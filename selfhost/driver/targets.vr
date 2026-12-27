@@ -26,7 +26,7 @@ pub fn build_js(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, proc, rand:
-    let k = ready(path, src)
+    var k = ready(path, src)
     var has_main = false
     for f in k.c.fns:
         if f.owner.len == 0 and f.name == "main": has_main = true
@@ -35,6 +35,7 @@ pub fn build_js(
             "a program built for JavaScript needs a `main`",
         ))
     let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     script.generate(&k.c, &k.parsed, &mut g)
@@ -53,8 +54,9 @@ pub fn build_wasm(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, proc, rand:
-    let k = ready(path, src)
+    var k = ready(path, src)
     let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     let hex = program.generate(&k.c, &k.parsed, g)
@@ -137,7 +139,7 @@ fn link_module(
     mac: bool,
     compiler: [Str],
 ):
-    let k = ready(path, src)
+    var k = ready(path, src)
     var has_main = false
     for f in k.c.fns:
         if f.owner.len == 0 and f.name == "main": has_main = true
@@ -150,6 +152,7 @@ fn link_module(
     if not has_main:
         commands.fail(Untrusted("a program built for {what} needs a `main`"))
     let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
     var g = emitter(&k)
     g.erased = e.checks.clone()
     let m = program.module_of(&k.c, &k.parsed, g)
@@ -218,7 +221,7 @@ fn base_name(path: Str) -> Str:
 # `veri build --target web FILE`: the page FILE.html, from the program's
 # views (one of them `App`).
 pub fn build_web(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
-    let k = ready(path, src)
+    let k = checking.trusting(ready(path, src))
     var g = emitter(&k)
     let name = k.files[0].file.file
     var start = 0

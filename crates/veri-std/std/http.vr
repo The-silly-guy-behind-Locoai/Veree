@@ -1,0 +1,173 @@
+@level proved
+module std.http
+
+# HTTP over `exchange`: one request for each connection, as HTTP/1.0, so
+# the reply ends where the server closes. There is no TLS: an `https`
+# address is refused, not fetched without it.
+
+## A server's answer. `head` holds the header lines, without the first.
+pub type Reply:
+    status: i64
+    head: [Untrusted[Str]]
+    body: Untrusted[Str]
+
+type Url:
+    address: Str
+    host: Str
+    path: Str
+
+## The page at `url`, such as `http://example.com/news?page=2`.
+pub fn get(url: Str) -> Result[Reply, Str] ! net:
+    request("GET", url, "", Untrusted(""))
+
+## Send `body`, of type `kind` (such as `application/json`), to `url`.
+pub fn post(
+    url: Str,
+    kind: Str,
+    body: Untrusted[Str],
+) -> Result[Reply, Str] ! net:
+    if not plain(kind): return Err("not a content type: `{kind}`")
+    request("POST", url, "Content-Type: {kind}\r\n", body)
+
+fn request(
+    verb: Str,
+    url: Str,
+    more: Str,
+    body: Untrusted[Str],
+) -> Result[Reply, Str]:
+    match split_url(url):
+        Err(why): Err(why)
+        Ok(u):
+            let head = "{verb} {u.path} HTTP/1.0\r\nHost: {u.host}\r\nConnection: close\r\n{more}"
+            let sent = "{head}Content-Length: {body.len}\r\n\r\n{body}"
+            match exchange(u.address, sent):
+                Err(why): Err(why)
+                Ok(answer):
+                    match parse(answer):
+                        Some(reply): Ok(reply)
+                        None: Err("`{u.address}` did not answer with HTTP")
+
+# The parts of an address: the port is 80 where none is written.
+fn split_url(url: Str) -> Result[Url, Str]:
+    examples:
+        split_url("http://a.b") == Ok(Url(address: "a.b:80", host: "a.b", path: "/"))
+        split_url("http://a:81/x?y=1") == Ok(Url(address: "a:81", host: "a:81", path: "/x?y=1"))
+        split_url("https://a.b") is Err
+        split_url("http://a/x y") is Err
+        split_url("http:/é") is Err
+    let scheme = "http://"
+    if not starts(Untrusted(url), scheme):
+        return Err("cannot fetch `{url}`: only `http://` addresses work")
+    if not plain(url):
+        return Err("cannot fetch `{url}`: a space or control character in it")
+    let rest = url[scheme.len..]
+    var slash = rest.len
+    var colon = false
+    for i in 0..rest.len:
+        invariant 0 <= slash <= rest.len
+        invariant slash == rest.len or rest.byte(slash) == 47
+        if slash == rest.len:
+            if rest.byte(i) == 47: slash = i
+            elif rest.byte(i) == 58: colon = true
+    let host = rest[0..slash]
+    var path = "/"
+    if slash < rest.len: path = rest[slash..]
+    var address = host
+    if not colon: address = "{host}:80"
+    Ok(Url(address: address, host: host, path: path))
+
+# Whether `s` starts with `prefix`, byte by byte: a slice could cut a
+# character of text that is not HTTP, and stop the program.
+fn starts(s: Untrusted[Str], prefix: Str) -> bool:
+    ensures result implies s.len >= prefix.len
+    ensures (
+        result
+        implies (forall i in 0..prefix.len: s.byte(i) == prefix.byte(i))
+    )
+    examples: not starts(Untrusted("HTTPé"), "HTTP/")
+    if s.len < prefix.len: return false
+    for i in 0..prefix.len:
+        invariant forall j in 0..i: s.byte(j) == prefix.byte(j)
+        if s.byte(i) != prefix.byte(i): return false
+    true
+
+# Whether `s` can go in a line of a request: printable, without spaces.
+fn plain(s: Str) -> bool:
+    examples:
+        plain("text/html")
+        not plain("a\r\nb")
+    for i in 0..s.len:
+        if s.byte(i) <= 32 or s.byte(i) == 127: return false
+    true
+
+## The parts of a server's answer, or None if it is not HTTP.
+pub fn parse(answer: Untrusted[Str]) -> Option[Reply]:
+    examples:
+        parse(Untrusted("HTTP/1.1 404 Not Found\r\nA: b\r\n\r\nhi")) == Some(Reply(status: 404, head: [Untrusted("A: b")], body: Untrusted("hi")))
+        parse(Untrusted("hello")) == None
+    var lines: [Untrusted[Str]] = []
+    var start = 0
+    var body = -1
+    for i in 0..answer.len:
+        invariant 0 <= start <= i
+        invariant start == 0 or answer.byte(start - 1) == 10
+        invariant -1 <= body <= i
+        invariant body <= 0 or answer.byte(body - 1) == 10
+        if body < 0 and answer.byte(i) == 10:
+            var end = i
+            if i > start and answer.byte(i - 1) == 13: end = i - 1
+            if end == start: body = i + 1
+            else: lines.push(answer[start..end])
+            start = i + 1
+    if body < 0 or lines.len == 0: return None
+    match status_of(lines[0]):
+        None: None
+        Some(status):
+            Some(Reply(status: status, head: lines[1..], body: answer[body..]))
+
+# The status in `HTTP/1.1 200 OK`, read byte by byte, as `starts` does.
+fn status_of(line: Untrusted[Str]) -> Option[i64]:
+    examples:
+        status_of(Untrusted("HTTP/1.0 204 No Content")) == Some(204)
+        status_of(Untrusted("HTTPé 200 OK")) == None
+        status_of(Untrusted("HTTP/1.1 20é")) == None
+    if line.len < 12 or not starts(line, "HTTP/"): return None
+    var status = 0
+    for i in 9..12:
+        invariant 0 <= status <= 1000
+        let b = line.byte(i)
+        if b < 48 or b > 57 or status > 99: return None
+        status = status * 10 + b - 48
+    Some(status)
+
+## The value of the header `name`, whatever the case of its letters.
+pub fn header(reply: &Reply, name: Str) -> Option[Untrusted[Str]]:
+    examples:
+        header(&sample(), "content-type") == Some(Untrusted("text/html"))
+        header(&sample(), "Content") == None
+    for line in reply.head:
+        if line.len > name.len and line.byte(name.len) == 58:
+            var same = true
+            for i in 0..name.len:
+                if lower(line.byte(i)) != lower(name.byte(i)): same = false
+            if same:
+                var from = name.len + 1
+                for from < line.len:
+                    invariant 0 < from <= line.len
+                    invariant line.byte(from - 1) < 128
+                    decreases line.len - from
+                    if line.byte(from) != 32: break
+                    from += 1
+                return Some(line[from..])
+    None
+
+fn lower(b: i64) -> i64:
+    if 65 <= b <= 90: b + 32
+    else: b
+
+fn sample() -> Reply:
+    Reply(
+        status: 200,
+        head: [Untrusted("Content-Type: text/html")],
+        body: Untrusted(""),
+    )
