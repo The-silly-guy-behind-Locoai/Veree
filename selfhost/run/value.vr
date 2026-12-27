@@ -93,13 +93,15 @@ impl Machine:
         )
 
     # A run for a test or a code macro: it stops instead of ending the
-    # program, after at most `steps` calls and loop iterations.
+    # program, after at most `steps` calls and loop iterations. Its random
+    # numbers and clock are the same each time.
     pub fn testing(steps: i64) -> Machine:
         examples: Machine.testing(5).catching
         var m = Machine.new([])
         m.catching = true
         m.quiet = true
         m.steps = steps
+        m.tape = tape.Tape.fixed()
         m
 
     # Stop the run (the first reason is kept).

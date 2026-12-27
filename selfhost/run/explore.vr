@@ -13,6 +13,7 @@ module run.explore
 use run.calls
 use run.eval
 use run.sched
+use run.tape
 use run.value
 
 # How an order ended: `kind` is "finished", "trap" (with the message),
@@ -112,6 +113,7 @@ fn run(p: &Program, prefix: &[i64]) -> Run:
     var m = value.Machine.new([])
     m.catching = true
     m.quiet = true
+    m.tape = tape.Tape.fixed()
     m.sched.on = true
     m.sched.tasks.push(sched.main_task())
     var r = Run(

@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/tooling.rs
+expression: "show(&veri_cli::test_found(&load(path)))"
+input_file: tests/golden/test/outside.vr
+---
+test "the same dice each time" ok
+test "a clock that stands still but for its readings" ok
+2 passed, 0 failed

@@ -82,8 +82,8 @@ pub fn eval(
                 Untrusted("`random(lo, hi)` needs lo < hi"),
             )
             return value.unit()
-        return value.Num(n: m.tape.random(lo, hi))
-    if k == "Now": return value.Num(n: m.tape.now())
+        return outside(&mut m, true, lo, hi)
+    if k == "Now": return outside(&mut m, false, 0, 0)
     if k == "ReadLine":
         let e = sched.event(&mut m, sched.waiting("read", n.start, n.end))
         if e == 1: return sched.got(&m)
@@ -418,3 +418,14 @@ pub fn spec(
     let v = eval(&w, &mut m, &mut fr, &n)
     m.spec -= 1
     v
+
+# A random number in `lo..hi` (when `dice`), or the time. A task the
+# explorer runs again sees the ones it had.
+fn outside(m: &mut value.Machine, dice: bool, lo: i64, hi: i64) -> value.Value:
+    let e = sched.local(&mut m)
+    if e == 1: return sched.got(&m)
+    var n = 0
+    if dice: n = m.tape.random(lo, hi)
+    else: n = m.tape.now()
+    if e == 2: sched.performed(&mut m, value.Num(n: n))
+    value.Num(n: n)
