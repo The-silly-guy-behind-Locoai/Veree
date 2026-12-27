@@ -1,0 +1,30 @@
+# An argument or operand that changes what one before it still holds.
+type Box:
+    xs: [Str]
+    n: i64
+
+fn change(b: &mut Box) -> i64:
+    b.xs = ["z"]
+    0
+
+fn take(xs: [Str]) -> i64: xs.len
+
+fn bump(n: &mut i64) -> i64:
+    n += 1
+    n
+
+fn add(a: &mut i64, b: i64): a += b
+
+fn show(xs: &[Str], n: i64) -> Str: "{xs[n]} {xs.len}"
+
+fn main():
+    var b = Box(xs: ["a0"], n: 0)
+    print(show(&b.xs, change(&mut b)))
+    print(b.xs[change(&mut b)])
+    b.xs.push("{change(&mut b)}")
+    add(&mut b.n, bump(&mut b.n))
+    let ys = ["q"]
+    print(show(&ys, take(ys)))
+    # These are fine: another field, and a length read before the change.
+    print(show(&b.xs, bump(&mut b.n)))
+    print(b.xs.len + change(&mut b))

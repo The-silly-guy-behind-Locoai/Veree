@@ -4,6 +4,7 @@
 //! - [`tast`]: the typed AST produced by the checker, with names resolved and
 //!   a type on every node. The backends read only the typed AST.
 
+pub mod aliases;
 pub mod ast;
 mod dump;
 mod dump_items;

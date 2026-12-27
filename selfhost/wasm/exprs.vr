@@ -34,7 +34,9 @@ pub fn expr(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         if t.len == 0: t = w.g.text(n.start, n.end)
         if t == "true": w.code.i32_const(1)
         else: w.code.i32_const(0)
-    elif k == "Str": w.code.i32_const(w.str(eval.literal(n.text)))
+    elif k == "Str":
+        let text = w.str(eval.literal(n.text))
+        w.code.i32_const(text)
     elif k == "Unit": w.code.i32_const(0)
     elif k == "Local": w.get(n.local)
     elif k == "Call": places.call(&c, &mut w, &n)
@@ -88,7 +90,8 @@ pub fn expr(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.op("i64.sub")
     elif k == "Clone":
         expr(&c, &mut w, &n.kids[0])
-        w.code.call(w.derived("clone", n.ty))
+        let made = w.derived("clone", n.ty)
+        w.code.call(made)
     elif k == "Refine":
         expr(&c, &mut w, &n.kids[0])
         if w.g.keeps("refine", n.start, n.end):
@@ -186,7 +189,8 @@ pub fn compare(w: &mut writer.W, op: Untrusted[Str], operand: Untrusted[Str]):
     elif b == "f64": prefix = "f64"
     elif b == "i32" or b == "bool" or b == "()": prefix = "i32"
     if prefix.len == 0:
-        w.code.call(w.derived("eq", operand))
+        let made = w.derived("eq", operand)
+        w.code.call(made)
         if op == "!=": w.code.op("i32.eqz")
         return
     var sign = "_s"

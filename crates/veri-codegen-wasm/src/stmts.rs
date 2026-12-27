@@ -190,9 +190,20 @@ impl FnGen<'_, '_> {
             self.c().local_set(has);
             (has, prev)
         });
+        let mut code = vec![body];
+        code.extend(invariants.iter().chain(decreases).map(|c| c.cond));
+        if let TLoop::While(cond) = kind {
+            code.push(*cond);
+        }
+        let pins = matches!(kind, TLoop::Each { array, .. } if self.pins(*array, body));
+        let pinned = pins.then(|| self.save_pin());
         let n = self.enter_loop();
         self.block(Label::Break(n), None);
         let iter = self.iter_start(kind);
+        if pins {
+            self.pin();
+        }
+        let region = if pins { None } else { self.loop_region(&code) };
         self.loop_(Label::Top(n));
         self.iter_test(kind, &iter, n);
         self.block(Label::Continue(n), None);
@@ -234,11 +245,17 @@ impl FnGen<'_, '_> {
             self.c().op(DROP);
         }
         self.end();
+        if let Some(r) = &region {
+            self.collect(r);
+        }
         self.iter_next(kind, &iter);
         self.br(Label::Top(n));
         self.end();
         self.end();
         self.leave_loop();
+        if let Some(saved) = pinned {
+            self.restore_pin(saved);
+        }
     }
 
     /// Before a loop: a range's bounds, or an array, its length and an index.

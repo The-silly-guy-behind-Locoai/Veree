@@ -16,6 +16,7 @@ use check.holders
 use check.levels
 use check.lock_order
 use check.lowering
+use check.order
 use check.owner
 use check.resources
 use check.signatures
@@ -143,7 +144,9 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         owner.check_ownership(&mut c, &parsed)
     if c.diags.len == 0: lowering.lower(&mut c)
     units.erase_all(&mut c)
-    if c.diags.len == 0: hashing.lower(&mut c)
+    if c.diags.len == 0:
+        hashing.lower(&mut c)
+        order.hold_operands(&mut c)
 
 # The stages `veri names` runs, as names.rs: declarations, bodies and
 # tests, with `c.cursor` looking for the place.
@@ -162,6 +165,22 @@ pub fn find_names(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     traits.check_impls(&mut c)
     bodies.check_bodies(&mut c, &parsed)
     bodies.check_tests(&mut c, &parsed)
+
+# The code of the first diagnostic of a program of one file, or `ok`.
+pub fn first_code(src: Str) -> Str ! diverge:
+    examples: first_code("fn main(): print(x)\n") == "V0100"
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    c.modules = [state.Module(
+        name: Untrusted(""),
+        base: 0,
+        file: Untrusted("t.vr"),
+        level: Untrusted("checked"),
+        uses: [],
+    )]
+    check_all(&mut c, &files)
+    if c.diags.len > 0: return c.diags[0].code
+    "ok"
 
 fn parsed_count(src: Str) -> i64:
     var c = state.Checker.new()

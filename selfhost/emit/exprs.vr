@@ -77,7 +77,8 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Refine":
         if not g.keeps("refine", n.start, n.end):
             return expr(&mut g, &n.kids[0])
-        let t = g.bind(n.ty, expr(&mut g, &n.kids[0]))
+        let t_value = expr(&mut g, &n.kids[0])
+        let t = g.bind(n.ty, t_value)
         stmts.refine_check(&mut g, n.ty, t, n.start)
         return t
     if k == "Struct": return construct(&mut g, &n)
@@ -126,7 +127,8 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         return copy
     if k == "TryInto": return try_into(&mut g, &n)
     if k == "ParseInt":
-        let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
+        let s_value = expr(&mut g, &n.kids[0])
+        let s = g.bind(Untrusted("Str"), s_value)
         let v = g.temp()
         g.line("int64_t {v} = 0;")
         let o = types.cname(n.ty)
@@ -135,8 +137,10 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             "veri_parse_i64({s}, &{v}) ? ({o})\{.tag = 1, .value = {v}\} : ({o})\{.tag = 0\}",
         )
     if k == "Near":
-        let a = g.bind(Untrusted("f64"), expr(&mut g, &n.kids[0]))
-        let b = g.bind(Untrusted("f64"), expr(&mut g, &n.kids[1]))
+        let a_value = expr(&mut g, &n.kids[0])
+        let a = g.bind(Untrusted("f64"), a_value)
+        let b_value = expr(&mut g, &n.kids[1])
+        let b = g.bind(Untrusted("f64"), b_value)
         return "(fabs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
     if k == "Byte":
         let s = expr(&mut g, &n.kids[0])
@@ -192,8 +196,10 @@ fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let result = g.temp()
     g.line("bool {result} = {all};")
     let t = n.kids[0].ty
-    let lo = g.bind(t, expr(&mut g, &n.kids[0]))
-    let hi = g.bind(t, expr(&mut g, &n.kids[1]))
+    let lo_value = expr(&mut g, &n.kids[0])
+    let lo = g.bind(t, lo_value)
+    let hi_value = expr(&mut g, &n.kids[1])
+    let hi = g.bind(t, hi_value)
     let v = g.raw_local(n.locals[0])
     g.open("for ({types.cname(t)} {v} = {lo}; {v} < {hi}; {v}++)")
     let marks = counts.enter(&mut g)
@@ -299,8 +305,10 @@ fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 # `a.ct_eq(b)`: the bytes of both values compared in constant time.
 fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let t = types.erase(n.kids[0].ty)
-    let x = g.bind(t, expr(&mut g, &n.kids[0]))
-    let y = g.bind(t, expr(&mut g, &n.kids[1]))
+    let x_value = expr(&mut g, &n.kids[0])
+    let x = g.bind(t, x_value)
+    let y_value = expr(&mut g, &n.kids[1])
+    let y = g.bind(t, y_value)
     if t == "Str": return "veri_ct_eq({x}.ptr, {x}.len, {y}.ptr, {y}.len)"
     if ty.is_array(t):
         let e = types.cname(ty.elem(t))
@@ -310,7 +318,8 @@ fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 
 # Text made safe: escaped, quoted, or a path checked.
 fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
+    let s_value = expr(&mut g, &n.kids[0])
+    let s = g.bind(Untrusted("Str"), s_value)
     let op = n.text
     if op == "escape_html":
         return counts.made(&mut g, n.ty, "veri_escape_html({s})")

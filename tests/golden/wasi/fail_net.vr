@@ -1,0 +1,5 @@
+# WASI (preview 1) has no way to open a connection.
+fn main():
+    match exchange("localhost:1", "hello"):
+        Ok(reply): print(reply)
+        Err(why): print(why)

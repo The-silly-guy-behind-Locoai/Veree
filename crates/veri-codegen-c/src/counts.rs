@@ -86,7 +86,7 @@ pub(crate) fn emit_keeps(prog: &TProgram, out: &mut String) {
 
 /// The locals whose values running `e` may change or let go of.
 fn disturbed(prog: &TProgram, e: TExprId, out: &mut Vec<LocalId>) {
-    out.extend(crate::aliases::touched(prog, e));
+    out.extend(veri_ast::aliases::touched(prog, e));
     for c in veri_ast::walk::children(prog, e) {
         disturbed(prog, c, out);
     }
@@ -143,7 +143,7 @@ impl FnGen<'_> {
         if !is_place || self.disturbed.is_empty() || !self.counts(&e.ty) {
             return s;
         }
-        let from = crate::aliases::root(self.prog, id);
+        let from = veri_ast::aliases::root(self.prog, id);
         if !from.is_some_and(|l| self.disturbed.contains(&l)) {
             return s;
         }

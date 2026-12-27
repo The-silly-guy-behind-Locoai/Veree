@@ -114,6 +114,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: vec![],
             no_alloc: None,
+            stack: None,
             decreases: None,
             level: self.level(),
         });

@@ -49,10 +49,11 @@ commands:
   publish <folder>            release the package in <folder>: compare its
                               specs with the last release (.veri/release)
                               and pick or check the version bump
-  build --target c|wasm|js|native|llvm|web [--proved] [--depth N]
+  build --target c|wasm|wasi|js|native|llvm|web [--proved] [--depth N]
         [--threads] [--arch A] <file>
                               check, then compile: to C and build it with cc,
-                              to WebAssembly (`node NAME.wasm.mjs`), to
+                              to WebAssembly (`node NAME.wasm.mjs`), to one
+                              WASI module (`wasmtime NAME.wasm`), to
                               JavaScript (`node NAME.mjs`), to native
                               code, to LLVM's language (NAME.ll, optimized
                               and linked by clang), or to a web page

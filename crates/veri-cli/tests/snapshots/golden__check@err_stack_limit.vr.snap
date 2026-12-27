@@ -1,0 +1,43 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_stack_limit.vr
+---
+--- stderr ---
+[V0140] Error: `dot` promises `stack <= 64`, but in native code a call of it takes 208 bytes
+    ╭─[ err_stack_limit.vr:18:5 ]
+    │
+ 18 │     ensures stack <= 64
+    │     ─────────┬─────────  
+    │              ╰─────────── resource_contract
+    │ 
+    │ Help: promise `stack <= 208`, or use fewer variables and nested calls
+────╯
+[V0140] Error: `down` promises `stack <= 4000`, but there is no bound: it calls itself, or something it calls does
+    ╭─[ err_stack_limit.vr:23:5 ]
+    │
+ 23 │     ensures stack <= 4000
+    │     ──────────┬──────────  
+    │               ╰──────────── resource_contract
+    │ 
+    │ Help: remove the `ensures stack` line, or what has no bound
+────╯
+[V0140] Error: `say` promises `stack <= 4000`, but there is no bound: it runs code of the system, such as input or output
+    ╭─[ err_stack_limit.vr:28:5 ]
+    │
+ 28 │     ensures stack <= 4000
+    │     ──────────┬──────────  
+    │               ╰──────────── resource_contract
+    │ 
+    │ Help: remove the `ensures stack` line, or what has no bound
+────╯
+[V0140] Error: `text` promises `stack <= 4000`, but there is no bound: it needs new memory, which the system gives
+    ╭─[ err_stack_limit.vr:32:5 ]
+    │
+ 32 │     ensures stack <= 4000
+    │     ──────────┬──────────  
+    │               ╰──────────── resource_contract
+    │ 
+    │ Help: remove the `ensures stack` line, or what has no bound
+────╯
+--- exit code 1 ---

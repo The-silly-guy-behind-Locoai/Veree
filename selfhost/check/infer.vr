@@ -136,12 +136,8 @@ pub fn construct(
                 fh = generics.subst(&mut c, pat, &d.params, &bound)
             let v = exprs.expr(&mut c, &e.kids[i].kids[0], fh)
             if not generics.unify(pat, v.ty, &d.params, &mut bound):
-                rules.require(
-                    &mut c,
-                    &v,
-                    generics.subst(&mut c, pat, &d.params, &bound),
-                    "field `{fields[i].name}`",
-                )
+                let want = generics.subst(&mut c, pat, &d.params, &bound)
+                rules.require(&mut c, &v, want, "field `{fields[i].name}`")
             values.push(v)
         else:
             var elsewhere = false

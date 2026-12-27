@@ -5,7 +5,7 @@
 use crate::{Outcome, failure, proving, whole_program};
 use std::collections::BTreeSet;
 use std::path::Path;
-use veri_ast::tast::{Check, TProgram};
+use veri_ast::tast::{Check, FnId, TProgram};
 use veri_diagnostics::{SourceFile, Sources};
 
 /// `veri build --target c [--proved]`: write `NAME.c` next to the source
@@ -37,6 +37,13 @@ pub fn build_wasm(path: &str, file: &SourceFile, proved: bool) -> Outcome {
     let wasm_path = source.with_extension("wasm");
     let runner = source.with_extension("wasm.mjs");
     built(&runner, compile_wasm(file, &wasm_path, &runner, proved))
+}
+
+/// `veri build --target wasi [--proved]`: write `NAME.wasm`, one module
+/// that any WASI runtime runs.
+pub fn build_wasi(path: &str, file: &SourceFile, proved: bool) -> Outcome {
+    let wasm_path = Path::new(path).with_extension("wasm");
+    built(&wasm_path, compile_wasi(file, &wasm_path, proved, None))
 }
 
 /// `veri build --target js [--proved]`: write the JavaScript module
@@ -181,14 +188,25 @@ pub fn compile_wasm(
     runner_path: &Path,
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
+    compile_wasm_with(file, wasm_path, runner_path, proved, None)
+}
+
+/// Like [`compile_wasm`], giving memory back as `collect` says.
+pub fn compile_wasm_with(
+    file: &SourceFile,
+    wasm_path: &Path,
+    runner_path: &Path,
+    proved: bool,
+    collect: Option<veri_codegen_wasm::Collect>,
+) -> Result<Option<(usize, usize)>, Outcome> {
     let (mut prog, sources) = whole_program(file)?;
     needs_main(&prog, "WebAssembly")?;
     let erase = erasure(&mut prog, &sources, proved)?;
-    let wasm = match &erase {
-        Some((checks, _)) => veri_codegen_wasm::generate_proved(&prog, &sources, checks),
-        None => veri_codegen_wasm::generate(&prog, &sources),
-    };
-    write(wasm_path, &wasm)?;
+    let none = BTreeSet::new();
+    let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
+    let collect = collect.unwrap_or_else(|| veri_codegen_wasm::Collect::new(&prog));
+    let module = veri_codegen_wasm::module_with(&prog, &sources, checks, collect);
+    write(wasm_path, &module.encode())?;
     let name = |p: &Path| {
         p.file_name()
             .map(|n| n.to_string_lossy().into_owned())
@@ -196,6 +214,36 @@ pub fn compile_wasm(
     };
     let runner = veri_codegen_wasm::runner(&name(wasm_path), &name(runner_path));
     write(runner_path, runner.as_bytes())?;
+    Ok(erase.map(|(_, counts)| counts))
+}
+
+/// Check `file` and write a module for WASI to `wasm_path`. `proved` and
+/// `collect` work as for [`compile_wasm_with`].
+pub fn compile_wasi(
+    file: &SourceFile,
+    wasm_path: &Path,
+    proved: bool,
+    collect: Option<veri_codegen_wasm::Collect>,
+) -> Result<Option<(usize, usize)>, Outcome> {
+    let (mut prog, sources) = whole_program(file)?;
+    let main = needs_main(&prog, "WASI")?;
+    for (effect, what) in [("proc", "run other programs"), ("net", "use the network")] {
+        if prog.func(main).effects.iter().any(|e| e == effect) {
+            return Err(failure(format!(
+                "a program built for WASI cannot {what} (effect `{effect}`)"
+            )));
+        }
+    }
+    let erase = erasure(&mut prog, &sources, proved)?;
+    let none = BTreeSet::new();
+    let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
+    let collect = collect.unwrap_or_else(|| veri_codegen_wasm::Collect::new(&prog));
+    let host = SourceFile::new("std/wasi_host.vr", veri_std::WASI_HOST);
+    let (helper, texts) =
+        crate::frontend(&host).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
+    let module =
+        veri_codegen_wasm::module_wasi(&prog, &sources, checks, collect, (&helper, &texts));
+    write(wasm_path, &module.encode())?;
     Ok(erase.map(|(_, counts)| counts))
 }
 
@@ -224,9 +272,9 @@ pub fn compile_js(
     Ok(erase.map(|(_, counts)| counts))
 }
 
-pub(crate) fn needs_main(prog: &TProgram, target: &str) -> Result<(), Outcome> {
+pub(crate) fn needs_main(prog: &TProgram, target: &str) -> Result<FnId, Outcome> {
     match prog.main {
-        Some(_) => Ok(()),
+        Some(main) => Ok(main),
         None => Err(failure(format!(
             "a program built for {target} needs a `main`"
         ))),

@@ -54,3 +54,5 @@ pub const I64_EXTEND_I32_S: u8 = 0xac;
 pub const I64_EXTEND_I32_U: u8 = 0xad;
 pub const F64_CONVERT_I32_S: u8 = 0xb7;
 pub const F64_CONVERT_I64_S: u8 = 0xb9;
+pub const I64_REINTERPRET_F64: u8 = 0xbd;
+pub const F64_REINTERPRET_I64: u8 = 0xbf;

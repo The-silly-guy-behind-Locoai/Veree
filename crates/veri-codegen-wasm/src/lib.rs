@@ -18,15 +18,19 @@ pub mod encode;
 mod exprs;
 mod func;
 mod layout;
+mod moving;
 mod places;
+mod regions;
 mod runtime;
 mod stmts;
 mod tasks;
 mod text;
 mod values;
+pub mod wasi;
 
 use data::Data;
 use encode::{Func, Import, Module, Sig, Val};
+pub use regions::Collect;
 use runtime::Rt;
 use std::collections::{BTreeSet, HashMap};
 use veri_ast::tast::*;
@@ -72,6 +76,8 @@ pub(crate) mod global {
     pub const SPEC: u32 = 3;
     /// Locks the running task holds.
     pub const HELD: u32 = 4;
+    /// 1 while no memory may be given back (regions.rs).
+    pub const PINNED: u32 = 5;
 }
 
 fn host_imports() -> Vec<Import> {
@@ -125,47 +131,87 @@ pub fn generate_proved(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>
 /// imports are in module "veri", in the order of [`host_imports`]; exports
 /// are `alloc` and, with a `main`, `main`.
 pub fn module(prog: &TProgram, file: &Sources, proved: &BTreeSet<Check>) -> Module {
+    module_with(prog, file, proved, Collect::new(prog))
+}
+
+/// Like [`module`], giving memory back as `collect` says: tests do so at
+/// every chance, and write over it.
+pub fn module_with(
+    prog: &TProgram,
+    file: &Sources,
+    proved: &BTreeSet<Check>,
+    collect: Collect,
+) -> Module {
     let erased = veri_ast::erase::erasable(prog, proved);
-    let mut cx = Ctx {
-        prog,
-        file,
-        erased: &erased,
-        steps: prog
-            .exprs
-            .iter()
-            .any(|e| matches!(e.kind, TExprKind::Steps)),
-        data: Data::default(),
-        rt: Rt::default(),
-        user: vec![None; prog.fns.len()],
-        funcs: Vec::new(),
-        derived: HashMap::new(),
-        queue: Vec::new(),
-    };
+    let mut cx = Ctx::new(prog, file, &erased, collect);
     runtime::build(&mut cx);
-    let laws: Vec<usize> = prog.not_compiled();
-    for i in (0..prog.fns.len()).filter(|i| !laws.contains(i)) {
-        cx.user[i] = Some((cx.reserve(), cx.reserve()));
-    }
-    for i in 0..prog.fns.len() {
-        if let Some((wrapper, body)) = cx.user[i] {
-            let id = FnId(i as u32);
-            let f = calls::body_fn(&mut cx, id);
-            cx.define(body, f);
-            let f = calls::wrapper_fn(&mut cx, id);
-            cx.define(wrapper, f);
-        }
-    }
-    while let Some((kind, ty, index)) = cx.queue.pop() {
-        let f = derived::build(&mut cx, kind, &ty);
-        cx.define(index, f);
-    }
-    let entry = prog.main.map(|main| {
-        let index = cx.reserve();
-        let f = calls::entry_fn(&mut cx, main);
-        cx.define(index, f);
-        index
-    });
+    cx.compile();
+    let entry = prog.main.map(|main| cx.entry(main, None));
     cx.finish(entry)
+}
+
+/// Like [`module_with`], as a module that makes the system calls of WASI
+/// itself (wasi.rs). `helper` is the checked module std/wasi_host.vr.
+pub fn module_wasi(
+    prog: &TProgram,
+    file: &Sources,
+    proved: &BTreeSet<Check>,
+    collect: Collect,
+    helper: (&TProgram, &Sources),
+) -> Module {
+    let start = wasi_prefix(helper, collect);
+    let erased = veri_ast::erase::erasable(prog, proved);
+    let mut cx = Ctx::new(prog, file, &erased, collect);
+    cx.funcs = start.funcs;
+    cx.data = start.data;
+    cx.rt = start.rt;
+    cx.compile();
+    let entry = prog
+        .main
+        .map(|main| cx.entry(main, Some(start.layer.start)));
+    let mut m = cx.finish(entry);
+    m.exports.retain(|(name, _)| name == "main");
+    for (name, _) in &mut m.exports {
+        *name = "_start".into();
+    }
+    wasi::link(&mut m, &start.layer);
+    m
+}
+
+/// What a module for WASI starts with: the runtime, the compiled host
+/// module and the layer over the system.
+struct WasiPrefix {
+    funcs: Vec<Option<Func>>,
+    data: Data,
+    rt: Rt,
+    layer: wasi::Layer,
+}
+
+/// What a module for WASI starts with, for a code generator that writes
+/// the rest itself, like [`runtime_prefix`], which it starts with.
+pub fn host_prefix(helper: (&TProgram, &Sources)) -> (Prefix, wasi::Layer) {
+    let start = wasi_prefix(helper, Collect::new(helper.0));
+    (prefix(start.funcs, start.data, &start.rt), start.layer)
+}
+
+/// The host module is the same in every program: it writes over what it
+/// gives back also where the program has no secrets.
+fn wasi_prefix(helper: (&TProgram, &Sources), collect: Collect) -> WasiPrefix {
+    let collect = Collect {
+        fill: Some(collect.fill.unwrap_or(0)),
+        ..collect
+    };
+    let erased = BTreeSet::new();
+    let mut cx = Ctx::new(helper.0, helper.1, &erased, collect);
+    runtime::build(&mut cx);
+    cx.compile();
+    let layer = wasi::build(&mut cx);
+    WasiPrefix {
+        funcs: cx.funcs,
+        data: cx.data,
+        rt: cx.rt,
+        layer,
+    }
 }
 
 /// What every module starts with, for a code generator that writes the
@@ -183,60 +229,17 @@ pub fn runtime_prefix() -> Prefix {
     let prog = TProgram::default();
     let sources = Sources::default();
     let erased = BTreeSet::new();
-    let mut cx = Ctx {
-        prog: &prog,
-        file: &sources,
-        erased: &erased,
-        steps: false,
-        data: Data::default(),
-        rt: Rt::default(),
-        user: Vec::new(),
-        funcs: Vec::new(),
-        derived: HashMap::new(),
-        queue: Vec::new(),
-    };
+    let mut cx = Ctx::new(&prog, &sources, &erased, Collect::new(&prog));
     runtime::build(&mut cx);
-    let rt = &cx.rt;
-    let mut helpers = vec![
-        ("alloc", rt.alloc),
-        ("copy", rt.copy),
-        ("cat", rt.cat),
-        ("i64_text", rt.i64_text),
-        ("str_eq", rt.str_eq),
-        ("ct_eq", rt.ct_eq),
-        ("enter", rt.enter),
-    ];
-    let names = ["add", "sub", "mul", "div", "rem"];
-    for (i, n) in names.iter().enumerate() {
-        helpers.push((n, rt.arith_i64[i]));
-    }
-    let names32 = ["add32", "sub32", "mul32", "div32", "rem32"];
-    for (i, n) in names32.iter().enumerate() {
-        helpers.push((n, rt.arith_i32[i]));
-    }
-    helpers.extend([
-        ("neg", rt.neg_i64),
-        ("neg32", rt.neg_i32),
-        ("index", rt.index),
-        ("slice_check", rt.slice_check),
-        ("boundary", rt.boundary),
-        ("str_slice", rt.str_slice),
-        ("join", rt.join),
-        ("new_array", rt.new_array),
-        ("push_slot", rt.push_slot),
-        ("pop_slot", rt.pop_slot),
-        ("shift_slot", rt.shift_slot),
-        ("byte_index", rt.byte_index),
-        ("decreases", rt.decreases),
-    ]);
+    prefix(cx.funcs, cx.data, &cx.rt)
+}
+
+fn prefix(funcs: Vec<Option<Func>>, data: Data, rt: &Rt) -> Prefix {
+    let defined = |f: Option<Func>| f.expect("every function is defined");
     Prefix {
-        funcs: cx
-            .funcs
-            .into_iter()
-            .map(|f| f.expect("every helper is defined"))
-            .collect(),
-        data: cx.data.bytes,
-        helpers,
+        funcs: funcs.into_iter().map(defined).collect(),
+        data: data.bytes,
+        helpers: rt.helpers(),
     }
 }
 
@@ -256,6 +259,11 @@ pub(crate) enum Derived {
     Eq,
     /// `clone(a) -> a`: a deep copy.
     Clone,
+    /// What is live of a value, moving it, and overwriting what is not
+    /// (moving.rs).
+    Size,
+    Move,
+    Wipe,
 }
 
 /// Code generation state for the whole module.
@@ -266,6 +274,8 @@ pub(crate) struct Ctx<'a> {
     pub erased: &'a BTreeSet<Check>,
     /// The program reads `steps` somewhere, so steps are counted.
     pub steps: bool,
+    pub collect: Collect,
+    pub regions: regions::Regions,
     pub data: Data,
     pub rt: Rt,
     /// The wrapper and body of each Veri function (`None` for laws).
@@ -276,7 +286,59 @@ pub(crate) struct Ctx<'a> {
     queue: Vec<(Derived, Ty, u32)>,
 }
 
-impl Ctx<'_> {
+impl<'a> Ctx<'a> {
+    fn new(
+        prog: &'a TProgram,
+        file: &'a Sources,
+        erased: &'a BTreeSet<Check>,
+        collect: Collect,
+    ) -> Ctx<'a> {
+        let mut steps = prog.exprs.iter().map(|e| &e.kind);
+        Ctx {
+            prog,
+            file,
+            erased,
+            steps: steps.any(|k| matches!(k, TExprKind::Steps)),
+            collect,
+            regions: regions::Regions::new(prog),
+            data: Data::default(),
+            rt: Rt::default(),
+            user: vec![None; prog.fns.len()],
+            funcs: Vec::new(),
+            derived: HashMap::new(),
+            queue: Vec::new(),
+        }
+    }
+
+    /// Every function of the program, and the ones made per type.
+    fn compile(&mut self) {
+        let laws: Vec<usize> = self.prog.not_compiled();
+        for i in (0..self.prog.fns.len()).filter(|i| !laws.contains(i)) {
+            self.user[i] = Some((self.reserve(), self.reserve()));
+        }
+        for i in 0..self.prog.fns.len() {
+            if let Some((wrapper, body)) = self.user[i] {
+                let id = FnId(i as u32);
+                let f = calls::body_fn(self, id);
+                self.define(body, f);
+                let f = calls::wrapper_fn(self, id);
+                self.define(wrapper, f);
+            }
+        }
+        while let Some((kind, ty, index)) = self.queue.pop() {
+            let f = derived::build(self, kind, &ty);
+            self.define(index, f);
+        }
+    }
+
+    /// The function a program starts with: `before`, then `main`.
+    fn entry(&mut self, main: FnId, before: Option<u32>) -> u32 {
+        let index = self.reserve();
+        let f = calls::entry_fn(self, main, before);
+        self.define(index, f);
+        index
+    }
+
     /// A new function index, defined later.
     pub fn reserve(&mut self) -> u32 {
         self.funcs.push(None);
@@ -320,6 +382,7 @@ impl Ctx<'_> {
             exports.push(("main".to_string(), e));
         }
         Module {
+            wrappers: self.user.iter().map(|u| u.map(|(w, _)| w)).collect(),
             imports: host_imports(),
             funcs: self
                 .funcs
@@ -330,6 +393,7 @@ impl Ctx<'_> {
                 (Val::I32, i64::from(heap)),
                 (Val::I32, 0),
                 (Val::I64, 0),
+                (Val::I32, 0),
                 (Val::I32, 0),
                 (Val::I32, 0),
             ],

@@ -36,8 +36,10 @@ pub fn loop_into(g: &mut gen.Gen, n: &state.TNode):
             g.line("int64_t {prev} = 0;")
     g.open(Untrusted(""))
     if n.text == "range":
-        let lo = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[0]))
-        let hi = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[1]))
+        let lo_value = exprs.expr(&mut g, &n.kids[0])
+        let lo = g.bind(n.kids[0].ty, lo_value)
+        let hi_value = exprs.expr(&mut g, &n.kids[1])
+        let hi = g.bind(n.kids[0].ty, hi_value)
         let v = g.raw_local(n.locals[0])
         g.open(
             "for ({types.cname(n.kids[0].ty)} {v} = {lo}; {v} < {hi}; {v}++)",
@@ -46,7 +48,8 @@ pub fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         let t = n.kids[0].ty
         waits = aliases.waits(&g, &n.kids[0], &n.kids, n.local)
         if waits: aliases.open_waiting(&mut g)
-        let a = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+        let a_value = exprs.expr(&mut g, &n.kids[0])
+        let a = g.bind(t, a_value)
         over = news.of(&g, &n.kids[0])
         let k = g.temp()
         let count = g.temp()

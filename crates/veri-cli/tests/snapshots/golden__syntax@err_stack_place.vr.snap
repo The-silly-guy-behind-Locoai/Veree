@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_stack_place.vr
+---
+--- stderr ---
+[V0014] Error: `ensures stack <=` must come before the other statements of the block
+   ╭─[ err_stack_place.vr:3:5 ]
+   │
+ 3 │     ensures stack <= 64
+   │     ─────────┬─────────  
+   │              ╰─────────── misplaced_contract
+   │ 
+   │ Help: a function body starts with `requires` lines, then `ensures` and `decreases` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines
+───╯
+--- exit code 1 ---

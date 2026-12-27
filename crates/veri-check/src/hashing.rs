@@ -144,6 +144,7 @@ impl Made<'_> {
             effects: vec![],
             modes: vec![ParamMode::Shared],
             no_alloc: None,
+            stack: None,
             decreases: None,
             level: Level::Checked,
         });

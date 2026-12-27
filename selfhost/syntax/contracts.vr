@@ -60,7 +60,7 @@ pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
                 )
             var allowed = ctx == "loop"
             var place = "a `for` loop body"
-            if kind == "requires" or kind == "ensures" or kind == "alloc":
+            if kind == "requires" or kind == "ensures" or limits(kind):
                 allowed = ctx == "fn"
                 place = "a function body"
             if kind == "trusted":
@@ -107,15 +107,17 @@ fn misplaced(p: &mut parse.Parser, s: &tree.Node, message: Str):
 # A contract as it is written.
 fn written(kind: Str) -> Str:
     if kind == "alloc": "ensures alloc"
+    elif kind == "stack": "ensures stack <="
     elif kind == "trusted": "trusted ensures"
     else: kind
 
-# The contract a statement is (`requires`, `ensures`, `alloc`,
+# The contract a statement is (`requires`, `ensures`, `alloc`, `stack`,
 # `invariant`, `decreases`, `trusted`), or "".
 fn contract(s: &tree.Node) -> Str:
     let k = s.kind
     if k == "Requires": "requires"
     elif k == "Ensures" and s.text == "alloc": "alloc"
+    elif k == "Ensures" and s.text == "stack": "stack"
     elif k == "Ensures": "ensures"
     elif k == "Invariant": "invariant"
     elif k == "Decreases": "decreases"
@@ -123,7 +125,10 @@ fn contract(s: &tree.Node) -> Str:
     else: ""
 
 fn late(kind: Str) -> bool:
-    kind == "ensures" or kind == "alloc" or kind == "decreases"
+    kind == "ensures" or limits(kind) or kind == "decreases"
+
+# `ensures alloc` and `ensures stack`.
+fn limits(kind: Str) -> bool: kind == "alloc" or kind == "stack"
 
 fn comment(kind: Str) -> bool: kind == "Comment" or kind == "DocComment"
 

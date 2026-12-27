@@ -160,6 +160,7 @@ fn stmt(
         if k == "Invariant": word = "invariant"
         if k == "Decreases": word = "decreases"
         if k == "Ensures" and s.text == "alloc": word = "ensures alloc"
+        if k == "Ensures" and s.text == "stack": word = "ensures stack <="
         let message = Untrusted("`{word}` is not allowed here")
         c.say("V0014", s.start, s.end, message, Untrusted(""))
         return state.error_node(s.start, s.end)

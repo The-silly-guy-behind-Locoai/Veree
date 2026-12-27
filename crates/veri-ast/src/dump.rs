@@ -152,7 +152,8 @@ impl Dumper<'_> {
                 self.expr(depth + 1, *e);
             }
             StmtKind::Contract(kind, e) => {
-                let name = kind.as_str();
+                // Only the words: `<=` belongs to the way it is written.
+                let name = kind.as_str().trim_end_matches(" <=");
                 let mut cap = name[..1].to_uppercase();
                 cap.push_str(&name[1..]);
                 self.line(depth, &cap);

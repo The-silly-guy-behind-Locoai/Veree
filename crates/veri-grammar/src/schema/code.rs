@@ -15,6 +15,7 @@ pub(super) fn stmts(def: &mut impl FnMut(&str, Value)) {
         "Requires",
         "Ensures",
         "Alloc",
+        "Stack",
         "Invariant",
         "Decreases",
         "Trusted",

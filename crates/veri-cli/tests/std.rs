@@ -16,9 +16,17 @@ fn modules() -> Vec<(&'static str, SourceFile)> {
         .collect()
 }
 
+/// The modules, and the host of WASI modules, which programs cannot use.
+fn every_module() -> Vec<(&'static str, SourceFile)> {
+    let host = SourceFile::new("std/wasi_host.vr", veri_std::WASI_HOST);
+    let mut all = modules();
+    all.push((veri_std::WASI_HOST, host));
+    all
+}
+
 #[test]
 fn formatted_and_in_the_grammar() {
-    for (text, file) in modules() {
+    for (text, file) in every_module() {
         let formatted = veri_fmt::format_source(text).expect("parses");
         assert_eq!(formatted, text, "{} is not formatted", file.name);
         assert!(
@@ -31,7 +39,7 @@ fn formatted_and_in_the_grammar() {
 
 #[test]
 fn checks_and_passes_its_tests() {
-    for (_, file) in modules() {
+    for (_, file) in every_module() {
         let checked = veri_cli::check(&file, false);
         assert_eq!(checked.code, 0, "{}: {}", file.name, checked.stderr);
         assert!(

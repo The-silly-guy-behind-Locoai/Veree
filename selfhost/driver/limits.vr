@@ -1,0 +1,49 @@
+module driver.limits
+
+# `ensures stack <= N`: V0140 for each function that takes more of the
+# stack in native code, as crates/veri-cli/src/lib.rs `stack_limits`.
+
+use check.front
+use check.resources
+use check.state
+use driver.targets
+use native.stack
+use syntax.tree
+use wasm.program
+
+pub fn check(
+    c: &mut state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) ! diverge:
+    if c.stacks.len == 0: return
+    let m = program.module_of(&c, &parsed, targets.emitter_of(&c, &files))
+    var from: [i64] = []
+    var limits: [state.Limit] = []
+    # In the order of the functions, copies of a generic one last.
+    for k in 0..m.wrappers.len:
+        for l in c.stacks:
+            if l.f == k and m.wrappers[k] >= 0:
+                from.push(m.wrappers[k])
+                limits.push(l)
+    let needs = stack.needs(&m, &from)
+    # Copies of a generic function share the line.
+    var last = -1
+    for i in 0..limits.len:
+        let l = limits[i]
+        let n = needs[i]
+        let over = n.why.len > 0 or n.bytes > l.most
+        if over and l.start != last:
+            last = l.start
+            var what = "there is no bound: {n.why}"
+            var hint = "remove the `ensures stack` line, or what has no bound"
+            if n.why.len == 0:
+                what = "in native code a call of it takes {n.bytes} bytes"
+                hint = "promise `stack <= {n.bytes}`, or use fewer variables and nested calls"
+            c.say(
+                "V0140",
+                l.start,
+                l.end,
+                "`{resources.name(&c, l.f)}` promises `stack <= {l.most}`, but {what}",
+                Untrusted(hint),
+            )

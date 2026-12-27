@@ -169,16 +169,12 @@ pub fn exclusive(
         for j in 0..i:
             let a = path(&p, &args[i])
             let b = path(&p, &args[j])
-            if a.len > 0 and b.len > 0 and a[0] == b[0]:
-                var apart = false
-                for s in 1..a.len:
-                    if s < b.len and a[s] >= 0 and b[s] >= 0 and a[s] != b[s]:
-                        apart = true
+            if overlap(&a, &b):
                 var most = holds[i]
                 if holds[j] > most: most = holds[j]
                 var least = holds[i]
                 if holds[j] < least: least = holds[j]
-                if not apart and most == 2 and least >= 1:
+                if most == 2 and least >= 1:
                     c.say(
                         "V0136",
                         args[i].start,
@@ -189,9 +185,23 @@ pub fn exclusive(
                         ),
                     )
 
+# Two places overlap unless they differ in a field at some step; any two
+# elements may be the same one.
+pub fn overlap(a: &[i64], b: &[i64]) -> bool:
+    examples:
+        overlap(&[3, 0], &[3])
+        overlap(&[3, -1], &[3, -1])
+        not overlap(&[3, 0], &[3, 1])
+        not overlap(&[], &[])
+    if a.len == 0 or b.len == 0 or a[0] != b[0]: return false
+    for s in 1..a.len:
+        if s < b.len and a[s] >= 0 and b[s] >= 0 and a[s] != b[s]: return false
+    true
+
 # A place as its root local, then a field's index or -1 for an element at
 # each step; empty if it is not a place.
-fn path(p: &Pass, n: &state.TNode) -> [i64]:
+pub fn path(p: &Pass, n: &state.TNode) -> [i64]:
+    examples: no_path() == 0
     if n.kind == "Field" or n.kind == "Index":
         var out = path(&p, &n.kids[0])
         if out.len == 0: return out
@@ -237,8 +247,12 @@ fn sorted() -> [i64]:
     sort(&mut xs)
     xs
 
-fn no_root() -> i64:
-    let p = Pass(
+fn no_path() -> i64:
+    let p = nothing()
+    path(&p, &state.node("Int", Untrusted("i64"), 0, 1)).len
+
+fn nothing() -> Pass:
+    Pass(
         origin: [],
         parent: [],
         flow: live(),
@@ -247,6 +261,9 @@ fn no_root() -> i64:
         locals: [],
         owner: Untrusted(""),
     )
+
+fn no_root() -> i64:
+    let p = nothing()
     var c = state.Checker.new()
     let n = state.node("Int", Untrusted("i64"), 0, 1)
     exclusive(&mut c, &p, &[n.clone(), n.clone()], &["owned", "owned"])

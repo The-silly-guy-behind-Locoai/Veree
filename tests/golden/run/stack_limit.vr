@@ -1,0 +1,33 @@
+# `ensures stack <= N` limits what a call takes of the stack in native
+# code, copies of generic functions included.
+
+type Point:
+    x: i64
+    y: i64
+
+impl Point:
+    fn dot(self, other: &Point) -> i64:
+        ensures stack <= 512
+        self.x * other.x + self.y * other.y
+
+fn larger[T](a: T, b: T, first: bool) -> T:
+    ensures stack <= 512
+    if first: a
+    else: b
+
+fn count(xs: &[i64], limit: i64) -> i64:
+    ensures alloc 0
+    ensures stack <= 1024
+    ensures result <= xs.len
+    var n = 0
+    for i in 0..xs.len:
+        invariant n <= i
+        if xs[i] < limit: n += 1
+    n
+
+fn main():
+    let p = Point(x: 3, y: 4)
+    print(p.dot(&p))
+    print(larger(1.5, 2.5, false))
+    print(larger(7, 8, true))
+    print(count(&[5, 1, 9, 2], 5))

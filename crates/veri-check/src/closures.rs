@@ -110,6 +110,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: vec![ParamMode::Owned; count as usize],
             no_alloc: None,
+            stack: None,
             decreases: None,
             level: self.level(),
         });

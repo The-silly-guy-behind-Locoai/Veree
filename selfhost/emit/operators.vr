@@ -67,10 +67,12 @@ pub fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let result = g.temp()
     g.line("bool {result} = false;")
     let t = n.kids[0].ty
-    var left = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+    let left_value = exprs.expr(&mut g, &n.kids[0])
+    var left = g.bind(t, left_value)
     let opened = g.depth
     for i in 0..ops.len:
-        let right = g.bind(t, exprs.expr(&mut g, &n.kids[i + 1]))
+        let right_value = exprs.expr(&mut g, &n.kids[i + 1])
+        let right = g.bind(t, right_value)
         g.open("if ({compare(ops[i], t, left, right)})")
         left = right
     g.line("{result} = true;")

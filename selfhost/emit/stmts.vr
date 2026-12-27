@@ -48,7 +48,8 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
             t = n.kids[0].ty
             # Read, and its strings counted, before what it may read is
             # freed.
-            v = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+            let v_value = exprs.expr(&mut g, &n.kids[0])
+            v = g.bind(t, v_value)
             counts.count(&mut g, t, v, "KEEP")
         drops.free_leaving(&mut g, true)
         threads.leave_scopes(&mut g, true, n.start)
@@ -201,7 +202,8 @@ pub fn place_of(
         return "{b}.{g.field_name(n.kids[0].ty, n.local)}"
     if n.kind == "Index":
         let b = place_of(&mut g, &n.kids[0], &mut checks)
-        let i = g.bind(Untrusted("i64"), exprs.expr(&mut g, &n.kids[1]))
+        let i_value = exprs.expr(&mut g, &n.kids[1])
+        let i = g.bind(Untrusted("i64"), i_value)
         if g.keeps("op", n.start, n.end):
             checks.push("veri_index({i}, {b}->len, {g.loc(n.start)});")
         return "{b}->ptr[{i}]"
@@ -226,7 +228,8 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     )
     counts.watch(&mut g, &n.kids, 1)
     let waits = not owns and aliases.waits(&g, &whole, &n.kids, 1)
-    let s = g.bind(t, exprs.expr(&mut g, &whole))
+    let s_value = exprs.expr(&mut g, &whole)
+    let s = g.bind(t, s_value)
     let arms = n.kids.len - 1
     for i in 0..arms:
         let arm = n.kids[i + 1].clone()

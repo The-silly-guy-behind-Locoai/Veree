@@ -79,7 +79,8 @@ pub fn method_call(
     let at = e.info[0].clone()
     # `alias.f(...)`: a function of another module.
     if named and c.alias(recv.text) >= 0:
-        let f = c.find_fn(c.resolve("{recv.text}.{m}", at.start, at.end))
+        let full = c.resolve("{recv.text}.{m}", at.start, at.end)
+        let f = c.find_fn(full)
         if f >= 0: return call_source(&mut c, &e, f, [], hint)
         let home = c.modules[c.alias(recv.text)].name
         let message = "module `{home}` has no function `{m}`"

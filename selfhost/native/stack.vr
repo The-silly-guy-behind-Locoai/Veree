@@ -1,0 +1,107 @@
+module native.stack
+
+# How much of the stack each function takes in native code, for `ensures
+# stack <= N`, as crates/veri-codegen-native/src/stack.rs measures it.
+# Every frame has a fixed size, the same on AArch64 and x86-64
+# (native/func.vr), and each call saves 16 bytes more, so a call takes
+# its frame and the most that anything it calls takes. A check that fails
+# ends the program, so what reporting it takes does not count.
+
+use native.assembly
+use native.decode
+use native.func
+use wasm.binary
+
+# What the calls of a function take: `bytes`, or no bound, for the reason
+# in `why`.
+pub type Need:
+    bytes: i64
+    why: Str
+
+# The functions of a module: each one's frame, what it calls (by index,
+# the imports first), and whether it asks for memory. `done` holds the
+# needs known, `open` marks the functions on the way to the current one.
+type Walk:
+    imports: i64
+    frames: [i64]
+    calls: [[i64]]
+    grows: [bool]
+    known: [bool]
+    done: [Need]
+    open: [bool]
+
+# What calls of the functions `from` of a module take, in order.
+pub fn needs(m: &binary.Module, from: &[i64]) -> [Need]:
+    examples: needs(&assembly.empty(), &[]).len == 0
+    let info = assembly.info_of(&m)
+    var w = Walk(
+        imports: info.imports,
+        frames: [],
+        calls: [],
+        grows: [],
+        known: [],
+        done: [],
+        open: [],
+    )
+    for i in 0..m.funcs.len:
+        let code = decode.decode(&m.funcs[i].code)
+        let index = info.imports + i
+        let body = func.translate(
+            false,
+            &info,
+            index,
+            &m.funcs[i].locals,
+            &code,
+        )
+        w.frames.push(body.frame)
+        w.calls.push(returning(&code))
+        var grows = false
+        for ins in code:
+            # `memory.grow`.
+            if ins.op == 64: grows = true
+        w.grows.push(grows)
+        w.known.push(false)
+        w.done.push(Need(bytes: 0, why: ""))
+        w.open.push(false)
+    var out: [Need] = []
+    for f in from: out.push(w.need(f))
+    out
+
+# The functions `code` calls, the last first, but not on the way to a
+# trap, as where the text of its message is built.
+fn returning(code: &[decode.Instr]) -> [i64]:
+    var out: [i64] = []
+    var doomed = false
+    for k in 0..code.len:
+        let ins = code[code.len - 1 - k].clone()
+        # `unreachable`, and calls of the imports `trap` and `oom`; from
+        # `block` (2) to `return` (15), control can go elsewhere.
+        if ins.op == 0: doomed = true
+        elif ins.op == 16 and 1 <= ins.imm <= 2: doomed = true
+        elif ins.op == 16 and not doomed: out.push(ins.imm)
+        elif 2 <= ins.op <= 15: doomed = false
+    out
+
+impl Walk:
+    fn need(&mut self, f: i64) -> Need:
+        if f < self.imports:
+            return none("it runs code of the system, such as input or output")
+        let i = f - self.imports
+        if self.known[i]: return self.done[i]
+        if self.open[i]:
+            return none("it calls itself, or something it calls does")
+        self.open[i] = true
+        var need = Need(bytes: 0, why: "")
+        if self.grows[i]:
+            need = none("it needs new memory, which the system gives")
+        for g in self.calls[i].clone():
+            if need.why.len == 0:
+                let n = self.need(g)
+                if n.why.len > 0 or n.bytes > need.bytes: need = n
+        self.open[i] = false
+        if need.why.len == 0: need.bytes += self.frames[i] + 16
+        self.known[i] = true
+        self.done[i] = need
+        need
+
+fn none(why: Str) -> Need: Need(bytes: 0, why: why)

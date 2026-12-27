@@ -35,6 +35,7 @@ pub fn shared_statements(g: &mut gbnf.Grammar):
             l("continue"),
             gbnf.seq([l("assert "), r("expr")]),
             gbnf.seq([l("ensures alloc "), r("int")]),
+            gbnf.seq([l("ensures stack <= "), r("int")]),
             gbnf.seq([contract, r("expr")]),
             gbnf.seq([
                 r("expr"),

@@ -365,6 +365,7 @@ fn shared_statements(g: &mut Grammar) {
             lit("continue"),
             seq(vec![lit("assert "), r("expr")]),
             seq(vec![lit("ensures alloc "), r("int")]),
+            seq(vec![lit("ensures stack <= "), r("int")]),
             seq(vec![
                 alt(vec![
                     lit("requires "),

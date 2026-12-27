@@ -61,14 +61,17 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Is": return "({expr(&mut g, &n.kids[0])}[0] === {n.local})"
     if k == "Field": return "{expr(&mut g, &n.kids[0])}[{n.local}]"
     if k == "Near":
-        let a = bind(&mut g, expr(&mut g, &n.kids[0]))
-        let b = bind(&mut g, expr(&mut g, &n.kids[1]))
+        let a_value = expr(&mut g, &n.kids[0])
+        let a = bind(&mut g, a_value)
+        let b_value = expr(&mut g, &n.kids[1])
+        let b = bind(&mut g, b_value)
         return "(Math.abs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
     if k == "Steps": return Untrusted("(veri_steps - veri_start)")
     if k == "Refine":
         if not g.keeps("refine", n.start, n.end):
             return expr(&mut g, &n.kids[0])
-        let t = bind(&mut g, expr(&mut g, &n.kids[0]))
+        let t_value = expr(&mut g, &n.kids[0])
+        let t = bind(&mut g, t_value)
         flow.refine_check(&mut g, n.ty, t, n.start)
         return t
     if k == "TryInto":
@@ -257,10 +260,12 @@ fn chain(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let result = g.temp()
     g.line("let {result} = false;")
     let t = g.base(n.kids[0].ty)
-    var left = bind(&mut g, expr(&mut g, &n.kids[0]))
+    let left_value = expr(&mut g, &n.kids[0])
+    var left = bind(&mut g, left_value)
     let opened = g.depth
     for i in 0..ops.len:
-        let right = bind(&mut g, expr(&mut g, &n.kids[i + 1]))
+        let right_value = expr(&mut g, &n.kids[i + 1])
+        let right = bind(&mut g, right_value)
         g.open("if ({compare(ops[i], t, left, right)})")
         left = right
     g.line("{result} = true;")
@@ -300,8 +305,10 @@ fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let all = n.kind == "Forall"
     let result = g.temp()
     g.line("let {result} = {all};")
-    let lo = bind(&mut g, expr(&mut g, &n.kids[0]))
-    let hi = bind(&mut g, expr(&mut g, &n.kids[1]))
+    let lo_value = expr(&mut g, &n.kids[0])
+    let lo = bind(&mut g, lo_value)
+    let hi_value = expr(&mut g, &n.kids[1])
+    let hi = bind(&mut g, hi_value)
     let v = g.raw_local(n.locals[0])
     g.open("for (let {v} = {lo}; {v} < {hi}; {v}++)")
     let b = expr(&mut g, &n.kids[2])

@@ -43,7 +43,7 @@ stmt-1 ::= simple ("  " comment)? "\n" | "examples" block-1 | "scope" block-1 | 
 if-1 ::= "if " expr block-1 ("    " "elif " expr block-1)* ("    " "else" block-1)?
 match-1 ::= "match " expr ":" ("  " comment)? "\n" ("\n"* "        " (comment "\n" | pattern block-2))+
 for-1 ::= "for" (" " ident " in " expr | " " expr)? block-1
-simple ::= ("let " | "var ") ident (": " type)? " = " expr | "return" (" " expr)? | "break" | "continue" | "assert " expr | "ensures alloc " int | ("requires " | "ensures " | "invariant " | "decreases " | "trusted ensures ") expr | expr (assign-op expr)?
+simple ::= ("let " | "var ") ident (": " type)? " = " expr | "return" (" " expr)? | "break" | "continue" | "assert " expr | "ensures alloc " int | "ensures stack <= " int | ("requires " | "ensures " | "invariant " | "decreases " | "trusted ensures ") expr | expr (assign-op expr)?
 assign-op ::= " = " | " += " | " -= " | " *= "
 pattern ::= "_" | ident ("(" (ident (": " ident)?) (", " (ident (": " ident)?))* ")")?
 block-2 ::= ":" (" " simple ("  " comment)? "\n" | ("  " comment)? "\n" ("\n"* "            " (comment "\n" | stmt-3))+)

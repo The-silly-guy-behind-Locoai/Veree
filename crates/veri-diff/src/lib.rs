@@ -179,6 +179,9 @@ pub fn compare(
             let line = format!("{}: allocation contract changed [review]", n.name);
             r.note(true, public, Bump::Major, &line);
         }
+        if o.stack != n.stack {
+            stack_change(&mut r, o, n, public);
+        }
         let why = ask::unaskable(o, n);
         if o.requires != n.requires {
             let verdict = verdict(
@@ -317,6 +320,19 @@ fn verdict(
         (Some(Answer::Unknown(why)), _) | (_, Some(Answer::Unknown(why))) => undecided(why),
         _ => undecided("not asked".into()),
     }
+}
+
+/// `ensures stack <= N` came, went or moved.
+fn stack_change(r: &mut Report, o: &FnSpec, n: &FnSpec, public: bool) {
+    let bytes = |s: &Option<String>| s.as_ref()?.parse::<u64>().ok();
+    let bump = match (bytes(&o.stack), bytes(&n.stack)) {
+        (None, Some(_)) => Bump::Minor,
+        (Some(a), Some(b)) if b < a => Bump::Minor,
+        _ => Bump::Major,
+    };
+    let review = if bump == Bump::Major { " [review]" } else { "" };
+    let line = format!("{}: stack contract changed{review}", n.name);
+    r.note(true, public, bump, &line);
 }
 
 fn contract_change(

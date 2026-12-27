@@ -1,0 +1,27 @@
+# A long run that keeps little: each line is made, looked at and dropped,
+# and its memory is used again, on every target.
+
+use std.text
+
+type Summary:
+    lines: i64
+    bytes: i64
+    longest: Str
+
+impl Summary:
+    fn add(&mut self, line: Str):
+        self.lines += 1
+        self.bytes += line.len
+        if line.len > self.longest.len: self.longest = line
+
+fn line(day: i64) -> Str:
+    var mood = "quiet"
+    if day % 3 == 1: mood = "busy"
+    elif day % 3 == 2: mood = "long"
+    "day {day}: a {mood} one{text.repeat("!", day * 7 % 11)}"
+
+fn main():
+    var all = Summary(lines: 0, bytes: 0, longest: "")
+    for day in 0..20000: all.add(line(day))
+    print("{all.lines} lines, {all.bytes} bytes")
+    print("the longest: {all.longest}")

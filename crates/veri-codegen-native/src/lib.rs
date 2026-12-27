@@ -18,12 +18,14 @@ mod func;
 mod isa;
 mod llvm;
 mod num;
+mod stack;
 mod x86;
 
 use asm::Asm;
 pub use asm::Os;
 use func::{ModuleInfo, fn_label};
 pub use isa::Arch;
+pub use stack::over_limit;
 use std::collections::BTreeSet;
 use veri_ast::tast::{Check, TProgram};
 use veri_diagnostics::Sources;

@@ -118,6 +118,7 @@ fn compare(label: &str, built: impl Fn(&SourceFile, &[u8], &Path, bool) -> Outco
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("differential-{label}"));
     let mut files = vr_files(&root.join("tests/golden/run"));
     files.extend(vr_files(&root.join("examples")));
+    files.extend(vr_files(&root.join("tests/golden/free")));
     assert!(!files.is_empty(), "no programs to compare");
     // With the proved checks left out, nothing visible may change.
     let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
@@ -175,6 +176,13 @@ fn interpreter_and_c_agree() {
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Target {
     Wasm,
+    /// WebAssembly that gives memory back at every chance and writes
+    /// over it.
+    Moving,
+    /// WebAssembly that makes the system calls of WASI, under Node.js.
+    Wasi,
+    /// Like it, giving memory back at every chance.
+    MovingWasi,
     Js,
     Native,
     /// x86-64 native code on an arm64 Mac, run under Rosetta.
@@ -206,10 +214,12 @@ impl Target {
                         .status()
                         .is_ok_and(|s| s.success())
             }
-            Target::Wasm | Target::Js => std::process::Command::new("node")
-                .arg("--version")
-                .output()
-                .is_ok(),
+            Target::Wasm | Target::Moving | Target::Wasi | Target::MovingWasi | Target::Js => {
+                std::process::Command::new("node")
+                    .arg("--version")
+                    .output()
+                    .is_ok()
+            }
         }
     }
 }
@@ -230,10 +240,32 @@ fn run_built(
         stem.to_string()
     };
     let (built, program) = match target {
-        Target::Wasm => {
+        Target::Wasm | Target::Moving => {
             let wasm = work.join(format!("{stem}.wasm"));
             let runner = work.join(format!("{stem}.wasm.mjs"));
-            (veri_cli::compile_wasm(file, &wasm, &runner, proved), runner)
+            let collect = (target == Target::Moving).then_some(veri_codegen_wasm::Collect {
+                always: true,
+                fill: Some(0xdb),
+            });
+            let built = veri_cli::compile_wasm_with(file, &wasm, &runner, proved, collect);
+            (built, runner)
+        }
+        Target::Wasi | Target::MovingWasi => {
+            let wasm = work.join(format!("{stem}.wasm"));
+            let collect = (target == Target::MovingWasi).then_some(veri_codegen_wasm::Collect {
+                always: true,
+                fill: Some(0xdb),
+            });
+            let mut cmd = std::process::Command::new("node");
+            cmd.arg("--no-warnings")
+                .arg(repo_root().join("tests/wasi/run.mjs"))
+                .arg(&wasm);
+            return match veri_cli::compile_wasi(file, &wasm, proved, collect) {
+                Ok(_) => run_with_input(cmd, input),
+                // Other programs and the network are not there.
+                Err(o) if o.stderr.contains("for WASI cannot") => veri_cli::run_input(file, input),
+                Err(o) => o,
+            };
         }
         Target::Js => {
             let js = work.join(format!("{stem}.mjs"));
@@ -285,6 +317,21 @@ fn interpreter_and_target_agree(target: Target) {
 #[test]
 fn interpreter_and_wasm_agree() {
     interpreter_and_target_agree(Target::Wasm);
+}
+
+#[test]
+fn interpreter_and_moving_wasm_agree() {
+    interpreter_and_target_agree(Target::Moving);
+}
+
+#[test]
+fn interpreter_and_wasi_agree() {
+    interpreter_and_target_agree(Target::Wasi);
+}
+
+#[test]
+fn interpreter_and_moving_wasi_agree() {
+    interpreter_and_target_agree(Target::MovingWasi);
 }
 
 #[test]

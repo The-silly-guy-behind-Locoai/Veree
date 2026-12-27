@@ -1,0 +1,15 @@
+pub fn half(n: i64) -> i64:
+    ensures stack <= 512
+    ensures result <= n or n < 0
+    n / 2
+
+pub fn twice(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures stack <= 1000
+    ensures result == n * 2
+    n * 2
+
+pub fn same(n: i64) -> i64:
+    ensures stack <= 256
+    ensures result == n
+    n

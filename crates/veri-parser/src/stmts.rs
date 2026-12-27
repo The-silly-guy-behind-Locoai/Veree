@@ -162,9 +162,15 @@ impl Parser {
                 if alloc {
                     self.bump();
                 }
+                let stack = k == Keyword::Ensures && self.at_stack_bound();
+                if stack {
+                    self.bump();
+                    self.bump();
+                }
                 let kind = match k {
                     Keyword::Requires => ContractKind::Requires,
                     Keyword::Ensures if alloc => ContractKind::Alloc,
+                    Keyword::Ensures if stack => ContractKind::Stack,
                     Keyword::Ensures => ContractKind::Ensures,
                     Keyword::Invariant => ContractKind::Invariant,
                     _ => ContractKind::Decreases,
@@ -316,9 +322,10 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
             }
             StmtKind::Contract(kind, _) => {
                 let allowed = match kind {
-                    ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
-                        ctx == BlockCtx::Fn
-                    }
+                    ContractKind::Requires
+                    | ContractKind::Ensures
+                    | ContractKind::Alloc
+                    | ContractKind::Stack => ctx == BlockCtx::Fn,
                     ContractKind::Invariant => ctx == BlockCtx::Loop,
                     ContractKind::Decreases => ctx == BlockCtx::Loop || ctx == BlockCtx::Fn,
                     ContractKind::Trusted => ctx == BlockCtx::Unsafe,
@@ -326,9 +333,10 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                 let name = kind.as_str();
                 if !allowed {
                     let place = match kind {
-                        ContractKind::Requires | ContractKind::Ensures | ContractKind::Alloc => {
-                            "a function body"
-                        }
+                        ContractKind::Requires
+                        | ContractKind::Ensures
+                        | ContractKind::Alloc
+                        | ContractKind::Stack => "a function body",
                         ContractKind::Trusted => "an `unsafe:` block",
                         ContractKind::Decreases => "a function body or a `for` loop body",
                         _ => "a `for` loop body",
@@ -348,7 +356,10 @@ fn check_contracts(stmts: &[Stmt], ctx: BlockCtx) -> PResult<()> {
                     let order = |k: ContractKind| {
                         matches!(
                             k,
-                            ContractKind::Ensures | ContractKind::Alloc | ContractKind::Decreases
+                            ContractKind::Ensures
+                                | ContractKind::Alloc
+                                | ContractKind::Stack
+                                | ContractKind::Decreases
                         )
                     };
                     if order(prev) && !order(*kind) {

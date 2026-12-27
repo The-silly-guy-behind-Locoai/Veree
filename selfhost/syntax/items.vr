@@ -97,13 +97,8 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
             )
         p.bump()
         p.bump()
-        out.push(p.spanned(
-            tree.node(
-                "Level",
-                p.name("a proof level: `sketch`, `checked` or `proved`"),
-            ),
-            start,
-        ))
+        let level = p.name("a proof level: `sketch`, `checked` or `proved`")
+        out.push(p.spanned(tree.node("Level", level), start))
         p.end_line()
         return
     let attrs = out.len

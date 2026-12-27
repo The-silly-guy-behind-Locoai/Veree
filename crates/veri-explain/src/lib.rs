@@ -126,6 +126,11 @@ impl Explainer<'_> {
                 "Promises: it allocates no memory, and neither does anything it calls.".into(),
             );
         }
+        if let Some((n, _)) = self.f.stack {
+            out.push(format!(
+                "Promises: in native code, a call takes at most {n} bytes of the stack."
+            ));
+        }
         if let Some(d) = &self.f.decreases {
             out.push(format!(
                 "Ends: {} goes down at every call it makes of itself, and never below 0.",

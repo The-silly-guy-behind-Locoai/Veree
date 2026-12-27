@@ -23,6 +23,8 @@ pub struct FnSpec {
     pub ensures: Vec<String>,
     /// `ensures alloc N`.
     pub alloc: Option<String>,
+    /// `ensures stack <= N`.
+    pub stack: Option<String>,
     pub body: String,
 }
 
@@ -154,6 +156,7 @@ fn fn_spec(
         requires: Vec::new(),
         ensures: Vec::new(),
         alloc: None,
+        stack: None,
         body: String::new(),
     };
     contracts(ast, text, d.body, &mut f);
@@ -172,6 +175,7 @@ fn contracts(ast: &Ast, text: &dyn Fn(Span) -> String, body: BlockId, f: &mut Fn
                     ContractKind::Requires => f.requires.push(t),
                     ContractKind::Ensures => f.ensures.push(t),
                     ContractKind::Alloc => f.alloc = Some(t),
+                    ContractKind::Stack => f.stack = Some(t),
                     _ => {}
                 }
             }

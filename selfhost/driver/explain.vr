@@ -91,17 +91,24 @@ fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
     if f.kids.len == 0: return out
     let body = f.kids[0].clone()
     var alloc = false
+    var stack = Untrusted("")
     for st in body.kids:
         if st.kind == "Requires":
             out.push("Needs: {sentence(&x, &st.kids[0])}.")
     for st in body.kids:
         if st.kind == "Ensures" and st.text == "alloc": alloc = true
+        elif st.kind == "Ensures" and st.text == "stack":
+            stack = st.kids[0].text
         elif st.kind == "Ensures":
             out.push("Promises: {sentence(&x, &st.kids[0])}.")
     if alloc:
         out.push(Untrusted(
             "Promises: it allocates no memory, and neither does anything it calls.",
         ))
+    if stack.len > 0:
+        out.push(
+            "Promises: in native code, a call takes at most {stack} bytes of the stack.",
+        )
     for st in body.kids:
         if st.kind == "Decreases":
             let t = term(&x, &st.kids[0])

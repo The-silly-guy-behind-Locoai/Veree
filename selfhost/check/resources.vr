@@ -39,6 +39,37 @@ pub fn alloc_line(
     if not has(&c.no_alloc, k): c.no_alloc.push(k)
     true
 
+# `ensures stack <= N` on function `k`; `seen` says whether it was
+# written already. Whether it holds is known only for native code
+# (native/stack.vr).
+pub fn stack_line(c: &mut state.Checker, line: &tree.Node, k: i64, seen: bool):
+    examples:
+        code.first_code("fn f(stack: i64) -> i64:\n    ensures stack <= 8\n    1\n") == "V0140"
+    if c.lookup(Untrusted("stack")) >= 0:
+        c.say(
+            "V0140",
+            line.start,
+            line.end,
+            Untrusted(
+                "`ensures stack <= N` is about the memory a call takes, so a variable named `stack` cannot appear there",
+            ),
+            Untrusted("rename the variable"),
+        )
+        return
+    if seen:
+        let message = Untrusted("`ensures stack` is written twice")
+        c.say("V0140", line.start, line.end, message, Untrusted(""))
+    var most = 9223372036854775807
+    match line.kids[0].text.to_i64():
+        Some(n): most = n
+        None: ()
+    c.stacks.push(state.Limit(
+        f: k,
+        most: most,
+        start: line.start,
+        end: line.end,
+    ))
+
 fn has(list: &[i64], x: i64) -> bool:
     for y in list:
         if y == x: return true
@@ -115,7 +146,9 @@ pub fn check_allocs(c: &mut state.Checker):
             reported.push(starts[k])
 
 # A function's name as messages give it.
-fn name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+pub fn name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    requires 0 <= k < c.fns.len
+    ensures result.len >= 0
     if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
     c.fns[k].name
 

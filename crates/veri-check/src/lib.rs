@@ -30,6 +30,7 @@ mod mismatch;
 mod modules;
 mod names;
 mod ops;
+mod order;
 mod ownership;
 mod recursion;
 mod refine;
@@ -112,6 +113,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
         closures::lower(&mut c.prog);
         units::erase_units(&mut c.prog);
         hashing::lower(&mut c.prog);
+        order::hold_operands(&mut c.prog);
         Ok(c.prog)
     } else {
         c.diags.sort_by_key(|d| (d.span.start, d.span.end));

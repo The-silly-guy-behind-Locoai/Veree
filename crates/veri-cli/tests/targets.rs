@@ -1,5 +1,5 @@
 //! Golden tests for the targets run outside the compiler: every `.vr`
-//! file in tests/golden/wasm, tests/golden/js, tests/golden/native and
+//! file in tests/golden/wasm, tests/golden/wasi, tests/golden/js, tests/golden/native and
 //! tests/golden/threads is built for that target and run, and what it
 //! printed is snapshotted. Each is skipped on machines that cannot run it.
 
@@ -30,6 +30,43 @@ fn show(o: &Outcome) -> String {
 #[test]
 fn wasm() {
     node_target("wasm");
+}
+
+/// Modules that make WASI's system calls, in a folder that is the only
+/// one they are given (tests/wasi/run.mjs).
+#[test]
+fn wasi() {
+    if !have_node() {
+        return;
+    }
+    let work = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("wasi");
+    std::fs::create_dir_all(&work).expect("make a work directory");
+    let runner = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/wasi/run.mjs");
+    insta::glob!("../../../tests/golden", "wasi/*.vr", |path| {
+        let wasm = work.join("program.wasm");
+        let shown = match veri_cli::compile_wasi(&load(path), &wasm, false, None) {
+            Ok(_) => {
+                let bytes = std::fs::read(&wasm).expect("the module is written");
+                let host = b"\x04veri\x05print";
+                assert!(!bytes.windows(host.len()).any(|w| w == host));
+                let out = test_env(std::process::Command::new("node"))
+                    .args(["--no-warnings", "--"])
+                    .arg(&runner)
+                    .arg("program.wasm")
+                    .env("VERI_WASI_FOLDERS", ".")
+                    .current_dir(&work)
+                    .output()
+                    .expect("node runs");
+                show(&veri_cli::Outcome {
+                    stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+                    stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+                    code: out.status.code().unwrap_or(-1),
+                })
+            }
+            Err(o) => show(&o),
+        };
+        insta::assert_snapshot!("wasi", shown);
+    });
 }
 
 #[test]

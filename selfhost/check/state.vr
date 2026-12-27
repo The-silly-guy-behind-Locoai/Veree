@@ -209,6 +209,13 @@ pub type Body:
     contracts: [TNode]
     label: Untrusted[Str]
 
+# `ensures stack <= most` on function `f`, written at start..end.
+pub type Limit:
+    f: i64
+    most: i64
+    start: i64
+    end: i64
+
 pub type Checker:
     types: [TypeDef]
     fns: [Sig]
@@ -282,6 +289,8 @@ pub type Checker:
     # The functions with `ensures alloc 0`, and whether `steps` is out of
     # place here (in `requires` and `decreases`).
     no_alloc: [i64]
+    # Each `ensures stack <= N`, in the order they are checked.
+    stacks: [Limit]
     no_steps: bool
     # The `scope:` (-1) and `spawn:` blocks around the code being checked;
     # a task's entry is the number of locals declared before it.
@@ -380,6 +389,7 @@ impl Checker:
             secret: false,
             hashed: false,
             no_alloc: [],
+            stacks: [],
             no_steps: false,
             conc: [],
             styles: [],

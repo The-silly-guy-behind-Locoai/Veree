@@ -188,6 +188,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     var contracts: [state.TNode] = []
     var start = block.kids.len
     var no_alloc = false
+    let limits = c.stacks.len
     var measure: [tree.Node] = []
     for j in 0..block.kids.len:
         let kind = block.kids[j].kind
@@ -200,6 +201,8 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
         if start < block.kids.len or skip: ()
         elif kind == "Ensures" and line.text == "alloc":
             no_alloc = resources.alloc_line(&mut c, &line, k, no_alloc)
+        elif kind == "Ensures" and line.text == "stack":
+            resources.stack_line(&mut c, &line, k, c.stacks.len > limits)
         elif kind == "Requires" or kind == "Ensures":
             c.no_steps = kind == "Requires"
             let cond = code.contract(&mut c, &line.kids[0], kind == "Ensures")

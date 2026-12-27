@@ -276,6 +276,7 @@ impl Pass<'_> {
                 }
             }
         }
+        self.steady(id);
     }
 
     fn local(&mut self, l: LocalId, id: TExprId, moves: bool) {

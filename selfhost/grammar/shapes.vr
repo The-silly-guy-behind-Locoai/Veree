@@ -26,6 +26,7 @@ pub fn stmts(defs: &mut json.J):
         "Requires",
         "Ensures",
         "Alloc",
+        "Stack",
         "Invariant",
         "Decreases",
         "Trusted",

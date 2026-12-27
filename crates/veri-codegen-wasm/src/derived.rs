@@ -1,6 +1,7 @@
 //! Functions made per type on first use: structural equality
 //! `eq(a, b) -> bool` and deep copy `clone(a) -> a`. A copy gets new arrays
-//! all the way down, so it shares nothing with the original.
+//! all the way down, so it shares nothing with the original. Those that
+//! give memory back are in moving.rs.
 
 use crate::calls::PTR;
 use crate::encode::op::*;
@@ -13,6 +14,9 @@ pub fn build(cx: &mut Ctx, kind: Derived, ty: &Ty) -> Func {
     match kind {
         Derived::Eq => eq(cx, ty),
         Derived::Clone => clone(cx, ty),
+        Derived::Size => crate::moving::size(cx, ty),
+        Derived::Move => crate::moving::moved(cx, ty),
+        Derived::Wipe => crate::moving::wipe(cx),
     }
 }
 

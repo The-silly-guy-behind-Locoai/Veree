@@ -105,6 +105,17 @@ impl Parser {
         self.peek_at(0)
     }
 
+    /// Whether `stack <= N` follows, and nothing after it.
+    pub(crate) fn at_stack_bound(&self) -> bool {
+        matches!(self.peek(), TokenKind::Ident(w) if w == "stack")
+            && *self.peek_at(1) == TokenKind::LtEq
+            && matches!(self.peek_at(2), TokenKind::Int(_))
+            && matches!(
+                self.peek_at(3),
+                TokenKind::Newline | TokenKind::Comment { .. } | TokenKind::Eof
+            )
+    }
+
     pub(crate) fn peek_at(&self, n: usize) -> &TokenKind {
         let i = (self.pos + n).min(self.tokens.len() - 1);
         &self.tokens[i].kind

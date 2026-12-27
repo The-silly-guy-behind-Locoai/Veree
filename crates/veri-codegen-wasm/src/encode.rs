@@ -64,6 +64,8 @@ pub struct Module {
     pub data_base: u32,
     /// Initial memory size in 64 KiB pages.
     pub pages: u32,
+    /// The function to call for each Veri function that is compiled.
+    pub wrappers: Vec<Option<u32>>,
 }
 
 impl Module {

@@ -323,6 +323,9 @@ pub enum ContractKind {
     /// `ensures alloc 0`: the function allocates no memory. The
     /// expression is the literal after `alloc`.
     Alloc,
+    /// `ensures stack <= N`: a call takes at most N bytes of the stack in
+    /// native code. The expression is the literal N.
+    Stack,
     Invariant,
     Decreases,
     /// `trusted ensures`, at the start of an `unsafe:` block: assumed by
@@ -336,6 +339,7 @@ impl ContractKind {
             ContractKind::Requires => "requires",
             ContractKind::Ensures => "ensures",
             ContractKind::Alloc => "ensures alloc",
+            ContractKind::Stack => "ensures stack <=",
             ContractKind::Invariant => "invariant",
             ContractKind::Decreases => "decreases",
             ContractKind::Trusted => "trusted ensures",

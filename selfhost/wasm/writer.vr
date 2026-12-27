@@ -25,7 +25,7 @@ pub type W:
     # Each Veri function's wrapper and body (-1 for those not compiled).
     wrappers: [i64]
     bodies: [i64]
-    # Functions made per type: `eq` or `clone`, the type, the index; the
+    # Functions made per type: `eq`, `clone`, `size`, `move` or `wipe`, the type, the index; the
     # ones still to build.
     derived_kinds: [Str]
     derived_types: [Untrusted[Str]]
@@ -51,6 +51,12 @@ pub type W:
     # copied for it.
     lending: bool
     owned: [Untrusted[Str]]
+    # Of each Veri function, whether its code allocates and whether it
+    # stores a value with a pointer in a cell (wasm/regions.vr); and
+    # whether memory is overwritten when it is given back.
+    allocates: [bool]
+    leaks: [bool]
+    wipes: bool
 
 # Where the data segment starts; address 0 stays unused.
 pub fn data_base() -> i64:
@@ -89,6 +95,9 @@ pub fn new(g: gen.Gen) -> W:
         start: -1,
         lending: false,
         owned: [],
+        allocates: [],
+        leaks: [],
+        wipes: false,
     )
 
 impl W:
@@ -141,7 +150,7 @@ impl W:
         )
         self.ready[i] = true
 
-    # The index of the `kind` function (`eq` or `clone`) for type `t`,
+    # The index of the `kind` function (`eq`, `clone`, ...) for type `t`,
     # made on first use.
     pub fn derived(&mut self, kind: Str, t: Untrusted[Str]) -> i64:
         examples: twice() == 1
@@ -296,7 +305,8 @@ impl W:
         self.code.op("unreachable")
         self.end()
 
-    # ---- Steps (globals: 0 heap, 1 depth, 2 steps, 3 spec, 4 held).
+    # ---- Steps (globals: 0 heap, 1 depth, 2 steps, 3 spec, 4 held,
+    # 5 whether memory is pinned).
 
     pub fn spec_begin(&mut self):
         examples: temped() == 1
@@ -367,7 +377,10 @@ impl W:
         if v == 0: return instr.i32_ty()
         v
 
-fn blank() -> W: new(gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), []))
+# A writer for the examples.
+pub fn blank() -> W:
+    examples: blank().funcs.len > 20
+    new(gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), []))
 
 fn interned() -> i64:
     var w = blank()

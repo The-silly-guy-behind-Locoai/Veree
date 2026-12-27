@@ -246,6 +246,7 @@ fn dispatcher(
         effects: vec![],
         modes: vec![ParamMode::Owned; count as usize],
         no_alloc: None,
+        stack: None,
         decreases: None,
         level: Level::Checked,
     });

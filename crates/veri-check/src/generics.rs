@@ -293,6 +293,7 @@ impl Checker<'_> {
             effects: vec![],
             modes: s.modes.clone(),
             no_alloc: None,
+            stack: None,
             decreases: None,
             level: Level::Checked,
         });

@@ -290,7 +290,7 @@ fn hash(data: &[u8]) -> u64:
     ensures steps <= 4 * data.len
 ```
 
-`alloc 0` means no heap allocation. `stack` is in bytes. `steps` counts loop iterations and calls, which gives a provable bound on running time.
+`alloc 0` means no heap allocation. `stack` is in bytes, of a call in native code. `steps` counts loop iterations and calls, which gives a provable bound on running time.
 
 ### Function values
 
@@ -533,7 +533,7 @@ Verify -> Proof export (Lean 4, Rocq, Isabelle/HOL)
 Verify -> [proofs erased] -> VIR (SSA intermediate code shared by all targets)
 VIR -> Native (LLVM: x86-64, ARM64, RISC-V)
 VIR -> C (readable C11 + ACSL contracts)
-VIR -> WebAssembly (wasm32, WASI components)
+VIR -> WebAssembly (wasm32; WASI preview 1 now, components later)
 VIR -> JavaScript (ES2022 modules + .d.ts types)
 VIR -> Web (HTML + CSS from view code)
 ```
@@ -548,7 +548,7 @@ All targets share one front end and one verified IR, so a proof holds on every t
 | --- | --- | --- | --- |
 | Native | ELF, Mach-O, PE for x86-64, ARM64, RISC-V | LLVM for release, fast backend for debug | None; this is the reference target |
 | C | Readable C11, one `.c` and `.h` per module | Uses only defined C behavior; contracts emitted as ACSL comments so Frama-C can cross-check | Speed depends on the C compiler used |
-| WebAssembly | `wasm32` modules, WASI 0.2 components | Linear memory, no GC needed; SIMD128 for `Simd` types | No threads without the threads proposal |
+| WebAssembly | `wasm32` modules, WASI (preview 1 now, 0.2 components later) | Linear memory, no GC needed; SIMD128 for `Simd` types | No threads without the threads proposal |
 | JavaScript | ES2022 modules with TypeScript `.d.ts` files | Ownership erased; `i64` becomes `Number` when proven to fit in 53 bits, else `BigInt` | Slower than WASM for number-heavy code |
 | HTML/CSS | Static HTML, scoped CSS, plus a small JS or WASM bundle for interactivity | Compiled from `view` declarations (below) | Only `view` code targets it, not general functions |
 

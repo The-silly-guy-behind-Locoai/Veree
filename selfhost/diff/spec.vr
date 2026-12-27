@@ -8,7 +8,8 @@ use syntax.lex
 use syntax.tree
 
 # A function or method (`Type.f`): its signature, contracts and body as
-# source text. A parameter's type is "" for `self`; `ret` and `alloc`
+# source text. A parameter's type is "" for `self`; `ret`, `alloc`
+# and `stack`
 # are "" when none is written.
 pub type FnSpec:
     name: Untrusted[Str]
@@ -23,6 +24,7 @@ pub type FnSpec:
     needs: [Untrusted[Str]]
     gives: [Untrusted[Str]]
     alloc: Untrusted[Str]
+    stack: Untrusted[Str]
     body: Untrusted[Str]
 
 # A type or trait declaration, as written.
@@ -61,6 +63,7 @@ fn blank_fn() -> FnSpec:
         needs: [],
         gives: [],
         alloc: Untrusted(""),
+        stack: Untrusted(""),
         body: Untrusted(""),
     )
 
@@ -172,6 +175,7 @@ fn fn_spec(
             let t = cut(&src, s.kids[0].start, s.kids[0].end)
             if s.kind == "Requires": f.needs.push(t)
             elif s.kind == "Ensures" and s.text == "alloc": f.alloc = t
+            elif s.kind == "Ensures" and s.text == "stack": f.stack = t
             elif s.kind == "Ensures": f.gives.push(t)
         elif rest < 0 and s.start >= 0: rest = s.start
     if rest >= 0: f.body = cut(&src, rest, block.end)

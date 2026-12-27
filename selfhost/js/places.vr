@@ -42,7 +42,8 @@ fn path(g: &mut gen.Gen, n: &state.TNode) -> Path:
         return p
     if n.kind == "Index":
         var p = path(&mut g, &n.kids[0])
-        let t = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[1]))
+        let t_value = exprs.expr(&mut g, &n.kids[1])
+        let t = exprs.bind(&mut g, t_value)
         p.steps.push(Step(
             field: -1,
             temp: t,

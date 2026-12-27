@@ -115,19 +115,16 @@ fn home_text() -> String {
         if s.is_empty() { "-".into() } else { s }
     };
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|b| format!("{b:02x}")).collect() };
-    let funcs: Vec<String> = prefix
-        .funcs
-        .iter()
-        .map(|f| {
-            format!(
-                "{} {} {} {}",
-                vals(&f.sig.params),
-                vals(&f.sig.results),
-                vals(&f.locals),
-                hex(&f.code.bytes)
-            )
-        })
-        .collect();
+    let func = |f: &veri_codegen_wasm::encode::Func| {
+        format!(
+            "{} {} {} {}",
+            vals(&f.sig.params),
+            vals(&f.sig.results),
+            vals(&f.locals),
+            hex(&f.code.bytes)
+        )
+    };
+    let funcs: Vec<String> = prefix.funcs.iter().map(func).collect();
     lines_fn(
         &mut out,
         "# The runtime's functions, which every WebAssembly module has right\n\
@@ -157,6 +154,43 @@ fn home_text() -> String {
         "pub fn wasm_helpers() -> [Str]:\n",
         Some("wasm_helpers().len > 20"),
         &helpers.join("\n"),
+    );
+    // A module for WASI starts like every module, then has the host.
+    let host = veri_diagnostics::SourceFile::new("std/wasi_host.vr", veri_std::WASI_HOST);
+    let (helper, texts) = veri_cli::frontend(&host).expect("the host module checks");
+    let (whole, layer) = veri_codegen_wasm::host_prefix((&helper, &texts));
+    assert!(whole.data.starts_with(&prefix.data));
+    let funcs: Vec<String> = whole.funcs[prefix.funcs.len()..].iter().map(func).collect();
+    lines_fn(
+        &mut out,
+        "# The functions a module for WASI has after the runtime's, as\n\
+         # `wasm_runtime` writes them. From crates/veri-codegen-wasm\n\
+         # `host_prefix`.\n",
+        "pub fn wasi_layer() -> [Str]:\n",
+        Some("wasi_layer().len > 20"),
+        &funcs.join("\n"),
+    );
+    let rest = &whole.data[prefix.data.len()..];
+    let data: Vec<String> = rest.chunks(48).map(hex).collect();
+    lines_fn(
+        &mut out,
+        "# The data they need, after the runtime's, in hex.\n",
+        "pub fn wasi_data() -> [Str]:\n",
+        Some("wasi_data().len > 2"),
+        &data.join("\n"),
+    );
+    let places: Vec<String> = [layer.start]
+        .iter()
+        .chain(&layer.host)
+        .map(u32::to_string)
+        .collect();
+    lines_fn(
+        &mut out,
+        "# The function a module for WASI calls first, then those that stand\n\
+         # for each host import.\n",
+        "pub fn wasi_places() -> [Str]:\n",
+        Some("wasi_places().len == 20"),
+        &places.join("\n"),
     );
     lines_fn(
         &mut out,

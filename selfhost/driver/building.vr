@@ -68,12 +68,13 @@ pub fn command(args: [Str]) ! clock, diverge, fs, io, proc, rand:
             elif target == "js": targets.build_js(path, src, proved)
             elif target == "web": targets.build_web(path, src)
             elif target == "wasm": targets.build_wasm(path, src, proved)
+            elif target == "wasi": targets.build_wasi(path, src, proved)
             elif target == "native":
                 targets.build_native(path, src, proved, arch)
             elif target == "llvm": targets.build_llvm(path, src, proved)
             else:
                 commands.fail(Untrusted(
-                    "the driver in Veri builds for `c`, `js`, `llvm`, `native`, `wasm` and `web`, not `{target}`",
+                    "the driver in Veri builds for `c`, `js`, `llvm`, `native`, `wasi`, `wasm` and `web`, not `{target}`",
                 ))
         Err(e): commands.fail(Untrusted(e))
 

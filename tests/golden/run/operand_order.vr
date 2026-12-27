@@ -1,0 +1,64 @@
+# An operand's value is read when its turn comes: what a later operand
+# changes does not change it, on every target.
+
+type B:
+    n: i64
+    xs: [i64]
+
+fn bump(b: &mut B) -> i64:
+    b.n += 1
+    b.xs.push(b.n)
+    b.n
+
+fn inc(n: &mut i64) -> i64:
+    n += 1
+    n
+
+fn two(a: i64, b: i64) -> i64: a * 100 + b
+
+fn swap(s: &mut Str) -> Str:
+    let was = s
+    s = "{was}{was}"
+    "{s}!"
+
+fn next(c: Shared[i64]) -> i64:
+    c.set(c.get() + 1)
+    c.get()
+
+fn main():
+    var b = B(n: 1, xs: [7])
+    print(b.n + bump(&mut b))
+    print(two(b.n, bump(&mut b)))
+    let l = [b.n, bump(&mut b), b.n]
+    print("{l[0]} {l[1]} {l[2]}")
+    print("{b.n} {bump(&mut b)} {b.n}")
+    print(b.xs.len + bump(&mut b))
+    print(b.n < bump(&mut b))
+    var k = 1
+    print(k + inc(&mut k))
+    print("{k} {inc(&mut k)}")
+    print(Some(k) == Some(inc(&mut k)))
+    let c = B(n: b.n, xs: [k, inc(&mut k)])
+    print("{c.n} {c.xs[0]} {c.xs[1]}")
+    var i = 0
+    var xs = [10, 20, 30]
+    xs[i] = inc(&mut i)
+    print("{xs[0]} {xs[1]} {i}")
+    xs[i] += inc(&mut i)
+    print("{xs[0]} {xs[1]} {xs[2]} {i}")
+    b.n += bump(&mut b)
+    print(b.n)
+    for j in i..inc(&mut i) + 2: print(j)
+    print(i * 2 == 6 and inc(&mut i) == 4 and i == 4)
+    var s = "a"
+    var t = ["{s}", swap(&mut s), s]
+    print(Str.join(t, "-"))
+    print("abcdef"[i - 4..inc(&mut i)])
+    print(xs[i - 5] + xs[inc(&mut i) - 6])
+    print(-i + inc(&mut i))
+    print(1 < i < inc(&mut i))
+    let cell = Shared.new(1)
+    print(cell.get() + next(cell))
+    print("{cell.get()} {next(cell)} {cell.get()}")
+    let f = fn(x: i64) -> i64: x * 10 + i
+    print(f(i) + f(inc(&mut i)))

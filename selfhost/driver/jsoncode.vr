@@ -105,6 +105,7 @@ fn stmt_kind(n: &tree.Node) -> json.Json:
     ):
         var which = k
         if k == "Ensures" and n.text == "alloc": which = "Alloc"
+        if k == "Ensures" and n.text == "stack": which = "Stack"
         return json.tagged(
             "Contract",
             json.list([json.text(Untrusted(which)), expr(&n.kids[0])]),

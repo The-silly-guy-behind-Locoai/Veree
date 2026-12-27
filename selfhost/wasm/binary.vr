@@ -18,6 +18,9 @@ pub type Func:
     code: [i64]
 
 pub type Module:
+    # The module it imports from, and the functions as `imports` has them.
+    from: Str
+    needs: [Str]
     funcs: [Func]
     # Mutable globals: their types and first values.
     global_types: [i64]
@@ -28,6 +31,8 @@ pub type Module:
     data: [i64]
     data_base: i64
     pages: i64
+    # The function to call for each Veri function, -1 for a template.
+    wrappers: [i64]
 
 # The functions the module imports from its runner, in the order of
 # veri-codegen-wasm's `host_imports`: name, parameters, results.
@@ -101,15 +106,19 @@ fn digit(b: i64) -> i64:
 pub fn runtime_funcs() -> [Func]:
     examples: runtime_funcs().len > 20
     var out: [Func] = []
-    for line in home.wasm_runtime():
-        let w = words(line)
-        out.push(Func(
-            params: vals(w[0]),
-            results: vals(w[1]),
-            locals: vals(w[2]),
-            code: unhex(w[3]),
-        ))
+    for line in home.wasm_runtime(): out.push(func_of(line))
     out
+
+# A function written as `wasm_runtime` writes them.
+pub fn func_of(line: Str) -> Func:
+    examples: func_of("i - l 0b").code == [11]
+    let w = words(line)
+    Func(
+        params: vals(w[0]),
+        results: vals(w[1]),
+        locals: vals(w[2]),
+        code: unhex(w[3]),
+    )
 
 # The data the runtime needs, from the start of the data segment.
 pub fn runtime_data() -> [i64]:
@@ -137,7 +146,7 @@ pub fn encode(m: &Module) -> [Str]:
     # Each distinct function type once, imports first.
     var types: [[i64]] = []
     var import_types: [i64] = []
-    for line in imports():
+    for line in m.needs:
         let w = words(line)
         import_types.push(type_index(&mut types, vals(w[1]), vals(w[2])))
     var func_types: [i64] = []
@@ -153,11 +162,10 @@ pub fn encode(m: &Module) -> [Str]:
         for b in t: s.push(b)
     section(&mut out, 1, &s)
     s = []
-    let names = imports()
-    instr.uleb(&mut s, names.len)
-    for i in 0..names.len:
-        name(&mut s, "veri")
-        name(&mut s, words(names[i])[0])
+    instr.uleb(&mut s, m.needs.len)
+    for i in 0..m.needs.len:
+        name(&mut s, m.from)
+        name(&mut s, words(m.needs[i])[0])
         s.push(0)
         instr.uleb(&mut s, import_types[i])
     section(&mut out, 2, &s)
@@ -222,8 +230,12 @@ pub fn encode(m: &Module) -> [Str]:
     section(&mut out, 11, &s)
     hex_lines(&out)
 
-fn empty() -> Module:
+# A module with nothing in it, for the examples.
+pub fn empty() -> Module:
+    ensures result.funcs.len == 0
     Module(
+        from: "veri",
+        needs: imports(),
         funcs: [],
         global_types: [],
         global_values: [],
@@ -232,6 +244,7 @@ fn empty() -> Module:
         data: [],
         data_base: 16,
         pages: 1,
+        wrappers: [],
     )
 
 # The index of the function type, added on first use: `0x60`, the

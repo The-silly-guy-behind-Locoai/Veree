@@ -8,6 +8,7 @@ use check.front
 use check.state
 use driver.drawing
 use driver.home
+use driver.limits
 use driver.load
 use driver.manifest
 use driver.packages
@@ -70,6 +71,7 @@ pub fn checked_with(
         if checked_well: permissions(&mut c, &loaded)
         # The anti-slop rules apply only to a program with no other error.
         if with_slop and c.diags.len == 0: slop(&mut c, &loaded.files)
+        if c.diags.len == 0: limits.check(&mut c, &loaded.files, &parsed)
     Checked(
         c: c,
         files: loaded.files.clone(),

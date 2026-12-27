@@ -230,6 +230,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "build" => &[
             "--target=c",
             "--target=wasm",
+            "--target=wasi",
             "--target=js",
             "--target=native",
             "--target=llvm",
@@ -286,6 +287,9 @@ fn dispatch(args: &[String]) -> Outcome {
             if has("--target=wasm") {
                 return veri_cli::build_wasm(path, &file, has("--proved"));
             }
+            if has("--target=wasi") {
+                return veri_cli::build_wasi(path, &file, has("--proved"));
+            }
             if has("--target=native") {
                 return veri_cli::build_native(path, &file, has("--proved"), arch);
             }
@@ -300,7 +304,7 @@ fn dispatch(args: &[String]) -> Outcome {
             }
             if !has("--target=c") {
                 return usage(
-                    "build needs a target: `--target c`, `--target wasm`, `--target js`, `--target native`, `--target llvm` or `--target web`",
+                    "build needs a target: `--target c`, `--target wasm`, `--target wasi`, `--target js`, `--target native`, `--target llvm` or `--target web`",
                 );
             }
             veri_cli::build_c(path, &file, has("--proved"), depth, has("--threads"))

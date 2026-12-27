@@ -15,7 +15,7 @@
 //! Structs, sums, options and results are values: a box is changed in
 //! place only through a place (`p.x = 1`), and the place first gets its
 //! own copy of the box (see places.rs), so no other value sees the change.
-//! Memory is never freed, as in the C backend's arrays.
+//! Memory is given back at the end of calls and iterations (regions.rs).
 
 use crate::encode::Val;
 use veri_ast::tast::*;

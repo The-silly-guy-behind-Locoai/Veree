@@ -367,10 +367,13 @@ pub fn text_of(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
 # String interpolation: the parts' texts joined.
 fn interp(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     if n.kids.len == 0:
-        w.code.i32_const(w.str(Untrusted("")))
+        let text = w.str(Untrusted(""))
+        w.code.i32_const(text)
         return
     for i in 0..n.kids.len:
         let part = n.kids[i].clone()
-        if part.kind == "Text": w.code.i32_const(w.str(eval.literal(part.text)))
+        if part.kind == "Text":
+            let text = w.str(eval.literal(part.text))
+            w.code.i32_const(text)
         else: text_of(&c, &mut w, &part)
         if i > 0: w.code.call(binary.helper("cat"))

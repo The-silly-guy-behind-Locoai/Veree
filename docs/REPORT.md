@@ -20,17 +20,19 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 ## What does not work yet
 
 - **Some memory is kept until a C program ends:** cells that keep each other in a ring, and the arrays inside function values (decisions 279, 286 and 293). Strings, cells, channels and all other arrays are freed.
-- **WebAssembly, JavaScript and native code** do not free by ownership. JavaScript has its garbage collector; the other two keep what they allocate until the program ends.
+- **WebAssembly and native code** give memory back at the end of calls and of each iteration of a loop (decision 300), but not in code that stores text or boxes in shared cells, and not before the end of a loop that goes over an array it changes. JavaScript has its garbage collector.
 - **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, text or types that hold themselves are not exported, and Rocq and Isabelle are not started.
 - **Not every check in the examples is proved by Z3.** Some can really fail on extreme inputs (`fib` overflows for a large `n`). `veri prove` lists them, and they stay in the program as checks at run time.
 - **The prover** models string contents only in part (lengths, bytes read with `s.byte(i)`, and where characters start, but not the text interpolation makes), does not model `==` on values holding arrays or floats, or float `%`, and is slow on float goals. These are reported as undecided (V0301), never as proved.
 - **Pages** are tested in WebKit on macOS, under Node.js with a stand-in DOM, and against the interpreter; not in Chrome or Firefox.
-- **Not started:** TLS and network servers, `stack <= n`, incremental checking, and WASI.
+- **WASI** modules (decision 303) use preview 1, not components, and cannot start programs or use the network.
+- **Not started:** TLS and network servers, and incremental checking.
 
 ## What to do next
 
 1. TLS and servers for the network (`exchange` and `std.http` are clients over plain TCP).
-2. Free memory in WebAssembly and native programs while they run, by the same rules as in C.
+2. Incremental checking, and proof export to Rocq and Isabelle.
+3. More of text and floats in the prover and the Lean export.
 
 The rest of this report is a history of the phases, each with what it left for later.
 
@@ -70,7 +72,7 @@ The rest of this report is a history of the phases, each with what it left for l
 
 **P3.12, untrusted input** (decisions 128 to 130): `read_line()` reads input as `Option[Untrusted[Str]]`. Untrusted text stays untrusted through slices and interpolation, and becomes HTML, SQL, a shell word, a path or a number only through the escaping and validating functions, which the interpreter and the C runtime implement alike. Golden and differential tests feed `NAME.in`. examples/guestbook.vr escapes hostile input. With this, the phase 3 list in docs/PLAN.md is complete. Still not done: memory wiping for secrets, `stack <= n`, and the safe types' sinks (there is no database or shell to send them to yet).
 
-**P4.1, WebAssembly** (decisions 132 to 138): `veri build --target wasm` writes a `.wasm` module, encoded by the compiler itself, and a small Node.js runner that supplies output, input, traps and float formatting. Values live in linear memory; struct boxes are copied before a field is written, so they behave as values without copying on every assignment. All 79 golden run programs and examples print exactly what the interpreter prints, traps and exit codes included, with and without `--proved`. Not done yet: WASI (the module needs the runner), freeing memory, and the shared VIR the spec describes.
+**P4.1, WebAssembly** (decisions 132 to 138): `veri build --target wasm` writes a `.wasm` module, encoded by the compiler itself, and a small Node.js runner that supplies output, input, traps and float formatting. Values live in linear memory; struct boxes are copied before a field is written, so they behave as values without copying on every assignment. All 79 golden run programs and examples print exactly what the interpreter prints, traps and exit codes included, with and without `--proved`. WASI and giving memory back came later (decisions 300 and 303). Not done: the shared VIR the spec describes.
 
 **P4.2, JavaScript** (decisions 139 to 141): `veri build --target js` writes one self-contained ES module for Node.js, with `i64` as `BigInt` and strings as UTF-8 bytes. Its Node.js host is shared with the WebAssembly runner (now `NAME.wasm.mjs`). All golden run programs and examples print exactly what the interpreter prints, with and without `--proved`. Later, pages run in browsers (P6.1), and `--proved` builds use `Number` where every `i64` is proved small.
 

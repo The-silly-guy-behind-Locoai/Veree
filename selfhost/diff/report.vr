@@ -102,6 +102,17 @@ pub fn compare(
                 3,
                 "{n.name}: allocation contract changed [review]",
             )
+        if o.stack != n.stack:
+            let bump = stack_bump(o.stack, n.stack)
+            var review = ""
+            if bump == 3: review = " [review]"
+            note(
+                &mut r,
+                true,
+                public,
+                bump,
+                "{n.name}: stack contract changed{review}",
+            )
         let why = ask.unaskable(&o, &n)
         if o.needs != n.needs:
             let v = verdict(
@@ -244,3 +255,15 @@ fn change(
 fn shown(c: &[Untrusted[Str]]) -> Untrusted[Str]:
     if c.len == 0: return Untrusted("(none)")
     Str.join(c.clone(), " and ")
+
+# The version bump for `ensures stack <= N` changed: a smaller or a new
+# bound promises more.
+fn stack_bump(old: Untrusted[Str], new: Untrusted[Str]) -> i64:
+    if new.len == 0: return 3
+    if old.len == 0 or bytes(new) < bytes(old): return 2
+    3
+
+fn bytes(text: Untrusted[Str]) -> i64:
+    match text.to_i64():
+        Some(n): n
+        None: 9223372036854775807

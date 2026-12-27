@@ -206,7 +206,8 @@ impl Trans:
         else: self.num(instr.name_of(op))
 
     fn constant(&mut self, ty: i64, parts: &[i64]):
-        let to = self.slot(self.push())
+        let to_place = self.push()
+        let to = self.slot(to_place)
         self.steps.push(step.Const(ty: ty, parts: parts.clone(), to: to))
 
     fn num(&mut self, name: Str):
@@ -227,8 +228,10 @@ impl Trans:
             let k = self.slot(self.depth - 1)
             self.steps.push(step.Load(ty: ty, at: k, offset: off, to: k))
             return
-        let from = self.slot(self.pop())
-        let at = self.slot(self.pop())
+        let from_place = self.pop()
+        let from = self.slot(from_place)
+        let at_place = self.pop()
+        let at = self.slot(at_place)
         self.steps.push(step.Store(ty: ty, at: at, offset: off, from: from))
 
     # In unreachable code only the nesting matters.
@@ -296,7 +299,8 @@ impl Trans:
 
     fn take(&mut self, result: i64):
         if result == 0: return
-        let at = self.slot(self.push())
+        let at_place = self.push()
+        let at = self.slot(at_place)
         self.steps.push(step.Take(ty: result, at: at))
 
 # Whether numeric instruction `name` takes one operand, not two.

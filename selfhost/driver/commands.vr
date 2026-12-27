@@ -274,7 +274,7 @@ pub fn usage() ! io:
     eprint("       veri export --lean FILE")
     eprint("       veri trust [--json] FILE")
     eprint(
-        "       veri build [--target c|js|wasm|native|llvm|web] [--proved] [--depth N] [--arch A] [--threads] FILE",
+        "       veri build [--target c|js|wasm|wasi|native|llvm|web] [--proved] [--depth N] [--arch A] [--threads] FILE",
     )
     eprint("       veri run [--record TRACE] FILE WORDS...")
     eprint("       veri replay TRACE")

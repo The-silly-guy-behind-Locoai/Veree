@@ -110,6 +110,7 @@ fn stmt(out: &mut Out, s: &json.Json, depth: i64):
         let which = json.tag(&parts[0])
         var word = Untrusted(lower(which))
         if which == "Alloc": word = Untrusted("ensures alloc")
+        if which == "Stack": word = Untrusted("ensures stack <=")
         if which == "Trusted": word = Untrusted("trusted ensures")
         value(&mut out, &parts[1], "{p}{word} ", depth)
     elif tag == "Examples" or tag == "Scope" or tag == "Spawn":

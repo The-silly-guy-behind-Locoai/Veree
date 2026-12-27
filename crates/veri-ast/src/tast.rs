@@ -272,6 +272,9 @@ pub struct TFn {
     pub modes: Vec<ParamMode>,
     /// `ensures alloc 0`, where it is written.
     pub no_alloc: Option<Span>,
+    /// `ensures stack <= N`: the bytes, and where it is written. Measured
+    /// on native code (veri-codegen-native src/stack.rs).
+    pub stack: Option<(i64, Span)>,
     /// The `decreases` measure at the top of the body: every call the
     /// function makes of itself checks that it goes down (see
     /// veri-check src/recursion.rs).

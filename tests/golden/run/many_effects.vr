@@ -1,0 +1,15 @@
+# One function with most of the effects there are.
+fn main():
+    scope:
+        spawn: print("task")
+    match read_file("no such file"):
+        Ok(text): print(text.len)
+        Err(why): print(why)
+    print(random(4, 5))
+    let before = now()
+    print(now() >= before)
+    var n = 3
+    for n != 1:
+        if n % 2 == 0: n = n / 2
+        else: n = 3 * n + 1
+    print(n)

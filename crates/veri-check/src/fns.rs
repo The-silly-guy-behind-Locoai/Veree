@@ -34,6 +34,7 @@ pub(crate) struct Checked {
     pub(crate) result: LocalId,
     pub(crate) body: TExprId,
     pub(crate) no_alloc: Option<Span>,
+    pub(crate) stack: Option<(i64, Span)>,
     pub(crate) decreases: Option<TContract>,
 }
 
@@ -375,6 +376,7 @@ impl<'a> Checker<'a> {
         out.result = c.result;
         out.body = c.body;
         out.no_alloc = c.no_alloc;
+        out.stack = c.stack;
         out.decreases = c.decreases;
         out.level = self.levels[self.module];
     }
@@ -429,6 +431,7 @@ fn new_fn(
         effects: vec![],
         modes: modes.to_vec(),
         no_alloc: None,
+        stack: None,
         decreases: None,
         level: Level::Checked,
     }

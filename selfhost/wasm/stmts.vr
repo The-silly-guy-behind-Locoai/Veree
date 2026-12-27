@@ -12,6 +12,7 @@ use wasm.instr
 use wasm.layout
 use wasm.places
 use wasm.program
+use wasm.regions
 use wasm.values
 use wasm.writer
 
@@ -140,6 +141,8 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
             prev = w.temp(instr.i64_ty())
             w.code.i32_const(0)
             w.code.local_set(has)
+    let pins = regions.pins(&c, &n)
+    let pinned = regions.save_pin(&mut w, pins)
     let m = w.enter_loop()
     w.block(3 * m + 1, 0)
     # Before the loop: a range's bound, or an array, its length and an
@@ -166,6 +169,11 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         at = w.temp(instr.i64_ty())
         w.code.i64_const(0)
         w.code.local_set(at)
+    var region = regions.none()
+    if pins:
+        w.code.i32_const(1)
+        w.code.global_set(5)
+    else: region = regions.loop_region(&c, &mut w, &n)
     w.loop_(3 * m + 3)
     # At the top of each pass: leave when done; bind an element.
     if kind == "range":
@@ -224,6 +232,7 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     exprs.expr(&c, &mut w, &body)
     if w.val(body.ty) != 0: w.code.op("drop")
     w.end()
+    regions.collect(&mut w, &region)
     # After each pass: advance a range's variable or an array's index.
     if kind == "range":
         w.get(n.locals[0])
@@ -237,6 +246,7 @@ fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     w.end()
     w.end()
     w.leave_loop()
+    regions.restore_pin(&mut w, pinned)
 
 # Add 1 to the number on the stack.
 fn increment(w: &mut writer.W, v: i64):

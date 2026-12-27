@@ -60,6 +60,7 @@ fn contract(s: &tree.Node) -> Str:
     let k = s.kind
     if k == "Requires": "requires"
     elif k == "Ensures" and s.text == "alloc": "ensures alloc"
+    elif k == "Ensures" and s.text == "stack": "ensures stack <="
     elif k == "Ensures": "ensures"
     elif k == "Invariant": "invariant"
     elif k == "Decreases": "decreases"
@@ -215,7 +216,8 @@ fn block_expr(pr: &mut out.Printer, n: &tree.Node, tail: bool) -> bool:
         pr.indent -= 1
         return true
     if k == "For":
-        pr.add(for_header(&mut pr, &n))
+        let header = for_header(&mut pr, &n)
+        pr.add(header)
         block(&mut pr, &n.kids[n.kids.len - 1], false)
         return true
     if k == "Unsafe":

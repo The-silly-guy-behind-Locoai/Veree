@@ -22,6 +22,9 @@ pub fn body_fn(cx: &mut Ctx, id: FnId) -> Func {
 pub fn wrapper_fn(cx: &mut Ctx, id: FnId) -> Func {
     let mut g = FnGen::new(cx, id, true);
     let f = g.f;
+    let region = g.call_region(id);
+    // A `return` out of a loop that pins memory ends here.
+    let pinned = g.has_pin(f.body).then(|| g.save_pin());
     let (enter, body) = (g.cx.rt.enter, g.cx.user[id.0 as usize].expect("defined").1);
     g.c().local_get(0);
     g.c().call(enter);
@@ -61,6 +64,12 @@ pub fn wrapper_fn(cx: &mut Ctx, id: FnId) -> Func {
         }
     }
     g.spec_end();
+    if let Some(saved) = pinned {
+        g.restore_pin(saved);
+    }
+    if let Some(r) = &region {
+        g.collect(r);
+    }
     let c = g.c();
     c.global_get(global::DEPTH);
     c.i32_const(1);
@@ -71,11 +80,14 @@ pub fn wrapper_fn(cx: &mut Ctx, id: FnId) -> Func {
 }
 
 /// The exported `main`: calls Veri's `main` with its own location.
-pub fn entry_fn(cx: &mut Ctx, main: FnId) -> Func {
+pub fn entry_fn(cx: &mut Ctx, main: FnId, before: Option<u32>) -> Func {
     let f = cx.prog.func(main);
     let site = cx.loc(f.span);
     let wrapper = cx.user[main.0 as usize].expect("main is defined").0;
     let mut fb = Fb::new(&[], &[]);
+    if let Some(f) = before {
+        fb.c.call(f);
+    }
     fb.c.i32_const(site);
     fb.c.call(wrapper);
     if crate::layout::val(cx.prog, &f.ret).is_some() {

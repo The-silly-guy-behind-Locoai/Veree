@@ -23,6 +23,8 @@ use wasm.binary
 use wasm.derived
 use wasm.exprs
 use wasm.instr
+use wasm.regions
+use wasm.wasi
 use wasm.writer
 
 # The module as hex text, a line per 64 bytes.
@@ -34,6 +36,16 @@ pub fn generate(
     examples: built("fn main():\n    print(\"hi\")\n").len > 0
     binary.encode(&module_of(&c, &files, g))
 
+# The program as a module that makes the system calls of WASI itself.
+pub fn generate_wasi(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+) -> [Str] ! diverge:
+    var m = module_with(&c, &files, g, true)
+    wasi.link(&mut m)
+    binary.encode(&m)
+
 # The module, before it is encoded.
 pub fn module_of(
     c: &state.Checker,
@@ -41,16 +53,29 @@ pub fn module_of(
     g: gen.Gen,
 ) -> binary.Module ! diverge:
     examples: built("fn main():\n    print(1.5)\n").len > 0
+    module_with(&c, &files, g, false)
+
+fn module_with(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+    system: bool,
+) -> binary.Module:
     var w = writer.new(g)
+    if system: wasi.add(&mut w)
     w.g.types = c.types.clone()
+    w.wipes = c.secret
+    regions.analyze(&c, &mut w)
     for b in c.bodies:
         if program.uses_steps(&b.body): w.steps = true
         for line in b.contracts:
             if program.uses_steps(&line): w.steps = true
     for k in 0..c.fns.len:
         if c.fns[k].generics.len == 0:
-            w.wrappers.push(w.reserve())
-            w.bodies.push(w.reserve())
+            let wrapper = w.reserve()
+            w.wrappers.push(wrapper)
+            let body = w.reserve()
+            w.bodies.push(body)
         else:
             w.wrappers.push(-1)
             w.bodies.push(-1)
@@ -76,6 +101,7 @@ pub fn module_of(
             entry = w.reserve()
             let site = w.loc(state.fn_node(&c, &files, k).start)
             w.begin([], [])
+            if system: w.code.call(wasi.first())
             w.code.i32_const(site)
             w.code.call(w.wrappers[k])
             if w.val(f.ret) != 0: w.code.op("drop")
@@ -83,10 +109,16 @@ pub fn module_of(
     let heap = (writer.data_base() + w.data.len + 7) / 8 * 8
     var names = ["alloc"]
     var funcs = [binary.helper("alloc")]
+    if system:
+        names = []
+        funcs = []
     if entry >= 0:
-        names.push("main")
+        if system: names.push("_start")
+        else: names.push("main")
         funcs.push(entry)
     binary.Module(
+        from: "veri",
+        needs: binary.imports(),
         funcs: w.funcs.clone(),
         global_types: [
             instr.i32_ty(),
@@ -94,13 +126,15 @@ pub fn module_of(
             instr.i64_ty(),
             instr.i32_ty(),
             instr.i32_ty(),
+            instr.i32_ty(),
         ],
-        global_values: [heap, 0, 0, 0, 0],
+        global_values: [heap, 0, 0, 0, 0, 0],
         export_names: names,
         export_funcs: funcs,
         data: w.data.clone(),
         data_base: writer.data_base(),
         pages: heap / 65536 + 1,
+        wrappers: w.wrappers.clone(),
     )
 
 # Start writing function `k`'s body or (with `wrapper`) its wrapper: the
@@ -144,6 +178,10 @@ fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
     let b = c.bodies[k].clone()
     let f = w.g.fns[k].clone()
     let shown = w.g.shown(k)
+    let kept = program.result_local(&b, f.params.len)
+    let region = regions.call_region(&c, &mut w, k, kept)
+    # A `return` out of a loop that pins memory ends here.
+    let pinned = regions.save_pin(&mut w, regions.has_pin(&c, &b.body))
     w.code.local_get(0)
     w.code.call(binary.helper("enter"))
     w.count_step()
@@ -151,8 +189,8 @@ fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
     w.spec_begin()
     for line in b.contracts:
         let cond = line.kids[0].clone()
-        let kept = w.g.keeps("contract", cond.start, cond.end)
-        if line.kind == "Requires" and kept:
+        let keeps = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Requires" and keeps:
             exprs.expr(&c, &mut w, &cond)
             w.check_at_site(
                 0,
@@ -169,19 +207,21 @@ fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
         w.code.op("unreachable")
         w.define(w.wrappers[k])
         return
-    let result = w.slots[program.result_local(&b, f.params.len)]
+    let result = w.slots[kept]
     w.code.local_set(result)
     w.spec_begin()
     for line in b.contracts:
         let cond = line.kids[0].clone()
-        let kept = w.g.keeps("contract", cond.start, cond.end)
-        if line.kind == "Ensures" and kept:
+        let keeps = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Ensures" and keeps:
             exprs.expr(&c, &mut w, &cond)
             w.check(
                 line.start,
                 "ensures of `{shown}` failed: {w.g.text(cond.start, cond.end)}",
             )
     w.spec_end()
+    regions.restore_pin(&mut w, pinned)
+    regions.collect(&mut w, &region)
     w.code.global_get(1)
     w.code.i32_const(1)
     w.code.op("i32.sub")

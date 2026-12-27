@@ -30,6 +30,28 @@ impl Checker<'_> {
         Some(span)
     }
 
+    /// `ensures stack <= N`; whether it holds is known only for native
+    /// code (veri-codegen-native src/stack.rs).
+    pub(crate) fn stack_contract(
+        &mut self,
+        e: veri_ast::ExprId,
+        span: Span,
+        before: Option<(i64, Span)>,
+    ) -> Option<(i64, Span)> {
+        if self.lookup("stack").is_some() {
+            let msg = "`ensures stack <= N` is about the memory a call takes, so a variable named `stack` cannot appear there";
+            self.error_hint(codes::RESOURCE, span, msg, "rename the variable");
+            return before;
+        }
+        if before.is_some() {
+            self.error(codes::RESOURCE, span, "`ensures stack` is written twice");
+        }
+        match self.ast.expr(e).kind {
+            ExprKind::Int(n) => Some((i64::try_from(n).unwrap_or(i64::MAX), span)),
+            _ => before,
+        }
+    }
+
     /// `steps` in a contract.
     pub(crate) fn steps(&mut self, span: Span) -> TExprId {
         if self.lookup("steps").is_some() {

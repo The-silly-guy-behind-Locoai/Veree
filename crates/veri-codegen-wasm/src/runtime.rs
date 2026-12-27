@@ -6,6 +6,7 @@ use crate::encode::op::*;
 use crate::encode::{Code, Func, Sig, Val};
 use crate::{Ctx, host};
 use arith::*;
+pub(crate) use memory::count_loop;
 use memory::*;
 use strings::*;
 
@@ -39,6 +40,45 @@ pub struct Rt {
     pub shift_slot: u32,
     pub byte_index: u32,
     pub decreases: u32,
+}
+
+impl Rt {
+    /// Each helper by name, in the order they are defined.
+    pub fn helpers(&self) -> Vec<(&'static str, u32)> {
+        let mut helpers = vec![
+            ("alloc", self.alloc),
+            ("copy", self.copy),
+            ("cat", self.cat),
+            ("i64_text", self.i64_text),
+            ("str_eq", self.str_eq),
+            ("ct_eq", self.ct_eq),
+            ("enter", self.enter),
+        ];
+        let names = ["add", "sub", "mul", "div", "rem"];
+        for (i, n) in names.iter().enumerate() {
+            helpers.push((n, self.arith_i64[i]));
+        }
+        let names32 = ["add32", "sub32", "mul32", "div32", "rem32"];
+        for (i, n) in names32.iter().enumerate() {
+            helpers.push((n, self.arith_i32[i]));
+        }
+        helpers.extend([
+            ("neg", self.neg_i64),
+            ("neg32", self.neg_i32),
+            ("index", self.index),
+            ("slice_check", self.slice_check),
+            ("boundary", self.boundary),
+            ("str_slice", self.str_slice),
+            ("join", self.join),
+            ("new_array", self.new_array),
+            ("push_slot", self.push_slot),
+            ("pop_slot", self.pop_slot),
+            ("shift_slot", self.shift_slot),
+            ("byte_index", self.byte_index),
+            ("decreases", self.decreases),
+        ]);
+        helpers
+    }
 }
 
 /// A function under construction.

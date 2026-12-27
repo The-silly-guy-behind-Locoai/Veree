@@ -11,6 +11,11 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.text", include_str!("../std/text.vr")),
 ];
 
+/// What a program built for WASI is given besides the system's calls (see
+/// veri-codegen-wasm src/wasi.rs): a module of its own, which programs do
+/// not `use`.
+pub const WASI_HOST: &str = include_str!("../std/wasi_host.vr");
+
 /// The source of module `path` (`std.text`), if the library has it.
 pub fn source(path: &str) -> Option<&'static str> {
     MODULES.iter().find(|(p, _)| *p == path).map(|(_, s)| *s)

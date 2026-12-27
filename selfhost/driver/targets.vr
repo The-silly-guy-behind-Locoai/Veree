@@ -5,6 +5,7 @@ module driver.targets
 # WebAssembly module (selfhost/wasm), and native code, for a processor
 # or through LLVM (selfhost/native).
 
+use check.front
 use check.state
 use driver.building
 use driver.checking
@@ -27,13 +28,7 @@ pub fn build_js(
     proved: bool,
 ) ! clock, diverge, fs, io, proc, rand:
     var k = ready(path, src)
-    var has_main = false
-    for f in k.c.fns:
-        if f.owner.len == 0 and f.name == "main": has_main = true
-    if not has_main:
-        commands.fail(Untrusted(
-            "a program built for JavaScript needs a `main`",
-        ))
+    needs_main(&k, "JavaScript")
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -45,6 +40,11 @@ pub fn build_js(
     for line in g.out: lines.push(line)
     save("{path[0..path.len - 3]}.mjs", &lines)
     print(building.built("{path[0..path.len - 3]}.mjs", &e))
+
+fn needs_main(k: &checking.Checked, target: Str):
+    for f in k.c.fns:
+        if f.owner.len == 0 and f.name == "main": return
+    commands.fail(Untrusted("a program built for {target} needs a `main`"))
 
 # `veri build --target wasm FILE`: the module FILE.wasm and its runner
 # FILE.wasm.mjs, run with `node FILE.wasm.mjs`. The module comes as hex
@@ -62,16 +62,7 @@ pub fn build_wasm(
     let hex = program.generate(&k.c, &k.parsed, g)
     let stem = path[0..path.len - 3]
     let wasm = "{stem}.wasm"
-    # `xxd -r` writes into the file it is given without shortening it, so
-    # the file starts empty: an older, longer module leaves no tail.
-    match write_file(wasm, ""):
-        Ok(done): done
-        Err(why): commands.fail(Untrusted(why))
-    match run_program("xxd", ["-r", "-p", "-", wasm], "{Str.join(hex, "\n")}\n"):
-        Ok(exit):
-            if exit.code != 0:
-                commands.fail("xxd failed on {wasm}:\n{exit.err}")
-        Err(why): commands.fail(Untrusted(why))
+    save_hex(wasm, hex)
     let runner = "{stem}.wasm.mjs"
     var lines: [Untrusted[Str]] = []
     for line in home.wasm_runner():
@@ -85,6 +76,47 @@ pub fn build_wasm(
             )))
     save(runner, &lines)
     print(building.built(runner, &e))
+
+fn save_hex(wasm: Str, hex: [Str]):
+    # `xxd -r` writes into the file it is given without shortening it, so
+    # the file starts empty: an older, longer module leaves no tail.
+    match write_file(wasm, ""):
+        Ok(done): done
+        Err(why): commands.fail(Untrusted(why))
+    match run_program("xxd", ["-r", "-p", "-", wasm], "{Str.join(hex, "\n")}\n"):
+        Ok(exit):
+            if exit.code != 0:
+                commands.fail("xxd failed on {wasm}:\n{exit.err}")
+        Err(why): commands.fail(Untrusted(why))
+
+# `veri build --target wasi FILE`: the module FILE.wasm, which any WASI
+# runtime runs.
+pub fn build_wasi(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, proc, rand:
+    var k = ready(path, src)
+    needs_main(&k, "WASI")
+    for i in 0..k.c.fns.len:
+        let f = k.c.fns[i].clone()
+        if f.owner.len == 0 and f.name == "main":
+            for e in k.c.effects[i]:
+                if e == "proc": refuse("run other programs", e)
+            for e in k.c.effects[i]:
+                if e == "net": refuse("use the network", e)
+    let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
+    var g = emitter(&k)
+    g.erased = e.checks.clone()
+    let wasm = "{path[0..path.len - 3]}.wasm"
+    save_hex(wasm, program.generate_wasi(&k.c, &k.parsed, g))
+    print(building.built(wasm, &e))
+
+fn refuse(what: Str, effect: Str):
+    commands.fail(Untrusted(
+        "a program built for WASI cannot {what} (effect `{effect}`)",
+    ))
 
 # `veri build --target native [--arch A] FILE`: the assembly FILE.s for
 # `arch` ("": this machine's processor), linked with the C host into the
@@ -253,10 +285,13 @@ pub fn ready(
 pub fn emitter(k: &checking.Checked) -> gen.Gen:
     examples:
         emitter(&checking.Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
-    let files = k.files.clone()
-    var g = gen.Gen.new(Untrusted(""), Untrusted(""), k.c.fns.clone())
+    emitter_of(&k.c, &k.files)
+
+pub fn emitter_of(c: &state.Checker, files: &[front.Given]) -> gen.Gen:
+    examples: emitter_of(&state.Checker.new(), &[]).files.len == 0
+    var g = gen.Gen.new(Untrusted(""), Untrusted(""), c.fns.clone())
     if files.len > 0:
-        g = gen.Gen.new(files[0].text, files[0].file.file, k.c.fns.clone())
+        g = gen.Gen.new(files[0].text, files[0].file.file, c.fns.clone())
     for f in files:
         g.files.push(gen.Placed(
             base: f.base,

@@ -2042,6 +2042,9 @@ expression: "veri_grammar::json_schema()"
                       "const": "Alloc"
                     },
                     {
+                      "const": "Stack"
+                    },
+                    {
                       "const": "Invariant"
                     },
                     {

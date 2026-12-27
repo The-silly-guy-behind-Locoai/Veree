@@ -21,8 +21,9 @@ mod testing;
 mod trust;
 
 pub use build::{
-    build_c, build_js, build_wasm, build_web, compile_c, compile_c_deep, compile_c_with,
-    compile_js, compile_wasm, compile_web, drive_views,
+    build_c, build_js, build_wasi, build_wasm, build_web, compile_c, compile_c_deep,
+    compile_c_with, compile_js, compile_wasi, compile_wasm, compile_wasm_with, compile_web,
+    drive_views,
 };
 pub use bundle::program_bundle;
 pub use cc::compile_generated;
@@ -199,10 +200,41 @@ pub fn frontend_with(file: &SourceFile, slop: bool) -> Result<Checked, (Sources,
             if sketch { &mut warnings } else { &mut diags }.extend(found);
         }
     }
+    if let Ok(prog) = &checked
+        && diags.is_empty()
+    {
+        diags.extend(stack_limits(prog, &program.sources));
+    }
     match checked {
         Ok(prog) if diags.is_empty() => Ok((prog, program.sources, warnings)),
         _ => Err((program.sources, diags)),
     }
+}
+
+/// V0140 for each function that takes more of the stack in native code
+/// than its `ensures stack <= N` promises.
+fn stack_limits(prog: &TProgram, sources: &Sources) -> Vec<Diagnostic> {
+    let report = |(id, need): (veri_ast::tast::FnId, Result<u64, String>)| {
+        let f = prog.func(id);
+        let (limit, span) = f.stack?;
+        let (what, hint) = match need {
+            Ok(n) => (
+                format!("in native code a call of it takes {n} bytes"),
+                format!("promise `stack <= {n}`, or use fewer variables and nested calls"),
+            ),
+            Err(why) => (
+                format!("there is no bound: {why}"),
+                "remove the `ensures stack` line, or what has no bound".to_string(),
+            ),
+        };
+        let msg = format!("`{}` promises `stack <= {limit}`, but {what}", f.name);
+        Some(Diagnostic::new(codes::RESOURCE, span, msg).with_hint(hint))
+    };
+    let over = veri_codegen_native::over_limit(prog, sources);
+    let mut out: Vec<Diagnostic> = over.into_iter().filter_map(report).collect();
+    // Copies of a generic function share the line.
+    out.dedup_by(|a, b| a.span == b.span);
+    out
 }
 
 /// The "not formatted" error, pointing at the first line that differs.

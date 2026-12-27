@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/targets.rs
+expression: shown
+input_file: tests/golden/wasi/fail_proc.vr
+---
+--- stderr ---
+error: a program built for WASI cannot run other programs (effect `proc`)
+--- exit code 1 ---

@@ -23,7 +23,8 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if k == "Assign": return places.assign(&mut g, &n)
     if k == "Return":
         if n.kids.len == 0: return g.line(Untrusted("return 0;"))
-        return g.line("return {exprs.expr(&mut g, &n.kids[0])};")
+        let value = "return {exprs.expr(&mut g, &n.kids[0])};"
+        return g.line(value)
     if k == "Scope": return into(&mut g, &n.kids[0], Untrusted(""))
     if k == "Spawn": return spawn(&mut g, &n)
     if k == "Break": return g.line(Untrusted("break;"))
@@ -100,7 +101,8 @@ pub fn refine_check(
 fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     var to = dest
     if n.ty == "()" or n.ty == "!": to = Untrusted("")
-    let s = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
+    let s_value = exprs.expr(&mut g, &n.kids[0])
+    let s = exprs.bind(&mut g, s_value)
     let arms = n.kids.len - 1
     for i in 0..arms:
         let arm = n.kids[i + 1].clone()
@@ -143,12 +145,15 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
             measure = g.temp()
             g.line("const {measure} = \{ has: false, prev: 0n \};")
     if n.text == "range":
-        let lo = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
-        let hi = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[1]))
+        let lo_value = exprs.expr(&mut g, &n.kids[0])
+        let lo = exprs.bind(&mut g, lo_value)
+        let hi_value = exprs.expr(&mut g, &n.kids[1])
+        let hi = exprs.bind(&mut g, hi_value)
         let v = g.raw_local(n.locals[0])
         g.open("for (let {v} = {lo}; {v} < {hi}; {v}++)")
     elif n.text == "each":
-        let a = exprs.bind(&mut g, exprs.expr(&mut g, &n.kids[0]))
+        let a_value = exprs.expr(&mut g, &n.kids[0])
+        let a = exprs.bind(&mut g, a_value)
         let k = g.temp()
         let count = g.temp()
         g.line("const {count} = {a}.length;")

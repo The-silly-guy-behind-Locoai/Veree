@@ -65,7 +65,7 @@ pub(super) fn copy(rt: &Rt) -> Func {
 }
 
 /// Emit `for i in 0..n` (i32 locals) around `body`.
-pub(super) fn count_loop(c: &mut Code, i: u32, n: u32, body: impl FnOnce(&mut Code)) {
+pub(crate) fn count_loop(c: &mut Code, i: u32, n: u32, body: impl FnOnce(&mut Code)) {
     c.i32_const(0);
     c.local_set(i);
     c.block(None);

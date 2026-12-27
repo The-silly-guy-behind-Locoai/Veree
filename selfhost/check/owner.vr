@@ -11,6 +11,7 @@ module check.owner
 # frees arrays by them (emit/drops.vr).
 
 use check.flows
+use check.held
 use check.holders
 use check.state
 use check.ty
@@ -221,6 +222,7 @@ fn visit(
     elif k == "Todo": p.flow.dead = true
     elif k != "Assert" and k != "Forall" and k != "Exists":
         for kid in n.kids: visit(&mut c, &mut p, &kid, false)
+    held.steady(&mut c, &p, &n)
 
 fn local(
     c: &mut state.Checker,

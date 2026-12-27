@@ -118,6 +118,7 @@ Every command takes one `.vr` file.
 | `veri grammar` | Print the grammar of canonical Veri as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it; `--json-schema` prints the JSON Schema of the syntax tree that `veri ast --json` writes and `veri fmt --from-json` reads |
 | `veri build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
 | `veri build --target wasm file.vr` | Check, then write the WebAssembly module `file.wasm` and its runner `file.wasm.mjs`; run it with `node file.wasm.mjs` (`--proved` as for C) |
+| `veri build --target wasi file.vr` | Check, then write `file.wasm`, one module that any WASI runtime runs: `wasmtime --dir . file.wasm` (`--proved` as for C) |
 | `veri build --target js file.vr` | Check, then write the JavaScript module `file.mjs`; run it with `node file.mjs` (`--proved` as for C; it also runs on JavaScript numbers, not `BigInt`, the functions proved to keep every integer within 2^53) |
 | `veri build --target web file.vr` | Check, then write the page `file.html` from the file's `style` and `view` declarations, starting at `view App():` |
 | `veri build --target native file.vr` | Check, then write assembly `file.s` and link it into the executable `file` (arm64 and x86-64, macOS and Linux; `--arch x86-64` or `--arch arm64` picks the processor, on a Mac either; `--proved` as for C) |

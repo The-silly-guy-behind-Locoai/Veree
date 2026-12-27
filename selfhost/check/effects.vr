@@ -31,7 +31,8 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
     for f in found: all.push(f.own.clone())
     var changed = true
     for changed:
-        decreases 3 * found.len - total(&all)
+        # There are eight effects.
+        decreases 8 * found.len - total(&all)
         changed = false
         for i in 0..found.len:
             for callee in found[i].calls:

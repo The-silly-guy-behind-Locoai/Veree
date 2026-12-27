@@ -1,4 +1,4 @@
-//! `veri build --target js`, `wasm`, `native` and `llvm` in the driver: the programs of tests/golden/run and examples it builds
+//! `veri build --target js`, `wasm`, `wasi`, `native` and `llvm` in the driver: the programs of tests/golden/run and examples it builds
 //! run as the interpreter runs them (under Node.js, skipped without
 //! `node`; natively, only on macOS and Linux; x86-64 also on an arm64 Mac, under
 //! Rosetta; LLVM only with `clang`).
@@ -15,6 +15,17 @@ fn driver_builds_javascript() {
 #[test]
 fn driver_builds_webassembly() {
     runs_under_node("wasm", "wasm.mjs");
+}
+
+#[test]
+fn driver_builds_wasi_modules() {
+    if std::process::Command::new("node")
+        .arg("--version")
+        .output()
+        .is_ok()
+    {
+        runs_like_the_interpreter("wasi", &["--target", "wasi"], "wasm");
+    }
 }
 
 #[test]
@@ -115,6 +126,14 @@ fn compare(path: &Path, args: &[&str], runner: &str) -> Option<Result<(), String
     let module = path.with_extension(runner);
     let ours = if runner.is_empty() {
         run_with(&module, &[], &input)
+    } else if runner == "wasm" {
+        let wasi = repo_root().join("tests/wasi/run.mjs");
+        let args = [
+            "--no-warnings",
+            wasi.to_str().unwrap(),
+            module.to_str().unwrap(),
+        ];
+        run_with(Path::new("node"), &args, &input)
     } else {
         run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
     };

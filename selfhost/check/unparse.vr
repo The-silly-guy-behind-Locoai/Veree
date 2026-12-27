@@ -176,7 +176,8 @@ fn stmt(w: &mut Writer, t: &tree.Node, depth: i64):
         let v = one(&mut w, &t)
         value(&mut w, &v, "{p}{word(k)} {t.text} = ", depth)
     elif k == "Assign":
-        let target = expr(&mut w, &kid(&mut w, &t, 0))
+        let target_node = kid(&mut w, &t, 0)
+        let target = expr(&mut w, &target_node)
         let v = kid(&mut w, &t, 1)
         value(&mut w, &v, "{p}{target} {t.text} ", depth)
     elif k == "Return" and t.kids.len == 0: w.lines.push(Untrusted("{p}return"))
@@ -220,7 +221,8 @@ fn value(w: &mut Writer, t: &tree.Node, head: Untrusted[Str], depth: i64):
             if part.kind == "Cond":
                 var lead = head
                 if said == "elif": lead = Untrusted(pad(depth))
-                let cond = expr(&mut w, &one(&mut w, &part))
+                let cond_node = one(&mut w, &part)
+                let cond = expr(&mut w, &cond_node)
                 w.lines.push("{lead}{said} {cond}:")
                 let b = kid(&mut w, &t, i + 1)
                 block(&mut w, &b, inner)
@@ -236,7 +238,8 @@ fn value(w: &mut Writer, t: &tree.Node, head: Untrusted[Str], depth: i64):
                 i = t.kids.len
         if said == "if": fail(&mut w, &t)
     elif k == "Match":
-        let subject = expr(&mut w, &kid(&mut w, &t, 0))
+        let subject_node = kid(&mut w, &t, 0)
+        let subject = expr(&mut w, &subject_node)
         w.lines.push("{head}match {subject}:")
         for j in 1..t.kids.len:
             let arm = t.kids[j].clone()
@@ -332,7 +335,8 @@ fn expr(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
         var args: [Untrusted[Str]] = []
         for a in t.kids:
             if a.kind == "Arg":
-                args.push("{a.text}: {expr(&mut w, &one(&mut w, &a))}")
+                let arg = one(&mut w, &a)
+                args.push("{a.text}: {expr(&mut w, &arg)}")
             else: args.push(expr(&mut w, &a))
         return "{t.text}({Str.join(args, ", ")})"
     if k == "MethodCall" and n >= 1:
@@ -366,10 +370,13 @@ fn slice(w: &mut Writer, t: &tree.Node) -> Untrusted[Str]:
     var next = 1
     var lo = Untrusted("")
     if has_lo:
-        lo = expr(&mut w, &kid(&mut w, &t, next))
+        let lo_node = kid(&mut w, &t, next)
+        lo = expr(&mut w, &lo_node)
         next += 1
     var hi = Untrusted("")
-    if has_hi: hi = expr(&mut w, &kid(&mut w, &t, next))
+    if has_hi:
+        let arg = kid(&mut w, &t, next)
+        hi = expr(&mut w, &arg)
     "{atom(&mut w, &t.kids[0])}[{lo}..{hi}]"
 
 # The text a string as the dump quotes it holds.

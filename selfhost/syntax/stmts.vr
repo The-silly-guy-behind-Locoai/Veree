@@ -288,6 +288,10 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         if w == "ensures" and p.at("Ident", "alloc") and p.kind(1) == "Int":
             p.bump()
             text = Untrusted("alloc")
+        elif w == "ensures" and stack_bound(&p):
+            p.bump()
+            p.bump()
+            text = Untrusted("stack")
         return tree.one(contract, text, rhs(&mut p, inline))
     let next_is_colon = p.kind(1) == "Punct" and p.text(1) == ":"
     if (
@@ -362,3 +366,14 @@ fn section_kind(w: Untrusted[Str]) -> Str:
     elif w == "scope": "Scope"
     elif w == "spawn": "Spawn"
     else: ""
+
+# Whether `stack <= N` follows, and nothing after it.
+fn stack_bound(p: &parse.Parser) -> bool:
+    let end = p.kind(3)
+    (
+        p.at("Ident", "stack")
+        and p.kind(1) == "Punct"
+        and p.text(1) == "<="
+        and p.kind(2) == "Int"
+        and (end == "Newline" or end == "Comment" or end == "Eof")
+    )

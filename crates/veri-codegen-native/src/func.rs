@@ -64,7 +64,7 @@ pub fn fn_label(a: &Asm, index: u32) -> String {
 }
 
 /// Translate function `index` with type `sig`, extra locals `locals` and
-/// body `code`, appending it to `a`.
+/// body `code`, appending it to `a`; gives the size of its frame.
 pub fn translate(
     a: &mut Asm,
     isa: &dyn Isa,
@@ -73,7 +73,7 @@ pub fn translate(
     sig: &Sig,
     locals: &[Val],
     code: &[Instr],
-) {
+) -> u64 {
     // The body is written first, to learn the frame size.
     let mut body = Asm::new(a.os);
     let total = sig.params.len() + locals.len();
@@ -104,6 +104,7 @@ pub fn translate(
     let ret = a.local(&format!("f{index}_ret"));
     isa.label(a, &ret);
     isa.epilogue(a);
+    frame
 }
 
 impl FnTrans<'_, '_> {
