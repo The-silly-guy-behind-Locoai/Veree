@@ -1,0 +1,21 @@
+# A type parameter has a name of its own, in types, `impl` blocks and
+# functions.
+type Pair[A, B]:
+    first: A
+    second: B
+
+type Twice[T, T]:
+    x: T
+
+type Named[Str]:
+    x: i64
+
+impl Pair[A, Pair]:
+    fn one(self) -> A: self.first
+
+impl Pair[A, B]:
+    fn with[A](self, x: A) -> A: x
+
+fn pick[T, Pair, T](x: T) -> T: x
+
+fn main(): ()

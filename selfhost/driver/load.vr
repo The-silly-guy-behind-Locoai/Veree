@@ -61,7 +61,9 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
         stack: [],
         depth: 0,
     )
-    if l.packages.errors.len == 0: uses_of(&mut l, 0, &lines)
+    # Syntax errors in the file given come before everything else.
+    let broken = does_not_parse(text)
+    if l.packages.errors.len == 0 and not broken: uses_of(&mut l, 0, &lines)
     # The manifests come after the modules; their errors are V0146.
     var manifests: [front.Given] = []
     var last = l.files[l.files.len - 1].clone()
@@ -75,6 +77,7 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
         manifests.push(g.clone())
         last = g
     for w in l.packages.errors:
+        if broken: break
         let base = manifests[w.pkg].base
         l.diags.push(state.worded(
             "V0146",
@@ -90,6 +93,12 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
         packages: l.packages.clone(),
         manifests: manifests,
     )
+
+fn does_not_parse(text: Untrusted[Str]) -> bool:
+    let lexed = lex.lexed(text)
+    var p = parse.Parser.new(lexed.toks.clone())
+    items.file(&mut p)
+    lexed.faults.len > 0 or p.faults.len > 0
 
 # The parsed items of a file: none if it does not parse (the checker
 # reports that).
@@ -131,8 +140,8 @@ fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
         if n.kind == "Use":
             # The path's span, in the program.
             let base = l.files[i].base
-            let start = base + n.end - n.text.len
-            let end = base + n.end
+            let start = base + n.info[0].start
+            let end = base + n.info[0].end
             let alias = last_name(n.text)
             var twice = false
             for u in l.files[i].file.uses:

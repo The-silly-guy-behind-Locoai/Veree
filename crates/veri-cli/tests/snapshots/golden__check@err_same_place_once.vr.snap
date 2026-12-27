@@ -1,0 +1,34 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_same_place_once.vr
+---
+--- stderr ---
+[V0136] Error: `p` is passed twice in the same call, and one of them changes or takes it
+    ╭─[ err_same_place_once.vr:15:27 ]
+    │
+ 15 │     change(&mut p.a, &mut p, &mut p.a)
+    │                           ┬  
+    │                           ╰── invalid_borrow
+    │ 
+    │ Help: while a call may change or own a value, nothing else can see it; pass a copy with `.clone()`
+────╯
+[V0136] Error: `p` is passed twice in the same call, and one of them changes or takes it
+    ╭─[ err_same_place_once.vr:15:35 ]
+    │
+ 15 │     change(&mut p.a, &mut p, &mut p.a)
+    │                                   ─┬─  
+    │                                    ╰─── invalid_borrow
+    │ 
+    │ Help: while a call may change or own a value, nothing else can see it; pass a copy with `.clone()`
+────╯
+[V0135] Error: `q` is moved inside a loop, so the next time around it is gone
+    ╭─[ err_same_place_once.vr:18:20 ]
+    │
+ 18 │         print(keep(q))
+    │                    ┬  
+    │                    ╰── use_of_moved_value
+    │ 
+    │ Help: take a copy with `q.clone()`, or give `q` a new value before the loop body ends
+────╯
+--- exit code 1 ---

@@ -1,0 +1,27 @@
+trait Show:
+    fn show(self) -> Str: "?"
+
+trait Size:
+    size(self) -> i64
+
+trait Pair[T]:
+    fn first(self) -> T
+
+@linear
+fn f(): ()
+
+pub let x = 1
+
+type Shape = Dot or Line(n: i64)
+
+fn g(s: Shape) -> i64:
+    match s:
+        Dot(): 0
+        Line(n): n
+
+fn h(b: bool) -> bool: !b
+
+lemma l(): ()
+
+fn k(xs: [i64]):
+    print(xs.len)

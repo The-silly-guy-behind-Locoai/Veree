@@ -59,7 +59,7 @@ pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
                 "V0141",
                 start,
                 end,
-                "`{full_name(&c, k)}` is at level `{c.level}`, so it must finish, but it may run forever",
+                "`{c.full_name(k)}` is at level `{c.level}`, so it must finish, but it may run forever",
                 Untrusted(
                     "give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`",
                 ),
@@ -85,13 +85,13 @@ fn rank(c: &state.Checker, k: i64) -> i64:
 # `k`.
 fn lower_calls(c: &mut state.Checker, n: &state.TNode, k: i64):
     if n.kind == "Call" and rank(&c, n.local) < rank(&c, k):
-        let g = full_name(&c, n.local)
+        let g = c.full_name(n.local)
         let level = level_name(rank(&c, k))
         c.say(
             "V0141",
             n.start,
             n.end,
-            "`{full_name(&c, k)}` is at level `{level}`, so it cannot call `{g}`, which is only `{level_name(rank(&c, n.local))}`",
+            "`{c.full_name(k)}` is at level `{level}`, so it cannot call `{g}`, which is only `{level_name(rank(&c, n.local))}`",
             "code calls only code at its own level or higher; raise `{g}`'s module to `@level {level}`",
         )
     for kid in n.kids: lower_calls(&mut c, &kid, k)
@@ -103,10 +103,6 @@ fn level_name(rank: i64) -> Str:
     else: "checked"
 
 # A function's name as messages give it: `Type.method` for a method.
-fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
-    c.fns[k].name
-
 fn calls_diverging(c: &state.Checker, n: &state.TNode) -> bool:
     if n.kind == "Call" and rank(&c, n.local) >= 2 and diverges(&c, n.local):
         return true

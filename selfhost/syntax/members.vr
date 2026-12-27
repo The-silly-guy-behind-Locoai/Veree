@@ -63,6 +63,11 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
         field.note = p.end_line()
         return field
     let is_law = p.at("Keyword", "law")
+    if not is_law and not p.at("Keyword", "fn"):
+        p.fail_hint(
+            "`fn` or `law`",
+            "a trait holds function signatures and laws",
+        )
     p.bump()
     var asked = "a function name"
     if is_law: asked = "a law name"
@@ -90,6 +95,12 @@ fn member(p: &mut parse.Parser, what: Str) -> tree.Node:
         ret_node = types.type_node(&mut p)
         ret = ret_node.text
     info.push(ret_node)
+    if p.at("Punct", ":"):
+        p.say_here(
+            "V0010",
+            Untrusted("a trait function has no body"),
+            Untrusted("write the body in each `impl` of the trait"),
+        )
     var sig = tree.node("Sig", "{name}({params}) -> {ret}")
     sig.note = p.end_line()
     sig.parts = [name, params, ret]
@@ -124,6 +135,12 @@ pub fn trait_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     examples: kids("trait T:\n    fn f(self) -> i64\n") == 1
     p.bump()
     var n = tree.node("Trait", p.type_name("a trait name"))
+    if p.at("Punct", "["):
+        p.say_here(
+            "V0010",
+            Untrusted("a trait cannot have type parameters yet"),
+            Untrusted("use `Self` for the type that implements the trait"),
+        )
     p.expect(":")
     members(&mut p, &mut n, "trait")
     n

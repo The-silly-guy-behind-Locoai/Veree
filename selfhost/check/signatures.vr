@@ -4,6 +4,7 @@ module check.signatures
 # results, effects written, contracts' places, type parameters and their
 # bounds, and the methods of `impl` blocks.
 
+use check.brackets
 use check.code
 use check.decls
 use check.state
@@ -43,6 +44,8 @@ fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     let written = ty.args(item.text)
     var self_ty = owner
     let g = c.find_generic(owner)
+    if g >= 0 or c.find_type(owner) >= 0:
+        brackets.check(&mut c, target.end, &[])
     if states.one_state(&mut c, owner, item.text, &written, target.start):
         return
     if g >= 0:
@@ -199,14 +202,9 @@ fn declare_fn(
     let name = item.info[0].clone()
     var names = of.generics.clone()
     var bounds: [state.Bound] = []
+    brackets.check(&mut c, name.end, &of.generics)
     for written in ty.args(item.parts[1]):
         let g = states.param_name(written)
-        var twice = false
-        for n in names:
-            if n == g: twice = true
-        if twice:
-            let message = "`{g}` is defined more than once"
-            c.say("V0102", name.start, name.end, message, Untrusted(""))
         names.push(g)
         if g.len < written.len:
             let needs = bound_traits(&mut c, item.parts[1], written, name.start)
@@ -228,7 +226,7 @@ fn declare_fn(
         elif p.kind == "Param":
             let written = p.kids[0].clone()
             if written.kind == "TRef":
-                if written.text.len > 4 and written.text[0..4] == "&mut":
+                if written.text.len > 5 and written.text[0..5] == "&mut ":
                     modes.push("mut")
                 else: modes.push("shared")
                 params.push(decls.resolve(&mut c, &written.kids[0]))

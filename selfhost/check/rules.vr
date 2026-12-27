@@ -18,7 +18,7 @@ pub fn require(
     context: Untrusted[Str],
 ):
     examples: mismatch(Untrusted("i64"), "Str") == 1
-    if v.ty == want or ty.is_bottom(v.ty) or ty.is_bottom(want): return
+    if v.ty == want or ty.unknown(v.ty) or ty.unknown(want): return
     let from = state.value_of(&v)
     let message = "{context}: expected {ty.shown(want)}, found {ty.shown(v.ty)}"
     var hint = literal_text(&c, &v)

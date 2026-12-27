@@ -52,6 +52,9 @@ impl Checker<'_> {
         let mut bad: Vec<(String, String)> = Vec::new();
         for (i, def) in self.prog.types.iter().enumerate() {
             let id = TypeId(i as u32);
+            // The second type of a name counts as the first does.
+            let first = self.type_names.get(def.name()).unwrap_or(&id);
+            let linear = self.prog.linear.contains(&id) || self.prog.linear.contains(first);
             let fields: Vec<&FieldDef> = match def {
                 TypeDef::Struct { fields, .. } => fields.iter().collect(),
                 TypeDef::Sum { variants, .. } => variants.iter().flat_map(|v| &v.fields).collect(),
@@ -63,7 +66,7 @@ impl Checker<'_> {
                         def.name().to_string(),
                         format!("the field `{}` is an array of linear values", f.name),
                     ));
-                } else if !self.prog.linear.contains(&id) && self.prog.is_linear(&f.ty) {
+                } else if !linear && self.prog.is_linear(&f.ty) {
                     bad.push((
                         def.name().to_string(),
                         format!("the field `{}` holds a linear value", f.name),

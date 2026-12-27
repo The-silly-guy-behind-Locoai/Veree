@@ -226,6 +226,9 @@ pub(crate) struct Checker<'a> {
     pub state_params: HashMap<String, Vec<Vec<String>>>,
     /// Attributes (`linear`, `must_use`) of types, by qualified name.
     pub type_attrs: HashMap<String, Vec<String>>,
+    /// The types named by `impl` blocks that could not be used: nothing
+    /// in such a block is checked.
+    pub bad_impls: Vec<Span>,
     /// What `veri names` looks for, while it checks (names.rs).
     pub probe: Option<names::Probe>,
     /// The lambdas so far in each function, and the function being
@@ -303,6 +306,7 @@ impl<'a> Checker<'a> {
             units: HashMap::new(),
             state_params: HashMap::new(),
             type_attrs: HashMap::new(),
+            bad_impls: Vec::new(),
         }
     }
 

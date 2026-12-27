@@ -10,6 +10,7 @@ use syntax.members
 use syntax.parse
 use syntax.tree
 use syntax.types
+use syntax.wording
 
 # `type`: a unit, a struct, a distinct or refinement type, or a sum type.
 pub fn type_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
@@ -17,7 +18,19 @@ pub fn type_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     let unit = p.kind(1) == "Ident" and p.text(2) == "=" and p.text(3) == "unit"
     if unit and (p.kind(4) == "Newline" or p.kind(4) == "Eof"):
         p.bump()
-        let n = tree.node("Unit", p.name("a unit name"))
+        let named = p.named("a unit name")
+        # `m`, `kg`, and a single letter in any case.
+        if named.text.len > 1 and wording.is_upper(named.text):
+            let lower = wording.lowered(named.text)
+            p.say(
+                "V0012",
+                named.start,
+                named.end,
+                "unit names are lower case, like `{lower}`",
+                "rename `{named.text}` to `{lower}`",
+            )
+        var n = tree.node("Unit", named.text)
+        n.info = [named]
         p.bump()
         p.bump()
         p.end_line()
@@ -89,7 +102,7 @@ fn variant(p: &mut parse.Parser) -> tree.Node:
     n.info = [name.clone()]
     if not p.eat("Punct", "("): return n
     var fields: [Untrusted[Str]] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         let field = items.field_node(&mut p)
         fields.push(field.text)
         n.info.push(field)

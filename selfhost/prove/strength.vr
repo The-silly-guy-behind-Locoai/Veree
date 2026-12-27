@@ -9,6 +9,7 @@ module prove.strength
 use check.state
 use prove.prover
 use run.arith
+use syntax.wording
 
 # A change that every proof still accepts: the function's name, the
 # changed node's span, and what was changed ("`x < lo` changed to `x <=
@@ -257,13 +258,4 @@ fn text(
     let lo = n.start - bases[f]
     let hi = n.end - bases[f]
     if lo < 0 or hi > src.len or lo > hi: return Untrusted("?")
-    var out = Untrusted("")
-    var gap = false
-    for i in lo..hi:
-        let b = src.byte(i)
-        if b == 32 or b == 10 or b == 9 or b == 13: gap = true
-        else:
-            if gap and out.len > 0: out = "{out} "
-            gap = false
-            out = "{out}{src[i..i + 1]}"
-    out
+    wording.collapsed(src[lo..hi])

@@ -72,7 +72,8 @@ pub fn names(list: Untrusted[Str]) -> [Untrusted[Str]]:
     for i in 0..list.len + 1:
         if i == list.len or list.byte(i) == 32:
             let word = list[start..i]
-            if word.len > 0 and word != "or": out.push(word)
+            if word.len > 0 and word != "or" and not has(&out, word):
+                out.push(word)
             start = i + 1
     out
 

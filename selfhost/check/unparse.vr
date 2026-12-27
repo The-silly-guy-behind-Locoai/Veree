@@ -26,7 +26,8 @@ fn fail(w: &mut Writer, t: &tree.Node):
     w.ok = false
     if w.message.len > 0: return
     var line = Untrusted(t.kind)
-    if t.text.len > 0: line = "{t.kind} {t.text}"
+    if t.kind == "?": line = t.note
+    if t.text.len > 0: line = "{line} {t.text}"
     var kids = "{t.kids.len} kids"
     if t.kids.len == 1: kids = "1 kid"
     w.message = "the node `{line}` with {kids} is not code"

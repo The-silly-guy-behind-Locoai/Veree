@@ -139,7 +139,7 @@ fn pattern(p: &mut parse.Parser) -> tree.Node:
     if not p.eat("Punct", "("): return pat
     pat.note = Untrusted("(")
     var parts: [Untrusted[Str]] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         var field = p.value_named("a field name")
         field.kind = "Bind"
         if p.eat("Punct", ":"):
@@ -150,6 +150,14 @@ fn pattern(p: &mut parse.Parser) -> tree.Node:
         pat.info.push(field)
         if not p.eat("Punct", ","): break
     p.expect(")")
+    if pat.info.len == 0 and p.error.len == 0:
+        p.say(
+            "V0010",
+            pat.start,
+            pat.end,
+            Untrusted("empty `()` in a pattern"),
+            "write `{name}` without parentheses",
+        )
     pat.text = "{name}({types.join(parts, ", ")})"
     pat
 
@@ -234,6 +242,12 @@ fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
 fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
     let k = p.kind(0)
     let w = p.text(0)
+    if k == "Keyword" and (w == "elif" or w == "else"):
+        p.say_here(
+            "V0010",
+            Untrusted("`elif` or `else` without a matching `if`"),
+            Untrusted("`elif` and `else` must line up with their `if`"),
+        )
     if k == "Keyword" and (w == "lemma" or w == "ghost" or w == "by"):
         let message = "`{w}` is reserved for a later version of Veri"
         p.say_here("V0013", message, Untrusted(""))
@@ -255,7 +269,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         p.say(
             "V0002",
             p.start(),
-            p.start(),
+            p.end(),
             Untrusted("unexpected indentation"),
             Untrusted("this line is indented more than the line before it"),
         )

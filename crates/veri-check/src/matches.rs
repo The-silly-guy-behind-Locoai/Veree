@@ -138,6 +138,12 @@ impl Checker<'_> {
                         names.join(", ")
                     ),
                 );
+            } else if *wildcard {
+                self.error(
+                    codes::UNREACHABLE_ARM,
+                    *span,
+                    "this arm comes after `_`, so it can never match",
+                );
             } else if covered.iter().all(|c| *c) {
                 self.error(
                     codes::UNREACHABLE_ARM,

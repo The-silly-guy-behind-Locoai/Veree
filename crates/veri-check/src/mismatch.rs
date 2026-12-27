@@ -9,7 +9,7 @@ impl Checker<'_> {
     /// Bottom types (`!` and errors) fit anywhere.
     pub fn require(&mut self, id: TExprId, want: &Ty, context: &str) {
         let got = self.ty_of(id).clone();
-        if got == *want || got.is_bottom() || want.is_bottom() {
+        if got == *want || got.unknown() || want.unknown() {
             return;
         }
         let span = self.value_span(id);

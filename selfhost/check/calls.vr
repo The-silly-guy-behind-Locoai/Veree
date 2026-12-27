@@ -343,14 +343,14 @@ fn named_fields(
 ) -> Option[[state.TNode]]:
     var expected: [Untrusted[Str]] = []
     for f in fields: expected.push("{f.name}: ...")
-    let form = "write `{what}({Str.join(expected, ", ")})`"
+    let form = "write `{ty.shown(what)}({Str.join(expected, ", ")})`"
     for a in e.kids:
         if a.kind != "Arg":
             c.say(
                 "V0115",
                 e.start,
                 e.end,
-                "`{what}` is created with named fields",
+                "`{ty.shown(what)}` is created with named fields",
                 form,
             )
             return None
@@ -370,21 +370,21 @@ fn named_fields(
             for f in fields:
                 if f.name == n.text: elsewhere = true
             if elsewhere:
-                let message = "fields of `{what}` must be written in declaration order"
+                let message = "fields of `{ty.shown(what)}` must be written in declaration order"
                 c.say("V0115", n.start, n.end, message, form)
             else:
                 c.say(
                     "V0114",
                     n.start,
                     n.end,
-                    "`{what}` has no field `{n.text}`",
+                    "`{ty.shown(what)}` has no field `{n.text}`",
                     form,
                 )
             return None
     if e.kids.len < fields.len:
         var missing: [Untrusted[Str]] = []
         for i in e.kids.len..fields.len: missing.push(fields[i].name)
-        let message = "missing field(s) of `{what}`: {Str.join(missing, ", ")}"
+        let message = "missing field(s) of `{ty.shown(what)}`: {Str.join(missing, ", ")}"
         c.say("V0115", e.start, e.end, message, form)
         return None
     Some(values)
@@ -398,7 +398,7 @@ fn fn_call(
     let sig = c.fns[f].clone()
     for a in e.kids:
         if a.kind == "Arg":
-            let message = "`{sig.name}` takes positional arguments, not named ones"
+            let message = "`{c.full_name(f)}` takes positional arguments, not named ones"
             c.say(
                 "V0121",
                 a.info[0].start,
@@ -408,20 +408,26 @@ fn fn_call(
             )
             return state.error_node(e.start, e.end)
     if e.kids.len != sig.params.len:
-        let message = "`{sig.name}` takes {sig.params.len} argument(s), found {e.kids.len}"
+        let message = "`{c.full_name(f)}` takes {sig.params.len} argument(s), found {e.kids.len}"
         c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids.clone())
         return state.error_node(e.start, e.end)
     if sig.generics.len > 0:
         return infer.call(&mut c, &e, f, [], e.kids.clone(), hint)
     var n = state.made("Call", sig.ret, &e, [])
     n.local = f
     for i in 0..e.kids.len:
-        let a = places.argument(&mut c, &e.kids[i], sig.modes[i], sig.name)
+        let a = places.argument(
+            &mut c,
+            &e.kids[i],
+            sig.modes[i],
+            c.full_name(f),
+        )
         let v = exprs.expr(&mut c, &a, sig.params[i])
         n.kids.push(rules.coerce(
             &mut c,
             v,
             sig.params[i],
-            "an argument of `{sig.name}`",
+            "an argument of `{c.full_name(f)}`",
         ))
     n

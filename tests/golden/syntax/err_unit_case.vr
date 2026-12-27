@@ -1,0 +1,3 @@
+type Meters = unit
+
+fn main(): ()

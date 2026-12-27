@@ -5,6 +5,7 @@ module check.flow
 
 use check.code
 use check.exprs
+use check.measures
 use check.operators
 use check.patterns
 use check.places
@@ -183,6 +184,7 @@ pub fn for_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             let cond = code.contract(&mut c, &b.kids[j].kids[0], false)
             contracts.push(state.made(k, Untrusted("()"), &b.kids[j], [cond]))
         elif k == "Decreases":
+            if n.flag: measures.second(&mut c, "a loop", &b.kids[j])
             let m = measure(&mut c, &b.kids[j].kids[0])
             contracts.push(state.made(k, Untrusted("()"), &b.kids[j], [m]))
             n.flag = true

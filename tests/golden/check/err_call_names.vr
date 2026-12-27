@@ -1,0 +1,27 @@
+# Errors in calls name a method with its type, and with its module.
+use mods.shelf
+
+type Own:
+    x: i64
+
+impl Own:
+    fn plus(self, n: i64) -> i64: self.x + n
+
+    fn made(n: i64) -> Own: Own(x: n)
+
+fn main():
+    let own = Own.made(1)
+    let item = shelf.Item(x: 1)
+    let box = shelf.Box(v: 1)
+    print(own.plus("a"))
+    print(own.plus())
+    print(own.plus(&1))
+    print(Own.made().x)
+    print(item.plus("a"))
+    print(item.plus())
+    print(box.or_else("a"))
+    print(box.or_else(&1))
+    print(shelf.Box.first(1, "a").v)
+    print(shelf.Box.first(1).v)
+    print(shelf.any(1, "a"))
+    print(shelf.any(1))

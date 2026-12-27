@@ -5,5 +5,6 @@ input_file: tests/golden/run/code_macros.vr
 ---
 n * 7 = 42
 "a" == "b" = false
+"é" == "b" = false
 x: 3
 y: 4

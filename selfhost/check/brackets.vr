@@ -1,0 +1,124 @@
+module check.brackets
+
+# Type parameters as they are written, `[A, B: Show]` after a name: where
+# each is, and whether its name is taken.
+
+use check.state
+use check.ty
+use syntax.tree
+
+# Each type parameter in the brackets at byte `from` of the program, the
+# end of a name, as a node with its text and place; none without
+# brackets.
+pub fn places(c: &state.Checker, from: i64) -> [tree.Node]:
+    examples: places(&state.Checker.new(), 0).len == 0
+    var out: [tree.Node] = []
+    if c.current >= c.texts.len: return out
+    let src = c.texts[c.current]
+    let base = c.modules[c.current].base
+    var i = from - base
+    if i < 0 or i >= src.len or src.byte(i) != 91: return out
+    i += 1
+    var depth = 1
+    # Whether the next word is a parameter: after `[` and each `,`.
+    var next = true
+    for i < src.len and depth > 0:
+        decreases src.len - i
+        let b = src.byte(i)
+        var after = i + 1
+        if b == 91: depth += 1
+        elif b == 93: depth -= 1
+        elif b == 44 and depth == 1: next = true
+        elif next and is_word(b):
+            for after < src.len and is_word(src.byte(after)):
+                decreases src.len - after
+                after += 1
+            var n = tree.node("Param", src[i..after])
+            n.start = base + i
+            n.end = base + after
+            out.push(n)
+            next = false
+        i = after
+    out
+
+fn is_word(b: i64) -> bool:
+    65 <= b <= 90 or 97 <= b <= 122 or 48 <= b <= 57 or b == 95
+
+# Whether the program has `text` at byte `at` (also when its files are
+# not at hand). A copy of a macro's body has places in the call instead.
+pub fn reads(c: &state.Checker, at: i64, text: Untrusted[Str]) -> bool:
+    examples: reads(&state.Checker.new(), 0, Untrusted("x"))
+    if c.current >= c.texts.len: return true
+    let src = c.texts[c.current]
+    let from = at - c.modules[c.current].base
+    let end = from + text.len
+    0 <= from and end <= src.len and src[from..end] == text
+
+# The names in the unit of a type like `f64[m/s^2]`, whose `f64`
+# (`plain`) is at byte `start`, each with its place, after a node for the
+# whole unit; none when the program does not have it there.
+pub fn unit_names(
+    c: &state.Checker,
+    start: i64,
+    plain: Untrusted[Str],
+) -> [tree.Node]:
+    examples: unit_names(&state.Checker.new(), 0, Untrusted("f64")).len == 0
+    var out: [tree.Node] = []
+    if c.current >= c.texts.len or not reads(&c, start, plain): return out
+    let src = c.texts[c.current]
+    let base = c.modules[c.current].base
+    var whole = tree.bare("Unit")
+    out.push(whole.clone())
+    var i = start - base + plain.len
+    for i < src.len and src.byte(i) != 93:
+        decreases src.len - i
+        var after = i + 1
+        if is_word(src.byte(i)):
+            for after < src.len and is_word(src.byte(after)):
+                decreases src.len - after
+                after += 1
+            var n = tree.node("Name", src[i..after])
+            n.start = base + i
+            n.end = base + after
+            # `1` and powers are numbers.
+            if src.byte(i) < 48 or src.byte(i) > 57: out.push(n)
+        if src.byte(i) > 32 and src.byte(i) != 91:
+            if whole.start < 0: whole.start = base + i
+            whole.end = base + after
+        i = after
+    out[0] = whole
+    out
+
+# Report each type parameter after byte `from` that is written twice, is
+# one of `outer` (those of the `impl` block around it), or has the name
+# of a type.
+pub fn check(c: &mut state.Checker, from: i64, outer: &[Untrusted[Str]]):
+    examples: checked(0) == 0
+    var seen: [Untrusted[Str]] = []
+    for p in places(&c, from):
+        let key = c.key(p.text)
+        var twice = false
+        for s in seen:
+            if s == p.text: twice = true
+        for s in outer:
+            if s == p.text: twice = true
+        let w = p.text
+        let number = w == "i32" or w == "i64" or w == "f64" or w == "bool"
+        let named = c.find_type(key) >= 0 or c.find_generic(key) >= 0
+        if twice:
+            let message = "`{w}` is defined more than once"
+            c.say("V0102", p.start, p.end, message, Untrusted(""))
+        elif named or number or ty.is_builtin_name(w):
+            c.say(
+                "V0102",
+                p.start,
+                p.end,
+                "type parameter `{w}` has the name of a type",
+                Untrusted("use a short name like `T`"),
+            )
+        seen.push(w)
+
+fn checked(from: i64) -> i64:
+    var c = state.Checker.new()
+    check(&mut c, from, &[])
+    c.diags.len

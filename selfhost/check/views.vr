@@ -341,7 +341,7 @@ fn view_use(
     made.name = key
     var index = -1
     for i in 0..sigs.len:
-        if sigs[i].key == key: index = i
+        if index < 0 and sigs[i].key == key: index = i
     if index < 0:
         c.say(
             "V0153",

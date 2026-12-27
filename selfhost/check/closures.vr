@@ -273,6 +273,7 @@ pub fn value_call(c: &mut state.Checker, e: &tree.Node, l: i64) -> state.TNode:
     if e.kids.len != params.len:
         let message = "`{name}` takes {params.len} argument(s), found {e.kids.len}"
         c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids.clone())
         return state.error_node(e.start, e.end)
     var callee = state.node("Local", t, e.info[0].start, e.info[0].end)
     callee.local = l
@@ -305,7 +306,7 @@ fn effects_in(c: &mut state.Checker, n: &state.TNode):
             "a function value cannot have effects, and this one has `{joined}`",
         )
         if n.kind == "FnValue":
-            let shown = full_name(&c, f)
+            let shown = c.full_name(f)
             message = "`{shown}` has effects (`{joined}`), so it cannot be a function value"
         c.say(
             "V0161",
@@ -317,10 +318,6 @@ fn effects_in(c: &mut state.Checker, n: &state.TNode):
             ),
         )
     for k in n.kids: effects_in(&mut c, &k)
-
-fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
-    c.fns[k].name
 
 # The number a node's text holds, or -1.
 pub fn text_number(t: Untrusted[Str]) -> i64:

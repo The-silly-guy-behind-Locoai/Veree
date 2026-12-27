@@ -68,7 +68,7 @@ pub fn lower(c: &mut state.Checker):
                 if made[k].wrapped[i][j]: t = "[{t}]"
                 fields.push(state.Field(name: Untrusted("v{j}"), ty: t))
             variants.push(state.Variant(
-                name: full_name(&c, made[k].targets[i]),
+                name: c.full_name(made[k].targets[i]),
                 fields: fields,
             ))
         # A function type no value is ever made of: its calls are never
@@ -109,10 +109,6 @@ pub fn lower(c: &mut state.Checker):
         bodies[i].contracts = contracts
     c.bodies = bodies
     generics.order_bodies(&mut c)
-
-fn full_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
-    c.fns[k].name
 
 fn in_node(n: &state.TNode, types: &mut [Untrusted[Str]]):
     collect(n.ty, &mut types)

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_unit_case.vr
+---
+--- stderr ---
+[V0012] Error: unit names are lower case, like `meters`
+   ╭─[ err_unit_case.vr:1:6 ]
+   │
+ 1 │ type Meters = unit
+   │      ───┬──  
+   │         ╰──── wrong_name_casing
+   │ 
+   │ Help: rename `Meters` to `meters`
+───╯
+--- exit code 1 ---

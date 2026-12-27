@@ -1,0 +1,34 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_wide_text.vr
+---
+--- stderr ---
+[V0109] Error: `+` does not join strings
+   ╭─[ err_wide_text.vr:7:18 ]
+   │
+ 7 │     let n: i64 = "é" + "ü"
+   │                  ────┬────  
+   │                      ╰────── plus_on_strings
+   │ 
+   │ Help: build strings with interpolation: "{a}{b}"
+───╯
+[V0103] Error: an argument of `greet`: expected Name, found Str
+   ╭─[ err_wide_text.vr:8:11 ]
+   │
+ 8 │     greet("zoë")
+   │           ──┬──  
+   │             ╰──── type_mismatch
+   │ 
+   │ Help: wrap the value with the distinct type's name, like `UserId(n)`
+───╯
+[V0103] Error: `f64[m]` needs a plain f64, found Str
+   ╭─[ err_wide_text.vr:9:11 ]
+   │
+ 9 │     print(f64[m]("é"))
+   │           ─────┬─────  
+   │                ╰─────── type_mismatch
+   │ 
+   │ Help: convert it first: `f64("é")`
+───╯
+--- exit code 1 ---

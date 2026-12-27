@@ -161,7 +161,12 @@ impl Checker<'_> {
         let rty = self.ty_of(rv).clone();
         let sym = op.as_str();
         if lty.is_bottom() || rty.is_bottom() {
-            return if lty.is_numeric() {
+            // A product's unit is not known from one side alone.
+            let scales = matches!(op, BinOp::Mul | BinOp::Div);
+            let measured = matches!(lty, Ty::Measure(..)) || matches!(rty, Ty::Measure(..));
+            return if scales && measured {
+                Ty::Error
+            } else if lty.is_numeric() {
                 lty
             } else if rty.is_numeric() {
                 rty

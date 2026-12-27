@@ -60,6 +60,7 @@ impl<'a> Checker<'a> {
                     ..
                 } => {
                     let Some(owner) = self.impl_owner(target, params, trait_name.is_some()) else {
+                        self.bad_impls.push(target.span);
                         continue;
                     };
                     if let Some(t) = trait_name {
@@ -175,17 +176,12 @@ impl<'a> Checker<'a> {
             None => self.key(&name.text),
         };
         let mut generics = owner.map(|o| o.generics.clone()).unwrap_or_default();
-        for g in self.type_param_names(&decl.type_params) {
-            if generics.contains(&g) {
-                let span = decl
-                    .type_params
-                    .iter()
-                    .find(|p| p.text == g)
-                    .map_or(name.span, |p| p.span);
-                self.duplicate(&g, span);
+        for p in &decl.type_params {
+            if generics.contains(&p.text) {
+                self.duplicate(&p.text, p.span);
             }
-            generics.push(g);
         }
+        generics.extend(self.type_param_names(&decl.type_params));
         let saved = std::mem::replace(
             &mut self.type_env,
             generics
@@ -262,7 +258,8 @@ impl<'a> Checker<'a> {
                 .push(new_fn(&full, decl, &params, &modes, &ret, span));
             id
         });
-        if let (Some(id), None) = (fixed, owner) {
+        // Calls mean the first of two functions with one name.
+        if let (Some(id), None, false) = (fixed, owner, taken) {
             self.fn_names.entry(full.clone()).or_insert(id);
         }
         if owner.is_none() && self.module == 0 && name.text == "main" {

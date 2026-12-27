@@ -319,9 +319,7 @@ impl Checker<'_> {
                 )
             };
             self.error_hint(codes::BAD_CALL, name.span, msg, hint);
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return self.error_expr(span);
         };
         if sig.has_self != recv.is_some() {
@@ -349,6 +347,7 @@ impl Checker<'_> {
                 args.len()
             );
             self.error(codes::ARG_COUNT, span, msg);
+            self.check_args(args.iter().copied());
             return self.error_expr(span);
         }
         for (i, (a, p)) in args.iter().zip(&sig.params[skip..]).enumerate() {

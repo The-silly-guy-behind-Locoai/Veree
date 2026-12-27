@@ -1,0 +1,11 @@
+# Nothing in an `impl` of an unknown type is checked, its examples
+# included.
+type Item:
+    x: i64
+
+impl Shelf:
+    fn plus(self, n: i64) -> i64:
+        examples: Item(x: 1).plus(2) == 3
+        self.x + n
+
+fn main(): print(Item(x: 1).x)

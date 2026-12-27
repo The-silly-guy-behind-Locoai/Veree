@@ -9,6 +9,17 @@ pub fn is_bottom(t: Untrusted[Str]) -> bool:
     examples: is_bottom(Untrusted("?"))
     t == "!" or t == "?"
 
+# Whether an error was already reported where this type was made: a `[?]`
+# that does not fit is no second error.
+pub fn unknown(t: Untrusted[Str]) -> bool:
+    examples:
+        unknown(Untrusted("[?]"))
+        not unknown(Untrusted("[i64]"))
+    if t == "!": return true
+    for i in 0..t.len:
+        if t.byte(i) == 63: return true
+    false
+
 # A type as veri-check names it in messages: type parameters without
 # their `$`, and a channel as `Channel[T]`.
 pub fn shown(t: Untrusted[Str]) -> Untrusted[Str]:

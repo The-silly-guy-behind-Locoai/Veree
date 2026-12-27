@@ -335,7 +335,8 @@ fn stated(f: &tree.Node, out: &mut [state.Diag]):
     for i in f.info:
         if i.kind == "Effect": return
     for s in f.kids[0].kids:
-        if s.kind == "Ensures" or s.kind == "Examples": return
+        let promise = s.kind == "Ensures" and s.text != "stack"
+        if promise or s.kind == "Examples": return
     out.push(text.said(
         "V0147",
         f.info[0].start,

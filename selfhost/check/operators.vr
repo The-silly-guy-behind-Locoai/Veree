@@ -167,8 +167,12 @@ pub fn arith_type(
 ) -> Untrusted[Str]:
     examples: arith("Str", "Str") == "?"
     if ty.is_bottom(l.ty) or ty.is_bottom(r.ty):
-        if ty.is_numeric(l.ty): return l.ty
-        if ty.is_numeric(r.ty): return r.ty
+        # A product's unit is not known from one side alone.
+        let scales = op == "*" or op == "/"
+        if scales and (ty.is_measure(l.ty) or ty.is_measure(r.ty)):
+            return Untrusted("?")
+        if ty.is_numeric(ty.plain(l.ty)): return l.ty
+        if ty.is_numeric(ty.plain(r.ty)): return r.ty
         return Untrusted("?")
     if l.ty == r.ty and ty.is_numeric(l.ty): return l.ty
     if l.ty == "Str" and r.ty == "Str" and op == "+":

@@ -183,6 +183,7 @@ impl Checker<'_> {
                 args.len()
             );
             self.error(codes::ARG_COUNT, span, msg);
+            self.check_args(args.iter().map(|a| a.value));
             return self.error_expr(span);
         }
         let callee = self.add(TExprKind::Local(local), ty.clone(), at);

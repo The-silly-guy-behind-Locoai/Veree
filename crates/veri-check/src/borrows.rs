@@ -12,6 +12,18 @@ use veri_ast::{ExprId, ExprKind};
 use veri_diagnostics::codes;
 
 impl Checker<'_> {
+    /// Check each argument of a call that is wrong already, for the
+    /// errors in the arguments only: a `&` there is not another one.
+    pub(crate) fn check_args(&mut self, args: impl Iterator<Item = ExprId>) {
+        for a in args {
+            let value = match &self.ast.expr(a).kind {
+                ExprKind::Borrow { inner, .. } => *inner,
+                _ => a,
+            };
+            self.expr(value, None);
+        }
+    }
+
     /// The expression to check for argument `a` of `fname`, whose
     /// parameter is passed as `mode`; a missing or extra `&` is reported.
     pub(crate) fn argument(&mut self, a: ExprId, mode: ParamMode, fname: &str) -> ExprId {

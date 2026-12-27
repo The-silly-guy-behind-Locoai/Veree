@@ -128,9 +128,7 @@ fn walk(c: &state.Checker, w: &mut Walk, n: &state.TNode, given: Held) -> Held:
     if k == "Call":
         for a in n.kids: held = walk(&c, &mut w, &a, held)
         let sum = w.sums[n.local].clone()
-        var callee = c.fns[n.local].name
-        if c.fns[n.local].owner.len > 0:
-            callee = "{c.fns[n.local].owner}.{callee}"
+        let callee = c.full_name(n.local)
         for level in sum.takes:
             let what = "`{callee}` may take a level-{level} lock"
             take(&c, &mut w, level, &held, n.start, n.end, what)

@@ -369,7 +369,7 @@ Modules can only call modules at the same level or higher, unless the call is wr
 - `requires P`: the caller must prove P.
 - `ensures P`: the function guarantees P. `result` is the return value; `old(x)` is x on entry.
 - `invariant P`: holds on every loop iteration, or for every value of a type.
-- `decreases e`: a measure that shrinks each iteration or recursive call, proving termination. On a function it is written after `ensures`, reads only parameters the function owns, and is checked at every call the function makes of itself.
+- `decreases e`: a measure that shrinks each iteration or recursive call, proving termination. On a function it is written after `ensures`, reads only parameters the function owns, and is checked at every call the function makes of itself. A loop or a function has one.
 - `forall i in 0..n: P` and `exists i in 0..n: P`: bounded quantifiers. Unbounded ones are allowed only in `ghost` code.
 - `examples:` concrete input/output pairs. They run as tests and are checked against the spec, which catches specs that are wrong.
 

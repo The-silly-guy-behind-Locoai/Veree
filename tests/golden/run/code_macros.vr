@@ -23,5 +23,6 @@ fn main():
     let n = 6
     show!(n * 7)
     show!("a" == "b")
+    show!("é" == "b")
     let p = Point(x: 3, y: 4)
     fields!(p, "x y")

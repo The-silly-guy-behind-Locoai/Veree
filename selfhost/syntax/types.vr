@@ -113,9 +113,17 @@ pub fn unit_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
             names.push(p.name("a unit name"))
             var power = sign
             if p.eat("Punct", "^"):
-                match p.text(0).to_i64():
-                    Some(n): power = sign * n
-                    None: p.fail("a power from 2 to 9")
+                var written = 0
+                if p.kind(0) == "Int":
+                    match p.text(0).to_i64():
+                        Some(n): written = n
+                        None: ()
+                if written < 2 or written > 9:
+                    p.fail_hint(
+                        "a power from 2 to 9",
+                        "write a power like `s^2`; put units with negative powers after `/`",
+                    )
+                power = sign * written
                 p.bump()
             powers.push(power)
         if p.eat("Punct", "*"): sign = 1
@@ -241,7 +249,7 @@ pub fn param_nodes(
     examples: params_of("(self, a: i64)\n")[0].text == "self"
     p.expect("(")
     var out: [tree.Node] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         let amp = (
             p.at("Punct", "&")
             and p.kind(1) == "Ident"

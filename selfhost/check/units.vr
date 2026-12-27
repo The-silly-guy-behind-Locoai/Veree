@@ -7,7 +7,7 @@ module check.units
 # `f64[m](x)` gives a plain number a unit and `d.raw` takes it away. Units
 # exist only in the checker: `erase_all` turns every measure back into
 # its number type before the backend sees the program.
-
+use check.brackets
 use check.code
 use check.exprs
 use check.state
@@ -22,15 +22,15 @@ pub fn declare_units(c: &mut state.Checker, files: &[[tree.Node]]):
     for m in 0..files.len:
         for item in files[m]:
             if item.kind == "Unit" and item.text.len > 0:
-                let start = item.start + 5
+                let named = item.info[0].clone()
                 var message = "the unit `{item.text}` is declared twice"
                 if is_builtin(item.text):
                     message = "`{item.text}` is a built-in unit"
                 if is_builtin(item.text) or has(&c.units, item.text):
                     c.say(
                         "V0102",
-                        start,
-                        start + item.text.len,
+                        named.start,
+                        named.end,
                         message,
                         Untrusted(""),
                     )
@@ -91,35 +91,35 @@ pub fn measure_type(
     c: &mut state.Checker,
     t: Untrusted[Str],
     start: i64,
+    end: i64,
 ) -> Untrusted[Str]:
     examples: first_error("fn f(x: f64[usd]) -> f64:\n    x.raw\n") == "V0101"
     c.measured = true
     let unit = ty.unit_of(t)
-    let at = start + ty.plain(t).len + 1
-    var ok = true
-    var from = 0
-    # After `^`, the power is skipped until the next `*` or `/`.
-    var skip = false
-    for i in 0..unit.len + 1:
-        let end = i == unit.len or unit.byte(i) == 42 or unit.byte(i) == 47
-        if (end or unit.byte(i) == 94) and not skip:
-            let name = unit[from..i]
-            let known = name == "1" or is_builtin(name) or has(&c.units, name)
-            if not known:
-                c.say(
-                    "V0101",
-                    at + from,
-                    at + i,
-                    "unknown unit `{name}`",
-                    "the built-in units are m, s, kg, A, K, mol, cd; declare others with `type {name} = unit`",
-                )
-                ok = false
-        if i < unit.len and unit.byte(i) == 94: skip = true
-        if end:
-            from = i + 1
-            skip = false
-    if not ok: return Untrusted("?")
     let p = read(unit)
+    var ok = true
+    var names = brackets.unit_names(&c, start, ty.plain(t))
+    if names.len == 0:
+        # A copy of a macro's body: everything is at the call.
+        for i in 0..p.names.len + 1:
+            var n = tree.bare("Name")
+            if i > 0: n.text = p.names[i - 1]
+            n.start = start
+            n.end = end
+            names.push(n)
+    let whole = names[0].clone()
+    for i in 1..names.len:
+        let n = names[i].clone()
+        if not is_builtin(n.text) and not has(&c.units, n.text):
+            c.say(
+                "V0101",
+                n.start,
+                n.end,
+                "unknown unit `{n.text}`",
+                "the built-in units are m, s, kg, A, K, mol, cd; declare others with `type {n.text} = unit`",
+            )
+            ok = false
+    if not ok: return Untrusted("?")
     var total = 0
     for i in 0..p.names.len:
         var sum = 0
@@ -129,8 +129,8 @@ pub fn measure_type(
     if total == 0:
         c.say(
             "V0122",
-            at,
-            at + unit.len,
+            whole.start,
+            whole.end,
             "the unit `{unit}` cancels out",
             Untrusted("a number without a unit is written without brackets"),
         )
@@ -205,7 +205,7 @@ pub fn measure_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     examples: first_error("fn f(x: f64) -> f64[m]:\n    f64[m](x)\n") == "ok"
     let base = ty.plain(e.text)
     let v = exprs.expr(&mut c, &e.kids[0], base)
-    let t = measure_type(&mut c, e.text, e.start)
+    let t = measure_type(&mut c, e.text, e.start, e.end)
     if ty.is_bottom(t): return state.error_node(e.start, e.end)
     if v.ty != base and not ty.is_bottom(v.ty):
         var hint = "convert it first: `{base}({c.text(e.kids[0].start, e.kids[0].end)})`"

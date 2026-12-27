@@ -213,6 +213,14 @@ impl Parser:
         if self.pos < self.toks.len: self.toks[self.pos].end
         else: 0
 
+    # Whether a list goes on: `close` is not here, and nothing failed. At
+    # the end of the file the next item is what is missing, as in Rust.
+    pub fn inside(self, close: Str) -> bool:
+        examples:
+            of("x y\n").inside(")")
+            not of(") y\n").inside(")")
+        not self.at("Punct", close) and self.error.len == 0
+
     # Fail with `code` at the token here.
     pub fn fail_here(&mut self, code: Str):
         examples: failed_here("x\n").code == "V0013"

@@ -36,10 +36,12 @@ impl Checker<'_> {
         };
         match &e.kind {
             ExprKind::MacroCall { name, .. } => {
-                // veri-macro expands every call before checking; a tree
-                // that skipped it gets this.
+                // veri-macro expands every call before checking, but not
+                // those in the body of a `macro fn`.
                 let msg = format!("the macro call `{}!` was not expanded", name.text);
-                self.error(codes::BAD_MACRO, span, msg);
+                let hint =
+                    "a `macro fn` runs before macro calls are expanded; call a function instead";
+                self.error_hint(codes::BAD_MACRO, span, msg, hint);
                 self.error_expr(span)
             }
             ExprKind::Quote(_) | ExprKind::Splice(_) => {

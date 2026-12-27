@@ -170,6 +170,7 @@ impl TokenKind {
             PlusPlus => "++",
             MinusMinus => "--",
             Underscore => "_",
+            Keyword(k) => k.as_str(),
             _ => "",
         }
     }

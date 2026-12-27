@@ -4,7 +4,6 @@ module driver.limits
 # stack in native code, as crates/veri-cli/src/lib.rs `stack_limits`.
 
 use check.front
-use check.resources
 use check.state
 use driver.targets
 use native.stack
@@ -44,6 +43,6 @@ pub fn check(
                 "V0140",
                 l.start,
                 l.end,
-                "`{resources.name(&c, l.f)}` promises `stack <= {l.most}`, but {what}",
+                "`{c.full_name(l.f)}` promises `stack <= {l.most}`, but {what}",
                 Untrusted(hint),
             )

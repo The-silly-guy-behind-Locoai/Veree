@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_else_alone.vr
+---
+--- stderr ---
+[V0010] Error: `elif` or `else` without a matching `if`
+   ╭─[ err_else_alone.vr:5:5 ]
+   │
+ 5 │     else: print(3)
+   │     ──┬─  
+   │       ╰─── unexpected_token
+   │ 
+   │ Help: `elif` and `else` must line up with their `if`
+───╯
+--- exit code 1 ---

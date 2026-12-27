@@ -209,6 +209,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
             c.no_steps = false
             contracts.push(state.made(kind, Untrusted("()"), &line, [cond]))
         elif kind == "Decreases":
+            if measure.len > 0: measures.second(&mut c, "a function", &line)
             measures.check(&mut c, &line.kids[0], k)
             measure.push(line.kids[0].clone())
         else: start = j

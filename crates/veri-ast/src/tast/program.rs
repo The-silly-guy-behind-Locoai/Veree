@@ -111,7 +111,7 @@ impl TProgram {
             Ty::Str => "Str".into(),
             Ty::Unit => "()".into(),
             Ty::Never => "!".into(),
-            Ty::Error => "{error}".into(),
+            Ty::Error => "?".into(),
             Ty::Param(name) | Ty::State(name) => name.clone(),
             Ty::Measure(base, units) => {
                 format!(

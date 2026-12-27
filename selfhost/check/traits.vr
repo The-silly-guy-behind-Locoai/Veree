@@ -79,7 +79,7 @@ fn signature(c: &mut state.Checker, member: &tree.Node) -> state.TraitSig:
             if p.note == "mut": modes.push("mut")
             else: modes.push("shared")
         elif p.kids[0].kind == "TRef":
-            if p.kids[0].text.len > 4 and p.kids[0].text[0..4] == "&mut":
+            if p.kids[0].text.len > 5 and p.kids[0].text[0..5] == "&mut ":
                 modes.push("mut")
             else: modes.push("shared")
             params.push(decls.resolve(&mut c, &p.kids[0].kids[0]))
@@ -304,6 +304,7 @@ pub fn trait_call(
     if args.len + skip != sig.params.len:
         let message = "`{sig.name}` takes {sig.params.len - skip} argument(s), found {args.len}"
         c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, args)
         return state.error_node(e.start, e.end)
     let open = "${param}"
     let context = "an argument of `{sig.name}`"

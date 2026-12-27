@@ -84,9 +84,7 @@ impl Checker<'_> {
             let hint =
                 "write `SafePath.check(s)`, which gives `None` for a path that leaves its folder";
             self.error_hint(codes::BAD_CALL, span, msg, hint);
-            for a in args {
-                self.expr(a.value, None);
-            }
+            self.check_args(args.iter().map(|a| a.value));
             return self.error_expr(span);
         }
         let id = self.safe_type(name);

@@ -18,7 +18,9 @@ impl Checker<'_> {
             for item in &ast.items {
                 match &item.kind {
                     ItemKind::Fn(decl) => self.examples(decl, decl.name.text.clone()),
-                    ItemKind::Impl { target, fns, .. } => {
+                    ItemKind::Impl { target, fns, .. }
+                        if !self.bad_impls.contains(&target.span) =>
+                    {
                         for f in fns {
                             if let Member::Item { item: decl, .. } = f {
                                 self.examples(decl, format!("{}.{}", target.text, decl.name.text));

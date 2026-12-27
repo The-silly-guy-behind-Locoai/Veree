@@ -19,6 +19,7 @@ use syntax.tree
 
 pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: moved_twice() == "V0135"
+    let before = c.diags.len
     for b in c.bodies.clone():
         # A test or example takes nothing; a view's code borrows its
         # names, and a handler its states `&mut`.
@@ -81,6 +82,18 @@ pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
         if last.kind == "Block" and last.kids.len > 0:
             last = last.kids[last.kids.len - 1].clone()
         leave_function(&mut c, &mut p, last.start, last.end)
+    # An argument that meets two others, a value moved on two ways round a
+    # loop, or the copies of a generic function: each is reported once.
+    var kept = c.diags[0..before]
+    for i in before..c.diags.len:
+        let d = c.diags[i]
+        var seen = false
+        for j in before..kept.len:
+            let o = kept[j]
+            let there = o.start == d.start and o.end == d.end
+            if there and o.message == d.message: seen = true
+        if not seen: kept.push(d)
+    c.diags = kept
 
 # Linear values. A local is live while it holds a linear value not yet
 # used up; one live at a `return` or the end of the function, or at the

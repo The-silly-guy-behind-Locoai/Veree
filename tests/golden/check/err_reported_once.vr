@@ -1,0 +1,14 @@
+# What is made of a wrong value is not wrong again: the unit of a product
+# with it, or the array or option that holds it.
+type km = unit
+
+type Car:
+    used: i64[km]
+
+fn far(car: Car, more: i64[km]) -> bool: car.usage * more == more
+
+fn list(car: Car) -> Str:
+    let all = [car.usage]
+    all
+
+fn main(): ()

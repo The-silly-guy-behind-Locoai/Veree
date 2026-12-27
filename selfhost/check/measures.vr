@@ -12,6 +12,18 @@ use check.flow
 use check.state
 use syntax.tree
 
+# A loop or a function (`what`) has one measure: `line` is a second.
+pub fn second(c: &mut state.Checker, what: Str, line: &tree.Node):
+    examples:
+        code.first_code("fn f(n: i64):\n    decreases n\n    decreases n\n    ()\n") == "V0014"
+    c.say(
+        "V0014",
+        line.start,
+        line.end,
+        Untrusted("{what} has one `decreases` line"),
+        Untrusted("keep the measure that shrinks every time"),
+    )
+
 # Check function `k`'s measure `e`: an integer over parameters it owns.
 pub fn check(c: &mut state.Checker, e: &tree.Node, k: i64) -> state.TNode:
     examples:

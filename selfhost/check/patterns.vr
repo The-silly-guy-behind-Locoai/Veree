@@ -3,6 +3,7 @@ module check.patterns
 # `match` patterns: the cases a type has, and what each arm's pattern
 # covers and binds.
 
+use check.brackets
 use check.state
 use check.ty
 use syntax.tree
@@ -53,6 +54,11 @@ pub fn pattern(
                 "`_` is not allowed when matching on your own type {ty.shown(sty)}",
                 "list every variant ({listed}) so that adding a variant later points you at this match",
             )
+        elif wildcard:
+            let message = Untrusted(
+                "this arm comes after `_`, so it can never match",
+            )
+            c.say("V0123", pat.start, pat.end, message, Untrusted(""))
         elif every:
             let message = Untrusted(
                 "`_` can never match: every case is already covered",
@@ -61,7 +67,9 @@ pub fn pattern(
         wildcard = true
         return out
     let name = pat.parts[0]
-    let name_end = pat.start + name.len
+    # In a copy of a macro's body, everything is at the call.
+    var name_end = pat.start + name.len
+    if not brackets.reads(&c, pat.start, name): name_end = pat.end
     if wildcard:
         let message = Untrusted(
             "this arm comes after `_`, so it can never match",

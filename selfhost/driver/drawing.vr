@@ -127,7 +127,11 @@ pub fn draw(
                     ellipsis = true
     if d.hint.len > 0:
         var margin = Untrusted(" {spaces(w + 1)}│ ")
-        if multi: margin = "{margin}    "
+        # ariadne draws the bar on past the end beside the hint of a span
+        # that starts with the file's second line.
+        let second = lines[0].offset + lines[0].chars
+        if multi and s.start == second: margin = "{margin}│   "
+        elif multi: margin = "{margin}    "
         out.push(margin)
         var first = true
         for h in hint_lines(d.hint):

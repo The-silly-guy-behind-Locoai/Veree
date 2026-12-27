@@ -12,6 +12,7 @@ use syntax.items
 use syntax.lex
 use syntax.parse
 use syntax.tree
+use syntax.wording
 
 # A diagnostic: its code and the span it points at.
 pub type Diag:
@@ -433,17 +434,12 @@ impl Checker:
         if m < 0: return Untrusted("")
         let src = self.texts[m]
         let base = self.modules[m].base
-        var out = Untrusted("")
-        var space = false
-        for i in start - base..end - base:
-            if i >= 0 and i < src.len:
-                let b = src.byte(i)
-                if b == 32 or b == 10 or b == 9 or b == 13: space = out.len > 0
-                else:
-                    if space: out = "{out} "
-                    space = false
-                    out = "{out}{src[i..i + 1]}"
-        out
+        var from = start - base
+        var to = end - base
+        if from < 0: from = 0
+        if to > src.len: to = src.len
+        if from >= to: return Untrusted("")
+        wording.collapsed(src[from..to])
 
     # A diagnostic with Rust's message and hint (empty for none).
     pub fn say(
@@ -601,6 +597,14 @@ impl Checker:
         let i = self.find_type(t)
         if i < 0: return t
         self.types[i].stem
+
+    # Function `k`'s name with its type's before it: `Point.add`.
+    pub fn full_name(self, k: i64) -> Untrusted[Str]:
+        examples: Checker.new().full_name(-1) == ""
+        if k < 0 or k >= self.fns.len: return Untrusted("")
+        let f = self.fns[k].clone()
+        if f.owner.len > 0: return "{f.owner}.{f.name}"
+        f.name
 
     # Make module `m` the one being checked.
     pub fn enter(&mut self, m: i64):
@@ -897,7 +901,7 @@ pub fn error_node(start: i64, end: i64) -> TNode:
 # Where a value comes from: for a block, its last expression.
 pub fn value_of(n: &TNode) -> TNode:
     examples: value_of(&node("Int", Untrusted("i64"), 0, 1)).kind == "Int"
-    if n.kind == "Block" and n.kids.len > 0:
+    if n.kind == "Block" and n.kids.len > 0 and n.text != "unsafe":
         return value_of(&n.kids[n.kids.len - 1])
     n.clone()
 

@@ -3,11 +3,18 @@ module syntax.views
 # `style`, `theme:` and `view` declarations and the lines of a view.
 
 use syntax.code
+use syntax.lex
 use syntax.parse
 use syntax.stmts
 use syntax.tree
 use syntax.types
 use syntax.wording
+
+# Whether the next tokens start `style name:`.
+pub fn at_style(p: &parse.Parser) -> bool:
+    examples: not at_style(&parse.Parser.new(lex.lex(Untrusted("style x"))))
+    let named = p.at("Ident", "style") and p.kind(1) == "Ident"
+    named and p.kind(2) == "Punct" and p.text(2) == ":"
 
 # `style name:` and its indented `property: value` lines; the name, with
 # its span, is the info, and so is each property's.
@@ -184,10 +191,23 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         and wording.is_upper(p.text(2))
     )
     if p.kind(0) == "Ident" and (upper or qualified):
-        out.push(tree.one("Use", Untrusted(""), code.expr(&mut p)))
+        let shown = code.expr(&mut p)
+        if shown.kind != "Call" and p.error.len == 0:
+            p.say(
+                "V0010",
+                shown.start,
+                shown.end,
+                Untrusted("expected another view, such as `Counter(start: 0)`"),
+                Untrusted(
+                    "a view shows other views by calling them with named arguments",
+                ),
+            )
+        out.push(tree.one("Use", Untrusted(""), shown))
         p.end_line()
         return
-    if p.kind(0) != "Ident":
+    let box = w == "column" or w == "row" or w == "button"
+    let line = w == "text" or w == "image" or w == "input" or w == "link"
+    if p.kind(0) != "Ident" or not (box or line):
         p.fail_hint("a line of a view", lines_hint())
         return
     p.bump()
@@ -223,7 +243,6 @@ fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
         input.parts = [bind.text]
         input.info = [bind]
         return input
-    if w != "link": p.fail_hint("a line of a view", lines_hint())
     expect_word(
         &mut p,
         "to",
@@ -262,7 +281,13 @@ fn stack(p: &mut parse.Parser, row: bool) -> tree.Node:
         if word_colon(&mut p, "gap"):
             gap.push(tree.one("Gap", Untrusted(""), code.expr(&mut p)))
             if not p.at("Punct", ")"): p.expect(",")
-        if word_colon(&mut p, "style"): style = ui_ref(&mut p, "StyleRef")
+        let styled_too = word_colon(&mut p, "style")
+        if styled_too: style = ui_ref(&mut p, "StyleRef")
+        if gap.len == 0 and not styled_too:
+            p.fail_hint(
+                "`gap:` or `style:`",
+                "write `column(gap: 8, style: card):`, either part alone, or `column:`",
+            )
         p.expect(")")
     p.expect(":")
     var n = with_style("Column", style)

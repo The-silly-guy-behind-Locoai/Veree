@@ -78,18 +78,14 @@ impl Checker<'_> {
                     match self.f.locals[local.0 as usize].ty {
                         Ty::Fn(..) => return self.value_call(local, callee.span, args, span),
                         Ty::Error => {
-                            for a in args {
-                                self.expr(a.value, None);
-                            }
+                            self.check_args(args.iter().map(|a| a.value));
                             return self.error_expr(span);
                         }
                         _ => {}
                     }
                 }
                 let Some(key) = self.resolve_key(name, callee.span) else {
-                    for a in args {
-                        self.expr(a.value, None);
-                    }
+                    self.check_args(args.iter().map(|a| a.value));
                     return self.error_expr(span);
                 };
                 if let Some(&tid) = self.type_names.get(&key) {
@@ -126,9 +122,7 @@ impl Checker<'_> {
                         None => self.error(codes::UNKNOWN_NAME, callee.span, msg),
                     }
                 }
-                for a in args {
-                    self.expr(a.value, None);
-                }
+                self.check_args(args.iter().map(|a| a.value));
                 self.error_expr(span)
             }
         }
@@ -295,6 +289,7 @@ impl Checker<'_> {
                 args.len()
             );
             self.error(codes::ARG_COUNT, span, msg);
+            self.check_args(args.iter().map(|a| a.value));
             return self.error_expr(span);
         }
         let modes = self.prog.func(fid).modes.clone();

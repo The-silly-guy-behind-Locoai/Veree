@@ -101,6 +101,18 @@ fn expr_inner(
     if k == "Unsafe": return trusted.unsafe_block(&mut c, &e, discard, hint)
     if k == "For": return flow.for_expr(&mut c, &e)
     if k == "Forall" or k == "Exists": return flow.quantified(&mut c, &e)
+    if k == "MacroCall":
+        # Every other call is expanded before the program is checked.
+        c.say(
+            "V0160",
+            e.start,
+            e.end,
+            "the macro call `{e.text}!` was not expanded",
+            Untrusted(
+                "a `macro fn` runs before macro calls are expanded; call a function instead",
+            ),
+        )
+        return state.error_node(e.start, e.end)
     if k == "Lambda": return closures.lambda(&mut c, &e)
     state.error_node(e.start, e.end)
 
@@ -226,7 +238,11 @@ pub fn tagged(n: state.TNode, tag: i64) -> state.TNode:
 pub fn check_args(c: &mut state.Checker, args: [tree.Node]):
     examples: code.first_code("fn f():\n    g(x)\n") == "V0100"
     var seen: [state.TNode] = []
-    for a in args: seen.push(expr(&mut c, &rules.arg_value(&a), Untrusted("")))
+    for a in args:
+        var value = rules.arg_value(&a)
+        # A `&` in a call that is wrong already is not another error.
+        if value.kind == "Borrow": value = value.kids[0].clone()
+        seen.push(expr(&mut c, &value, Untrusted("")))
 
 fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     let b = expr(&mut c, &e.kids[0], Untrusted(""))

@@ -64,7 +64,7 @@ pub fn fn_type(p: &mut parse.Parser) -> tree.Node ! diverge:
     p.expect("(")
     var n = tree.bare("TFn")
     var texts: [Untrusted[Str]] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         let t = types.type_node(&mut p)
         texts.push(t.text)
         n.kids.push(t)

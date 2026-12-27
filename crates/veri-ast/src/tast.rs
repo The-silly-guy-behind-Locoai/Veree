@@ -103,6 +103,22 @@ impl Ty {
     pub fn is_bottom(&self) -> bool {
         matches!(self, Ty::Never | Ty::Error)
     }
+
+    /// Whether an error was already reported where this type was made: a
+    /// `[?]` that does not fit is no second error.
+    pub fn unknown(&self) -> bool {
+        match self {
+            Ty::Never | Ty::Error => true,
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) | Ty::Secret(t) => t.holds_error(),
+            Ty::Result(t, e) => t.holds_error() || e.holds_error(),
+            Ty::Fn(params, ret) => params.iter().any(Ty::holds_error) || ret.holds_error(),
+            _ => false,
+        }
+    }
+
+    fn holds_error(&self) -> bool {
+        *self != Ty::Never && self.unknown()
+    }
 }
 
 /// A runtime check, named by the expression it belongs to. The prover

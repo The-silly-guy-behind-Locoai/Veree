@@ -4,6 +4,7 @@ module check.decls
 # checked, so they can refer to each other in any order. Written types
 # become type text here (`resolve`).
 
+use check.brackets
 use check.generics
 use check.holders
 use check.safe
@@ -38,7 +39,13 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
         for i in 0..files[m].len:
             let item = files[m][i].clone()
             if is_type(item.kind):
-                if c.types[next].known:
+                # The second type of a name is filled too: its variants are
+                # known.
+                let plain = (
+                    c.types[next].params.len == 0
+                    and (item.kind == "Struct" or item.kind == "Sum")
+                )
+                if c.types[next].known or plain:
                     c.env = []
                     for p in c.types[next].params:
                         c.env.push(state.Field(name: p, ty: "${p}"))
@@ -86,6 +93,8 @@ fn declare_type(c: &mut state.Checker, item: &tree.Node, public: bool):
     if item.kind == "Struct" or item.kind == "Sum": written = ty.args(item.text)
     var params: [Untrusted[Str]] = []
     for w in written: params.push(states.param_name(w))
+    if params.len > 0 and known: brackets.check(&mut c, name.end, &[])
+    if params.len > 0 and not known: variants = []
     # `type Door[S: Closed or Open]`: a state type.
     if params != written:
         states.declare(&mut c, key, item.text, &written, name.start)
@@ -248,7 +257,8 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
             ),
         )
         return Untrusted("?")
-    if t.kind == "TMeasure": return units.measure_type(&mut c, t.text, t.start)
+    if t.kind == "TMeasure":
+        return units.measure_type(&mut c, t.text, t.start, t.end)
     if t.kind != "TNamed":
         c.say(
             "V0101",
@@ -265,7 +275,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     if name == "Lock" and t.kids.len == 1 and t.kids[0].kind == "TNumber":
         return tasks.level_type(&mut c, "Lock[{t.kids[0].text}]")
     if t.kids.len > 0 and c.find_states(c.key(name)) >= 0:
-        let key = c.resolve(name, t.start, t.end)
+        let key = c.resolve(name, t.start, t.start + name.len)
         if key.len == 0: return Untrusted("?")
         return states.resolve(&mut c, &t, key)
     var args: [Untrusted[Str]] = []
@@ -295,7 +305,7 @@ pub fn resolve(c: &mut state.Checker, t: &tree.Node) -> Untrusted[Str]:
     )
     var key = name
     if not builtin:
-        key = c.resolve(name, t.start, t.end)
+        key = c.resolve(name, t.start, t.start + name.len)
         if key.len == 0: return Untrusted("?")
     let g = c.find_generic(key)
     if g >= 0:

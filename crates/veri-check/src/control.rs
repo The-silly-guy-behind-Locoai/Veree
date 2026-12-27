@@ -133,6 +133,7 @@ impl Checker<'_> {
                     invariants.push(self.contract(*e, stmt.span, false));
                 }
                 StmtKind::Contract(ContractKind::Decreases, e) => {
+                    self.one_measure(decreases.is_some(), "a loop", stmt.span);
                     decreases = Some(self.measure(*e, stmt.span));
                 }
                 _ => break,
@@ -154,6 +155,15 @@ impl Checker<'_> {
             body,
         };
         self.add(kind, ty, span)
+    }
+
+    /// A loop or a function has one measure; `seen` says it has one already.
+    pub(crate) fn one_measure(&mut self, seen: bool, what: &str, span: Span) {
+        if seen {
+            let msg = format!("{what} has one `decreases` line");
+            let hint = "keep the measure that shrinks every time";
+            self.error_hint(codes::MISPLACED_CONTRACT, span, msg, hint);
+        }
     }
 
     /// A `decreases` measure: an integer that must shrink every iteration

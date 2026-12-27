@@ -112,9 +112,9 @@ impl Checker<'_> {
                 if let ItemKind::Struct { states, .. } = &item.kind {
                     self.declare_states(&key, states);
                 }
-            }
-            for (vkey, tag) in tags {
-                self.generic_variants.insert(vkey, (key.clone(), tag));
+                for (vkey, tag) in tags {
+                    self.generic_variants.insert(vkey, (key.clone(), tag));
+                }
             }
             return;
         }
@@ -137,6 +137,9 @@ impl Checker<'_> {
         if free {
             self.apply_attrs(&key, id);
             self.type_names.insert(key, id);
+        }
+        // The second type of a name is filled too: its variants are known.
+        if free || matches!(item.kind, ItemKind::Struct { .. } | ItemKind::Sum { .. }) {
             to_fill.push((m, index, id));
         }
         for (vkey, tag) in tags {

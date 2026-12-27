@@ -1,0 +1,9 @@
+# Code quoted in a hint may hold characters of several bytes.
+type Name = distinct Str
+
+fn greet(n: Name) -> Str: "é {n.raw}"
+
+fn main():
+    let n: i64 = "é" + "ü"
+    greet("zoë")
+    print(f64[m]("é"))

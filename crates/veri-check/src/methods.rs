@@ -31,9 +31,7 @@ impl Checker<'_> {
                 pre.len() + args.len() - (s.params.len() - shown)
             );
             self.error(codes::ARG_COUNT, span, msg);
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return self.error_expr(span);
         }
         let mut b = Bindings::new();
@@ -136,9 +134,7 @@ impl Checker<'_> {
             let module = self.modules[self.module_alias(&alias)?].name.clone();
             let msg = format!("module `{module}` has no function `{}`", name.text);
             self.error(codes::UNKNOWN_NAME, name.span, msg);
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return Some(self.error_expr(span));
         };
         Some(self.call_source(src, vec![], args, hint, span))
@@ -176,14 +172,13 @@ impl Checker<'_> {
             let Some(src) = src else {
                 let msg = format!("`{}` has no function `{}`", self.name(&ty), name.text);
                 self.error(codes::BAD_CALL, name.span, msg);
+                self.check_args(args.iter().copied());
                 return Some(self.error_expr(span));
             };
             return Some(self.call_source(src, vec![], args, hint, span));
         }
         let Some(key) = self.resolve_key(&tname, recv_expr.span) else {
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return Some(self.error_expr(span));
         };
         if !(self.type_names.contains_key(&key) || self.generic_types.contains_key(&key)) {
@@ -192,9 +187,7 @@ impl Checker<'_> {
         let Some(&src) = self.methods.get(&(key, name.text.clone())) else {
             let msg = format!("`{tname}` has no function `{}`", name.text);
             self.error(codes::BAD_CALL, name.span, msg);
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return Some(self.error_expr(span));
         };
         if self.sources[src].has_self {

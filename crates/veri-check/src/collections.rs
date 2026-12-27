@@ -95,9 +95,7 @@ impl Checker<'_> {
                 format!("`Str` has no function `{}` with these arguments", name.text),
                 "the one string function is `Str.join(parts, separator)`",
             );
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return Some(self.error_expr(span));
         }
         // Parts from outside give text from outside, as interpolation does.
@@ -144,9 +142,7 @@ impl Checker<'_> {
                     "array methods are `xs.push(value)` and `xs.pop()`"
                 };
                 self.error_hint(codes::BAD_CALL, span, msg, hint);
-                for a in args {
-                    self.expr(*a, None);
-                }
+                self.check_args(args.iter().copied());
                 self.error_expr(span)
             }
         }

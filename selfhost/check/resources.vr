@@ -138,19 +138,12 @@ pub fn check_allocs(c: &mut state.Checker):
                 "V0140",
                 starts[k],
                 ends[k],
-                "`{name(&c, k)}` promises `alloc 0`, but {whats[k]}",
+                "`{c.full_name(k)}` promises `alloc 0`, but {whats[k]}",
                 Untrusted(
                     "remove the allocation, or the `ensures alloc 0` line",
                 ),
             )
             reported.push(starts[k])
-
-# A function's name as messages give it.
-pub fn name(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    requires 0 <= k < c.fns.len
-    ensures result.len >= 0
-    if c.fns[k].owner.len > 0: return "{c.fns[k].owner}.{c.fns[k].name}"
-    c.fns[k].name
 
 # Where something allocates (`start` -1 for nowhere), and what it is.
 type Site:
@@ -196,7 +189,7 @@ fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> Site:
                     "a function value that holds another allocates",
                 )
     if k == "Call" and starts[n.local] >= 0:
-        what = "it calls `{name(&c, n.local)}`, which allocates"
+        what = "it calls `{c.full_name(n.local)}`, which allocates"
     if what.len > 0: return Site(start: n.start, end: n.end, what: what)
     for kid in n.kids:
         let site = first_alloc(&c, &kid, &starts)

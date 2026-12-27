@@ -1,0 +1,17 @@
+# The variants of a type whose name is taken still work, so the name is
+# the only error; those of a generic one are not known.
+type Result = Overdrawn(short: i64) or TooLarge
+
+type Entry:
+    cents: i64
+
+type Entry = Big(cents: i64) or Small
+
+type Entry[T] = Full(x: T) or Empty
+
+fn main():
+    let r = Overdrawn(short: 3)
+    let s = TooLarge
+    let b = Big(cents: 4)
+    let f = Full(x: 1)
+    print(1)

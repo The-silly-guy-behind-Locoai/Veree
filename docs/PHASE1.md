@@ -37,7 +37,7 @@ Copied from the original build instructions. This is what phase 1 implements; do
 ### Contracts
 
 - `requires P` and `ensures P` are the first lines of a function body. `result` is the return value and `old(x)` is x on entry.
-- `invariant P` and `decreases e` are the first lines of a loop body.
+- `invariant P` and `decreases e` are the first lines of a loop body. There is at most one `decreases`.
 - `assert P` is a statement.
 - `forall i in a..b: P` and `exists i in a..b: P` are allowed inside contracts.
 - In phase 1 all contracts are checked at runtime. Phase 2 proves them with Z3, so keep them in the AST.

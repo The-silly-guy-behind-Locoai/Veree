@@ -124,7 +124,23 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         attr.info = [named]
         out.push(attr)
         p.end_line()
-    if p.eat("Keyword", "pub"): out.push(tree.bare("Pub"))
+    let marked = out.len > attrs
+    let public = p.eat("Keyword", "pub")
+    if public: out.push(tree.bare("Pub"))
+    let first = p.text(0)
+    let key = p.kind(0) == "Keyword"
+    if marked and not (key and first == "type"):
+        p.fail_hint(
+            "`type` after an attribute",
+            "`@linear` and `@must_use` mark a type declaration",
+        )
+    let shared = key and (first == "fn" or first == "type" or first == "view")
+    let mac = p.at("Ident", "macro") and is_macro(&p)
+    if public and not (shared or mac or views.at_style(&p)):
+        p.fail_hint(
+            "`fn`, `type`, `view` or `style` after `pub`",
+            "`pub` marks a declaration other modules may use; in an `impl` block, write it on each `fn`",
+        )
     let w = p.text(0)
     if p.kind(0) == "Keyword" and (w == "module" or w == "use"):
         placed(&mut p, &out, w)
@@ -136,10 +152,10 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
             Some(c): out.push(c)
             None: ()
         p.end_line()
-    elif p.at("Ident", "style") and p.kind(1) == "Ident":
+    elif views.at_style(&p):
         let n = views.style_decl(&mut p)
         out.push(p.spanned(n, start))
-    elif p.at("Ident", "theme"):
+    elif p.at("Ident", "theme") and p.kind(1) == "Punct" and p.text(1) == ":":
         let n = views.theme_decl(&mut p)
         out.push(p.spanned(n, start))
     elif p.at("Ident", "macro") and is_macro(&p):
@@ -172,7 +188,7 @@ fn macro_decl(p: &mut parse.Parser) -> tree.Node:
     let name = p.value_name("a macro name")
     p.expect("(")
     var params: [Untrusted[Str]] = []
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         params.push(p.value_name("a parameter name"))
         if not p.eat("Punct", ","): break
     p.expect(")")
@@ -223,6 +239,12 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
         p.bump()
         p.expect(":")
         return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
+    if w == "lemma" or w == "ghost" or w == "by":
+        p.say_here(
+            "V0013",
+            "`{w}` is reserved for a later version of Veri",
+            Untrusted("phase 1 supports only `fn` and `type` declarations"),
+        )
     if w != "module" and w != "use":
         p.fail_hint(
             "`fn` or `type`",
@@ -231,9 +253,11 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     var kind = "Module"
     if w == "use": kind = "Use"
     p.bump()
+    let m = p.mark()
     var path = p.value_name("a module name")
     for p.eat("Punct", "."): path = "{path}.{p.value_name("a module name")}"
     var n = tree.node(kind, path)
+    n.info = [p.spanned(tree.node("Name", path), m)]
     n.note = p.end_line()
     n
 

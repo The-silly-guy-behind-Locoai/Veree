@@ -187,7 +187,7 @@ fn peek(e: &Expander, call: &tree.Node) -> i64:
 fn find(e: &mut Expander, call: &tree.Node) -> i64:
     let m = home_of(&e, call.text)
     let name = own_name(call.text)
-    let end = call.start + call.text.len
+    let end = call.info[0].end
     if m < 0:
         let message = "unknown module `{call.text[0..dot(call.text)]}`"
         e.diags.push(state.worded(

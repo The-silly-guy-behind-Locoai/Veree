@@ -58,6 +58,7 @@ impl Checker<'_> {
                     ensures.push(self.contract(*e, stmt.span, true));
                 }
                 StmtKind::Contract(ContractKind::Decreases, e) => {
+                    self.one_measure(decreases.is_some(), "a function", stmt.span);
                     decreases = Some((*e, self.fn_measure(*e, stmt.span, &params)));
                 }
                 _ => {

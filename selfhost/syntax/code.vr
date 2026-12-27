@@ -50,6 +50,12 @@ fn not_expr(p: &mut parse.Parser) -> tree.Node:
     if p.eat("Keyword", "not"):
         let n = tree.one("Not", Untrusted(""), not_expr(&mut p))
         return p.spanned(n, m)
+    if p.at("Punct", "!"):
+        p.say_here(
+            "V0010",
+            Untrusted("Veri writes logical not as `not`"),
+            Untrusted("write `not x`"),
+        )
     comparison(&mut p)
 
 # `a < b`, a chain `a <= b < c`, or `x is Some`.
@@ -151,7 +157,7 @@ fn postfix(p: &mut parse.Parser) -> tree.Node:
                 var call = tree.node("MethodCall", "{name}{targs}")
                 call.info = info
                 call.kids.push(e)
-                for not p.at("Punct", ")") and p.kind(0) != "Eof":
+                for p.inside(")"):
                     call.kids.push(expr(&mut p))
                     if not p.eat("Punct", ","): break
                 p.expect(")")
@@ -239,7 +245,7 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
         return inner
     if p.eat("Punct", "["):
         var n = tree.bare("Array")
-        for not p.at("Punct", "]") and p.kind(0) != "Eof":
+        for p.inside("]"):
             n.kids.push(expr(&mut p))
             if not p.eat("Punct", ","): break
         p.expect("]")
@@ -345,10 +351,11 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
         p.bump()
         name = "{name}.{p.name("a macro name")}"
     if p.at("Punct", "!") and p.text(1) == "(":
-        p.bump()
-        p.bump()
         var call = tree.node("MacroCall", name)
-        for not p.at("Punct", ")") and p.kind(0) != "Eof":
+        call.info = [p.spanned(tree.node("Name", name), m)]
+        p.bump()
+        p.bump()
+        for p.inside(")"):
             call.kids.push(expr(&mut p))
             if not p.eat("Punct", ","): break
         p.expect(")")
@@ -371,7 +378,7 @@ fn name_expr(p: &mut parse.Parser) -> tree.Node:
     if not p.eat("Punct", "("): return p.spanned(tree.node("Name", name), m)
     var call = tree.node("Call", name)
     call.info = [named]
-    for not p.at("Punct", ")") and p.kind(0) != "Eof":
+    for p.inside(")"):
         if p.kind(0) == "Ident" and p.kind(1) == "Punct" and p.text(1) == ":":
             let field = p.value_named("a field name")
             p.bump()

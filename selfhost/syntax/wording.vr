@@ -74,6 +74,36 @@ pub fn is_pascal(s: Untrusted[Str]) -> bool:
             return false
     true
 
+# Text with its ASCII capitals made lower case.
+pub fn lowered(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: lowered(Untrusted("Units")) == "units"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if 65 <= b and b <= 90:
+            out = "{out}{s[from..i]}{lower()[b - 65..b - 64]}"
+            from = i + 1
+    "{out}{s[from..s.len]}"
+
+# Whether a byte is a space, a tab or a line break.
+pub fn is_blank(b: i64) -> bool:
+    examples: is_blank(32)
+    b == 32 or b == 10 or b == 9 or b == 13
+
+# Text on one line: each run of spaces and line breaks is one space, and
+# there are none at the ends.
+pub fn collapsed(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: collapsed(Untrusted(" é ==\n    b ")) == "é == b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or is_blank(s.byte(i)):
+            if from < i and out.len > 0: out = "{out} {s[from..i]}"
+            elif from < i: out = s[from..i]
+            from = i + 1
+    out
+
 # Whether a name starts with a capital letter, like a type.
 pub fn is_upper(s: Untrusted[Str]) -> bool:
     examples: is_upper(Untrusted("Point"))

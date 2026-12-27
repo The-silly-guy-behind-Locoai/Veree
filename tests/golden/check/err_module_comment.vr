@@ -1,0 +1,4 @@
+# A module path followed by a comment.
+use mods.absent  # here
+
+fn main(): ()

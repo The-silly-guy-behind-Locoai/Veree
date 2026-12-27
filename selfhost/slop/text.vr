@@ -7,6 +7,7 @@ module slop.text
 use check.state
 use syntax.lex
 use syntax.tree
+use syntax.wording
 
 # Whether `s` contains `part`.
 pub fn contains(s: Untrusted[Str], part: Str) -> bool:
@@ -114,8 +115,8 @@ pub fn unused_imports(
             if not found:
                 out.push(said(
                     "V0142",
-                    item.end - item.text.len,
-                    item.end,
+                    item.info[0].start,
+                    item.info[0].end,
                     "nothing from module `{item.text}` is used",
                     Untrusted("remove the `use` line"),
                 ))
@@ -276,13 +277,13 @@ fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
         if i == s.len or not alnum(s.byte(i)):
             if i > from:
                 let run = s[from..i]
-                add(&mut out, lower(run))
+                add(&mut out, wording.lowered(run))
                 var part = from
                 for j in from..i:
                     if upper(s.byte(j)) and j > part:
-                        add(&mut out, lower(s[part..j]))
+                        add(&mut out, wording.lowered(s[part..j]))
                         part = j
-                add(&mut out, lower(s[part..i]))
+                add(&mut out, wording.lowered(s[part..i]))
             from = i + 1
     out
 
@@ -300,17 +301,6 @@ fn alnum(b: i64) -> bool:
     )
 
 fn upper(b: i64) -> bool: b >= 65 and b <= 90
-
-fn lower(s: Untrusted[Str]) -> Untrusted[Str]:
-    var out = Untrusted("")
-    var from = 0
-    for i in 0..s.len:
-        if upper(s.byte(i)):
-            let letters = "abcdefghijklmnopqrstuvwxyz"
-            let k = s.byte(i) - 65
-            out = "{out}{s[from..i]}{letters[k..k + 1]}"
-            from = i + 1
-    "{out}{s[from..s.len]}"
 
 # A finding with its words.
 pub fn said(

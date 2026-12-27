@@ -121,18 +121,27 @@ fn question(old: &spec.FnSpec, new: &spec.FnSpec, ask: Str, n: i64) -> Question:
         source: Str.join(lines, "\n"),
     )
 
+# Whether `veri_` is at byte `i`.
+fn has_prefix(s: Untrusted[Str], i: i64) -> bool:
+    let prefix = "veri_"
+    if i + prefix.len > s.len: return false
+    for k in 0..prefix.len:
+        if s.byte(i + k) != prefix.byte(k): return false
+    true
+
 # Counterexample inputs `veri_self = 1, veri_result = -1` as the report
 # shows them: `self = 1, result = -1`.
 pub fn example(inputs: Untrusted[Str]) -> Untrusted[Str]:
     examples:
         example(Untrusted("x = 1, veri_result = 2")) == "x = 1, result = 2"
     var out = Untrusted("")
-    var i = 0
-    for i < inputs.len:
-        decreases inputs.len - i
-        let start = i == 0 or i >= 2 and inputs[i - 2..i] == ", "
-        if start and i + 5 <= inputs.len and inputs[i..i + 5] == "veri_": i += 5
-        else:
-            out = "{out}{inputs[i..i + 1]}"
-            i += 1
-    out
+    var from = 0
+    for i in 0..inputs.len - 4:
+        let start = (
+            i == 0
+            or i >= 2 and inputs.byte(i - 2) == 44 and inputs.byte(i - 1) == 32
+        )
+        if start and has_prefix(inputs, i):
+            out = "{out}{inputs[from..i]}"
+            from = i + 5
+    "{out}{inputs[from..inputs.len]}"

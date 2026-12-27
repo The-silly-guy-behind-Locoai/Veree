@@ -176,9 +176,7 @@ impl Checker<'_> {
                 let msg = format!("`ct_eq` compares secrets, not {}", self.name(&rty));
                 self.error_hint(codes::BAD_CALL, span, msg, "compare plain values with `==`");
             }
-            for a in args {
-                self.expr(*a, None);
-            }
+            self.check_args(args.iter().copied());
             return self.error_expr(span);
         };
         let [b] = args else {
