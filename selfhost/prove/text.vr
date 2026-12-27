@@ -41,49 +41,83 @@ fn reads(c: &state.Checker, n: &state.TNode) -> bool:
         if reads(&c, &k): return true
     false
 
-# Whether proving `body` compares text: in it or its contracts, in
-# the contracts of what it calls, in a body that runs in place, or in
-# the predicate of a refinement type. Then it needs the facts about
-# bytes too.
-pub fn compares_text(
+# What proving a function does with text: whether it compares text (then
+# it needs the facts about bytes too), and whether it slices text (then
+# it needs to know where characters end).
+pub type Uses:
+    compares: bool
+    slices: bool
+
+# What proving `body` does with text: in it or its contracts, in the
+# contracts of what it calls, in a body that runs in place, or in the
+# predicate of a refinement type.
+pub fn uses(
     c: &state.Checker,
     inlinable: &[bool],
     body: &state.TNode,
     contracts: &[state.TNode],
-) -> bool:
+) -> Uses:
     examples:
-        not compares_text(&state.Checker.new(), &[], &state.error_node(0, 0), &[])
+        not uses(&state.Checker.new(), &[], &state.error_node(0, 0), &[]).slices
     var seen: [bool] = []
     for f in c.fns: seen.push(false)
+    var found = Uses(compares: false, slices: false)
     for t in c.types:
         if t.pred >= 0 and t.pred < c.bodies.len:
-            if compares(&c, &inlinable, &mut seen, &c.bodies[t.pred].body):
-                return true
-    for line in contracts:
-        if compares(&c, &inlinable, &mut seen, &line): return true
-    compares(&c, &inlinable, &mut seen, &body)
+            look(&c, &inlinable, &mut seen, &c.bodies[t.pred].body, &mut found)
+    for line in contracts: look(&c, &inlinable, &mut seen, &line, &mut found)
+    look(&c, &inlinable, &mut seen, &body, &mut found)
+    found
 
-fn compares(
+fn look(
     c: &state.Checker,
     inlinable: &[bool],
     seen: &mut [bool],
     n: &state.TNode,
-) -> bool:
+    found: &mut Uses,
+):
     let equal = n.kind == "Compare" and (n.text == "==" or n.text == "!=")
     if equal or n.kind == "CtEq" or n.kind == "Chain":
-        if holds(&c, n.kids[0].ty, depth()): return true
-    if n.kind == "Call" and n.local >= 0 and n.local < c.bodies.len:
+        if holds(&c, n.kids[0].ty, depth()): found.compares = true
+    elif n.kind == "Slice":
+        if sorts.resolve(&c, n.kids[0].ty) == "Str": found.slices = true
+    elif n.kind == "Call" and n.local >= 0 and n.local < c.bodies.len:
         let k = n.local
         if not seen[k]:
             seen[k] = true
             for line in c.bodies[k].contracts:
-                if compares(&c, &inlinable, &mut seen, &line): return true
+                look(&c, &inlinable, &mut seen, &line, &mut found)
             if inlinable[k]:
-                if compares(&c, &inlinable, &mut seen, &c.bodies[k].body):
-                    return true
-    for kid in n.kids:
-        if compares(&c, &inlinable, &mut seen, &kid): return true
-    false
+                look(&c, &inlinable, &mut seen, &c.bodies[k].body, &mut found)
+    for kid in n.kids: look(&c, &inlinable, &mut seen, &kid, &mut found)
+
+# A character starts at byte `at` of the text `s`: that byte continues
+# none (128 to 191 do).
+pub fn starts(s: Untrusted[Str], at: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        starts(Untrusted("s"), Untrusted("0")) == "(or (< (str_byte s 0) 128) (<= 192 (str_byte s 0)))"
+    "(or (< (str_byte {s} {at}) 128) (<= 192 (str_byte {s} {at})))"
+
+# A character ends just before byte `at` of `s`: the first byte of a
+# character says how many it has.
+fn ends(s: Untrusted[Str], at: Untrusted[Str]) -> Untrusted[Str]:
+    "(or (< (str_byte {s} (- {at} 1)) 128) (and (<= 2 {at}) (<= 192 (str_byte {s} (- {at} 2)) 223)) (and (<= 3 {at}) (<= 224 (str_byte {s} (- {at} 3)) 239)) (and (<= 4 {at}) (<= 240 (str_byte {s} (- {at} 4)))))"
+
+# The text `s` is whole characters, from its start to its end.
+pub fn whole(x: &mut exec.Exec, s: Untrusted[Str]):
+    examples: true
+    if x.slices_text:
+        let len = "(str_len {s})"
+        let both = "{starts(s, Untrusted("0"))} {ends(s, len)}"
+        exec.assume(&mut x, "(=> (< 0 {len}) (and {both}))")
+
+# At byte `at` of `s` a character starts if one ends just before it.
+pub fn after_whole(x: &mut exec.Exec, s: Untrusted[Str], at: Untrusted[Str]):
+    examples: true
+    exec.assume(
+        &mut x,
+        "(=> (and (< 0 {at}) (< {at} (str_len {s})) {ends(s, at)}) {starts(s, at)})",
+    )
 
 # Whether text is in a value of `t`, at most `left` types deep.
 fn holds(c: &state.Checker, t: Untrusted[Str], left: i64) -> bool:

@@ -1,7 +1,13 @@
+@level proved
 module std.text
 
 ## Whether `s` starts with `prefix`.
 pub fn starts_with(s: Str, prefix: Str) -> bool:
+    ensures result implies prefix.len <= s.len
+    ensures (
+        result
+        implies (forall i in 0..prefix.len: s.byte(i) == prefix.byte(i))
+    )
     examples:
         starts_with("veri", "ve")
         not starts_with("ve", "veri")
@@ -10,6 +16,11 @@ pub fn starts_with(s: Str, prefix: Str) -> bool:
 
 ## Whether `s` ends with `suffix`.
 pub fn ends_with(s: Str, suffix: Str) -> bool:
+    ensures result implies suffix.len <= s.len
+    ensures (
+        result
+        implies forall i in 0..suffix.len: s.byte(s.len - suffix.len + i) == suffix.byte(i)
+    )
     examples:
         ends_with("main.vr", ".vr")
         not ends_with("vr", "main.vr")
@@ -45,6 +56,7 @@ pub fn split(s: Str, sep: Str) -> [Str]:
     var i = 0
     for i <= s.len - sep.len:
         invariant 0 <= start <= i <= s.len
+        invariant start == s.len or s.byte(start) < 128 or s.byte(start) >= 192
         decreases s.len - i
         if matches_at(s, sep, i):
             parts.push(s[start..i])
@@ -96,7 +108,12 @@ pub fn repeat(s: Str, n: i64) -> Str:
 ## Whether `needle` occurs in `s` at byte `start`.
 fn matches_at(s: Str, needle: Str, start: i64) -> bool:
     requires 0 <= start and start + needle.len <= s.len
+    ensures (
+        result
+        implies (forall k in 0..needle.len: s.byte(start + k) == needle.byte(k))
+    )
     for i in 0..needle.len:
+        invariant forall k in 0..i: s.byte(start + k) == needle.byte(k)
         if s.byte(start + i) != needle.byte(i): return false
     true
 

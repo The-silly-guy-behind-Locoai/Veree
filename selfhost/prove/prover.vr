@@ -77,24 +77,18 @@ fn some(
         ):
             restart(&mut x, &prelude)
             let b = c.bodies[k].clone()
-            x.compares_text = text.compares_text(
-                &c,
-                &x.inlinable,
-                &b.body,
-                &b.contracts,
-            )
-            x.reads_text = reads or x.compares_text
+            let does = text.uses(&c, &x.inlinable, &b.body, &b.contracts)
+            x.compares_text = does.compares
+            x.slices_text = does.slices
+            x.reads_text = reads or does.compares
             prove_fn(&c, &mut x, k)
     if only.len == 0 and one < 0:
         for i in 0..c.laws.len:
             restart(&mut x, &prelude)
-            x.compares_text = text.compares_text(
-                &c,
-                &x.inlinable,
-                &c.laws[i].body,
-                &[],
-            )
-            x.reads_text = reads or x.compares_text
+            let does = text.uses(&c, &x.inlinable, &c.laws[i].body, &[])
+            x.compares_text = does.compares
+            x.slices_text = does.slices
+            x.reads_text = reads or does.compares
             prove_law(&c, &mut x, i)
     dedupe(&x.goals)
 

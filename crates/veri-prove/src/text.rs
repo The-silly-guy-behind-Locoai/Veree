@@ -36,10 +36,19 @@ pub fn reads_text(prog: &TProgram) -> bool {
     })
 }
 
-/// Whether proving `f` compares text: in its body or contracts, in the
+/// What proving a function does with text.
+#[derive(Clone, Copy, Default)]
+pub struct Uses {
+    /// It compares text: then it needs the facts about bytes too.
+    pub compares: bool,
+    /// It slices text: then it needs to know where characters end.
+    pub slices: bool,
+}
+
+/// What proving `f` does with text: in its body or contracts, in the
 /// contracts of what it calls, in a body that runs in place, or in the
-/// predicate of a refinement type. Then it needs the facts about bytes too.
-pub fn compares_text(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> bool {
+/// predicate of a refinement type.
+pub fn uses(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> Uses {
     let contracts = |f: &TFn| -> Vec<TExprId> {
         let lines = f.requires.iter().chain(&f.ensures).map(|c| c.cond);
         lines.chain(f.olds.iter().map(|o| o.1)).collect()
@@ -55,16 +64,16 @@ pub fn compares_text(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> bool {
         }
     }
     let mut seen = vec![false; prog.fns.len()];
+    let mut uses = Uses::default();
     while let Some(e) = stack.pop() {
         match &prog.expr(e).kind {
-            TExprKind::Compare(CmpOp::Eq | CmpOp::Ne, a, _) | TExprKind::CtEq(a, _)
-                if holds_text(prog, &prog.expr(*a).ty, DEPTH) =>
-            {
-                return true;
+            TExprKind::Compare(CmpOp::Eq | CmpOp::Ne, a, _) | TExprKind::CtEq(a, _) => {
+                uses.compares |= holds_text(prog, &prog.expr(*a).ty, DEPTH);
             }
-            TExprKind::Chain(items, _) if holds_text(prog, &prog.expr(items[0]).ty, DEPTH) => {
-                return true;
+            TExprKind::Chain(items, _) => {
+                uses.compares |= holds_text(prog, &prog.expr(items[0]).ty, DEPTH);
             }
+            TExprKind::Slice(base, ..) => uses.slices |= prog.expr(*base).ty == Ty::Str,
             TExprKind::Call(callee, _) => {
                 let i = callee.0 as usize;
                 if !std::mem::replace(&mut seen[i], true) {
@@ -78,7 +87,26 @@ pub fn compares_text(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> bool {
         }
         stack.extend(children(prog, e));
     }
-    false
+    uses
+}
+
+/// A character starts at byte `at` of the text `x`: that byte continues
+/// none (128 to 191 do).
+fn starts(x: &str, at: &str) -> String {
+    format!("(or (< (str_byte {x} {at}) 128) (<= 192 (str_byte {x} {at})))")
+}
+
+/// A character ends just before byte `at` of `x`: the first byte of a
+/// character says how many it has.
+fn ends(x: &str, at: &str) -> String {
+    let before = |n: u8| format!("(str_byte {x} (- {at} {n}))");
+    format!(
+        "(or (< {} 128) (and (<= 2 {at}) (<= 192 {} 223)) (and (<= 3 {at}) (<= 224 {} 239)) (and (<= 4 {at}) (<= 240 {})))",
+        before(1),
+        before(2),
+        before(3),
+        before(4)
+    )
 }
 
 /// Whether text is in a value of `ty`, at most `depth` types deep.
@@ -101,7 +129,7 @@ impl Exec<'_> {
     /// Before `x == y` on values of type `ty`: what makes the text in them
     /// the same.
     pub fn compared_text(&mut self, x: &str, y: &str, ty: &Ty) {
-        if self.compares_text && x != y {
+        if self.text_uses.compares && x != y {
             self.text_inside(x, y, ty, DEPTH);
         }
     }
@@ -166,6 +194,25 @@ impl Exec<'_> {
         }
         self.strings.insert(s.to_string(), name.clone());
         name
+    }
+
+    /// The text `x` is whole characters, from its start to its end.
+    pub fn whole(&mut self, x: &str) {
+        if self.text_uses.slices {
+            let len = format!("(str_len {x})");
+            let (first, last) = (starts(x, "0"), ends(x, &len));
+            self.assume(format!("(=> (< 0 {len}) (and {first} {last}))"));
+        }
+    }
+
+    /// At byte `at` of `x` a character starts if one ends just before it.
+    /// Gives the condition that one starts there.
+    pub fn after_whole(&mut self, x: &str, at: &str) -> String {
+        let (starts, ends) = (starts(x, at), ends(x, at));
+        self.assume(format!(
+            "(=> (and (< 0 {at}) (< {at} (str_len {x})) {ends}) {starts})"
+        ));
+        starts
     }
 
     /// Interpolated text.
@@ -237,7 +284,7 @@ impl Exec<'_> {
                 "(=> (< 0 (str_len {b})) (or (< (str_byte {b} 0) 128) (<= 192 (str_byte {b} 0))))"
             ));
         }
-        if self.compares_text {
+        if self.text_uses.compares {
             // The same from the pieces to the whole: texts are compared by
             // the bytes of their pieces too.
             self.assume(format!(

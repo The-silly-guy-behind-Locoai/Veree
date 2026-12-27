@@ -1,0 +1,23 @@
+# None of these cuts is always between two characters.
+fn one(s: Str) -> Str:
+    requires s.len > 1
+    s[1..]
+
+fn after_two(s: Str) -> Str:
+    requires s.len > 2 and s.byte(0) >= 192
+    s[2..]
+
+fn inside(s: Str, sep: Str, i: i64) -> Str:
+    requires sep.len > 1 and 0 <= i and i + sep.len <= s.len
+    requires forall k in 1..sep.len: s.byte(i + k) == sep.byte(k)
+    s[i..]
+
+fn last(s: Str) -> Str:
+    requires s.len > 0
+    s[s.len - 1..]
+
+fn main():
+    print(one("ab"))
+    print(after_two("éa"))
+    print(inside("abab", "ab", 2))
+    print(last("a"))

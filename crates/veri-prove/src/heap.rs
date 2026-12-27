@@ -147,6 +147,7 @@ impl Exec<'_> {
             self.assume(format!(
                 "(forall ((k Int)) (! (=> (and (<= 0 k) (< k {n})) (= (str_byte {s} k) (str_byte {x} (+ {lo_v} k)))) :pattern ((str_byte {s} k))))"
             ));
+            self.whole(&s);
             return Some(s);
         }
         let elem = Self::elem(self.ty(base)).clone();
@@ -163,18 +164,15 @@ impl Exec<'_> {
     }
 
     /// The ends of a slice of the string `x` are where characters start
-    /// (or its end): at a byte that continues none (128 to 191 do). Text
-    /// is valid UTF-8, so one also starts after any byte below 128.
+    /// (or its end): at a byte that continues none, or where another one
+    /// ends, since text is valid UTF-8.
     fn boundaries(&mut self, at: TExprId, x: &str, len: &str, ends: [&String; 2], span: Span) {
         let mut all = Vec::new();
         for v in ends {
             if v == "0" || v == len {
                 continue;
             }
-            let starts = format!("(or (< (str_byte {x} {v}) 128) (<= 192 (str_byte {x} {v})))");
-            self.assume(format!(
-                "(=> (and (< 0 {v}) (< {v} {len}) (< (str_byte {x} (- {v} 1)) 128)) {starts})"
-            ));
+            let starts = self.after_whole(x, v);
             all.push(format!("(or (= {v} 0) (= {v} {len}) {starts})"));
         }
         self.goal_or_unknown(
@@ -182,7 +180,7 @@ impl Exec<'_> {
             &format!("(and true {})", all.join(" ")),
             span,
             format!("`{}` falls on character boundaries", self.text(span)),
-            "no proof that a character starts at both ends (one does at and after a byte below 128)",
+            "no proof that a character starts at both ends (one does at and after a byte below 128, and after a whole text)",
         );
     }
 

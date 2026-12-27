@@ -9,6 +9,7 @@
 use crate::Goal;
 use crate::smt::{Answer, Session};
 use crate::sorts;
+use crate::text;
 use std::collections::BTreeMap;
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
@@ -97,8 +98,8 @@ pub struct Exec<'a> {
     pub rems: BTreeMap<String, (String, String)>,
     /// The program looks into text (text.rs).
     pub reads_text: bool,
-    /// Its proof compares text (`text::compares_text`).
-    pub compares_text: bool,
+    /// What its proof does with text.
+    pub text_uses: text::Uses,
 }
 
 /// The largest integer a JavaScript number holds exactly with every
@@ -162,6 +163,9 @@ impl<'a> Exec<'a> {
         let ty = sorts::resolve_distinct(self.prog, ty);
         if matches!(ty, Ty::Array(_)) && !self.state.alloc.is_empty() {
             self.assume(format!("(select {} {v})", self.state.alloc));
+        }
+        if ty == Ty::Str {
+            self.whole(v);
         }
         if matches!(ty, Ty::I32 | Ty::I64) {
             let (lo, hi) = self.int_range(&ty);

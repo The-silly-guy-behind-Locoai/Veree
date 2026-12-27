@@ -64,16 +64,8 @@ fn proves() {
         return;
     }
     for (text, file) in modules() {
+        assert!(text.starts_with("@level proved"), "{}", file.name);
         let proved = veri_cli::prove(&file, false);
-        if text.starts_with("@level proved") {
-            assert_eq!(proved.code, 0, "{}: {}", file.name, proved.stderr);
-        } else {
-            assert!(
-                !proved.stderr.contains("[V0300]"),
-                "{}: {}",
-                file.name,
-                proved.stderr
-            );
-        }
+        assert_eq!(proved.code, 0, "{}: {}", file.name, proved.stderr);
     }
 }

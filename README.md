@@ -333,7 +333,7 @@ fn main():
     for part in text.split("a, b ,c", ","): print(text.trim(part))
 ```
 
-examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`). examples/settings.vr writes settings as text and proves that they are read back unchanged.
+examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`). examples/settings.vr writes settings as text and proves that they are read back unchanged; examples/endings.vr cuts endings off file names and proves that no character is cut in two.
 
 ### No slop
 

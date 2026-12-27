@@ -208,6 +208,7 @@ pub fn run(
             key,
             "byte `{index}` is within the bounds of `{written}`",
         )
+        if x.slices_text: text.after_whole(&mut x, s, i)
         return "(str_byte {s} {i})"
     if k == "ParseInt" or k == "SafeText":
         if run(&c, &mut x, &n.kids[0]).len == 0: return none

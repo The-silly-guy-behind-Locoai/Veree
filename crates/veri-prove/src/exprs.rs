@@ -187,6 +187,9 @@ impl Exec<'_> {
                 );
                 let goal = format!("(and (<= 0 {iv}) (< {iv} (str_len {sv})))");
                 self.goal(Check::Op(id), &goal, span, msg);
+                if self.text_uses.slices {
+                    self.after_whole(&sv, &iv);
+                }
                 Some(format!("(str_byte {sv} {iv})"))
             }
             TExprKind::Text(_, v) => {

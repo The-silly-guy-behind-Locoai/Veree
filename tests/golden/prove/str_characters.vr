@@ -1,0 +1,28 @@
+# The first byte of a character says how many bytes it has, and a text is
+# whole characters: so one starts after each, and after a whole text.
+
+use std.text
+
+fn after_e(s: Str) -> Str:
+    requires s.len > 2 and 192 <= s.byte(0) <= 223
+    s[2..]
+
+fn face(s: Str) -> Str:
+    requires s.len >= 4 and s.byte(0) >= 240
+    s[0..4]
+
+# What follows `prefix`, whatever characters it has.
+fn without(s: Str, prefix: Str) -> Str:
+    ensures result.len <= s.len
+    if text.starts_with(s, prefix): s[prefix.len..]
+    else: s
+
+fn base(name: Str) -> Str:
+    if text.ends_with(name, ".vr"): name[..name.len - 3]
+    else: name
+
+fn main():
+    print(after_e("éa"))
+    print(face("😀!"))
+    print(without("né: b", "né: "))
+    print(base("main.vr"))

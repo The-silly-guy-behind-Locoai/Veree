@@ -13,6 +13,7 @@ use prove.exprs
 use prove.heap
 use prove.obligations
 use prove.sorts
+use prove.text
 
 # How deeply callee contracts that call other functions are read.
 fn max_depth() -> i64:
@@ -44,6 +45,7 @@ pub fn typed(
     let r = sorts.resolve(&c, t)
     if r.len > 1 and r.byte(0) == 91 and x.state.alloc.len > 0:
         exec.assume(&mut x, "(select {x.state.alloc} {v})")
+    if r == "Str": text.whole(&mut x, v)
     if r == "i32" or r == "i64":
         let range = sorts.int_range(&c, r)
         exec.assume(&mut x, "(and (<= {range[0]} {v}) (<= {v} {range[1]}))")

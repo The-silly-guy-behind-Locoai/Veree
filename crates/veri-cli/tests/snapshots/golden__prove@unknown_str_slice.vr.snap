@@ -12,6 +12,6 @@ proved 2 of 3 checks
    │     ───┬──  
    │        ╰──── proof_unknown
    │ 
-   │ Help: no proof that a character starts at both ends (one does at and after a byte below 128); the check stays in the program and runs at runtime
+   │ Help: no proof that a character starts at both ends (one does at and after a byte below 128, and after a whole text); the check stays in the program and runs at runtime
 ───╯
 --- exit code 1 ---

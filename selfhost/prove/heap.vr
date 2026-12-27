@@ -13,6 +13,7 @@ use prove.exprs
 use prove.obligations
 use prove.smt
 use prove.sorts
+use prove.text
 
 # The SMT sort of a heap whose elements have sort `elem`.
 pub fn heap_sort(elem: Untrusted[Str]) -> Untrusted[Str]:
@@ -141,8 +142,8 @@ pub fn store_index(
     x.state.heap[h] = "(store {heap} {r} (store (select {heap} {r}) {i} {v}))"
 
 # The ends of a slice of the string `b` are where characters start (or
-# its end): at a byte that continues none (128 to 191 do). Text is valid
-# UTF-8, so one also starts after any byte below 128.
+# its end): at a byte that continues none, or where another one ends,
+# since text is valid UTF-8.
 fn boundaries(
     x: &mut exec.Exec,
     b: Untrusted[Str],
@@ -154,11 +155,8 @@ fn boundaries(
     var all = Untrusted("")
     for v in ends:
         if v != "0" and v != len:
-            let starts = "(or (< (str_byte {b} {v}) 128) (<= 192 (str_byte {b} {v})))"
-            exec.assume(
-                &mut x,
-                "(=> (and (< 0 {v}) (< {v} {len}) (< (str_byte {b} (- {v} 1)) 128)) {starts})",
-            )
+            let starts = text.starts(b, v)
+            text.after_whole(&mut x, b, v)
             let one = "(or (= {v} 0) (= {v} {len}) {starts})"
             if all.len == 0: all = one
             else: all = "{all} {one}"
@@ -169,7 +167,7 @@ fn boundaries(
         n.end,
         Untrusted("slice characters"),
         "`{shown}` falls on character boundaries",
-        "no proof that a character starts at both ends (one does at and after a byte below 128)",
+        "no proof that a character starts at both ends (one does at and after a byte below 128, and after a whole text)",
     )
 
 pub fn slice(
@@ -214,6 +212,7 @@ pub fn slice(
             &mut x,
             "(forall ((k Int)) (! (=> (and (<= 0 k) (< k {count})) (= (str_byte {s} k) (str_byte {b} (+ {lo} k)))) :pattern ((str_byte {s} k))))",
         )
+        text.whole(&mut x, s)
         return s
     let elem = ty.elem(sorts.resolve(&c, n.kids[0].ty))
     if not c.is_copy(elem):
