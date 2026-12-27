@@ -11,6 +11,7 @@ mod control;
 mod eval;
 mod explore;
 mod format;
+mod kinds;
 mod net;
 mod ops;
 mod outside;

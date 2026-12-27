@@ -18,6 +18,7 @@ mod heap;
 mod loops;
 pub mod model;
 mod remainder;
+mod repeats;
 mod smt;
 mod sorts;
 pub mod strength;
@@ -192,6 +193,7 @@ fn prove_with(
             spec: 0,
             narrow,
             rems: BTreeMap::new(),
+            made: BTreeMap::new(),
             reads_text: reads_text || text_uses.compares,
             text_uses,
         };

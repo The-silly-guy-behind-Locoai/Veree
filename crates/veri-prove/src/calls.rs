@@ -56,8 +56,8 @@ impl Exec<'_> {
         let saved_locals =
             std::mem::replace(&mut self.state.locals, vec![None; callee.locals.len()]);
         self.f = callee;
-        for (p, v) in callee.params.iter().zip(values) {
-            self.set_local(*p, v);
+        for (p, v) in callee.params.iter().zip(&values) {
+            self.set_local(*p, v.clone());
         }
         for c in &callee.requires {
             if let Some(v) = self.spec_exec(c.cond) {
@@ -107,6 +107,7 @@ impl Exec<'_> {
             self.state.steps = format!("(+ {start} {s})");
             let result = self.fresh_ty(&callee.ret, &format!("{}_result", callee.name));
             self.set_local(callee.result, result.clone());
+            self.repeated(fid, &values, &result);
             for (i, p) in &lent {
                 let ty = &callee.locals[p.0 as usize].ty;
                 let v = self.fresh_ty(ty, &callee.locals[p.0 as usize].name);

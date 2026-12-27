@@ -12,6 +12,7 @@ use prove.exec
 use prove.exprs
 use prove.heap
 use prove.obligations
+use prove.repeats
 use prove.sorts
 use prove.text
 
@@ -149,6 +150,7 @@ pub fn call(
         x.state.steps = "(+ {start} {s})"
         result = fresh_ty(&c, &mut x, f.ret, "{f.name}_result")
         exec.set_local(&mut x, result_local(&c, k), result)
+        repeats.repeated(&c, &mut x, k, &values, result)
         for i in lent:
             let t = b.locals[i].ty
             let v = fresh_ty(&c, &mut x, t, b.locals[i].name)

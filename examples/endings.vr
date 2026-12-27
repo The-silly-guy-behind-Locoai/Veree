@@ -14,9 +14,11 @@ fn renamed(name: Str, from: Str, to: Str) -> Str:
         "{stem}{to}"
     else: name
 
-# What follows `prefix` in `line`, or nothing.
+# What follows `prefix` in `line`, or nothing. The contract asks what the
+# code asks: the same question has the same answer.
 fn after(line: Str, prefix: Str) -> Str:
-    ensures result.len <= line.len
+    ensures text.starts_with(line, prefix) implies "{prefix}{result}" == line
+    ensures not text.starts_with(line, prefix) implies result == ""
     if text.starts_with(line, prefix): line[prefix.len..]
     else: ""
 

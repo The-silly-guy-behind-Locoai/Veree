@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_deep_calls.vr
+---
+--- stderr ---
+runtime error at trap_deep_calls.vr:14:28: stack overflow: more than 10000 nested calls
+--- exit code 101 ---

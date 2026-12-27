@@ -7,6 +7,7 @@
 //! variable of a `forall`). A goal is proved under all of them.
 
 use crate::Goal;
+use crate::repeats;
 use crate::smt::{Answer, Session};
 use crate::sorts;
 use crate::text;
@@ -96,6 +97,8 @@ pub struct Exec<'a> {
     pub narrow: bool,
     /// The remainders written so far: `a % b` to `(a, b)` (remainder.rs).
     pub rems: BTreeMap<String, (String, String)>,
+    /// The functions without effects called so far (repeats.rs).
+    pub made: BTreeMap<u32, repeats::Made>,
     /// The program looks into text (text.rs).
     pub reads_text: bool,
     /// What its proof does with text.

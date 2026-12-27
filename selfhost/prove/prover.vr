@@ -100,6 +100,8 @@ fn restart(x: &mut exec.Exec, prelude: &[Untrusted[Str]]):
     x.counter = 0
     x.strings = []
     x.string_names = []
+    x.rems = []
+    x.made = []
 
 fn starts(name: Untrusted[Str], prefix: Str) -> bool:
     name.len >= prefix.len and name[0..prefix.len] == prefix
