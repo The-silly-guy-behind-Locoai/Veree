@@ -13,6 +13,7 @@
 //! interpreter's left-to-right order. C itself leaves the order of
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
+mod aliases;
 mod calls;
 mod clone;
 mod collections;
@@ -216,6 +217,9 @@ pub(crate) struct FnGen<'a> {
     pub scopes: Option<Vec<drops::Scope>>,
     /// The zeroing of locals moved in the statement being emitted.
     pub zeros: Vec<(usize, String)>,
+    /// Bindings that are part of a value the code around them may free
+    /// (aliases.rs): moving one copies it.
+    pub shared: Vec<LocalId>,
     /// A refinement predicate: it frees nothing, so what it gives to a
     /// parameter that owns its value is a copy.
     pub predicate: bool,
@@ -243,6 +247,7 @@ impl<'a> FnGen<'a> {
             threads: None,
             scopes: None,
             zeros: Vec::new(),
+            shared: Vec::new(),
             predicate: false,
         }
     }

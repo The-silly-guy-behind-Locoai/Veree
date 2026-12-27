@@ -143,6 +143,8 @@ pub(crate) struct Scope {
     pub locals: Vec<LocalId>,
     /// The scope of a loop's body: `break` and `continue` leave it.
     pub is_loop: bool,
+    /// Frees wait while it runs (aliases.rs).
+    pub defers: bool,
 }
 
 impl FnGen<'_> {
@@ -169,6 +171,7 @@ impl FnGen<'_> {
             s.push(Scope {
                 locals: Vec::new(),
                 is_loop,
+                defers: false,
             });
         }
     }
@@ -180,6 +183,9 @@ impl FnGen<'_> {
             return;
         };
         self.free_locals(&scope.locals, kept);
+        if scope.defers {
+            self.line("veri_defer_end();");
+        }
     }
 
     /// Record that the innermost scope owns `local`.
@@ -206,13 +212,17 @@ impl FnGen<'_> {
         };
         let mut leaving = Vec::new();
         for s in scopes.iter().rev() {
-            leaving.extend(s.locals.iter().rev().copied());
+            leaving.push((s.locals.clone(), s.defers));
             if s.is_loop && !all {
                 break;
             }
         }
-        leaving.reverse();
-        self.free_locals(&leaving, &[]);
+        for (locals, defers) in leaving {
+            self.free_locals(&locals, &[]);
+            if defers {
+                self.line("veri_defer_end();");
+            }
+        }
     }
 
     fn free_locals(&mut self, locals: &[LocalId], kept: &[LocalId]) {
@@ -238,6 +248,10 @@ impl FnGen<'_> {
             return None;
         }
         let name = self.local(l);
+        if self.shared.contains(&l) {
+            let copy = crate::clone::clone_fn(self.prog, &ty);
+            return Some(self.bind(&ty, &format!("{copy}({name})")));
+        }
         let t = self.bind(&ty, &name);
         // Zeroed when the statement ends: what the statement has read of
         // the local so far may still be in the text of a later operand

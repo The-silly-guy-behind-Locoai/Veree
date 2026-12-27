@@ -99,6 +99,7 @@ pub fn start(g: &mut gen.Gen, b: &state.Body):
     examples: emitted("fn f(x: &mut i64): x += 1\n").len > 0
     let f = g.fns[b.sig].clone()
     g.locals = b.locals.clone()
+    g.shared = []
     g.lent = []
     for i in 0..b.locals.len:
         g.lent.push(i < f.modes.len and f.modes[i] == "mut")

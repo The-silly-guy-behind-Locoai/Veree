@@ -4,6 +4,7 @@ module emit.stmts
 # that receives a value, or is empty when the value is not used.
 
 use check.state
+use emit.aliases
 use emit.drops
 use emit.exprs
 use emit.gen
@@ -197,6 +198,7 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         drops.fresh(&whole)
         or whole.kind == "Local" and drops.moves(&g, &whole)
     )
+    let waits = not owns and aliases.waits(&g, &whole, &n.kids, 1)
     let s = g.bind(t, exprs.expr(&mut g, &whole))
     let arms = n.kids.len - 1
     for i in 0..arms:
@@ -211,7 +213,8 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         if i > 0: g.depth -= 1
         g.line(open)
         g.depth += 1
-        drops.open_scope(&mut g, false)
+        if waits: aliases.open_waiting(&mut g)
+        else: drops.open_scope(&mut g, false)
         for j in 0..arm.locals.len:
             let id = arm.locals[j]
             let source = g.variant_field(t, s, arm.local, arm.places[j])
@@ -219,6 +222,7 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
                 "{types.cname(g.locals[id].ty)} {g.raw_local(id)} = {source};",
             )
             if owns: drops.own(&mut g, id)
+            elif waits: g.shared.push(id)
         into(&mut g, &arm.kids[0], to)
         close_scope(&mut g, &arm.kids[0], to)
     if arms > 0: g.close()
@@ -238,6 +242,7 @@ fn spawn(g: &mut gen.Gen, n: &state.TNode):
 fn loop_into(g: &mut gen.Gen, n: &state.TNode):
     # The array a `for x in xs:` goes over, freed after it if it is new.
     var over = Untrusted("")
+    var waits = false
     var has = Untrusted("")
     var prev = Untrusted("")
     for i in n.local + 1..n.kids.len:
@@ -258,6 +263,8 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         )
     elif n.text == "each":
         let t = n.kids[0].ty
+        waits = aliases.waits(&g, &n.kids[0], &n.kids, n.local)
+        if waits: aliases.open_waiting(&mut g)
         let a = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
         if g.frees and drops.fresh(&n.kids[0]): over = a
         let k = g.temp()
@@ -297,4 +304,5 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
     drops.close_scope(&mut g, &[])
     g.close()
     if over.len > 0: drops.drop_value(&mut g, n.kids[0].ty, over)
+    if waits: drops.close_scope(&mut g, &[])
     g.close()

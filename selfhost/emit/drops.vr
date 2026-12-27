@@ -21,6 +21,8 @@ use emit.types
 pub type Scope:
     locals: [i64]
     is_loop: bool
+    # Frees wait while it runs (emit/aliases.vr).
+    defers: bool
 
 # A local to zero when the statement that moved it ends, and how deep in
 # C blocks it was moved.
@@ -122,14 +124,17 @@ pub fn drop_value(g: &mut gen.Gen, t: Untrusted[Str], value: Untrusted[Str]):
 
 pub fn open_scope(g: &mut gen.Gen, is_loop: bool):
     examples: freed() > 0
-    if g.frees: g.scopes.push(Scope(locals: [], is_loop: is_loop))
+    if g.frees:
+        g.scopes.push(Scope(locals: [], is_loop: is_loop, defers: false))
 
 # Free the locals of the innermost scope, except `kept`, and leave it.
 pub fn close_scope(g: &mut gen.Gen, kept: &[i64]):
     examples: freed() > 0
     flush_zeros(&mut g)
     match g.scopes.pop():
-        Some(s): free_locals(&mut g, &s.locals, &kept)
+        Some(s):
+            free_locals(&mut g, &s.locals, &kept)
+            if s.defers: g.line(Untrusted("veri_defer_end();"))
         None: ()
 
 # The innermost scope owns `local`.
@@ -148,6 +153,7 @@ pub fn free_leaving(g: &mut gen.Gen, all: bool):
     for i in 0..g.scopes.len:
         let s = g.scopes[g.scopes.len - 1 - i].clone()
         free_locals(&mut g, &s.locals, &[])
+        if s.defers: g.line(Untrusted("veri_defer_end();"))
         if s.is_loop and not all: return
 
 fn free_locals(g: &mut gen.Gen, locals: &[i64], kept: &[i64]):
@@ -170,6 +176,8 @@ pub fn read(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let name = g.local(n.local)
     let t = g.locals[n.local].ty
     if not g.frees or not moves(&g, &n) or not needs_drop(&g, t): return name
+    for l in g.shared:
+        if l == n.local: return g.bind(t, "vclone_{types.mangle(t)}({name})")
     let v = g.bind(t, name)
     zero(&mut g, n.local)
     let whole = g.reads[n.places[0]]

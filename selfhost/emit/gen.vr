@@ -47,6 +47,9 @@ pub type Gen:
     frees: bool
     scopes: [drops.Scope]
     zeros: [drops.Zero]
+    # Bindings that are part of a value the code around them may free
+    # (emit/aliases.vr): moving one copies it.
+    shared: [i64]
     predicate: bool
     reads: [i64]
     # Tasks on threads (`veri build --threads`, emit/threads.vr).
@@ -88,6 +91,7 @@ impl Gen:
             frees: false,
             scopes: [],
             zeros: [],
+            shared: [],
             predicate: false,
             reads: [],
             threads: threads.none(),

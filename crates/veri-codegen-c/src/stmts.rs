@@ -158,6 +158,7 @@ impl FnGen<'_> {
         self.indent += 1;
         let decreases = decreases.filter(|c| self.keeps(Check::Contract(c.cond)));
         let mut iterated = String::new();
+        let mut defers = false;
         let measure = decreases.map(|_| {
             let (has, prev) = (self.temp(), self.temp());
             self.line(&format!("bool {has} = false;"));
@@ -178,6 +179,10 @@ impl FnGen<'_> {
             }
             TLoop::Each { array, .. } => {
                 let ty = self.prog.expr(*array).ty.clone();
+                defers = self.alias_defers(*array, &[body]);
+                if defers {
+                    self.open_deferring();
+                }
                 let a = self.expr(*array);
                 let a = self.bind(&ty, &a);
                 iterated = a.clone();
@@ -242,6 +247,9 @@ impl FnGen<'_> {
             // A new array the loop goes over is freed after it.
             let (ty, a) = (self.prog.expr(*array).ty.clone(), iterated.clone());
             self.drop_value(&ty, &a);
+        }
+        if defers {
+            self.close_scope(&[]);
         }
         self.indent -= 1;
         self.line("}");

@@ -12,6 +12,8 @@ impl FnGen<'_> {
         // part of it (veri-check ownership/flow.rs).
         let owns_parts =
             crate::drops::fresh(self.prog, scrutinee) || self.prog.moved.contains_key(&scrutinee);
+        let bodies: Vec<TExprId> = arms.iter().map(|a| a.body).collect();
+        let defers = !owns_parts && self.alias_defers(scrutinee, &bodies);
         let value = self.expr(scrutinee);
         let s = self.bind(&sty, &value);
         for (i, arm) in arms.iter().enumerate() {
@@ -32,7 +34,11 @@ impl FnGen<'_> {
             };
             self.line(&opener);
             self.indent += 1;
-            self.open_scope(false);
+            if defers {
+                self.open_deferring();
+            } else {
+                self.open_scope(false);
+            }
             if let TPattern::Tag { tag, bindings } = &arm.pattern {
                 for (field, local) in bindings {
                     let source = self.variant_field(&sty, &s, *tag, *field);
@@ -42,6 +48,8 @@ impl FnGen<'_> {
                     self.line(&line);
                     if owns_parts {
                         self.own(*local);
+                    } else if defers {
+                        self.shared.push(*local);
                     }
                 }
             }
