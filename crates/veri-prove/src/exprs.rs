@@ -299,12 +299,8 @@ impl Exec<'_> {
             ArithOp::Div | ArithOp::Rem => {
                 let msg = format!("the divisor `{}` is not zero", self.text(self.span(rhs)));
                 self.goal(check, &format!("(not (= {y} 0))"), span, msg);
-                // Truncating division, as in C and Rust.
-                let q = format!(
-                    "(ite (= (< {x} 0) (< {y} 0)) (div (abs {x}) (abs {y})) (- (div (abs {x}) (abs {y}))))"
-                );
                 if op == ArithOp::Div {
-                    q
+                    crate::remainder::quotient(x, y)
                 } else {
                     if sorts::resolve_distinct(self.prog, ty) == Ty::I64 {
                         // i64::MIN % -1 traps, though its value would be 0.
@@ -315,7 +311,7 @@ impl Exec<'_> {
                         );
                         self.goal(check, &goal, span, msg);
                     }
-                    format!("(- {x} (* {y} {q}))")
+                    self.remainder_term(x, y)
                 }
             }
         };

@@ -16,6 +16,7 @@ mod exprs;
 mod heap;
 mod loops;
 pub mod model;
+mod remainder;
 mod smt;
 mod sorts;
 pub mod strength;
@@ -186,6 +187,7 @@ fn prove_with(
             steps_base: "0".into(),
             spec: 0,
             narrow,
+            rems: BTreeMap::new(),
         };
         x.prove_fn();
     }

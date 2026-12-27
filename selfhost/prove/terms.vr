@@ -5,6 +5,7 @@ module prove.terms
 use check.state
 use prove.exec
 use prove.obligations
+use prove.remainder
 use prove.smt
 use prove.sorts
 
@@ -65,9 +66,7 @@ pub fn arith_term(
             Untrusted("divisor {rhs.start}"),
             "the divisor `{exec.said(&x, rhs.start, rhs.end)}` is not zero",
         )
-        # Truncating division, as in C and Rust.
-        let q = "(ite (= (< {a} 0) (< {b} 0)) (div (abs {a}) (abs {b})) (- (div (abs {a}) (abs {b}))))"
-        if op == "/": r = q
+        if op == "/": r = remainder.quotient(a, b)
         else:
             if base == "i64":
                 let goal = "(not (and (= {a} (- 9223372036854775808)) (= {b} (- 1))))"
@@ -80,7 +79,7 @@ pub fn arith_term(
                     Untrusted("range i64"),
                     "`{exec.said(&x, start, end)}` stays within i64",
                 )
-            return "(- {a} (* {b} {q}))"
+            return remainder.term(&mut x, a, b)
     range_goal(&c, &mut x, r, t, start, end)
     r
 

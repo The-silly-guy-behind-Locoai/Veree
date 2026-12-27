@@ -40,41 +40,59 @@ pub fn score(code: &[i64], guess: &[i64]) -> Score:
 # A code as its colours' initials: red, orange, yellow, green, blue and
 # purple.
 fn shown(code: &[i64]) -> Str:
+    requires forall k in 0..code.len: 0 <= code[k] < 6
     let letters = ["R", "O", "Y", "G", "B", "P"]
     var out: [Str] = []
-    for c in code: out.push(letters[c])
+    for i in 0..code.len: out.push(letters[code[i]])
     Str.join(out, "")
 
-# Every code of four pegs, in order.
-fn all_codes() -> [[i64]]:
-    var codes: [[i64]] = []
-    for a in 0..6:
-        for b in 0..6:
-            for c in 0..6:
-                for d in 0..6: codes.push([a, b, c, d])
-    codes
+# The four pegs of code number `n`: its digits in base six.
+fn pegs(n: i64) -> [i64]:
+    requires 0 <= n < 1296
+    ensures result.len == 4
+    ensures result[0] == n / 216 and result[1] == n / 36 % 6
+    ensures result[2] == n / 6 % 6 and result[3] == n % 6
+    [n / 216, n / 36 % 6, n / 6 % 6, n % 6]
 
+# How many tries finding `secret` takes. The code just guessed is not it,
+# so each try leaves fewer codes.
 fn play(secret: &[i64]) -> i64:
-    var left = all_codes()
+    requires secret.len == 4
+    var left: [i64] = []
+    for n in 0..1296:
+        invariant left.len == n
+        invariant forall k in 0..left.len: 0 <= left[k] < 1296
+        left.push(n)
     var tries = 0
     for left.len > 0:
+        invariant tries >= 0 and tries + left.len <= 1296
+        invariant secret.len == 4
+        invariant forall k in 0..left.len: 0 <= left[k] < 1296
         decreases left.len
-        let guess = left[0].clone()
+        let guess = pegs(left[0])
         tries += 1
         let said = score(&secret, &guess)
         print(
             "  try {tries}: {shown(&guess)} scores {said.exact} exact, {said.near} near",
         )
         if said.exact == 4: return tries
-        var kept: [[i64]] = []
-        for code in left:
-            if score(&code, &guess) == said: kept.push(code.clone())
+        var kept: [i64] = []
+        for i in 1..left.len:
+            invariant kept.len < i
+            invariant forall k in 0..kept.len: 0 <= kept[k] < 1296
+            if score(&pegs(left[i]), &guess) == said: kept.push(left[i])
         left = kept
     tries
 
+fn solve(secret: &[i64]):
+    requires secret.len == 4
+    requires forall k in 0..secret.len: 0 <= secret[k] < 6
+    print("secret {shown(&secret)}:")
+    let tries = play(&secret)
+    if tries == 1: print("  found at the first try")
+    else: print("  found in {tries} tries")
+
 fn main():
-    for secret in [[3, 1, 4, 1], [5, 5, 0, 2], [0, 0, 0, 0]]:
-        print("secret {shown(&secret)}:")
-        let tries = play(&secret)
-        if tries == 1: print("  found at the first try")
-        else: print("  found in {tries} tries")
+    solve(&[3, 1, 4, 1])
+    solve(&[5, 5, 0, 2])
+    solve(&[0, 0, 0, 0])

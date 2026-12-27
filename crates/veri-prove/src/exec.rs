@@ -93,6 +93,8 @@ pub struct Exec<'a> {
     /// Prove that every `i64` stays within ±(2^53 - 1), where JavaScript's
     /// numbers hold integers exactly (`fits_numbers`).
     pub narrow: bool,
+    /// The remainders written so far: `a % b` to `(a, b)` (remainder.rs).
+    pub rems: BTreeMap<String, (String, String)>,
 }
 
 /// The largest integer a JavaScript number holds exactly with every

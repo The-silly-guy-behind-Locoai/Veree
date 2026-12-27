@@ -25,5 +25,7 @@ fn main():
     let primes = sieve(50)
     print("{primes.len} primes up to 50")
     var words: [Str] = []
-    for p in primes[..10]: words.push("{p}")
-    print("the first ten: {Str.join(words, ", ")}")
+    var shown = 10
+    if primes.len < shown: shown = primes.len
+    for p in primes[..shown]: words.push("{p}")
+    print("the first {shown}: {Str.join(words, ", ")}")
