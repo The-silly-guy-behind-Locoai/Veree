@@ -1,0 +1,6 @@
+# One byte is not checked, so the texts can differ there.
+fn is_ok(s: Str) -> bool:
+    ensures result == (s == "ok")
+    s.len == 2 and s.byte(0) == 111
+
+fn main(): print(is_ok("ok"))

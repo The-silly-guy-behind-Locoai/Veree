@@ -1,11 +1,14 @@
 //! Text in the solver: a sort of its own, known by its length and its
 //! bytes. Interpolated text is its pieces joined from the left with
 //! `str_cat`, so that text made of the same pieces is the same text; a
-//! number's text is a function of the number.
+//! number's text is a function of the number. Text with the same bytes is
+//! the same text: each `==` on text comes with that fact about its two
+//! sides (`same_bytes`).
 
 use crate::exec::Exec;
 use crate::sorts;
 use veri_ast::tast::*;
+use veri_ast::walk::children;
 
 /// The functions text is written with, for the declarations.
 pub const DECLARATIONS: [&str; 6] = [
@@ -17,6 +20,12 @@ pub const DECLARATIONS: [&str; 6] = [
     "(declare-fun float_text (Float64) Str)",
 ];
 
+/// How many bytes of a literal the solver is told.
+const KNOWN: usize = 64;
+/// How many structs, options and results deep text is looked for in the
+/// values that `==` compares.
+const DEPTH: u32 = 3;
+
 /// Whether the program looks into text: only then are facts about the
 /// bytes of new text worth what they cost the solver.
 pub fn reads_text(prog: &TProgram) -> bool {
@@ -27,9 +36,119 @@ pub fn reads_text(prog: &TProgram) -> bool {
     })
 }
 
+/// Whether proving `f` compares text: in its body or contracts, in the
+/// contracts of what it calls, in a body that runs in place, or in the
+/// predicate of a refinement type. Then it needs the facts about bytes too.
+pub fn compares_text(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> bool {
+    let contracts = |f: &TFn| -> Vec<TExprId> {
+        let lines = f.requires.iter().chain(&f.ensures).map(|c| c.cond);
+        lines.chain(f.olds.iter().map(|o| o.1)).collect()
+    };
+    let mut stack = contracts(f);
+    stack.push(f.body);
+    for t in &prog.types {
+        if let TypeDef::Distinct {
+            refine: Some(r), ..
+        } = t
+        {
+            stack.push(prog.func(r.pred).body);
+        }
+    }
+    let mut seen = vec![false; prog.fns.len()];
+    while let Some(e) = stack.pop() {
+        match &prog.expr(e).kind {
+            TExprKind::Compare(CmpOp::Eq | CmpOp::Ne, a, _) | TExprKind::CtEq(a, _)
+                if holds_text(prog, &prog.expr(*a).ty, DEPTH) =>
+            {
+                return true;
+            }
+            TExprKind::Chain(items, _) if holds_text(prog, &prog.expr(items[0]).ty, DEPTH) => {
+                return true;
+            }
+            TExprKind::Call(callee, _) => {
+                let i = callee.0 as usize;
+                if !std::mem::replace(&mut seen[i], true) {
+                    stack.extend(contracts(&prog.fns[i]));
+                    if inlinable[i] {
+                        stack.push(prog.fns[i].body);
+                    }
+                }
+            }
+            _ => {}
+        }
+        stack.extend(children(prog, e));
+    }
+    false
+}
+
+/// Whether text is in a value of `ty`, at most `depth` types deep.
+fn holds_text(prog: &TProgram, ty: &Ty, depth: u32) -> bool {
+    match sorts::resolve_distinct(prog, ty) {
+        Ty::Str => true,
+        ty => {
+            depth > 0
+                && sorts::is_datatype(&ty)
+                && (0..sorts::tags(prog, &ty)).any(|tag| {
+                    sorts::field_types(prog, &ty, tag)
+                        .iter()
+                        .any(|t| holds_text(prog, t, depth - 1))
+                })
+        }
+    }
+}
+
 impl Exec<'_> {
+    /// Before `x == y` on values of type `ty`: what makes the text in them
+    /// the same.
+    pub fn compared_text(&mut self, x: &str, y: &str, ty: &Ty) {
+        if self.compares_text && x != y {
+            self.text_inside(x, y, ty, DEPTH);
+        }
+    }
+
+    fn text_inside(&mut self, x: &str, y: &str, ty: &Ty, depth: u32) {
+        let ty = sorts::resolve_distinct(self.prog, ty);
+        if ty == Ty::Str {
+            self.same_bytes(x, y);
+        } else if holds_text(self.prog, &ty, depth) {
+            for tag in 0..sorts::tags(self.prog, &ty) {
+                let (_, names) = sorts::ctor(self.prog, &ty, tag);
+                let types = sorts::field_types(self.prog, &ty, tag);
+                for (name, t) in names.iter().zip(&types) {
+                    if depth > 0 {
+                        let (a, b) = (format!("({name} {x})"), format!("({name} {y})"));
+                        self.text_inside(&a, &b, t, depth - 1);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The texts `x` and `y` are the same, or differ in length or in a
+    /// byte: one of the bytes of a literal, or some one.
+    fn same_bytes(&mut self, x: &str, y: &str) {
+        for (text, name) in [(y, x), (x, y)] {
+            let literal = self.strings.iter().find(|(_, n)| *n == name);
+            let Some(bytes) = literal.map(|(s, _)| s.as_bytes().to_vec()) else {
+                continue;
+            };
+            if bytes.len() <= KNOWN {
+                let mut ways = format!("(= {x} {y}) (not (= (str_len {text}) {}))", bytes.len());
+                for (k, b) in bytes.iter().enumerate() {
+                    ways += &format!(" (not (= (str_byte {text} {k}) {b}))");
+                }
+                self.assume(format!("(or {ways})"));
+                return;
+            }
+        }
+        let at = self.fresh("Int", "differ");
+        self.assume(format!(
+            "(or (= {x} {y}) (not (= (str_len {x}) (str_len {y}))) (and (<= 0 {at}) (< {at} (str_len {x})) (not (= (str_byte {x} {at}) (str_byte {y} {at})))))"
+        ));
+    }
+
     /// The constant for a string literal, declared on first use with its
-    /// length, its first 64 bytes, and that it differs from the others.
+    /// length, its first [`KNOWN`] bytes, and that it differs from the others.
     pub fn str_literal(&mut self, s: &str) -> String {
         if let Some(name) = self.strings.get(s) {
             return name.clone();
@@ -38,7 +157,7 @@ impl Exec<'_> {
         self.smt.tell(&format!("(declare-const {name} Str)"));
         self.smt
             .tell(&format!("(assert (= (str_len {name}) {}))", s.len()));
-        for (k, b) in s.bytes().enumerate().take(64) {
+        for (k, b) in s.bytes().enumerate().take(KNOWN) {
             self.smt
                 .tell(&format!("(assert (= (str_byte {name} {k}) {b}))"));
         }
@@ -116,6 +235,16 @@ impl Exec<'_> {
             // A character starts where a text starts.
             self.assume(format!(
                 "(=> (< 0 (str_len {b})) (or (< (str_byte {b} 0) 128) (<= 192 (str_byte {b} 0))))"
+            ));
+        }
+        if self.compares_text {
+            // The same from the pieces to the whole: texts are compared by
+            // the bytes of their pieces too.
+            self.assume(format!(
+                "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {a}))) (= (str_byte {s} k) (str_byte {a} k))) :pattern ((str_byte {a} k))))"
+            ));
+            self.assume(format!(
+                "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {b}))) (= (str_byte {s} (+ (str_len {a}) k)) (str_byte {b} k))) :pattern ((str_byte {b} k))))"
             ));
         }
         s

@@ -168,8 +168,8 @@ impl Exec<'_> {
     }
 
     /// A string: a literal of the program if the model makes it equal to
-    /// one, else any text of the right length (the prover knows nothing
-    /// else about strings).
+    /// one, else text of the right length, with the bytes the model gives
+    /// it in programs that look into text.
     fn show_str(&mut self, term: &str) -> String {
         let value = self.value_of(term);
         let literals: Vec<(String, String)> = self
@@ -184,7 +184,13 @@ impl Exec<'_> {
         }
         let n = crate::model::int(&self.value_of(&format!("(str_len {term})"))).unwrap_or(-1);
         if (0..=MAX_STR).contains(&n) {
-            format!("\"{}\"", "a".repeat(n as usize))
+            let terms: Vec<String> = match self.reads_text {
+                true => (0..n).map(|k| format!("(str_byte {term} {k})")).collect(),
+                false => Vec::new(),
+            };
+            let bytes = self.smt.values(&terms);
+            let shown = (0..n as usize).map(|k| shown_byte(bytes.get(k)));
+            format!("\"{}\"", shown.collect::<String>())
         } else {
             self.exact = false;
             format!("(a string of length {n})")
@@ -251,6 +257,17 @@ impl Exec<'_> {
     fn value_of(&mut self, term: &str) -> String {
         let mut v = self.smt.values(&[term.to_string()]);
         v.pop().unwrap_or_else(|| "?".into())
+    }
+}
+
+/// A byte of a string in a counterexample: `a` where the model gives none
+/// that can stand in a literal by itself.
+fn shown_byte(value: Option<&String>) -> String {
+    match value.and_then(|v| v.parse::<u8>().ok()) {
+        Some(b'\n') => "\\n".into(),
+        Some(b'\t') => "\\t".into(),
+        Some(b) if (32..127).contains(&b) && !b"\"\\{}".contains(&b) => char::from(b).into(),
+        _ => "a".into(),
     }
 }
 

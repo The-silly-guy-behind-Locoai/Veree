@@ -63,7 +63,7 @@ fn some(
                 x.heap_sorts.push(sorts.sort(&c, ty.elem(t)))
     x.keeps = walk.keeps_arrays(&c)
     x.inlinable = walk.inlinable(&c)
-    x.reads_text = text.reads_text(&c)
+    let reads = text.reads_text(&c)
     let prelude = x.smt.said.clone()
     for k in 0..c.fns.len:
         # Generic functions are proved as their copies.
@@ -76,10 +76,25 @@ fn some(
             and c.bodies[k].sig == k
         ):
             restart(&mut x, &prelude)
+            let b = c.bodies[k].clone()
+            x.compares_text = text.compares_text(
+                &c,
+                &x.inlinable,
+                &b.body,
+                &b.contracts,
+            )
+            x.reads_text = reads or x.compares_text
             prove_fn(&c, &mut x, k)
     if only.len == 0 and one < 0:
         for i in 0..c.laws.len:
             restart(&mut x, &prelude)
+            x.compares_text = text.compares_text(
+                &c,
+                &x.inlinable,
+                &c.laws[i].body,
+                &[],
+            )
+            x.reads_text = reads or x.compares_text
             prove_law(&c, &mut x, i)
     dedupe(&x.goals)
 

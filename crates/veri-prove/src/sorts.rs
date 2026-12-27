@@ -3,8 +3,8 @@
 //! - `i32` and `i64` are mathematical integers (`Int`); every operation
 //!   that could leave the type's range is a proof goal.
 //! - `f64` is IEEE double precision (`Float64`), exactly as the hardware.
-//! - `Str` is an opaque sort with a length function: string contents are
-//!   not modeled.
+//! - `Str` is a sort of its own, known by its length and its bytes (see
+//!   `text.rs`).
 //! - An array is a reference (`Int`) into the heap (see `heap.rs`), so
 //!   aliases and `push` behave as at runtime.
 //! - Structs, sum types, `Option` and `Result` are SMT datatypes.
@@ -119,7 +119,7 @@ pub fn tags(prog: &TProgram, ty: &Ty) -> u32 {
     }
 }
 
-fn is_datatype(ty: &Ty) -> bool {
+pub fn is_datatype(ty: &Ty) -> bool {
     matches!(
         ty,
         Ty::Struct(_) | Ty::Sum(_) | Ty::Option(_) | Ty::Result(..)

@@ -176,8 +176,8 @@ fn array(
         None: Untrusted("?")
 
 # A string: a literal of the program if the model makes it equal to one,
-# else any text of the right length (the prover knows nothing else about
-# strings).
+# else text of the right length, with the bytes the model gives it in
+# programs that look into text.
 fn text(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
     let v = value_of(&mut x, term)
     for k in 0..x.string_names.len:
@@ -186,14 +186,42 @@ fn text(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
     match model.int(value_of(&mut x, "(str_len {term})")):
         Some(n):
             if 0 <= n and n <= 40:
+                var terms: [Untrusted[Str]] = []
+                if x.reads_text:
+                    for k in 0..n: terms.push("(str_byte {term} {k})")
+                var got: [Untrusted[Str]] = []
+                if terms.len > 0:
+                    got = model.values(x.smt.value(Str.join(terms, " ")))
                 var a: [Str] = []
-                for k in 0..n: a.push("a")
+                for k in 0..n:
+                    if k < got.len: a.push(shown_byte(got[k]))
+                    else: a.push("a")
                 return Untrusted("\"{Str.join(a, "")}\"")
             x.exact = false
             Untrusted("(a string of length {n})")
         None:
             x.exact = false
             Untrusted("(a string of length -1)")
+
+# A byte of a string in a counterexample: `a` where the model gives none
+# that can stand in a literal by itself.
+fn shown_byte(value: Untrusted[Str]) -> Str:
+    examples:
+        shown_byte(Untrusted("111")) == "o"
+        shown_byte(Untrusted("10")) == "\\n"
+        shown_byte(Untrusted("0")) == "a"
+        shown_byte(Untrusted("34")) == "a"
+        shown_byte(Untrusted("126")) == "~"
+    # From the space (32) to `~` (126).
+    let ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+    match model.int(value):
+        Some(b):
+            if b == 10: "\\n"
+            elif b == 9: "\\t"
+            elif b < 32 or b > 126: "a"
+            elif b == 34 or b == 92 or b == 123 or b == 125: "a"
+            else: ascii[b - 32..b - 31]
+        None: "a"
 
 # Which variant `term` is.
 fn tag_of(

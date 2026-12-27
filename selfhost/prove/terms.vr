@@ -8,6 +8,7 @@ use prove.obligations
 use prove.remainder
 use prove.smt
 use prove.sorts
+use prove.text
 
 # Goal: integer `r` fits type `t`.
 pub fn range_goal(
@@ -120,6 +121,8 @@ fn equal(
     # Arrays inside values, and floats, are not modeled.
     if sorts.needs_deep_eq(&c, t):
         return exec.fresh(&mut x, Untrusted("Bool"), Untrusted("eq"))
+    if x.compares_text and a != b:
+        text.inside(&c, &mut x, a, b, t, text.depth())
     "(= {a} {b})"
 
 fn ty_is_array(t: Untrusted[Str]) -> bool:

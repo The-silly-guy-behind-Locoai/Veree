@@ -117,6 +117,8 @@ pub type Exec:
     rems: [remainder.Rem]
     # The program looks into text (prove/text.vr).
     reads_text: bool
+    # Its proof compares text (`text.compares_text`).
+    compares_text: bool
 
 pub fn new_state() -> State:
     examples: new_state().steps == "0"
@@ -158,6 +160,7 @@ pub fn new_exec(s: smt.Session) -> Exec:
         exact: true,
         rems: [],
         reads_text: false,
+        compares_text: false,
     )
 
 # The source text of a span.

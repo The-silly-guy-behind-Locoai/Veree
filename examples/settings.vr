@@ -1,0 +1,45 @@
+@level proved
+
+# Settings kept as lines `key=value`, proved to come back as they were
+# written: the solver knows that texts with the same bytes are equal.
+
+type Setting:
+    key: Str
+    value: Str
+
+fn line(s: Setting) -> Str:
+    ensures result == "{s.key}={s.value}"
+    "{s.key}={s.value}"
+
+# The setting in `text`, cut at the `=` at byte `at`.
+fn cut(text: Str, at: i64) -> Setting:
+    requires 0 <= at < text.len and text.byte(at) == 61
+    ensures line(result) == text
+    ensures result.key.len == at
+    Setting(key: text[0..at], value: text[at + 1..])
+
+# A setting written out and read back is the same one.
+fn round_trip(s: Setting) -> Setting:
+    ensures result == s
+    cut(line(s), s.key.len)
+
+# The setting in `text`, or none when it has no `=`.
+fn parse(text: Str) -> Option[Setting]:
+    ensures result is None implies (forall i in 0..text.len: text.byte(i) != 61)
+    for i in 0..text.len:
+        invariant forall j in 0..i: text.byte(j) != 61
+        if text.byte(i) == 61: return Some(cut(text, i))
+    None
+
+fn main():
+    let saved = [
+        Setting(key: "name", value: "Veri"),
+        Setting(key: "sum", value: "1+1=2"),
+    ]
+    for s in saved:
+        let text = line(round_trip(s))
+        match parse(text):
+            Some(back):
+                print("{text}: {back.key} is {back.value}, same: {back == s}")
+            None: print("{text}: not a setting")
+    print(parse("no value") is None)

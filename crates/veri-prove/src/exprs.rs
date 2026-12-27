@@ -343,7 +343,10 @@ impl Exec<'_> {
             // Arrays inside values, and floats (where `==` is not
             // identity), are not modeled: the answer is left unknown.
             _ if sorts::needs_deep_eq(self.prog, ty) => self.fresh("Bool", "eq"),
-            _ => format!("(= {x} {y})"),
+            _ => {
+                self.compared_text(x, y, ty);
+                format!("(= {x} {y})")
+            }
         }
     }
 

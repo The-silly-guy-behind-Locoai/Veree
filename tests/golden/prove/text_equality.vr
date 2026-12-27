@@ -1,0 +1,64 @@
+# Texts with the same bytes are the same text.
+
+fn flag(on: bool) -> Str:
+    ensures on implies result == "is true"
+    ensures not on implies result == "is false"
+    "is {on}"
+
+# The pieces are cut differently, the bytes are the same.
+fn comma(a: Str, b: Str) -> Str:
+    ensures result == "{a}, {b}"
+    let start = "{a},"
+    "{start} {b}"
+
+fn nothing(a: Str, b: Str) -> Str:
+    requires b.len == 0
+    ensures result == a
+    "{a}{b}"
+
+fn whole(s: Str) -> Str:
+    ensures result == s
+    s[0..s.len]
+
+fn after(name: Str, value: Str) -> Str:
+    ensures result == value
+    let line = "{name}: {value}"
+    line[name.len + 2..]
+
+# Compared byte by byte, as `==` does.
+fn same(a: Str, b: Str) -> bool:
+    ensures result == (a == b)
+    if a.len != b.len: return false
+    for i in 0..a.len:
+        invariant forall k in 0..i: a.byte(k) == b.byte(k)
+        if a.byte(i) != b.byte(i): return false
+    true
+
+# Text inside other values.
+type Name:
+    first: Str
+    last: Str
+
+fn copy(n: Name) -> Name:
+    ensures result == n
+    Name(first: "{n.first}", last: n.last[0..n.last.len])
+
+fn found(s: Str) -> Option[Str]:
+    ensures s.len > 0 implies result == Some(s)
+    if s.len == 0: return None
+    Some(s[0..])
+
+fn is_yes(s: Str) -> bool:
+    ensures result == (s == "yes")
+    s.len == 3 and s.byte(0) == 121 and s.byte(1) == 101 and s.byte(2) == 115
+
+fn main():
+    print(flag(true))
+    print(comma("a", "b"))
+    print(nothing("a", ""))
+    print(whole("text"))
+    print(after("key", "value"))
+    print(same("one", "two"))
+    print(copy(Name(first: "Ada", last: "Lovelace")).last)
+    print(found("x") == Some("x"))
+    print(is_yes("yes"))

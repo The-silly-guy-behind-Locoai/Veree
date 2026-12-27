@@ -160,6 +160,7 @@ fn prove_with(
         }
         let mut counter = 0;
         let mut strings = BTreeMap::new();
+        let compares_text = text::compares_text(prog, f, &inlinable);
         let mut x = Exec {
             prog,
             sources,
@@ -191,7 +192,8 @@ fn prove_with(
             spec: 0,
             narrow,
             rems: BTreeMap::new(),
-            reads_text,
+            reads_text: reads_text || compares_text,
+            compares_text,
         };
         x.prove_fn();
     }

@@ -97,6 +97,8 @@ pub struct Exec<'a> {
     pub rems: BTreeMap<String, (String, String)>,
     /// The program looks into text (text.rs).
     pub reads_text: bool,
+    /// Its proof compares text (`text::compares_text`).
+    pub compares_text: bool,
 }
 
 /// The largest integer a JavaScript number holds exactly with every

@@ -333,7 +333,7 @@ fn main():
     for part in text.split("a, b ,c", ","): print(text.trim(part))
 ```
 
-examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`).
+examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`). examples/settings.vr writes settings as text and proves that they are read back unchanged.
 
 ### No slop
 
@@ -393,7 +393,7 @@ source ─▶ lexer ─▶ parser ─▶ AST ─▶ checker ─▶ typed AST ─
 
 One crate per stage, each a plain function from input to output: `veri-lexer`, `veri-parser`, `veri-fmt`, `veri-check`, `veri-interp`, `veri-codegen-c`, `veri-codegen-wasm`, `veri-codegen-js`, `veri-codegen-native`, `veri-prove`, `veri-explain`, `veri-export`. ASTs live in arenas addressed by typed IDs, and every node has a span. The `veri-cli` crate is the `veri` binary and holds the golden tests.
 
-The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm. It frees arrays by the ownership the checker finds, with no garbage collector: an array is freed when the local that owns it goes out of scope without having moved it, when the field or element holding it is replaced, or after a call it was lent to as a temporary (examples/rolling.vr makes and frees a window per reading). Built with AddressSanitizer, every golden program and example runs as in the interpreter, and `leaks` finds nothing left in tests/golden/free. Strings are not freed yet.
+The interpreter defines the semantics, and the C backend must match it exactly. The C code evaluates in strict left-to-right order, uses checked arithmetic with no undefined behavior, and prints floats with the same shortest-round-trip algorithm. It frees arrays by the ownership the checker finds, with no garbage collector: an array is freed when the local that owns it goes out of scope without having moved it, when the field or element holding it is replaced, or after a call it was lent to as a temporary (examples/rolling.vr makes and frees a window per reading). Built with AddressSanitizer, every golden program and example runs as in the interpreter, and `leaks` finds nothing left in tests/golden/free. Strings, cells and channels are counted, and freed with their last user (decisions 286 and 293).
 
 ## Tests
 
