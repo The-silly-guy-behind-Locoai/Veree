@@ -291,8 +291,10 @@ impl Writer<'_> {
             ""
         };
         // What the functions the loop calls ensure, as Veri's prover
-        // knows a call by its contract.
+        // knows a call by its contract; where that is not enough, those
+        // without a contract are their bodies.
         let mut facts = String::new();
+        let mut unfolds = String::new();
         let mut called: Vec<FnId> = Vec::new();
         crate::fragment::walk(self.prog, looped, &mut |e| {
             if let TExprKind::Call(g, _) = &self.prog.expr(e).kind
@@ -304,13 +306,21 @@ impl Writer<'_> {
         });
         for g in called {
             let callee = self.prog.func(g);
+            if callee.ensures.is_empty() && !crate::fragment::recursive(self.prog, callee) {
+                unfolds.push_str(&format!("try unfold {} at *; ", (self.name_of)(g)));
+            }
             for k in 1..=callee.ensures.len() {
                 let theorem = callee.name.replace('.', "_");
                 facts.push_str(&format!("    have := @{theorem}_ensures_{k}\n"));
             }
         }
+        let close = if unfolds.is_empty() {
+            "veri_close".to_string()
+        } else {
+            format!("first\n    | veri_close\n    | ({unfolds}veri_close)")
+        };
         let proof = format!(
-            "by\n  fun_induction {name} {}\n  all_goals\n    intros\n{}{facts}    veri_close",
+            "by\n  fun_induction {name} {}\n  all_goals\n    intros\n{}{facts}    {close}",
             params.join(" "),
             inner
         );

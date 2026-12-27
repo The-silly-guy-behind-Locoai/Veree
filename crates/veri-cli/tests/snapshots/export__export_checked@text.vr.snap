@@ -1,0 +1,7 @@
+---
+source: crates/veri-cli/tests/export.rs
+expression: "show(&veri_cli::export_lean(&file))"
+input_file: tests/golden/export/text.vr
+---
+wrote text.lean: 12 definitions, 15 theorems, 1 loop lemma
+Lean re-checked 16 of 16 proofs

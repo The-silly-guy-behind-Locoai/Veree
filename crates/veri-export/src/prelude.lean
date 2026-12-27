@@ -16,6 +16,16 @@ theorem veri_tmod_nonpos (a b : Int) (h : a ≤ 0) : Int.tmod a b ≤ 0 := by
   rw [Int.neg_tmod] at this
   omega
 
+theorem veri_tmod_gt (a b : Int) (h : 0 < b) : -b < Int.tmod a b := by
+  have := Int.tmod_lt_of_pos (-a) h
+  rw [Int.neg_tmod] at this
+  omega
+
+theorem veri_tmod_gt_neg (a b : Int) (h : b < 0) : b < Int.tmod a b := by
+  have := Int.tmod_lt_of_pos (-a) (b := -b) (by omega)
+  simp only [Int.neg_tmod, Int.tmod_neg] at this
+  omega
+
 theorem veri_product (p q r s : Int) (h₁ : p ≤ q) (h₂ : r ≤ s) :
     0 ≤ q * s - q * r - p * s + p * r := by
   have := Int.mul_nonneg (Int.sub_nonneg_of_le h₁) (Int.sub_nonneg_of_le h₂)
@@ -56,6 +66,24 @@ theorem veri_get_cons {α : Type} [Inhabited α] (a : α) (l : List α) (n : Nat
 
 theorem veri_get_nil {α : Type} [Inhabited α] (n : Nat) : ([] : List α)[n]! = default := by
   simp
+
+/-- The bytes of the text of a number, as interpolation writes it. -/
+def veri_int_text (n : Int) : List Int :=
+  let digits := (Nat.toDigits 10 n.natAbs).map (fun c => (c.toNat : Int))
+  if n < 0 then 45 :: digits else digits
+
+/-- The bytes of `true` and `false`. -/
+def veri_bool_text (b : Bool) : List Int :=
+  if b then [116, 114, 117, 101] else [102, 97, 108, 115, 101]
+
+theorem veri_int_text_spec (n : Int) : 1 ≤ ((veri_int_text n).length : Int) := by
+  have := Nat.length_toDigits_pos (b := 10) (n := n.natAbs)
+  simp only [veri_int_text]
+  split <;> simp <;> omega
+
+theorem veri_bool_text_spec (b : Bool) :
+    4 ≤ ((veri_bool_text b).length : Int) ∧ ((veri_bool_text b).length : Int) ≤ 5 := by
+  cases b <;> simp [veri_bool_text]
 
 theorem veri_mod_step (a b d : Int) (h₁ : Int.tmod b d = 0) (h₂ : Int.tmod (Int.tmod a b) d = 0) :
     Int.tmod a d = 0 := by
@@ -127,7 +155,8 @@ elab "veri_facts" : tactic => withMainContext do
     if !h.isImplementationDetail then es := es.push h.type
   for (a, b) in es.foldl (fun acc e => veriDivisions e acc) #[] do
     veriAssert (← mkAppM ``Int.tdiv_mul_add_tmod #[a, b])
-    for lemma in [``veri_tmod_lt, ``veri_tmod_lt_neg, ``veri_tmod_nonneg, ``veri_tmod_nonpos] do
+    for lemma in [``veri_tmod_lt, ``veri_tmod_lt_neg, ``veri_tmod_gt, ``veri_tmod_gt_neg,
+        ``veri_tmod_nonneg, ``veri_tmod_nonpos] do
       let f ← mkAppM lemma #[a, b]
       let .forallE _ p _ _ ← whnf (← inferType f) | continue
       if let some h ← veriByOmega p then
@@ -192,8 +221,8 @@ partial def veriApps (e : Expr) (acc : Array Expr) : Array Expr :=
   | _ => acc
 
 /-- For each call `F a b ...` in the goal or a hypothesis of a function
-with a lemma `F_spec` over the same parameters (a loop's helper), that
-lemma for these arguments. -/
+with a lemma `F_spec` over the same parameters (a loop's helper, the text
+of a number), that lemma for these arguments. -/
 elab "veri_specs" : tactic => withMainContext do
   let mut es := #[← instantiateMVars (← getMainTarget)]
   for h in ← getLCtx do

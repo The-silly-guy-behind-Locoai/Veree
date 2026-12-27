@@ -1,5 +1,5 @@
 //! Which functions the export can write: pure functions over integers,
-//! booleans, arrays, and structs and sum types of them whose bodies use
+//! booleans, text, arrays, and structs and sum types of them whose bodies use
 //! only what has a Lean meaning here.
 
 use veri_ast::tast::*;
@@ -64,23 +64,23 @@ pub(crate) fn callees(prog: &TProgram, f: &TFn) -> Vec<FnId> {
     out
 }
 
-/// Whether values of `ty` are integers or booleans: `i64`, `i32`,
-/// `bool`, or a distinct type over one of them without a predicate.
-pub(crate) fn number_or_bool(prog: &TProgram, ty: &Ty) -> bool {
+/// Whether values of `ty` are integers, booleans or text: `i64`, `i32`,
+/// `bool`, `Str`, or a distinct type over one of them without a predicate.
+pub(crate) fn simple(prog: &TProgram, ty: &Ty) -> bool {
     match ty {
-        Ty::I64 | Ty::I32 | Ty::Bool => true,
+        Ty::I64 | Ty::I32 | Ty::Bool | Ty::Str => true,
         Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Distinct {
                 base, refine: None, ..
-            } => number_or_bool(prog, base),
+            } => simple(prog, base),
             _ => false,
         },
         _ => false,
     }
 }
 
-/// Whether values of `ty` have a Lean form: integers and booleans
-/// ([`number_or_bool`]), structs and sum types (not copies of generic
+/// Whether values of `ty` have a Lean form: integers, booleans
+/// and text ([`simple`]), structs and sum types (not copies of generic
 /// ones, and not holding themselves) whose fields have one, which become
 /// Lean structures and inductive types, and `Option` and arrays (`List`)
 /// of such a type.
@@ -90,7 +90,7 @@ pub(crate) fn lean_type(prog: &TProgram, ty: &Ty) -> bool {
 
 /// [`lean_type`], inside the types `outer`.
 fn lean_type_in(prog: &TProgram, ty: &Ty, outer: &mut Vec<TypeId>) -> bool {
-    if number_or_bool(prog, ty) {
+    if simple(prog, ty) {
         return true;
     }
     let id = match ty {
@@ -210,13 +210,12 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         | TExprKind::Let(..)
         | TExprKind::Array(_)
         | TExprKind::Clone(_)
+        | TExprKind::Str(_)
+        | TExprKind::Interp(_)
+        | TExprKind::Byte(..)
+        | TExprKind::Join(..)
         | TExprKind::Quantified { .. } => return None,
-        // Of arrays, not strings.
-        TExprKind::Index(a, _) | TExprKind::Len(a) | TExprKind::Slice(a, ..)
-            if matches!(prog.expr(*a).ty, Ty::Array(_)) =>
-        {
-            return None;
-        }
+        TExprKind::Index(..) | TExprKind::Len(_) | TExprKind::Slice(..) => return None,
         TExprKind::Assign(place, _, _) | TExprKind::Push(place, _) => {
             if root(prog, *place).is_some() {
                 return None;
@@ -238,7 +237,9 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
         TExprKind::Todo => "`todo()`",
         TExprKind::Steps => "`steps`",
-        _ => "a value that is not an integer, a boolean, or an array, struct or sum type of them",
+        _ => {
+            "a value that is not an integer, a boolean, text, or an array, struct or sum type of them"
+        }
     };
     if !matches!(x.ty, Ty::Unit | Ty::Never) && !lean_type(prog, &x.ty) {
         return Some(format!("it uses a value of type `{}`", prog.ty_name(&x.ty)));

@@ -1,4 +1,5 @@
-//! Expressions as Lean terms: `val` for a value (`Int`, `Bool`, a
+//! Expressions as Lean terms: `val` for a value (`Int`, `Bool`, text as
+//! the `List` of its bytes, a
 //! structure, an inductive type, an `Option` or a `List`), `prop` for a condition
 //! (`Prop`). Every compound term is in parentheses, so
 //! terms can be put together without precedence rules.
@@ -90,7 +91,15 @@ impl Writer<'_> {
                 let items: Vec<String> = items.iter().map(|&a| self.val(a)).collect();
                 format!("([{}] : {})", items.join(", "), self.ty(&x.ty))
             }
-            TExprKind::Index(a, i) => format!("({}[(Int.toNat {})]!)", self.val(*a), self.val(*i)),
+            TExprKind::Str(s) => bytes(s),
+            TExprKind::Interp(parts) => self.interpolated(parts),
+            TExprKind::Join(parts, sep) => {
+                format!("(List.intercalate {} {})", self.val(*sep), self.val(*parts))
+            }
+            // Text is the list of its bytes.
+            TExprKind::Index(a, i) | TExprKind::Byte(a, i) => {
+                format!("({}[(Int.toNat {})]!)", self.val(*a), self.val(*i))
+            }
             TExprKind::Len(a) => format!("(({}).length : Int)", self.val(*a)),
             TExprKind::Slice(a, lo, hi) => {
                 let mut out = self.val(*a);
@@ -108,6 +117,30 @@ impl Writer<'_> {
             }
             TExprKind::Clone(a) => self.val(*a),
             _ => "sorry".into(),
+        }
+    }
+
+    /// Interpolated text: its pieces one after the other.
+    fn interpolated(&mut self, parts: &[TInterp]) -> String {
+        let mut pieces = Vec::new();
+        for p in parts {
+            match p {
+                TInterp::Text(t) if t.is_empty() => {}
+                TInterp::Text(t) => pieces.push(bytes(t)),
+                TInterp::Value(v) => {
+                    let text = self.val(*v);
+                    pieces.push(match self.prog.base(&self.prog.expr(*v).ty) {
+                        Ty::Str => text,
+                        Ty::Bool => format!("(veri_bool_text {text})"),
+                        _ => format!("(veri_int_text {text})"),
+                    });
+                }
+            }
+        }
+        match pieces.len() {
+            0 => bytes(""),
+            1 => pieces.remove(0),
+            _ => format!("({})", pieces.join(" ++ ")),
         }
     }
 
@@ -208,9 +241,18 @@ pub(crate) fn lean_ty(prog: &TProgram, ty: &Ty) -> String {
         Ty::Struct(id) | Ty::Sum(id) => ident(prog.type_def(*id).name()),
         Ty::Option(inner) => format!("(Option {})", lean_ty(prog, inner)),
         Ty::Array(inner) => format!("(List {})", lean_ty(prog, inner)),
-        t if prog.base(t) == Ty::Bool => "Bool".into(),
-        _ => "Int".into(),
+        t => match prog.base(t) {
+            Ty::Bool => "Bool".into(),
+            Ty::Str => "(List Int)".into(),
+            _ => "Int".into(),
+        },
     }
+}
+
+/// Text as the list of its bytes.
+fn bytes(s: &str) -> String {
+    let list: Vec<String> = s.bytes().map(|b| b.to_string()).collect();
+    format!("([{}] : (List Int))", list.join(", "))
 }
 
 /// The Lean declaration of struct or sum type `id`, whose fields have

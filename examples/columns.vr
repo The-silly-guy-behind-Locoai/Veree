@@ -33,6 +33,7 @@ pub fn widest(title: Str, cells: [Str]) -> i64:
     ensures result >= title.len
     var w = title.len
     for c in cells:
+        invariant w >= title.len
         if c.len > w: w = c.len
     w
 

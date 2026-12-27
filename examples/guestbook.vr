@@ -9,12 +9,12 @@ type Entry:
 
 # Leave out one space at the start, as in `name: message`.
 fn skip_space(s: Untrusted[Str]) -> Untrusted[Str]:
-    if s.len > 0 and s[..1] == " ": s[1..]
+    if s.len > 0 and s.byte(0) == 32: s[1..]
     else: s
 
 fn parse(line: Untrusted[Str]) -> Option[Entry]:
     for i in 0..line.len:
-        if line[i..i + 1] == ":":
+        if line.byte(i) == 58:
             return Some(Entry(
                 name: line[..i],
                 message: skip_space(line[i + 1..]),

@@ -45,6 +45,7 @@ pub fn lean_ty(c: &state.Checker, written: Untrusted[Str]) -> Untrusted[Str]:
     if ty.is_array(t): return "(List {lean_ty(&c, ty.elem(t))})"
     if type_def(&c, t) >= 0: return terms.ident(t)
     if t == "bool": return Untrusted("Bool")
+    if t == "Str": return Untrusted("(List Int)")
     for d in c.types:
         if d.name == t and d.kind == "distinct": return lean_ty(&c, d.base)
     Untrusted("Int")

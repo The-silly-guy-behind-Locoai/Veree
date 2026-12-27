@@ -1,7 +1,7 @@
 module export.fragment
 
 # Which functions the export can write: pure functions over integers,
-# booleans, arrays, and structs and sum types of them whose bodies use
+# booleans, text, arrays, and structs and sum types of them whose bodies use
 # only what has a Lean meaning here, as crates/veri-export/src/fragment.rs
 # decides.
 
@@ -102,23 +102,23 @@ pub fn kid_order(n: &state.TNode) -> [i64]:
     for i in 0..n.kids.len: out.push(i)
     out
 
-# Whether values of type `t` are integers or booleans: `i64`, `i32`,
-# `bool`, or a distinct type over one of them without a predicate.
-pub fn number_or_bool(c: &state.Checker, written: Untrusted[Str]) -> bool:
-    examples: number_or_bool(&state.Checker.new(), Untrusted("i32"))
+# Whether values of type `t` are integers, booleans or text: `i64`, `i32`,
+# `bool`, `Str`, or a distinct type over one of them without a predicate.
+fn simple(c: &state.Checker, written: Untrusted[Str]) -> bool:
+    examples: simple(&state.Checker.new(), Untrusted("i32"))
     let t = types.erase(written)
-    if t == "i64" or t == "i32" or t == "bool": return true
+    if t == "i64" or t == "i32" or t == "bool" or t == "Str": return true
     for d in c.types:
         if d.name == t and d.kind == "distinct" and d.pred < 0:
-            return number_or_bool(&c, d.base)
+            return simple(&c, d.base)
     false
 
-# Whether values of type `t` have a Lean form: integers and booleans,
-# structs and sum types (not copies of generic ones, and not holding
+# Whether values of type `t` have a Lean form: integers, booleans and
+# text, structs and sum types (not copies of generic ones, and not holding
 # themselves) whose fields have one, and `Option` and arrays of such a
 # type.
 pub fn lean_type(c: &state.Checker, written: Untrusted[Str]) -> bool:
-    examples: not lean_type(&state.Checker.new(), Untrusted("Str"))
+    examples: not lean_type(&state.Checker.new(), Untrusted("f64"))
     var outer: [Untrusted[Str]] = []
     lean_type_in(&c, written, &mut outer)
 
@@ -130,7 +130,7 @@ fn lean_type_in(
 ) -> bool:
     # Secret and untrusted values are their values here, as in Rust.
     let t = types.erase(written)
-    if number_or_bool(&c, t): return true
+    if simple(&c, t): return true
     if ty.wraps(t, "Option"): return lean_type_in(&c, ty.first(t), &mut outer)
     if ty.is_array(t): return lean_type_in(&c, ty.elem(t), &mut outer)
     let d = sums.type_def(&c, t)
@@ -270,6 +270,14 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
         "Let",
         "Array",
         "Clone",
+        "Str",
+        "Text",
+        "Interp",
+        "Byte",
+        "Join",
+        "Index",
+        "Len",
+        "Slice",
         "Forall",
         "Exists",
         "Invariant",
@@ -277,10 +285,7 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
     ]
     for word in fine:
         if k == word: return Untrusted("")
-    var what = "a value that is not an integer, a boolean, or an array, struct or sum type of them"
-    let of_array = n.kids.len > 0 and ty.is_array(types.erase(n.kids[0].ty))
-    let measured = k == "Index" or k == "Len" or k == "Slice"
-    if measured and of_array: return Untrusted("")
+    var what = "a value that is not an integer, a boolean, text, or an array, struct or sum type of them"
     if k == "Block" and n.text != "unsafe": return Untrusted("")
     if k == "Block": what = "an `unsafe:` block"
     elif k == "Assign" or k == "Push":

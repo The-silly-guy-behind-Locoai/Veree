@@ -12,6 +12,7 @@ use export.body
 use export.fragment
 use export.sums
 use prove.exec
+use run.eval
 
 # A loop's helper: its definition, and its lemma if it has invariants.
 pub type Helper:
@@ -156,7 +157,13 @@ fn array_term(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
         var items: [Untrusted[Str]] = []
         for kid in n.kids: items.push(val(&c, &mut w, &kid))
         return "([{body.joined(&items, ", ")}] : {ty(&c, n.ty)})"
-    if k == "Index":
+    if k == "Str": return bytes(eval.literal(n.text))
+    if k == "Interp": return interpolated(&c, &mut w, &n)
+    if k == "Join":
+        let parts = val(&c, &mut w, &n.kids[0])
+        return "(List.intercalate {val(&c, &mut w, &n.kids[1])} {parts})"
+    # Text is the list of its bytes.
+    if k == "Index" or k == "Byte":
         let a = val(&c, &mut w, &n.kids[0])
         return "({a}[(Int.toNat {val(&c, &mut w, &n.kids[1])})]!)"
     if k == "Len": return "(({val(&c, &mut w, &n.kids[0])}).length : Int)"
@@ -179,6 +186,34 @@ fn unit_term(as_prop: bool) -> Untrusted[Str]:
     let unit = state.node("Unit", Untrusted("()"), 0, 0)
     if as_prop: return prop(&state.Checker.new(), &mut w, &unit)
     val(&state.Checker.new(), &mut w, &unit)
+
+# Interpolated text: its pieces one after the other.
+fn interpolated(
+    c: &state.Checker,
+    w: &mut W,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    var pieces: [Untrusted[Str]] = []
+    for part in n.kids:
+        if part.kind == "Text":
+            let words = eval.literal(part.text)
+            if words.len > 0: pieces.push(bytes(words))
+        else:
+            let term = val(&c, &mut w, &part)
+            let shown = sums.lean_ty(&c, part.ty)
+            if shown == "Bool": pieces.push("(veri_bool_text {term})")
+            elif shown == "Int": pieces.push("(veri_int_text {term})")
+            else: pieces.push(term)
+    if pieces.len == 0: return bytes(Untrusted(""))
+    if pieces.len == 1: return pieces[0]
+    "({Str.join(pieces, " ++ ")})"
+
+# Text as the list of its bytes.
+pub fn bytes(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: bytes(Untrusted("hi")) == "([104, 105] : (List Int))"
+    var list: [Str] = []
+    for i in 0..s.len: list.push("{s.byte(i)}")
+    Untrusted("([{Str.join(list, ", ")}] : (List Int))")
 
 # `a op b` for an arithmetic operator.
 pub fn arith(

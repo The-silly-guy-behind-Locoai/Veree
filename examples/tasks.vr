@@ -11,7 +11,8 @@ pub fn count_words(line: Str) -> i64:
     var words = 0
     var in_word = false
     for i in 0..line.len:
-        let space = line[i..i + 1] == " "
+        invariant 0 <= words <= i
+        let space = line.byte(i) == 32
         if not space and not in_word: words += 1
         in_word = not space
     words

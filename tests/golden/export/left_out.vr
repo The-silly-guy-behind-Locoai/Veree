@@ -1,6 +1,6 @@
 # What the export leaves out, and why.
 
-fn label(n: i64) -> Str: "n{n}"
+fn half(n: i32) -> f64: f64(n) / 2.0
 
 fn first_negative(a: i64, b: i64) -> i64:
     if a < 0: return a
@@ -16,9 +16,10 @@ fn twice(n: i64) -> i64:
     ensures result == 2 * n
     n + n
 
-fn uses_label(n: i64) -> i64: label(twice(n)).len
+fn above_one(n: i32) -> bool: half(n) > 1.0
 
 fn main():
-    print(uses_label(1))
+    print(above_one(3))
     print(first_negative(-1, 2))
     print(fact(5))
+    print(twice(2))

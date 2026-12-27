@@ -209,7 +209,9 @@ fn loop_lemma(
         if h.has_lemma:
             inner = Untrusted("    try dsimp only\n    veri_specs\n")
     # What the functions the loop calls ensure, as Veri's prover knows a
-    # call by its contract.
+    # call by its contract; where that is not enough, those without a
+    # contract are their bodies.
+    var unfolds = Untrusted("")
     var called: [i64] = []
     fragment.calls_in(&s, &mut called)
     for g in called:
@@ -220,7 +222,13 @@ fn loop_lemma(
                 count += 1
                 let theorem = lean.dotless(exec.shown_name(&c, g))
                 inner = "{inner}    have := @{theorem}_ensures_{count}\n"
-    let proof = "by\n  fun_induction {name} {body.joined(&params, " ")}\n  all_goals\n    intros\n{inner}    veri_close"
+        if count == 0 and not fragment.calls(&c.bodies[g].body, g):
+            let helper = terms.ident(exec.shown_name(&c, g))
+            unfolds = "{unfolds}try unfold {helper} at *; "
+    var close = Untrusted("veri_close")
+    if unfolds.len > 0:
+        close = "first\n    | veri_close\n    | ({unfolds}veri_close)"
+    let proof = "by\n  fun_induction {name} {body.joined(&params, " ")}\n  all_goals\n    intros\n{inner}    {close}"
     [head, proof]
 
 # Whether `n` reads only locals that the loop reads and nothing changes.
