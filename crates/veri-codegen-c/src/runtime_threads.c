@@ -74,6 +74,7 @@ static void *veri_task_thread(void *p) {
     /* Calls nest on the spawning code's, as when the task runs inline. */
     veri_depth = s->depth;
     s->run(s->env);
+    veri_thread_end();
     VERI_LOCK();
     s->scope->pending--;
     veri_running--;

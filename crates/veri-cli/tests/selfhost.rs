@@ -359,29 +359,41 @@ fn interpreted_stages_match() {
     }
 }
 
-/// Each module of selfhost/syntax, selfhost/fmt and selfhost/check checks
-/// alone and passes its examples: a module given as the main file finds
-/// the modules it uses from the folder its `module` line implies.
+/// Each module in the folders of selfhost checks alone and passes its
+/// examples: a module given as the main file finds the modules it uses
+/// from the folder its `module` line implies. Four at a time.
 #[test]
 fn modules_pass_their_examples() {
     let mut paths = Vec::new();
-    for dir in ["syntax", "fmt", "check"] {
-        sources(&repo_root().join("selfhost").join(dir), &mut paths);
+    for entry in std::fs::read_dir(repo_root().join("selfhost")).expect("selfhost is readable") {
+        let path = entry.expect("entry").path();
+        if path.is_dir() {
+            sources(&path, &mut paths);
+        }
     }
-    assert!(paths.len() >= 20, "found {} modules", paths.len());
-    // The examples of the checker's modules lex and parse in the
-    // interpreter, which recurses deeply: give it the stack `veri` gives it.
-    let worker = std::thread::Builder::new().stack_size(1 << 30);
-    let run = worker.spawn(move || {
-        for path in paths {
-            let file = load(&path);
+    assert!(paths.len() >= 150, "found {} modules", paths.len());
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let wrong = std::sync::Mutex::new(Vec::new());
+    let work = || {
+        while let Some(path) = paths.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)) {
+            let file = load(path);
             let checked = veri_cli::check(&file, false);
-            assert_eq!(checked.code, 0, "{}: {}", file.name, checked.stderr);
             let tested = veri_cli::test_found(&file);
-            assert_eq!(tested.code, 0, "{}: {}", file.name, tested.stdout);
+            if (checked.code, tested.code) != (0, 0) {
+                let said = format!("{}: {}{}", file.name, checked.stderr, tested.stdout);
+                wrong.lock().expect("no panic").push(said);
+            }
+        }
+    };
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            // The examples of the checker's modules lex and parse in the
+            // interpreter, which recurses deeply: give it the stack `veri`
+            // gives it.
+            let worker = std::thread::Builder::new().stack_size(1 << 30);
+            worker.spawn_scoped(s, work).expect("the worker starts");
         }
     });
-    run.expect("the worker starts")
-        .join()
-        .expect("every module passes");
+    let wrong = wrong.into_inner().expect("no panic");
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

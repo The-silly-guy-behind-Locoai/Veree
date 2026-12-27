@@ -2,6 +2,7 @@
 //! spawned, as in the interpreter; `veri_held` counts the locks the
 //! running task holds.
 
+use crate::counts::How;
 use crate::{FnGen, c_string};
 use veri_ast::tast::task::{ACQUIRE_HELD, END_HOLDING, RELEASE_FREE, SPAWN_HOLDING};
 use veri_ast::tast::*;
@@ -16,11 +17,15 @@ impl FnGen<'_> {
                 let header = crate::types::struct_name(self.prog, ty);
                 let cell = self.bind(ty, &format!("veri_alloc((int64_t)sizeof(struct {header}))"));
                 self.line(&format!("{cell}->value = {};", values[0]));
+                let held = self.prog.expr(args[0]).ty.clone();
+                self.count(&held, &format!("{cell}->value"), How::Keep);
                 cell
             }
-            TaskOp::Get if self.threads.is_some() => {
+            // Any task may change the cell, so the pool holds its strings.
+            TaskOp::Get if self.threads.is_some() || self.counts(ty) => {
                 self.guard(true);
                 let v = self.bind(ty, &format!("{}->value", values[0]));
+                self.count(ty, &v, How::Hold);
                 self.guard(false);
                 v
             }
@@ -42,6 +47,7 @@ impl FnGen<'_> {
                 ));
                 self.line("}");
                 self.line(&format!("{a}->ptr[{a}->len++] = {};", values[1]));
+                self.count(elem, &format!("{a}->ptr[{a}->len - 1]"), How::Keep);
                 self.guard(false);
                 "0".into()
             }
@@ -60,12 +66,23 @@ impl FnGen<'_> {
                 ));
                 self.line("}");
                 self.guard(false);
+                self.count(ty, &t, How::Give);
                 t
             }
             TaskOp::Set => {
+                let held = self.prog.expr(args[1]).ty.clone();
+                let v = self.bind(&held, &values[1]);
+                self.count(&held, &v, How::Keep);
                 self.guard(true);
-                self.line(&format!("{}->value = {};", values[0], values[1]));
+                let old = self.counts(&held).then(|| {
+                    let old = format!("{}->value", values[0]);
+                    self.bind(&held, &old)
+                });
+                self.line(&format!("{}->value = {v};", values[0]));
                 self.guard(false);
+                if let Some(old) = old {
+                    self.drop_value(&held, &old);
+                }
                 "0".into()
             }
             TaskOp::Acquire | TaskOp::Release if self.threads.is_some() => {

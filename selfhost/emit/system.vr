@@ -4,6 +4,8 @@ module emit.system
 # written as the Rust backend writes them, on the runtime's functions (runtime_system.c).
 
 use check.state
+use emit.arrays
+use emit.counts
 use emit.exprs
 use emit.gen
 use emit.program
@@ -23,7 +25,7 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         g.line("veri_exit({values[0]}, {g.loc(n.start)});")
         return Untrusted("0")
     if op == "program_args":
-        let a = exprs.new_array(
+        let a = arrays.new_array(
             &mut g,
             n.ty,
             Untrusted("(int64_t)(veri_argc > 0 ? veri_argc - 1 : 0)"),
@@ -35,13 +37,15 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let t = g.temp()
     if op == "read_file":
         g.line("veri_str {t};")
-        return g.bind(
+        return counts.made(
+            &mut g,
             n.ty,
             "veri_read_file({values[0]}, &{t}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
         )
     if op == "write_file":
         g.line("veri_str {t};")
-        return g.bind(
+        return counts.made(
+            &mut g,
             n.ty,
             "veri_write_file({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
         )
@@ -51,7 +55,8 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     g.line("veri_str {out}, {err};")
     let call = "veri_run_program({values[0]}, {values[1]}->ptr, {values[1]}->len, {values[2]}, &{t}, &{out}, &{err})"
     let exit = "({types.cname(Untrusted("Exit"))})\{.f_code = {t}, .f_out = {out}, .f_err = {err}\}"
-    g.bind(
+    counts.made(
+        &mut g,
         n.ty,
         "{call} ? ({o})\{.tag = 0, .ok = {exit}\} : ({o})\{.tag = 1, .err = {err}\}",
     )

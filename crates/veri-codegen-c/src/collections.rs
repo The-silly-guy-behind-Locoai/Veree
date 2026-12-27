@@ -2,6 +2,7 @@
 //! the functions on text from outside.
 
 use crate::FnGen;
+use crate::counts::How;
 use veri_ast::tast::*;
 use veri_diagnostics::Span;
 
@@ -66,6 +67,12 @@ impl FnGen<'_> {
             self.line(&format!(
                 "if ({n} > 0) memcpy({a}->ptr, {b}->ptr + {lo}, (size_t){n} * sizeof({ecty}));"
             ));
+            if self.counts(elem) {
+                let keep = format!("vkeep_{}", crate::types::mangle(self.prog, elem));
+                self.line(&format!(
+                    "for (int64_t k = 0; k < {n}; k++) {keep}({a}->ptr[k], VERI_KEEP);"
+                ));
+            }
         } else {
             // Elements that hold arrays are copied: each has one owner.
             let copy = crate::clone::clone_fn(self.prog, elem);
@@ -73,6 +80,7 @@ impl FnGen<'_> {
                 "for (int64_t k = 0; k < {n}; k++) {a}->ptr[k] = {copy}({b}->ptr[{lo} + k]);"
             ));
         }
+        self.after_copy(base);
         a
     }
 
@@ -91,6 +99,7 @@ impl FnGen<'_> {
         ));
         self.line("}");
         self.line(&format!("{a}->ptr[{a}->len++] = {v};"));
+        self.count(elem, &format!("{a}->ptr[{a}->len - 1]"), How::Keep);
         "0".into()
     }
 
@@ -121,7 +130,7 @@ impl FnGen<'_> {
                 let value = format!(
                     "veri_read_line(&{line}) ? ({oty}){{.tag = 1, .value = {line}}} : ({oty}){{.tag = 0}}"
                 );
-                self.bind(&ty, &value)
+                self.made(&ty, &value)
             }
             TExprKind::Text(op, v) => {
                 let s = self.expr(*v);
@@ -141,7 +150,7 @@ impl FnGen<'_> {
                         )
                     }
                 };
-                self.bind(&ty, &value)
+                self.made(&ty, &value)
             }
             _ => unreachable!("a text expression"),
         }

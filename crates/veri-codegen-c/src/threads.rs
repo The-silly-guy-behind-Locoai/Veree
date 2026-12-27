@@ -10,6 +10,7 @@
 //! A run is then one of the orders `veri check --explore` tries, so a
 //! program it finds no difference in prints what it prints run inline.
 
+use crate::counts::{How, MARK};
 use crate::{FnGen, c_string, local_name};
 use veri_ast::tast::task::{END_HOLDING, SPAWN_HOLDING};
 use veri_ast::tast::*;
@@ -67,10 +68,7 @@ impl FnGen<'_> {
         g.threads = Some(inner);
         g.temps = self.temps;
         // The task owns its copies of what it captures (drops.rs).
-        g.scopes = self
-            .scopes
-            .as_ref()
-            .map(|_| vec![crate::drops::Scope::default()]);
+        g.frees = self.frees;
         g.line(&format!("struct {name}_env *e = p;"));
         for l in &captured {
             let (cty, n) = (self.cty(&ty(l)), local_name(f, *l));
@@ -83,15 +81,20 @@ impl FnGen<'_> {
                 g.line(&format!("{cty} {n}_v = e->c{}; {cty} *{n} = &{n}_v;", l.0));
             } else {
                 g.line(&format!("{cty} {n} = e->c{}; (void){n};", l.0));
-                g.own(*l);
             }
+            g.own(*l);
         }
+        g.line("free(e);");
         if g.steps {
             g.line("int64_t veri_start = veri_steps; (void)veri_start;");
         }
         g.emit_into(body, None);
         g.close_scope(&[]);
+        if g.pooled > 0 {
+            g.drain_to(MARK);
+        }
         g.holding_check(span, END_HOLDING);
+        g.place_mark(MARK, 0);
         let done = g.threads.take().expect("threaded");
         let t = self.threads.as_mut().expect("threaded");
         t.count = done.count;
@@ -112,6 +115,9 @@ impl FnGen<'_> {
                 format!("{}({value})", crate::clone::clone_fn(self.prog, &ty(l)))
             };
             self.line(&format!("{e}->c{} = {value};", l.0));
+            if self.prog.is_copy(&ty(l)) {
+                self.count(&ty(l), &format!("{e}->c{}", l.0), How::Keep);
+            }
         }
         self.line(&format!("veri_spawn({name}, {e});"));
     }

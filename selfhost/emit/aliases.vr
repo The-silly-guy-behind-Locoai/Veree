@@ -25,17 +25,28 @@ pub fn root(n: &state.TNode) -> i64:
     ): return root(&n.kids[0])
     -1
 
-# Whether running `n` may free what the value of `l` holds: it assigns
-# to a place in it, takes from an array in it, lends it as `&mut`, or
-# moves it.
-fn disturbs(g: &gen.Gen, n: &state.TNode, l: i64) -> bool:
+# Add to `out` the locals `n` itself, not its parts, may free something
+# of: it assigns to a place in one, takes from an array in one, lends one
+# as `&mut`, or moves one.
+pub fn touched(g: &gen.Gen, n: &state.TNode, out: &mut [i64]):
+    examples: deferred() == 1
     let k = n.kind
-    if k == "Local" and n.local == l and drops.moves(&g, &n): return true
-    if (k == "Assign" or k == "Pop") and root(&n.kids[0]) == l: return true
+    if k == "Local" and drops.moves(&g, &n): out.push(n.local)
+    if k == "Assign" or k == "Pop": touch(&n.kids[0], &mut out)
     if k == "Call":
         for i in 0..n.kids.len:
-            if g.fns[n.local].modes[i] == "mut" and root(&n.kids[i]) == l:
-                return true
+            if g.fns[n.local].modes[i] == "mut": touch(&n.kids[i], &mut out)
+
+fn touch(place: &state.TNode, out: &mut [i64]):
+    let l = root(&place)
+    if l >= 0: out.push(l)
+
+# Whether running `n` may free something the value of `l` holds.
+fn disturbs(g: &gen.Gen, n: &state.TNode, l: i64) -> bool:
+    var here: [i64] = []
+    touched(&g, &n, &mut here)
+    for t in here:
+        if t == l: return true
     for kid in n.kids:
         if disturbs(&g, &kid, l): return true
     false

@@ -10,6 +10,7 @@ module emit.threads
 # channels are behind one mutex in the runtime.
 
 use check.state
+use emit.counts
 use emit.drops
 use emit.gen
 use emit.program
@@ -72,7 +73,7 @@ pub fn guard(g: &mut gen.Gen, lock: bool):
 
 # `spawn:`: the task's function, then the code that starts it.
 pub fn spawn(g: &mut gen.Gen, n: &state.TNode):
-    examples: threaded("veri_spawn(veri_task_0_f_0, t2);") == 1
+    examples: threaded("veri_spawn(veri_task_0_f_0, t3);") == 1
     let name = "veri_task_{g.threads.label}_{g.threads.count}"
     g.threads.count += 1
     var used: [bool] = []
@@ -91,6 +92,7 @@ pub fn spawn(g: &mut gen.Gen, n: &state.TNode):
             if drops.needs_drop(&g, t):
                 value = "vclone_{types.mangle(t)}({value})"
             g.line("{e}->c{l} = {value};")
+            counts.count(&mut g, t, "{e}->c{l}", "KEEP")
     g.line("veri_spawn({name}, {e});")
 
 # Mark the locals of the spawning code that `n` reads.
@@ -112,6 +114,12 @@ fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
     let zeros = g.zeros.clone()
     let waiting = g.threads.scopes.clone()
     let loops = g.threads.loops
+    let mark = g.mark
+    let drained = g.drained.clone()
+    let pooled = g.pooled
+    g.mark = counts.mark()
+    g.drained = []
+    g.pooled = 0
     g.out = []
     g.depth = 0
     g.scopes = []
@@ -125,20 +133,23 @@ fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
     g.depth = 0
     g.line(Untrusted("\};"))
     g.open("static void {name}(void *p)")
-    g.line("struct {name}_env *e = p; (void)e;")
+    let at = counts.reserve(&mut g)
+    g.line("struct {name}_env *e = p;")
     drops.open_scope(&mut g, false)
     for l in 0..used.len:
         if used[l]:
             let c = types.cname(g.locals[l].ty)
             let to = g.raw_local(l)
             if g.lent[l]: g.line("{c} {to}_v = e->c{l}; {c} *{to} = &{to}_v;")
-            else:
-                g.line("{c} {to} = e->c{l}; (void){to};")
-                drops.own(&mut g, l)
+            else: g.line("{c} {to} = e->c{l}; (void){to};")
+            drops.own(&mut g, l)
+    g.line(Untrusted("free(e);"))
     if g.steps:
         g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
     stmts.into(&mut g, &n.kids[0], Untrusted(""))
     drops.close_scope(&mut g, &[])
+    if g.pooled > 0: counts.drain(&mut g, counts.mark())
+    counts.place_mark(&mut g, counts.mark(), at)
     holding(&mut g, n.start, "task ended holding a lock")
     g.close()
     for line in g.out: g.threads.lifted.push(line)
@@ -148,6 +159,9 @@ fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
     g.zeros = zeros
     g.threads.scopes = waiting
     g.threads.loops = loops
+    g.mark = mark
+    g.drained = drained
+    g.pooled = pooled
 
 # Put the tasks lifted out of the function written from line `at` on
 # before it.

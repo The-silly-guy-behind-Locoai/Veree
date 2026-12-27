@@ -19,6 +19,8 @@ mod memory;
 mod proofs;
 #[path = "driver/recovery.rs"]
 mod recovery;
+#[path = "driver/spread.rs"]
+mod spread;
 #[path = "driver/threads.rs"]
 mod threads;
 #[path = "driver/tooling.rs"]
@@ -26,6 +28,7 @@ mod tooling;
 #[path = "driver/tools.rs"]
 mod tools;
 
+use spread::spread;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -142,12 +145,10 @@ fn driver_loads_like_rust() {
 #[test]
 fn driver_checks_like_rust() {
     let exe = driver();
-    let mut wrong = Vec::new();
-    let mut compared = 0;
-    for path in programs() {
-        let theirs = veri_cli::check(&load(&path), false);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let theirs = veri_cli::check(&load(path), false);
         let (_, ours, code) = run_all(exe, &["check", path.to_str().unwrap()]);
-        compared += 1;
+        *compared += 1;
         if ours != theirs.stderr || code != theirs.code {
             wrong.push(format!(
                 "{}: exit {code}:\n{ours}\nRust, exit {}:\n{}",
@@ -156,7 +157,7 @@ fn driver_checks_like_rust() {
                 theirs.stderr
             ));
         }
-    }
+    });
     assert!(
         wrong.is_empty(),
         "the driver checks differently:\n{}",
@@ -222,37 +223,37 @@ fn run_with(exe: &Path, args: &[&str], input: &[u8]) -> (String, String, i32) {
 fn driver_builds_programs() {
     let exe = driver();
     let dir = work("programs");
-    let mut built = 0;
-    let mut wrong = Vec::new();
+    let mut paths = Vec::new();
     for folder in ["tests/golden/run", "examples"] {
         let copy = dir.join(folder);
         copy_tree(&repo_root().join(folder), &copy);
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(&copy)
+        let mut found: Vec<PathBuf> = std::fs::read_dir(&copy)
             .expect("folder is readable")
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "vr"))
             .collect();
-        paths.sort();
-        for path in paths {
-            let said = run(exe, &["build", path.to_str().unwrap()]);
-            if !said.starts_with("built ") {
-                continue;
-            }
-            built += 1;
-            let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
-            let ours = run_built(&path.with_extension(""), &input);
-            let theirs = veri_cli::run_input(&load(&path), &input);
-            if (ours.0.as_str(), ours.1.as_str(), ours.2)
-                != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
-            {
-                wrong.push(format!(
+        found.sort();
+        paths.extend(found);
+    }
+    let (built, wrong) = spread(&paths, |path, built, wrong| {
+        let said = run(exe, &["build", path.to_str().unwrap()]);
+        if !said.starts_with("built ") {
+            return;
+        }
+        *built += 1;
+        let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+        let ours = run_built(&path.with_extension(""), &input);
+        let theirs = veri_cli::run_input(&load(path), &input);
+        if (ours.0.as_str(), ours.1.as_str(), ours.2)
+            != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+        {
+            wrong.push(format!(
                     "{}: code {}, stdout {:?}, stderr {:?}; the interpreter: code {}, stdout {:?}, stderr {:?}",
                     path.display(), ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
                 ));
-            }
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(built >= 50, "only {built} programs built");
 }
@@ -263,34 +264,40 @@ fn driver_builds_programs() {
 #[test]
 fn driver_runs_programs() {
     let exe = driver();
-    let mut ran = 0;
-    let mut wrong = Vec::new();
+    let mut paths = Vec::new();
     for folder in ["tests/golden/run", "examples"] {
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(repo_root().join(folder))
+        let mut found: Vec<PathBuf> = std::fs::read_dir(repo_root().join(folder))
             .expect("folder is readable")
             .flatten()
             .map(|e| e.path())
             .filter(|p| p.extension().is_some_and(|e| e == "vr"))
             .collect();
-        paths.sort();
-        for path in paths {
-            let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
-            let ours = run_with(exe, &["run", path.to_str().unwrap()], &input);
-            if ours.1.contains("does not run") || ours.1.starts_with("error: outside") {
-                continue;
-            }
-            ran += 1;
-            let theirs = veri_cli::run_input(&load(&path), &input);
-            if (ours.0.as_str(), ours.1.as_str(), ours.2)
-                != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
-            {
-                wrong.push(format!(
-                    "{}: code {}, stdout {:?}, stderr {:?}; Rust: code {}, stdout {:?}, stderr {:?}",
-                    path.display(), ours.2, ours.0, ours.1, theirs.code, theirs.stdout, theirs.stderr
-                ));
-            }
-        }
+        found.sort();
+        paths.extend(found);
     }
+    let (ran, wrong) = spread(&paths, |path, ran, wrong| {
+        let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
+        let ours = run_with(exe, &["run", path.to_str().unwrap()], &input);
+        if ours.1.contains("does not run") || ours.1.starts_with("error: outside") {
+            return;
+        }
+        *ran += 1;
+        let theirs = veri_cli::run_input(&load(path), &input);
+        if (ours.0.as_str(), ours.1.as_str(), ours.2)
+            != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
+        {
+            wrong.push(format!(
+                "{}: code {}, stdout {:?}, stderr {:?}; Rust: code {}, stdout {:?}, stderr {:?}",
+                path.display(),
+                ours.2,
+                ours.0,
+                ours.1,
+                theirs.code,
+                theirs.stdout,
+                theirs.stderr
+            ));
+        }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(ran >= 90, "only {ran} programs ran");
 }
@@ -301,8 +308,6 @@ fn driver_runs_programs() {
 #[test]
 fn driver_tests_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
     let mut paths = Vec::new();
     for dir in [
         "tests/golden/test",
@@ -312,13 +317,13 @@ fn driver_tests_like_rust() {
     ] {
         sources(&repo_root().join(dir), &mut paths);
     }
-    for path in paths {
+    let (compared, wrong) = spread(&paths, |path, compared, wrong| {
         let (out, err, code) = run_all(exe, &["test", path.to_str().unwrap()]);
         if err.contains("does not run") || err.starts_with("error: outside") {
-            continue;
+            return;
         }
-        compared += 1;
-        let theirs = veri_cli::test_found(&load(&path));
+        *compared += 1;
+        let theirs = veri_cli::test_found(&load(path));
         if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {
             wrong.push(format!(
                 "{}: code {code}, {out:?}, {err:?}; Rust: code {}, {:?}",
@@ -327,7 +332,7 @@ fn driver_tests_like_rust() {
                 theirs.stdout
             ));
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 100, "only {compared} files compared");
 }

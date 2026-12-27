@@ -17,18 +17,22 @@ mod aliases;
 mod calls;
 mod clone;
 mod collections;
+mod counts;
 mod drops;
 mod erase;
 mod exprs;
 mod functions;
+mod loops;
 mod matching;
+mod news;
+mod operators;
 mod stmts;
 mod system;
 mod tasks;
 mod threads;
 mod types;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
@@ -98,10 +102,11 @@ fn generate_erasing(
     types::emit_types(prog, &mut out);
     out.push_str("/* ---- Equality ---- */\n\n");
     types::emit_equality(prog, &mut out);
+    out.push_str("/* ---- Freeing ---- */\n\n");
+    counts::emit_keeps(prog, &mut out);
+    drops::emit_drops(prog, &mut out);
     out.push_str("/* ---- Copies ---- */\n\n");
     clone::emit_clones(prog, &mut out);
-    out.push_str("/* ---- Freeing ---- */\n\n");
-    drops::emit_drops(prog, &mut out);
     out.push_str("/* ---- Functions ---- */\n\n");
     // Trait laws are proved, never run.
     let laws: Vec<usize> = prog.not_compiled();
@@ -212,9 +217,11 @@ pub(crate) struct FnGen<'a> {
     pub steps: bool,
     /// Tasks run on threads (threads.rs).
     pub threads: Option<threads::Threads>,
-    /// The blocks being emitted and the locals they own, in a function
-    /// that frees what it owns (drops.rs).
-    pub scopes: Option<Vec<drops::Scope>>,
+    /// The blocks being emitted and the locals they own (drops.rs).
+    pub scopes: Vec<drops::Scope>,
+    /// The function frees the arrays it owns; strings are counted in
+    /// every function.
+    pub frees: bool,
     /// The zeroing of locals moved in the statement being emitted.
     pub zeros: Vec<(usize, String)>,
     /// Bindings that are part of a value the code around them may free
@@ -223,6 +230,19 @@ pub(crate) struct FnGen<'a> {
     /// A refinement predicate: it frees nothing, so what it gives to a
     /// parameter that owns its value is a copy.
     pub predicate: bool,
+    /// Strings (counts.rs): the mark statements drain the pool to, the
+    /// marks drained to so far, how many marks were named, and how often
+    /// something was left to the pool.
+    pub mark: String,
+    pub drained: BTreeSet<String>,
+    pub marks: u32,
+    pub pooled: u32,
+    /// The locals the statement being emitted may change, and those the
+    /// statements around it may.
+    pub disturbed: Vec<LocalId>,
+    pub outer: Vec<LocalId>,
+    /// New values and their C names (news.rs).
+    pub news: BTreeMap<TExprId, String>,
 }
 
 impl<'a> FnGen<'a> {
@@ -245,10 +265,18 @@ impl<'a> FnGen<'a> {
                 .iter()
                 .any(|e| matches!(e.kind, TExprKind::Steps)),
             threads: None,
-            scopes: None,
+            scopes: vec![drops::Scope::default()],
+            frees: false,
             zeros: Vec::new(),
             shared: Vec::new(),
             predicate: false,
+            mark: counts::MARK.into(),
+            drained: BTreeSet::new(),
+            marks: 0,
+            pooled: 0,
+            disturbed: Vec::new(),
+            outer: Vec::new(),
+            news: BTreeMap::new(),
         }
     }
 

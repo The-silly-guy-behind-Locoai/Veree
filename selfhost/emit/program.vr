@@ -13,6 +13,7 @@ use check.levels
 use check.owner
 use check.signatures
 use check.state
+use emit.counts
 use emit.drops
 use emit.exprs
 use emit.gen
@@ -34,9 +35,11 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     let set = types.used(&c)
     types.define(&mut g, &c, &set)
     types.equalities(&mut g, &c, &set)
-    types.copies(&mut g, &c, &set)
     g.dropped = drops.holding(&c, &set)
+    g.counted = counts.counted(&c, &set, &g.dropped)
+    counts.define(&mut g, &c)
     drops.define(&mut g, &c)
+    types.copies(&mut g, &c, &set)
     # The marker, then the prototypes up to a blank line, as the Rust
     # backend writes them: a large program is compiled in parts there.
     g.out.push(Untrusted("/* ---- Functions ---- */"))
@@ -73,6 +76,7 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
             g.open(Untrusted("int main(int argc, char **argv)"))
             g.line(Untrusted("return veri_run_main(argc, argv, veri_main);"))
             g.close()
+    g.out = counts.filled(&g.out)
 
 # The heads of a function's body and wrapper.
 fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
@@ -100,6 +104,12 @@ pub fn start(g: &mut gen.Gen, b: &state.Body):
     let f = g.fns[b.sig].clone()
     g.locals = b.locals.clone()
     g.shared = []
+    g.scopes = []
+    g.mark = counts.mark()
+    g.marks = 0
+    g.pooled = 0
+    g.disturbed = []
+    g.outer = []
     g.lent = []
     for i in 0..b.locals.len:
         g.lent.push(i < f.modes.len and f.modes[i] == "mut")
@@ -109,24 +119,27 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.owner = k
     let head = heads(&mut g, &b, k)
     g.open(head[0])
+    let at = counts.reserve(&mut g)
     if g.steps:
         g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
     let f = g.fns[k].clone()
     let ret = f.ret
     drops.open_scope(&mut g, false)
     for i in 0..f.params.len:
-        if f.modes[i] == "owned": drops.own(&mut g, i)
+        # The caller keeps the strings of a counted one.
+        if f.modes[i] == "owned" and drops.needs_drop(&g, f.params[i]):
+            drops.own(&mut g, i)
     if ret == "()" or ret == "!":
         stmts.into(&mut g, &b.body, Untrusted(""))
         drops.close_scope(&mut g, &[])
+        if g.pooled > 0: counts.drain(&mut g, counts.mark())
         g.line(Untrusted("return 0;"))
     else:
         g.line("{types.cname(ret)} t0;")
         stmts.into(&mut g, &b.body, Untrusted("t0"))
-        var kept: [i64] = []
-        drops.tail_locals(&g, &b.body, &mut kept)
-        drops.close_scope(&mut g, &kept)
+        counts.give_result(&mut g, &b.body, ret, Untrusted("t0"))
         g.line(Untrusted("return t0;"))
+    counts.place_mark(&mut g, counts.mark(), at)
     g.close()
 
 fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
@@ -134,6 +147,8 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     let head = heads(&mut g, &b, k)
     let f = g.fns[k].clone()
     g.open(head[1])
+    let top = counts.reserve(&mut g)
+    drops.open_scope(&mut g, false)
     g.line(Untrusted("veri_enter(site);"))
     g.count_step()
     if g.steps:
@@ -160,15 +175,22 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
                     v = "vclone_{types.mangle(line.ty)}({v})"
                 copies.push(drops.Lent(ty: line.ty, value: name))
             g.line("{types.cname(line.ty)} {name} = {v};")
+            if counts.counts(&g, line.ty):
+                counts.count(&mut g, line.ty, name, "KEEP")
+                copies.push(drops.Lent(ty: line.ty, value: name))
     var args = Untrusted("")
     for i in 0..f.params.len:
         if i == 0: args = g.raw_local(i)
         else: args = "{args}, {g.raw_local(i)}"
     let result = g.raw_local(result_local(&b, f.params.len))
     g.spec_end()
+    if g.pooled > 0: counts.drain(&mut g, counts.mark())
     let defers = drops.defers(&g, &b)
     if defers: g.line(Untrusted("veri_defer++;"))
     g.line("{types.cname(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
+    # The result stays in the pool, for the caller.
+    let after = counts.reserve(&mut g)
+    let pooled = g.pooled
     g.spec_begin()
     for line in b.contracts:
         let cond = line.kids[0].clone()
@@ -180,10 +202,14 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
             let v = exprs.expr(&mut g, &cond)
             g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
     g.spec_end()
+    if g.pooled > pooled:
+        counts.drain(&mut g, Untrusted("veri_after"))
+        counts.place_mark(&mut g, Untrusted("veri_after"), after)
     if defers: g.line(Untrusted("veri_defer_end();"))
     for l in copies: drops.drop_value(&mut g, l.ty, l.value)
     g.line(Untrusted("veri_depth--;"))
     g.line("return {result};")
+    counts.place_mark(&mut g, counts.mark(), top)
     g.close()
 
 # Whether `steps` is read anywhere in `n`.

@@ -45,6 +45,9 @@ static char *veri_mem_cstr(uint32_t p) {
     return c;
 }
 
+/* The runtime's new strings are copied into the module's memory, so each
+   call lets go of those the last one made (`veri_drain`). */
+
 void veri_host_print(uint32_t s) { veri_print_str(veri_mem_str(s)); }
 
 void veri_host_trap(uint32_t loc, uint32_t msg) { veri_trap(veri_mem_cstr(loc), veri_mem_cstr(msg)); }
@@ -73,13 +76,18 @@ int64_t veri_host_random(int64_t lo, int64_t hi) { return veri_draw(lo, hi); }
 int64_t veri_host_now(void) { return veri_now(); }
 
 uint32_t veri_host_read_line(void) {
+    veri_drain(0);
     veri_str s;
     return veri_read_line(&s) ? veri_new_str(s) : 0;
 }
 
-uint32_t veri_host_escape_html(uint32_t s) { return veri_new_str(veri_escape_html(veri_mem_str(s))); }
+uint32_t veri_host_escape_html(uint32_t s) {
+    veri_drain(0);
+    return veri_new_str(veri_escape_html(veri_mem_str(s)));
+}
 
 uint32_t veri_host_quote(uint32_t s, uint32_t shell) {
+    veri_drain(0);
     veri_str t = veri_mem_str(s);
     return veri_new_str(shell ? veri_quote(t, "'\\''", 4) : veri_quote(t, "''", 2));
 }
@@ -136,12 +144,14 @@ uint32_t veri_host_program_args(void) {
 }
 
 uint32_t veri_host_read_file(uint32_t path) {
+    veri_drain(0);
     veri_str t;
     bool ok = veri_read_file(veri_mem_str(path), &t);
     return veri_new_result(ok ? 0 : 1, veri_new_str(t));
 }
 
 uint32_t veri_host_write_file(uint32_t path, uint32_t text) {
+    veri_drain(0);
     veri_str e;
     if (veri_write_file(veri_mem_str(path), veri_mem_str(text), &e)) return veri_new_result(0, 0);
     return veri_new_result(1, veri_new_str(e));
@@ -157,6 +167,7 @@ uint32_t veri_host_run_program(uint32_t name, uint32_t list, uint32_t input) {
         memcpy(&s, veri_mem + (uint32_t)data + 8 * (uint32_t)i, 4);
         words[i] = veri_mem_str(s);
     }
+    veri_drain(0);
     int64_t code = 0;
     veri_str out, err;
     if (!veri_run_program(veri_mem_str(name), words, n, veri_mem_str(input), &code, &out, &err))

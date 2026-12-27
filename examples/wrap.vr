@@ -1,0 +1,30 @@
+# Text broken into lines of at most `width` bytes. Every pass makes new
+# strings; a C build frees each once nothing keeps it.
+
+fn words(s: Str) -> [Str]:
+    var out: [Str] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            if from < i: out.push(s[from..i])
+            from = i + 1
+    if from < s.len: out.push(s[from..])
+    out
+
+fn wrap(text: Str, width: i64) -> [Str]:
+    var lines: [Str] = []
+    var line = ""
+    for word in words(text):
+        if line.len == 0: line = word
+        elif line.len + 1 + word.len <= width: line = "{line} {word}"
+        else:
+            lines.push(line)
+            line = word
+    if line.len > 0: lines.push(line)
+    lines
+
+fn main():
+    let text = "Every string has a buffer, and the buffer counts the places that keep it."
+    for width in [20, 34]:
+        for line in wrap(text, width): print("|{line}")
+        print("--")

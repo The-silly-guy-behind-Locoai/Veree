@@ -1,0 +1,237 @@
+module emit.counts
+
+# Freeing strings, as crates/veri-codegen-c's counts.rs does (decision
+# 286). Copies of a string share its buffer, which counts the places that
+# keep it: locals, and the fields, elements and cells of values that own
+# arrays. A type that holds a string but no array is counted: copied
+# freely, each kept copy counting in its strings' buffers (`vkeep_T`)
+# until its place ends or changes (`vdrop_T`). What a statement makes, or
+# a call gives, is held by the runtime's pool until the statement ends
+# (`veri_drain` back to the length the pool had, the mark). A value read
+# from a place is held only when the statement may change that place.
+
+use check.state
+use check.ty
+use emit.aliases
+use emit.drops
+use emit.gen
+use emit.program
+use emit.stmts
+use emit.types
+
+# The marks of statements inside an expression: what `leave` puts back.
+pub type Marks:
+    mark: Untrusted[Str]
+    at: i64
+    outer: [i64]
+    disturbed: [i64]
+
+# The pool's length when a function started.
+pub fn mark() -> Untrusted[Str]:
+    examples: mark() == "veri_mark"
+    Untrusted("veri_mark")
+
+# A line left out unless something is put in its place.
+fn blank() -> Untrusted[Str]: Untrusted("@")
+
+# The types among `set` whose values hold a string and own no array
+# (those of `owning` do).
+pub fn counted(
+    c: &state.Checker,
+    set: &[Untrusted[Str]],
+    owning: &[Untrusted[Str]],
+) -> [Untrusted[Str]]:
+    examples:
+        counted(&state.Checker.new(), &[Untrusted("i64"), Untrusted("Str")], &[]).len == 1
+    var out: [Untrusted[Str]] = []
+    for t in set:
+        var owns = false
+        for o in owning:
+            if o == t: owns = true
+        if not owns and holds(&c, t, 0): out.push(t)
+    out
+
+fn holds(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
+    if t == "Str": return true
+    if depth > 32 or ty.is_array(t) or ty.wraps(t, "Shared"): return false
+    if ty.wraps(t, "Option"): return holds(&c, ty.first(t), depth + 1)
+    if ty.wraps(t, "Result"):
+        return (
+            holds(&c, ty.first(t), depth + 1)
+            or holds(&c, ty.second(t), depth + 1)
+        )
+    for m in types.members(&c, t):
+        if holds(&c, types.erase(m), depth + 1): return true
+    false
+
+# `vkeep_T(a, how)` for every counted type but `Str`, the runtime's own.
+pub fn define(g: &mut gen.Gen, c: &state.Checker):
+    examples: held() > 0
+    let set = g.counted.clone()
+    for t in set:
+        if t != "Str": g.line("{head(t)};")
+    for t in set:
+        if t != "Str":
+            g.open(head(t))
+            for p in drops.parts(&c, t):
+                if counts(&g, p.ty):
+                    let m = types.mangle(p.ty)
+                    g.line("{p.only}vkeep_{m}({p.place}, how);")
+            g.close()
+
+fn head(t: Untrusted[Str]) -> Untrusted[Str]:
+    "VERI_RT void vkeep_{types.mangle(t)}({types.cname(t)} a, int how)"
+
+pub fn counts(g: &gen.Gen, t: Untrusted[Str]) -> bool:
+    examples: held() > 0
+    let e = types.erase(t)
+    for d in g.counted:
+        if d == e: return true
+    false
+
+# Count each string of `value`, if its type is counted: "KEEP" for a
+# place that keeps it, "HOLD" for the pool, "GIVE" to leave the count of
+# a place that ends to the pool.
+pub fn count(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    value: Untrusted[Str],
+    how: Str,
+):
+    examples: held() > 0
+    if not counts(&g, t): return
+    g.line("vkeep_{types.mangle(t)}({value}, VERI_{how});")
+    if how != "KEEP": g.pooled += 1
+
+# A new value of type `t` that the runtime or a call has left to the
+# pool.
+pub fn made(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    value: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: held() > 0
+    if counts(&g, t): g.pooled += 1
+    g.bind(t, value)
+
+# Before the code of a statement's own expressions, the nodes of `kids`
+# before `end`: note the locals it may change.
+pub fn watch(g: &mut gen.Gen, kids: &[state.TNode], end: i64):
+    examples: held() > 0
+    var out = g.outer.clone()
+    for i in 0..end: disturbed(&g, &kids[i], &mut out)
+    g.disturbed = out
+
+fn disturbed(g: &gen.Gen, n: &state.TNode, out: &mut [i64]):
+    aliases.touched(&g, &n, &mut out)
+    for k in n.kids: disturbed(&g, &k, &mut out)
+
+# The value `v` read by `n`: held if `n` reads a place that the
+# statement may change before it uses the value.
+pub fn held_read(
+    g: &mut gen.Gen,
+    n: &state.TNode,
+    v: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: held() > 0
+    if g.disturbed.len == 0: return v
+    if n.kind != "Local" and n.kind != "Field" and n.kind != "Index": return v
+    let l = aliases.root(&n)
+    var found = false
+    for d in g.disturbed:
+        if d == l: found = true
+    if not found or not counts(&g, n.ty): return v
+    let t = g.bind(n.ty, v)
+    count(&mut g, n.ty, t, "HOLD")
+    t
+
+# Let go of what the pool has held since `to`.
+pub fn drain(g: &mut gen.Gen, to: Untrusted[Str]):
+    examples: held() > 0
+    g.drained.push(to)
+    g.line("veri_drain({to});")
+
+# Keep the place of a line that `place_mark` or `place_drain` may fill.
+pub fn reserve(g: &mut gen.Gen) -> i64:
+    examples: held() > 0
+    g.out.push(blank())
+    g.out.len - 1
+
+# If something was drained to `to`, declare it at line `at`.
+pub fn place_mark(g: &mut gen.Gen, to: Untrusted[Str], at: i64):
+    examples: held() > 0
+    var used = false
+    var rest: [Untrusted[Str]] = []
+    for d in g.drained:
+        if d == to: used = true
+        else: rest.push(d)
+    g.drained = rest
+    if used: g.out[at] = "    int64_t {to} = veri_pool_len;"
+
+# At line `at`, let go of what a loop's last pass left.
+pub fn place_drain(g: &mut gen.Gen, at: i64):
+    examples: held() > 0
+    drain(&mut g, g.mark)
+    match g.out.pop():
+        Some(line): g.out[at] = line
+        None: ()
+
+# The lines of `out` without the places nothing filled.
+pub fn filled(out: &[Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples: filled(&[Untrusted("a"), Untrusted("@")]).len == 1
+    var kept: [Untrusted[Str]] = []
+    for line in out:
+        if line != blank(): kept.push(line)
+    kept
+
+# Statements inside an expression get a mark of their own: they must not
+# let go of what the expression holds so far.
+pub fn enter(g: &mut gen.Gen) -> Marks:
+    examples: held() > 0
+    let before = Marks(
+        mark: g.mark,
+        at: reserve(&mut g),
+        outer: g.outer.clone(),
+        disturbed: g.disturbed.clone(),
+    )
+    g.marks += 1
+    g.mark = Untrusted("m{g.marks}")
+    g.outer = g.disturbed.clone()
+    before
+
+pub fn leave(g: &mut gen.Gen, before: Marks):
+    examples: held() > 0
+    place_mark(&mut g, g.mark, before.at)
+    g.mark = before.mark
+    g.outer = before.outer.clone()
+    g.disturbed = before.disturbed.clone()
+
+# Before the innermost scope ends: the value of `n` in `dest` may be kept
+# only by what the scope owns, so the pool holds it.
+pub fn hold_dest(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    examples: held() > 0
+    if dest.len == 0 or n.ty == "!" or n.ty == "()": return
+    if g.scopes[g.scopes.len - 1].locals.len > 0:
+        count(&mut g, n.ty, dest, "HOLD")
+
+# The end of a function's body: `r`, its value, outlives what the body
+# owns and has made.
+pub fn give_result(
+    g: &mut gen.Gen,
+    body: &state.TNode,
+    t: Untrusted[Str],
+    r: Untrusted[Str],
+):
+    examples: held() > 0
+    count(&mut g, t, r, "KEEP")
+    stmts.close_scope(&mut g, &body, r)
+    if g.pooled > 0: drain(&mut g, mark())
+    count(&mut g, t, r, "GIVE")
+
+# How often a small function counts a string, for the examples.
+fn held() -> i64:
+    var n = 0
+    let src = "fn f(x: Str) -> Str:\n    let y = \"\{x\}.\"\n    y\n"
+    for line in program.emitted(src):
+        if line == "        vkeep_str(y_2, VERI_KEEP);": n += 1
+    n

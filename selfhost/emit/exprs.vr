@@ -7,8 +7,11 @@ module emit.exprs
 
 use check.state
 use check.ty
+use emit.arrays
+use emit.counts
 use emit.drops
 use emit.gen
+use emit.news
 use emit.operators
 use emit.program
 use emit.stmts
@@ -19,6 +22,12 @@ use emit.types
 
 pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     examples: program.emitted("fn f() -> i64:\n    1 + 2\n").len > 0
+    let v = value(&mut g, &n)
+    news.note(&mut g, &n, v)
+    counts.held_read(&mut g, &n, v)
+
+# The same for a value only a part of which is used.
+fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let k = n.kind
     if k == "Int": return int(&n)
     if k == "Float": return n.text
@@ -39,8 +48,12 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Arith": return operators.arith(&mut g, &n)
     if k == "Compare":
         let l = expr(&mut g, &n.kids[0])
+        let left = news.of(&g, &n.kids[0])
         let r = expr(&mut g, &n.kids[1])
-        return operators.compare(n.text, g.base(n.kids[0].ty), l, r)
+        let right = news.of(&g, &n.kids[1])
+        let same = operators.compare(n.text, g.base(n.kids[0].ty), l, r)
+        let known = news.after_read(&mut g, left, n.ty, same)
+        return news.after_read(&mut g, right, n.ty, known)
     if k == "Chain": return operators.chain(&mut g, &n)
     if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
     if k == "CtEq": return ct_eq(&mut g, &n)
@@ -60,7 +73,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         g.line("veri_str {line};")
         let o = types.cname(n.ty)
         let read = "veri_read_line(&{line}) ? ({o})\{.tag = 1, .value = {line}\} : ({o})\{.tag = 0\}"
-        return g.bind(n.ty, read)
+        return counts.made(&mut g, n.ty, read)
     if k == "Refine":
         if not g.keeps("refine", n.start, n.end):
             return expr(&mut g, &n.kids[0])
@@ -70,34 +83,47 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Struct": return construct(&mut g, &n)
     if k == "Variant": return variant(&mut g, &n)
     if k == "Field":
+        let b = value(&mut g, &n.kids[0])
+        news.note(&mut g, &n.kids[0], b)
+        let whole = news.of(&g, &n.kids[0])
+        let read = "{b}.{g.field_name(n.kids[0].ty, n.local)}"
+        return news.after_read(&mut g, whole, n.ty, read)
+    if k == "Is":
         let b = expr(&mut g, &n.kids[0])
-        return "{b}.{g.field_name(n.kids[0].ty, n.local)}"
-    if k == "Is": return "({expr(&mut g, &n.kids[0])}.tag == {n.local})"
+        let whole = news.of(&g, &n.kids[0])
+        return news.after_read(&mut g, whole, n.ty, "({b}.tag == {n.local})")
     if k == "Len":
         let b = expr(&mut g, &n.kids[0])
         if g.base(n.kids[0].ty) == "Str": return "{b}.len"
-        return "{b}->len"
+        let whole = news.of(&g, &n.kids[0])
+        return news.after_read(&mut g, whole, n.ty, "{b}->len")
     if k == "Index":
         let b = expr(&mut g, &n.kids[0])
+        let whole = news.of(&g, &n.kids[0])
         let i = expr(&mut g, &n.kids[1])
-        if not g.keeps("op", n.start, n.end):
-            return g.bind(n.ty, "{b}->ptr[{i}]")
-        return g.bind(
-            n.ty,
-            "{b}->ptr[veri_index({i}, {b}->len, {g.loc(n.start)})]",
-        )
-    if k == "Slice": return slice(&mut g, &n)
-    if k == "Array": return array(&mut g, &n)
-    if k == "Push": return push(&mut g, &n)
-    if k == "Pop": return pop(&mut g, &n)
+        var read = "{b}->ptr[veri_index({i}, {b}->len, {g.loc(n.start)})]"
+        if not g.keeps("op", n.start, n.end): read = "{b}->ptr[{i}]"
+        let v = g.bind(n.ty, read)
+        return news.after_read(&mut g, whole, n.ty, v)
+    if k == "Slice": return arrays.slice(&mut g, &n)
+    if k == "Array": return arrays.array(&mut g, &n)
+    if k == "Push": return arrays.push(&mut g, &n)
+    if k == "Pop": return arrays.pop(&mut g, &n)
     if k == "Join":
         let p = expr(&mut g, &n.kids[0])
+        let whole = news.of(&g, &n.kids[0])
         let s = expr(&mut g, &n.kids[1])
-        return g.bind(Untrusted("Str"), "veri_join({p}->ptr, {p}->len, {s})")
+        let joined = "veri_join({p}->ptr, {p}->len, {s})"
+        let v = counts.made(&mut g, Untrusted("Str"), joined)
+        return news.after_read(&mut g, whole, Untrusted("Str"), v)
     if k == "System": return system.system(&mut g, &n)
     if k == "Clone":
         let v = expr(&mut g, &n.kids[0])
-        return g.bind(n.ty, "vclone_{types.mangle(n.ty)}({v})")
+        if counts.counts(&g, n.ty): return v
+        let whole = news.of(&g, &n.kids[0])
+        let copy = g.bind(n.ty, "vclone_{types.mangle(n.ty)}({v})")
+        news.free(&mut g, whole)
+        return copy
     if k == "TryInto": return try_into(&mut g, &n)
     if k == "ParseInt":
         let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
@@ -125,12 +151,14 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Call": return call(&mut g, &n)
     # The rest hold statements: give them a temporary to put their
     # value in.
-    if n.ty == "!" or n.ty == "()":
-        stmts.into(&mut g, &n, Untrusted(""))
-        return Untrusted("0")
-    let t = g.temp()
-    g.line("{types.cname(n.ty)} {t};")
+    let marks = counts.enter(&mut g)
+    var t = Untrusted("")
+    if n.ty != "!" and n.ty != "()":
+        t = g.temp()
+        g.line("{types.cname(n.ty)} {t};")
     stmts.into(&mut g, &n, t)
+    counts.leave(&mut g, marks)
+    if t.len == 0: return Untrusted("0")
     t
 
 fn int(n: &state.TNode) -> Untrusted[Str]:
@@ -155,7 +183,7 @@ fn interp(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         else:
             let v = expr(&mut g, &part)
             g.line("veri_sb_{piece(g.base(part.ty))}(&{sb}, {v});")
-    g.bind(Untrusted("Str"), "veri_sb_done(&{sb})")
+    counts.made(&mut g, Untrusted("Str"), "veri_sb_done(&{sb})")
 
 # `forall v in lo..hi: body` (or `exists`): a loop that stops at the
 # first value that decides the answer.
@@ -168,7 +196,13 @@ fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let hi = g.bind(t, expr(&mut g, &n.kids[1]))
     let v = g.raw_local(n.locals[0])
     g.open("for ({types.cname(t)} {v} = {lo}; {v} < {hi}; {v}++)")
-    let b = expr(&mut g, &n.kids[2])
+    let marks = counts.enter(&mut g)
+    let pooled = g.pooled
+    var b = expr(&mut g, &n.kids[2])
+    if g.pooled != pooled:
+        b = g.bind(Untrusted("bool"), b)
+        counts.drain(&mut g, g.mark)
+    counts.leave(&mut g, marks)
     var stop = b
     if all: stop = "!{b}"
     g.open("if ({stop})")
@@ -186,10 +220,21 @@ fn construct(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let one = ".{g.field_name(n.ty, i)} = {v}"
         if i == 0: inits = one
         else: inits = "{inits}, {one}"
-    g.bind(n.ty, "\{{inits}\}")
+    let v = g.bind(n.ty, "\{{inits}\}")
+    for i in 0..n.kids.len:
+        let part = "{v}.{g.field_name(n.ty, i)}"
+        news.keep_part(&mut g, n.ty, n.kids[i].ty, part)
+    v
 
 # A variant of a sum type, `Option` or `Result`.
 fn variant(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    let v = tagged(&mut g, &n)
+    for i in 0..n.kids.len:
+        let part = g.variant_field(n.ty, v, n.local, i)
+        news.keep_part(&mut g, n.ty, n.kids[i].ty, part)
+    v
+
+fn tagged(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     var values: [Untrusted[Str]] = []
     for kid in n.kids: values.push(expr(&mut g, &kid))
     let tag = n.local
@@ -206,88 +251,6 @@ fn variant(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         if i == 0: inits = one
         else: inits = "{inits}, {one}"
     g.bind(t, "\{.tag = {tag}, .u.v{tag} = \{{inits}\}\}")
-
-# A new array of `count` elements, not yet set.
-pub fn new_array(
-    g: &mut gen.Gen,
-    t: Untrusted[Str],
-    count: Untrusted[Str],
-) -> Untrusted[Str]:
-    examples: made_array() > 0
-    let a = g.temp()
-    g.line(
-        "{types.cname(t)} {a} = veri_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
-    )
-    g.line("{a}->len = {count};")
-    g.line("{a}->cap = {count};")
-    let e = types.cname(elem_of(t))
-    g.line("{a}->ptr = veri_alloc({count} * (int64_t)sizeof({e}));")
-    a
-
-fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
-
-fn array(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    var values: [Untrusted[Str]] = []
-    for kid in n.kids: values.push(expr(&mut g, &kid))
-    let a = new_array(&mut g, n.ty, Untrusted("{values.len}"))
-    for i in 0..values.len: g.line("{a}->ptr[{i}] = {values[i]};")
-    a
-
-fn made_array() -> i64:
-    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
-    new_array(&mut g, Untrusted("[i64]"), Untrusted("2")).len
-
-# `xs[lo..hi]`: a copy of part of an array, or a view of a string.
-fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let b = expr(&mut g, &n.kids[0])
-    let str = g.base(n.ty) == "Str"
-    var len = "{b}->len"
-    if str: len = "{b}.len"
-    var next = 1
-    var lo = Untrusted("INT64_C(0)")
-    if n.text[0..2] == "lo":
-        lo = expr(&mut g, &n.kids[next])
-        next += 1
-    lo = g.bind(Untrusted("i64"), lo)
-    var hi = len
-    if n.text[n.text.len - 2..n.text.len] == "hi":
-        hi = expr(&mut g, &n.kids[next])
-    hi = g.bind(Untrusted("i64"), hi)
-    let at = g.loc(n.start)
-    if str: return g.bind(n.ty, "veri_str_slice({b}, {lo}, {hi}, {at})")
-    if g.keeps("op", n.start, n.end):
-        g.line("veri_slice_check({lo}, {hi}, {len}, \"an array\", {at});")
-    let count = "({hi} - {lo})"
-    let a = new_array(&mut g, n.ty, count)
-    let e = elem_of(n.ty)
-    g.line(
-        "for (int64_t k = 0; k < {count}; k++) {a}->ptr[k] = vclone_{types.mangle(e)}({b}->ptr[{lo} + k]);",
-    )
-    a
-
-# `xs.push(v)`: grow the buffer when it is full, then append.
-fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let a = expr(&mut g, &n.kids[0])
-    let v = expr(&mut g, &n.kids[1])
-    let e = types.cname(elem_of(n.kids[0].ty))
-    g.open("if ({a}->len == {a}->cap)")
-    g.line("{a}->cap = {a}->cap * 2 + 4;")
-    g.line(
-        "{a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
-    )
-    g.close()
-    g.line("{a}->ptr[{a}->len++] = {v};")
-    Untrusted("0")
-
-fn pop(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
-    let a = expr(&mut g, &n.kids[0])
-    let t = g.temp()
-    g.line("{types.cname(n.ty)} {t} = \{0\};")
-    g.open("if ({a}->len > 0)")
-    g.line("{t}.tag = 1;")
-    g.line("{t}.value = {a}->ptr[--{a}->len];")
-    g.close()
-    t
 
 fn try_into(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let s = expr(&mut g, &n.kids[0])
@@ -329,7 +292,7 @@ fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         else:
             let v = drops.argument(&mut g, &n.kids[i], f.modes[i], &mut lent)
             args = "{args}, {v}"
-    let out = g.bind(f.ret, "v_{g.fn_name(n.local)}({args})")
+    let out = counts.made(&mut g, f.ret, "v_{g.fn_name(n.local)}({args})")
     for l in lent: drops.drop_value(&mut g, l.ty, l.value)
     out
 
@@ -349,10 +312,12 @@ fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let s = g.bind(Untrusted("Str"), expr(&mut g, &n.kids[0]))
     let op = n.text
-    if op == "escape_html": return g.bind(n.ty, "veri_escape_html({s})")
-    if op == "quote_sql": return g.bind(n.ty, "veri_quote({s}, \"''\", 2)")
+    if op == "escape_html":
+        return counts.made(&mut g, n.ty, "veri_escape_html({s})")
+    if op == "quote_sql":
+        return counts.made(&mut g, n.ty, "veri_quote({s}, \"''\", 2)")
     if op == "quote_shell":
-        return g.bind(n.ty, "veri_quote({s}, \"'\\\\''\", 4)")
+        return counts.made(&mut g, n.ty, "veri_quote({s}, \"'\\\\''\", 4)")
     let o = types.cname(n.ty)
     g.bind(
         n.ty,

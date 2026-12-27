@@ -19,7 +19,7 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 
 ## What does not work yet
 
-- **Strings are never freed.** A `Str` is copied freely, and its copies share one buffer, so freeing needs counts or another representation. A few arrays are also kept rather than freed, where their owner is not clear: values in `Shared` cells and channels, function values, and parts of a matched value that no name binds (decision 279).
+- **Some memory is kept until a C program ends:** `Shared` cells and channels with what they hold, and the arrays inside function values (decisions 279 and 286). Strings and all other arrays are freed.
 - **WebAssembly, JavaScript and native code** do not free by ownership. JavaScript has its garbage collector; the other two keep what they allocate until the program ends.
 - **Lean:** every exported theorem and loop lemma of the examples is proved. One fixed tactic does it, so it can miss a true contract in another program; the proof is then `sorry` and is reported, never accepted. Functions with effects, text or types that hold themselves are not exported, and Rocq and Isabelle are not started.
 - **Not every check in the examples is proved by Z3.** Some can really fail on extreme inputs (`fib` overflows for a large `n`). `veri prove` lists them, and they stay in the program as checks at run time.
@@ -29,7 +29,8 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 
 ## What to do next
 
-1. Free strings: decide how `Str` is held in C, then follow the arrays' design.
+1. Hashed maps and network access, which everyday programs need most.
+2. Free cells and channels in C, by counts as for strings.
 
 The rest of this report is a history of the phases, each with what it left for later.
 

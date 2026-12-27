@@ -2,21 +2,19 @@
 //! `trust`, `explain`, `context`, `grammar`, `check --explore`, the
 //! JSON trees of `ast --json` and `fmt --from-json`, and `check --json`.
 
-use super::{driver, load, programs, repo_root, run_all, work};
+use super::{driver, load, programs, repo_root, run_all, spread, work};
 
 /// `veri ast` and `veri ast --spans` print Rust's trees for every file
 /// that parses.
 #[test]
 fn driver_prints_trees_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let text = load(&path).text;
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let text = load(path).text;
         let Ok(ast) = veri_parser::parse(&text) else {
-            continue;
+            return;
         };
-        compared += 1;
+        *compared += 1;
         let at = path.to_str().unwrap();
         for (args, theirs) in [
             (vec!["ast", at], veri_ast::dump_ast(&ast)),
@@ -27,7 +25,7 @@ fn driver_prints_trees_like_rust() {
                 wrong.push(format!("{}: {args:?}: {err}", path.display()));
             }
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 400, "only {compared} files compared");
 }
@@ -95,18 +93,16 @@ fn driver_writes_json_trees_like_rust() {
 #[test]
 fn driver_expands_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         if !file.text.contains("macro") {
-            continue;
+            return;
         }
         let (out, err, code) = run_all(exe, &["expand", path.to_str().unwrap()]);
         if err.starts_with("error: outside") || err.starts_with("error: syntax") {
-            continue;
+            return;
         }
-        compared += 1;
+        *compared += 1;
         let theirs = veri_cli::expand(&file);
         let same = if theirs.code == 0 {
             code == 0 && out == theirs.stdout
@@ -121,7 +117,7 @@ fn driver_expands_like_rust() {
                 theirs.stdout
             ));
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 15, "only {compared} files compared");
 }
@@ -131,20 +127,18 @@ fn driver_expands_like_rust() {
 #[test]
 fn driver_trusts_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         let named = file.text.contains("unsafe") || path.to_string_lossy().contains("trust");
         // Files Rust cannot parse are the parser tests' business.
         if !named || veri_cli::program_bundle(&file).is_none() {
-            continue;
+            return;
         }
         let (out, err, code) = run_all(exe, &["trust", path.to_str().unwrap()]);
         if err.starts_with("error: outside") || err.starts_with("error: syntax") {
-            continue;
+            return;
         }
-        compared += 1;
+        *compared += 1;
         let theirs = veri_cli::trust(&file, false);
         let same = if theirs.code == 0 {
             let (json, _, _) = run_all(exe, &["trust", "--json", path.to_str().unwrap()]);
@@ -160,7 +154,7 @@ fn driver_trusts_like_rust() {
                 theirs.stdout
             ));
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 8, "only {compared} files compared");
 }
@@ -170,8 +164,6 @@ fn driver_trusts_like_rust() {
 #[test]
 fn driver_explains_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
     let words = [
         "requires",
         "ensures",
@@ -181,17 +173,17 @@ fn driver_explains_like_rust() {
         " where ",
         "examples:",
     ];
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         if !words.iter().any(|w| file.text.contains(w)) || veri_cli::program_bundle(&file).is_none()
         {
-            continue;
+            return;
         }
         let (out, err, code) = run_all(exe, &["explain", path.to_str().unwrap()]);
         if err.starts_with("error: outside") || err.starts_with("error: syntax") {
-            continue;
+            return;
         }
-        compared += 1;
+        *compared += 1;
         let theirs = veri_cli::explain(&file);
         let same = if theirs.code == 0 {
             code == 0 && out == theirs.stdout
@@ -206,7 +198,7 @@ fn driver_explains_like_rust() {
                 theirs.stdout
             ));
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 40, "only {compared} files compared");
 }
@@ -218,12 +210,10 @@ fn driver_explains_like_rust() {
 #[test]
 fn driver_gives_context_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         if veri_cli::program_bundle(&file).is_none() {
-            continue;
+            return;
         }
         let mut symbols: Vec<Option<String>> = vec![None, Some("nowhere_at_all".into())];
         let mut owner = None;
@@ -254,7 +244,7 @@ fn driver_gives_context_like_rust() {
                 args.push(s);
             }
             let (out, _, code) = run_all(exe, &args);
-            compared += 1;
+            *compared += 1;
             let theirs = veri_cli::context(&file, symbol.as_deref());
             if code != theirs.code || out != theirs.stdout {
                 wrong.push(format!(
@@ -265,7 +255,7 @@ fn driver_gives_context_like_rust() {
                 ));
             }
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 1000, "only {compared} cases compared");
 }
@@ -280,13 +270,11 @@ fn driver_grammar_like_rust() {
     assert_eq!((code, out), (0, veri_grammar::gbnf()));
     let (out, _, code) = run_all(exe, &["grammar", "--json-schema"]);
     assert_eq!((code, out), (0, veri_grammar::json_schema()));
-    let mut wrong = Vec::new();
-    let mut compared = 0;
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         let (out, err, code) = run_all(exe, &["grammar", "--check", path.to_str().unwrap()]);
         let theirs = veri_cli::grammar_check(&file);
-        compared += 1;
+        *compared += 1;
         if (out.as_str(), err.as_str(), code)
             != (theirs.stdout.as_str(), theirs.stderr.as_str(), theirs.code)
         {
@@ -298,7 +286,7 @@ fn driver_grammar_like_rust() {
                 theirs.stderr
             ));
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 400, "only {compared} files compared");
 }
@@ -310,13 +298,11 @@ fn driver_grammar_like_rust() {
 #[test]
 fn driver_explores_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let file = load(&path);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let file = load(path);
         let threads = path.parent().is_some_and(|p| p.ends_with("threads"));
         if !file.text.contains("spawn:") || threads {
-            continue;
+            return;
         }
         let limits = [
             (veri_cli::DEFAULT_LIMITS, vec![]),
@@ -334,7 +320,7 @@ fn driver_explores_like_rust() {
                 continue;
             }
             let theirs = veri_cli::explore(&file, limit);
-            compared += 1;
+            *compared += 1;
             if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {
                 wrong.push(format!(
                     "{}: {out}{err}\nRust: {}",
@@ -343,7 +329,7 @@ fn driver_explores_like_rust() {
                 ));
             }
         }
-    }
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 20, "only {compared} runs compared");
 }
@@ -353,16 +339,14 @@ fn driver_explores_like_rust() {
 #[test]
 fn driver_checks_json_like_rust() {
     let exe = driver();
-    let mut compared = 0;
-    let mut wrong = Vec::new();
-    for path in programs() {
-        let theirs = veri_cli::check(&load(&path), true);
+    let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
+        let theirs = veri_cli::check(&load(path), true);
         let (out, err, code) = run_all(exe, &["check", "--json", path.to_str().unwrap()]);
         if out != theirs.stdout || code != theirs.code {
             wrong.push(format!("{}: exit {code}: {err}", path.display()));
         }
-        compared += 1;
-    }
+        *compared += 1;
+    });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     assert!(compared >= 400, "only {compared} files compared");
 }

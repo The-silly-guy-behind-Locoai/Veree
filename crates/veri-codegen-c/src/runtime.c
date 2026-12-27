@@ -52,9 +52,13 @@ VERI_STATE(pthread_mutex_t, veri_trap_mutex, PTHREAD_MUTEX_INITIALIZER);
 
 typedef uint8_t veri_unit;
 
+/* A string: bytes that are never changed, part of a buffer several
+   strings may share. `owner` counts them; it is NULL for bytes that are
+   never freed (a literal's). The buffer starts at the count. */
 typedef struct {
     const char *ptr;
     int64_t len;
+    int64_t *owner;
 } veri_str;
 
 /* Loop iterations started and calls made, for `steps` in contracts; not
@@ -224,21 +228,81 @@ VERI_RT void *veri_realloc(void *p, int64_t bytes) {
    parameter's arrays as they are after the body, as the interpreter does,
    even those the body let go of. They are freed when the outermost such
    function has checked its `ensures`. */
+typedef struct {
+    void *block;
+    bool counted; /* a string's buffer: its count goes down then */
+} veri_later;
 VERI_STATE(VERI_TLS int64_t, veri_defer, 0);
-VERI_STATE(VERI_TLS void **, veri_deferred, NULL);
+VERI_STATE(VERI_TLS veri_later *, veri_deferred, NULL);
 VERI_STATE(VERI_TLS int64_t, veri_deferred_len, 0);
 VERI_STATE(VERI_TLS int64_t, veri_deferred_cap, 0);
 
-VERI_RT void veri_free(void *p) {
-    if (veri_defer == 0) {
-        free(p);
-        return;
-    }
+VERI_RT void veri_wait_free(void *p, bool counted) {
     if (veri_deferred_len == veri_deferred_cap) {
         veri_deferred_cap = veri_deferred_cap * 2 + 16;
-        veri_deferred = veri_realloc(veri_deferred, veri_deferred_cap * (int64_t)sizeof(void *));
+        veri_deferred = veri_realloc(veri_deferred, veri_deferred_cap * (int64_t)sizeof(veri_later));
     }
-    veri_deferred[veri_deferred_len++] = p;
+    veri_deferred[veri_deferred_len++] = (veri_later){p, counted};
+}
+
+VERI_RT void veri_free(void *p) {
+    if (veri_defer == 0) free(p);
+    else veri_wait_free(p, false);
+}
+
+/* ---- Strings' buffers ----
+   A local, field or element holding a string counts in its buffer
+   (veri-codegen-c src/counts.rs). A string a statement has made or read
+   is held by the pool, one entry each, until the statement ends:
+   `veri_drain` lets go of what came in after `mark`. */
+#ifdef VERI_THREADS
+#define VERI_COUNT_UP(n) ((void)__atomic_fetch_add((n), 1, __ATOMIC_RELAXED))
+#define VERI_COUNT_DOWN(n) __atomic_sub_fetch((n), 1, __ATOMIC_ACQ_REL)
+#else
+#define VERI_COUNT_UP(n) ((void)++*(n))
+#define VERI_COUNT_DOWN(n) (--*(n))
+#endif
+
+VERI_STATE(VERI_TLS int64_t **, veri_pool, NULL);
+VERI_STATE(VERI_TLS int64_t, veri_pool_len, 0);
+VERI_STATE(VERI_TLS int64_t, veri_pool_cap, 0);
+
+VERI_RT void veri_let_go(int64_t *owner) {
+    if (owner == NULL) return;
+    if (veri_defer > 0) veri_wait_free(owner, true);
+    else if (VERI_COUNT_DOWN(owner) == 0) free(owner);
+}
+
+VERI_RT void vdrop_str(veri_str s) { veri_let_go(s.owner); }
+
+/* What to do with each string of a value: count it for a place that
+   keeps it; count it for the pool; or leave the count a place had to the
+   pool. */
+enum { VERI_KEEP, VERI_HOLD, VERI_GIVE };
+
+VERI_RT void vkeep_str(veri_str s, int how) {
+    if (s.owner == NULL) return;
+    if (how != VERI_GIVE) VERI_COUNT_UP(s.owner);
+    if (how == VERI_KEEP) return;
+    if (veri_pool_len == veri_pool_cap) {
+        veri_pool_cap = veri_pool_cap * 2 + 64;
+        veri_pool = veri_realloc(veri_pool, veri_pool_cap * (int64_t)sizeof *veri_pool);
+    }
+    veri_pool[veri_pool_len++] = s.owner;
+}
+
+VERI_RT void veri_drain(int64_t mark) {
+    while (veri_pool_len > mark) veri_let_go(veri_pool[--veri_pool_len]);
+}
+
+/* A thread ends: its lists go with it. */
+VERI_RT void veri_thread_end(void) {
+    veri_drain(0);
+    free(veri_pool);
+    free(veri_deferred);
+    veri_pool = NULL;
+    veri_deferred = NULL;
+    veri_pool_cap = veri_deferred_cap = 0;
 }
 
 VERI_RT void veri_defer_end(void) {
@@ -246,7 +310,8 @@ VERI_RT void veri_defer_end(void) {
         return;
     }
     for (int64_t i = 0; i < veri_deferred_len; i++) {
-        free(veri_deferred[i]);
+        void *p = veri_deferred[i].block;
+        if (!veri_deferred[i].counted || VERI_COUNT_DOWN((int64_t *)p) == 0) free(p);
     }
     veri_deferred_len = 0;
 }
@@ -312,6 +377,6 @@ VERI_RT veri_str veri_str_slice(veri_str s, int64_t lo, int64_t hi, const char *
                  lo, hi);
         veri_trap(loc, msg);
     }
-    veri_str out = {s.ptr + lo, hi - lo};
+    veri_str out = {s.ptr + lo, hi - lo, s.owner};
     return out;
 }

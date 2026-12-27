@@ -6,6 +6,8 @@ module emit.tasks
 
 use check.state
 use check.ty
+use emit.counts
+use emit.drops
 use emit.exprs
 use emit.gen
 use emit.program
@@ -24,21 +26,32 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let size = "(int64_t)sizeof(struct vs_{types.mangle(n.ty)})"
         let cell = g.bind(n.ty, "veri_alloc({size})")
         g.line("{cell}->value = {values[0]};")
+        counts.count(&mut g, n.kids[0].ty, "{cell}->value", "KEEP")
         return cell
-    if op == "get" and not g.threads.on: return "{values[0]}->value"
+    # Any task may change the cell, so the pool holds its strings.
+    if op == "get" and not g.threads.on and not counts.counts(&g, n.ty):
+        return "{values[0]}->value"
     if op == "get":
         threads.guard(&mut g, true)
         let v = g.bind(n.ty, "{values[0]}->value")
+        counts.count(&mut g, n.ty, v, "HOLD")
         threads.guard(&mut g, false)
         return v
     if op == "set":
+        let t = n.kids[1].ty
+        let v = g.bind(t, values[1])
+        counts.count(&mut g, t, v, "KEEP")
         threads.guard(&mut g, true)
-        g.line("{values[0]}->value = {values[1]};")
+        var old = Untrusted("")
+        if counts.counts(&g, t): old = g.bind(t, "{values[0]}->value")
+        g.line("{values[0]}->value = {v};")
         threads.guard(&mut g, false)
+        if old.len > 0: drops.drop_value(&mut g, t, old)
         return Untrusted("0")
     if op == "send":
         let a = "{values[0]}->value"
-        let elem = types.cname(ty.elem(ty.first(n.kids[0].ty)))
+        let e = ty.elem(ty.first(n.kids[0].ty))
+        let elem = types.cname(e)
         threads.guard(&mut g, true)
         g.line("if ({a}->len == {a}->cap) \{")
         g.line("    {a}->cap = {a}->cap * 2 + 4;")
@@ -47,6 +60,7 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         )
         g.line(Untrusted("\}"))
         g.line("{a}->ptr[{a}->len++] = {values[1]};")
+        counts.count(&mut g, e, "{a}->ptr[{a}->len - 1]", "KEEP")
         threads.guard(&mut g, false)
         return Untrusted("0")
     if op == "receive":
@@ -63,6 +77,7 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         )
         g.line(Untrusted("\}"))
         threads.guard(&mut g, false)
+        counts.count(&mut g, n.ty, t, "GIVE")
         return t
     # `acquire` and `release`: the cell says whether the lock is held.
     var msg = Untrusted("lock acquired again by the task that holds it")

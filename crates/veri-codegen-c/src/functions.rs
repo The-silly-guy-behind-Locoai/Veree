@@ -2,6 +2,7 @@
 //! wrapper `v_NAME` that counts call depth and checks the contracts
 //! around it.
 
+use crate::counts::{How, MARK};
 use crate::{FnGen, c_string, drops, local_name, threads, types};
 use std::collections::BTreeSet;
 use veri_ast::tast::*;
@@ -48,9 +49,10 @@ pub(crate) fn body_fn(
     g.predicate = drops::is_predicate(prog, id);
     // The body owns the parameters it takes by value (drops.rs).
     if prog.owned.contains(&id.0) && !prog.dispatch.contains(&id) && !g.predicate {
-        g.scopes = Some(vec![drops::Scope::default()]);
+        g.frees = true;
         for (p, mode) in f.params.iter().zip(&f.modes) {
-            if *mode == ParamMode::Owned {
+            // The caller keeps the strings of a counted one.
+            if *mode == ParamMode::Owned && g.dropped(&f.locals[p.0 as usize].ty) {
                 g.own(*p);
             }
         }
@@ -61,16 +63,18 @@ pub(crate) fn body_fn(
     if f.ret == Ty::Unit {
         g.emit_into(f.body, None);
         g.close_scope(&[]);
+        if g.pooled > 0 {
+            g.drain_to(MARK);
+        }
         g.line("return 0;");
     } else {
         let r = g.temp();
         g.line(&format!("{} {r};", g.cty(&f.ret)));
         g.emit_into(f.body, Some(&r));
-        let mut kept = Vec::new();
-        g.tail_locals(f.body, &mut kept);
-        g.close_scope(&kept);
+        g.give_result(f.body, &r);
         g.line(&format!("return {r};"));
     }
+    g.place_mark(MARK, 0);
     let lifted = g.threads.map(|t| t.lifted).unwrap_or_default();
     format!(
         "{lifted}{} {{\n{}}}\n\n",
@@ -110,6 +114,7 @@ pub(crate) fn wrapper_fn(
     for (local, e) in &f.olds {
         let lty = f.locals[local.0 as usize].ty.clone();
         let mut v = g.expr(*e);
+        let counts = g.counts(&lty);
         if frees && drops::needs_drop(prog, &lty) {
             if !drops::fresh(prog, *e) {
                 v = format!("{}({v})", crate::clone::clone_fn(prog, &lty));
@@ -119,11 +124,18 @@ pub(crate) fn wrapper_fn(
         let ty = g.cty(&lty);
         let name = local_name(f, *local);
         g.line(&format!("{ty} {name} = {v}; (void){name};"));
+        if counts {
+            g.count(&lty, &name, How::Keep);
+            copies.push((lty.clone(), name));
+        }
     }
     g.spec_end();
     // An `ensures` reading a parameter the body owns sees it after the
     // body, so what the body frees waits until the check (runtime.c).
     let defer = !ensured_params(prog, f, erased).is_empty();
+    if g.pooled > 0 {
+        g.drain_to(MARK);
+    }
     if defer {
         g.line("veri_defer++;");
     }
@@ -134,6 +146,7 @@ pub(crate) fn wrapper_fn(
         g.cty(&f.ret),
         args.join(", ")
     ));
+    let (after, pooled) = (g.out.len(), g.pooled);
     g.spec_begin();
     for c in f
         .ensures
@@ -146,6 +159,11 @@ pub(crate) fn wrapper_fn(
         g.line(&format!("veri_check({cond}, {loc}, {msg});"));
     }
     g.spec_end();
+    if g.pooled > pooled {
+        // The result stays in the pool, for the caller.
+        g.drain_to("veri_after");
+        g.place_mark("veri_after", after);
+    }
     if defer {
         g.line("veri_defer_end();");
     }
@@ -154,6 +172,7 @@ pub(crate) fn wrapper_fn(
     }
     g.line("veri_depth--;");
     g.line(&format!("return {result};"));
+    g.place_mark(MARK, 0);
     format!("{} {{\n{}}}\n\n", signature(prog, f, name, true), g.out)
 }
 

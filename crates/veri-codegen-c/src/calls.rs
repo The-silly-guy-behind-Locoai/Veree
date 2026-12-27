@@ -26,11 +26,10 @@ impl FnGen<'_> {
                 let aty = self.prog.expr(*a).ty.clone();
                 if mode == ParamMode::Shared
                     && self.dropped(&aty)
-                    && crate::drops::fresh(self.prog, *a)
+                    && let Some(whole) = self.new_of(*a)
                 {
                     // A new value lent to the call: freed after it.
-                    let v = self.bind(&aty, &v);
-                    lent.push((aty, v.clone()));
+                    lent.push(whole);
                     values.push(v);
                 } else if mode == ParamMode::Owned
                     && !self.prog.owned.is_empty()
@@ -49,7 +48,7 @@ impl FnGen<'_> {
             crate::fn_c_name(self.prog, f),
             values.join(", ")
         );
-        let out = self.bind(ty, &call);
+        let out = self.made(ty, &call);
         for (aty, v) in lent {
             self.drop_value(&aty, &v);
         }

@@ -34,7 +34,7 @@ impl FnGen<'_> {
                     "veri_read_file({}, &{t}) ? ({oty}){{.tag = 0, .ok = {t}}} : ({oty}){{.tag = 1, .err = {t}}}",
                     values[0]
                 );
-                self.bind(&ty, &value)
+                self.made(&ty, &value)
             }
             SysOp::WriteFile => {
                 let t = self.temp();
@@ -43,7 +43,7 @@ impl FnGen<'_> {
                     "veri_write_file({}, {}, &{t}) ? ({oty}){{.tag = 0, .ok = 0}} : ({oty}){{.tag = 1, .err = {t}}}",
                     values[0], values[1]
                 );
-                self.bind(&ty, &value)
+                self.made(&ty, &value)
             }
             SysOp::RunProgram => {
                 let Ty::Result(exit, _) = &ty else {
@@ -61,7 +61,7 @@ impl FnGen<'_> {
                 let value = format!(
                     "{call} ? ({oty}){{.tag = 0, .ok = {exit}}} : ({oty}){{.tag = 1, .err = {err}}}"
                 );
-                self.bind(&ty, &value)
+                self.made(&ty, &value)
             }
             SysOp::Eprint => {
                 self.line(&format!("veri_eprint({});", values[0]));

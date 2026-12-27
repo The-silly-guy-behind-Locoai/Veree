@@ -15,6 +15,7 @@
 //! functions of function values), and values in `Shared` cells.
 
 use crate::FnGen;
+use crate::counts::counted;
 use crate::types::{c_type, mangle, used_types};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -52,13 +53,19 @@ pub(crate) fn drop_fn(prog: &TProgram, ty: &Ty) -> String {
     format!("vdrop_{}", mangle(prog, ty))
 }
 
-/// `vdrop_T` for every type the program uses that holds an array:
+/// Whether a place holding a `ty` has something to let go of.
+pub(crate) fn droppable(prog: &TProgram, ty: &Ty) -> bool {
+    needs_drop(prog, ty) || counted(prog, ty)
+}
+
+/// `vdrop_T` for every type the program uses that holds an array or a
+/// string (the runtime has `vdrop_str`):
 /// prototypes, then definitions (a type may hold itself through an array).
 pub(crate) fn emit_drops(prog: &TProgram, out: &mut String) {
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeSet::from(["vdrop_str".to_string()]);
     let types: Vec<Ty> = used_types(prog)
         .into_iter()
-        .filter(|t| needs_drop(prog, t))
+        .filter(|t| droppable(prog, t))
         .filter(|t| seen.insert(drop_fn(prog, t)))
         .collect();
     for ty in &types {
@@ -77,28 +84,37 @@ pub(crate) fn emit_drops(prog: &TProgram, out: &mut String) {
 }
 
 fn drop_body(prog: &TProgram, ty: &Ty) -> String {
+    // The arrays in a counted type (a function value's) are shared.
+    let owns = needs_drop(prog, ty);
     let free = |t: &Ty, v: &str| {
-        if needs_drop(prog, t) {
-            format!("{}({v});", drop_fn(prog, t))
-        } else {
-            String::new()
-        }
+        (counted(prog, t) || owns && needs_drop(prog, t))
+            .then(|| format!("{}({v});", drop_fn(prog, t)))
     };
+    let Ty::Array(elem) = ty else {
+        return parts(prog, ty, &free);
+    };
+    let mut s = String::from("    if (a == NULL) return;\n");
+    if let Some(each) = free(elem, "a->ptr[i]") {
+        let _ = writeln!(s, "    for (int64_t i = 0; i < a->len; i++) {each}");
+    }
+    s.push_str("    veri_free(a->ptr);\n    veri_free(a);\n");
+    s
+}
+
+/// The code `act` gives for each part (field, or payload when its tag is
+/// set) of `a`, a value of type `ty` that is not an array.
+pub(crate) fn parts(prog: &TProgram, ty: &Ty, act: &dyn Fn(&Ty, &str) -> Option<String>) -> String {
+    let free = |t: &Ty, v: &str| act(t, v).unwrap_or_default();
     let mut s = String::new();
     match ty {
-        Ty::Array(elem) => {
-            s.push_str("    if (a == NULL) return;\n");
-            let each = free(elem, "a->ptr[i]");
-            if !each.is_empty() {
-                let _ = writeln!(s, "    for (int64_t i = 0; i < a->len; i++) {each}");
-            }
-            s.push_str("    veri_free(a->ptr);\n    veri_free(a);\n");
-        }
         Ty::Secret(t) | Ty::Untrusted(t) | Ty::Measure(t, _) => {
             let _ = writeln!(s, "    {}", free(t, "a"));
         }
         Ty::Option(t) => {
-            let _ = writeln!(s, "    if (a.tag == 1) {}", free(t, "a.value"));
+            let some = free(t, "a.value");
+            if !some.is_empty() {
+                let _ = writeln!(s, "    if (a.tag == 1) {some}");
+            }
         }
         Ty::Result(t, e) => {
             let (ok, err) = (free(t, "a.ok"), free(e, "a.err"));
@@ -148,38 +164,32 @@ pub(crate) struct Scope {
 }
 
 impl FnGen<'_> {
-    /// Whether this function frees what it owns.
-    pub(crate) fn frees(&self) -> bool {
-        self.scopes.is_some()
-    }
-
-    /// Whether `ty` is freed here.
+    /// Whether values of `ty` own arrays that are freed here.
     pub(crate) fn dropped(&self, ty: &Ty) -> bool {
-        self.frees() && needs_drop(self.prog, ty)
+        self.frees && needs_drop(self.prog, ty)
     }
 
-    /// `vdrop_T(value);` for a value of `ty` that holds an array.
+    /// `vdrop_T(value);` for a value of `ty` that holds an array or a
+    /// string.
     pub(crate) fn drop_value(&mut self, ty: &Ty, value: &str) {
-        if needs_drop(self.prog, ty) {
+        if droppable(self.prog, ty) {
             let line = format!("{}({value});", drop_fn(self.prog, ty));
             self.line(&line);
         }
     }
 
     pub(crate) fn open_scope(&mut self, is_loop: bool) {
-        if let Some(s) = &mut self.scopes {
-            s.push(Scope {
-                locals: Vec::new(),
-                is_loop,
-                defers: false,
-            });
-        }
+        self.scopes.push(Scope {
+            locals: Vec::new(),
+            is_loop,
+            defers: false,
+        });
     }
 
     /// Free the locals of the innermost scope, except `kept`, and leave it.
     pub(crate) fn close_scope(&mut self, kept: &[LocalId]) {
         self.flush_zeros();
-        let Some(scope) = self.scopes.as_mut().and_then(|s| s.pop()) else {
+        let Some(scope) = self.scopes.pop() else {
             return;
         };
         self.free_locals(&scope.locals, kept);
@@ -191,10 +201,10 @@ impl FnGen<'_> {
     /// Record that the innermost scope owns `local`.
     pub(crate) fn own(&mut self, local: LocalId) {
         let ty = self.f.locals[local.0 as usize].ty.clone();
-        if !self.dropped(&ty) {
+        if !self.dropped(&ty) && !self.counts(&ty) {
             return;
         }
-        if let Some(scope) = self.scopes.as_mut().and_then(|s| s.last_mut()) {
+        if let Some(scope) = self.scopes.last_mut() {
             scope.locals.push(local);
         }
     }
@@ -207,11 +217,8 @@ impl FnGen<'_> {
         let pending = self.zeros.clone();
         self.flush_all_zeros();
         self.zeros = pending;
-        let Some(scopes) = &self.scopes else {
-            return;
-        };
         let mut leaving = Vec::new();
-        for s in scopes.iter().rev() {
+        for s in self.scopes.iter().rev() {
             leaving.push((s.locals.clone(), s.defers));
             if s.is_loop && !all {
                 break;
@@ -227,10 +234,10 @@ impl FnGen<'_> {
 
     fn free_locals(&mut self, locals: &[LocalId], kept: &[LocalId]) {
         for &l in locals.iter().rev() {
-            if kept.contains(&l) {
+            let ty = self.f.locals[l.0 as usize].ty.clone();
+            if kept.contains(&l) && !self.counts(&ty) {
                 continue;
             }
-            let ty = self.f.locals[l.0 as usize].ty.clone();
             let name = self.local(l);
             self.drop_value(&ty, &name);
         }
@@ -239,7 +246,7 @@ impl FnGen<'_> {
     /// A read of local `l` that moves it (`TProgram.moved`): its value,
     /// with zero left behind, in the local it is part of too.
     pub(crate) fn take(&mut self, id: TExprId, l: LocalId) -> Option<String> {
-        if !self.frees() {
+        if !self.frees {
             return None;
         }
         let owner = *self.prog.moved.get(&id)?;

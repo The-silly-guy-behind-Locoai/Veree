@@ -153,21 +153,23 @@ VERI_RT void veri_fmt_f64(char *out, double x) {
     veri_layout_f64(out, neg, digits, n, exp);
 }
 
+/* A string being built, in a buffer that starts with its count. */
 typedef struct {
-    char *ptr;
+    int64_t *owner;
     int64_t len;
     int64_t cap;
 } veri_sb;
 
+VERI_RT char *veri_sb_bytes(const veri_sb *sb) { return (char *)(sb->owner + 1); }
+
 VERI_RT void veri_sb_push(veri_sb *sb, const char *s, int64_t n) {
+    /* Without a buffer there is no address to copy nothing to. */
+    if (n == 0) return;
     if (sb->len + n > sb->cap) {
-        int64_t cap = sb->cap * 2 + n + 16;
-        char *p = veri_alloc(cap);
-        if (sb->len > 0) memcpy(p, sb->ptr, (size_t)sb->len);
-        sb->ptr = p;
-        sb->cap = cap;
+        sb->cap = sb->cap * 2 + n + 16;
+        sb->owner = veri_realloc(sb->owner, (int64_t)sizeof(int64_t) + sb->cap);
     }
-    memcpy(sb->ptr + sb->len, s, (size_t)n);
+    memcpy(veri_sb_bytes(sb) + sb->len, s, (size_t)n);
     sb->len += n;
 }
 
@@ -191,8 +193,12 @@ VERI_RT void veri_sb_bool(veri_sb *sb, bool v) {
     veri_sb_push(sb, v ? "true" : "false", v ? 4 : 5);
 }
 
+/* The string built, held by the pool. */
 VERI_RT veri_str veri_sb_done(veri_sb *sb) {
-    veri_str s = {sb->ptr != NULL ? sb->ptr : "", sb->len};
+    if (sb->owner == NULL) return (veri_str){"", 0, NULL};
+    *sb->owner = 1;
+    veri_str s = {veri_sb_bytes(sb), sb->len, sb->owner};
+    vkeep_str(s, VERI_GIVE);
     return s;
 }
 

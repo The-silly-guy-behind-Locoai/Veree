@@ -1,0 +1,95 @@
+module emit.loops
+
+# Loops as C.
+
+use check.state
+use emit.aliases
+use emit.counts
+use emit.drops
+use emit.exprs
+use emit.gen
+use emit.news
+use emit.program
+use emit.stmts
+use emit.text
+use emit.types
+
+# `for lo..hi`, `for cond`, `for:`; each pass checks the invariants and
+# the measure of `decreases` before the body, and lets go of what the
+# pass before it left.
+pub fn loop_into(g: &mut gen.Gen, n: &state.TNode):
+    examples: program.emitted("fn f():\n    for i in 0..3: print(i)\n").len > 0
+    let pooled = g.pooled
+    counts.watch(&mut g, &n.kids, n.local)
+    # The array a `for x in xs:` goes over, freed after it if it is new.
+    var over = drops.Lent(ty: Untrusted(""), value: Untrusted(""))
+    var waits = false
+    var has = Untrusted("")
+    var prev = Untrusted("")
+    for i in n.local + 1..n.kids.len:
+        let cond = n.kids[i].kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if n.kids[i].kind == "Decreases" and kept:
+            has = g.temp()
+            prev = g.temp()
+            g.line("bool {has} = false;")
+            g.line("int64_t {prev} = 0;")
+    g.open(Untrusted(""))
+    if n.text == "range":
+        let lo = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[0]))
+        let hi = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[1]))
+        let v = g.raw_local(n.locals[0])
+        g.open(
+            "for ({types.cname(n.kids[0].ty)} {v} = {lo}; {v} < {hi}; {v}++)",
+        )
+    elif n.text == "each":
+        let t = n.kids[0].ty
+        waits = aliases.waits(&g, &n.kids[0], &n.kids, n.local)
+        if waits: aliases.open_waiting(&mut g)
+        let a = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+        over = news.of(&g, &n.kids[0])
+        let k = g.temp()
+        let count = g.temp()
+        g.line("int64_t {count} = {a}->len;")
+        g.open("for (int64_t {k} = 0; {k} < {count}; {k}++)")
+        let v = g.raw_local(n.locals[0])
+        let array = n.kids[0].clone()
+        var read = "{a}->ptr[veri_index({k}, {a}->len, {g.loc(array.start)})]"
+        if not g.keeps("element", array.start, array.end):
+            read = "{a}->ptr[{k}]"
+        let e = g.locals[n.locals[0]].ty
+        g.line("{types.cname(e)} {v} = {read};")
+        counts.count(&mut g, e, v, "KEEP")
+    else:
+        g.open(Untrusted("for (;;)"))
+        if n.text == "while":
+            let c = exprs.expr(&mut g, &n.kids[0])
+            g.line("if (!{c}) break;")
+    g.spec_begin()
+    for i in n.local + 1..n.kids.len:
+        let line = n.kids[i].clone()
+        let cond = line.kids[0].clone()
+        let said = g.text(cond.start, cond.end)
+        if not g.keeps("contract", cond.start, cond.end): continue
+        let v = exprs.expr(&mut g, &cond)
+        if line.kind == "Invariant":
+            let msg = text.quote("invariant failed: {said}")
+            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
+        else:
+            let at = g.loc(line.start)
+            g.line(
+                "veri_decreases({v}, &{has}, &{prev}, {at}, {text.quote(said)});",
+            )
+    g.spec_end()
+    g.count_step()
+    let start = counts.reserve(&mut g)
+    drops.open_scope(&mut g, true)
+    if n.text == "each" and counts.counts(&g, g.locals[n.locals[0]].ty):
+        drops.own(&mut g, n.locals[0])
+    stmts.into(&mut g, &n.kids[n.local], Untrusted(""))
+    drops.close_scope(&mut g, &[])
+    if g.pooled != pooled: counts.place_drain(&mut g, start)
+    g.close()
+    news.free(&mut g, over)
+    if waits: drops.close_scope(&mut g, &[])
+    g.close()

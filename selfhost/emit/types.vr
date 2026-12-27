@@ -12,6 +12,7 @@ module emit.types
 use check.decls
 use check.state
 use check.ty
+use emit.counts
 use emit.gen
 use emit.text
 
@@ -294,6 +295,10 @@ pub fn copies(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
         g.close()
 
 fn copy_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
+    # Strings are shared: the copy counts in them too.
+    if counts.counts(&g, t):
+        g.line("vkeep_{mangle(t)}(a, VERI_KEEP);")
+        return g.line(Untrusted("return a;"))
     if ty.is_array(t):
         let e = ty.elem(t)
         g.line(

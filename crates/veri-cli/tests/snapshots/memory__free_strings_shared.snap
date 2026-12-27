@@ -1,0 +1,12 @@
+---
+source: crates/veri-cli/tests/memory.rs
+expression: printed
+---
+k1/k1
+k1!/z!
+hi 2 Ann 3
+1
+a1 c0
+b2 c3
+6
+exit 0

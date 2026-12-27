@@ -4,6 +4,7 @@
 //! The float comparison `a.near(b, tol)` is here too, to keep exprs.rs small.
 
 use crate::FnGen;
+use crate::counts::counted;
 use crate::types::{c_type, mangle, struct_name, used_types};
 use std::collections::BTreeSet;
 use std::fmt::Write;
@@ -34,10 +35,16 @@ pub fn emit_clones(prog: &TProgram, out: &mut String) {
 }
 
 fn clone_body(prog: &TProgram, ty: &Ty) -> String {
+    if counted(prog, ty) {
+        // The strings are shared: the copy counts in them too.
+        let keep = mangle(prog, ty);
+        return format!("    vkeep_{keep}(a, VERI_KEEP);\n    return a;\n");
+    }
     if prog.is_copy(ty) {
         return "    return a;\n".into();
     }
     let copy = |t: &Ty, v: &str| format!("{}({v})", clone_fn(prog, t));
+    let copied = |t: &Ty| !prog.is_copy(t) || counted(prog, t);
     let mut s = String::new();
     match ty {
         Ty::Array(elem) => {
@@ -60,14 +67,14 @@ fn clone_body(prog: &TProgram, ty: &Ty) -> String {
         }
         Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
             TypeDef::Struct { fields, .. } => {
-                for f in fields.iter().filter(|f| !prog.is_copy(&f.ty)) {
+                for f in fields.iter().filter(|f| copied(&f.ty)) {
                     let n = format!("a.f_{}", f.name);
                     let _ = writeln!(s, "    {n} = {};", copy(&f.ty, &n));
                 }
             }
             TypeDef::Sum { variants, .. } => {
                 for (i, v) in variants.iter().enumerate() {
-                    for f in v.fields.iter().filter(|f| !prog.is_copy(&f.ty)) {
+                    for f in v.fields.iter().filter(|f| copied(&f.ty)) {
                         let n = format!("a.u.v{i}.f_{}", f.name);
                         let _ = writeln!(s, "    if (a.tag == {i}) {n} = {};", copy(&f.ty, &n));
                     }
@@ -87,7 +94,12 @@ impl FnGen<'_> {
     /// `x.clone()`.
     pub fn clone_value(&mut self, v: TExprId, ty: &Ty) -> String {
         let s = self.expr(v);
-        self.bind(ty, &format!("{}({s})", clone_fn(self.prog, ty)))
+        if self.counts(ty) {
+            return s;
+        }
+        let t = self.bind(ty, &format!("{}({s})", clone_fn(self.prog, ty)));
+        self.after_copy(v);
+        t
     }
 
     /// `a.ct_eq(b)`: every byte is compared, with no early exit. Lengths

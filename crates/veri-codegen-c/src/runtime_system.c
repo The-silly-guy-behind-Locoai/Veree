@@ -24,6 +24,7 @@ VERI_STATE(veri_main_t, veri_main_fn, NULL);
 static void *veri_main_thread(void *arg) {
     (void)arg;
     veri_main_fn();
+    veri_thread_end();
     return NULL;
 }
 
@@ -51,7 +52,7 @@ VERI_RT char *veri_cstr(veri_str s) {
 }
 
 VERI_RT veri_str veri_from_c(const char *p) {
-    veri_str s = {p, (int64_t)strlen(p)};
+    veri_str s = {p, (int64_t)strlen(p), NULL};
     return s;
 }
 
@@ -70,18 +71,23 @@ VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
 }
 
 VERI_RT bool veri_read_file(veri_str path, veri_str *out) {
-    FILE *f = fopen(veri_cstr(path), "rb");
+    char *name = veri_cstr(path);
+    FILE *f = fopen(name, "rb");
+    int bad = errno;
+    free(name);
     if (!f) {
-        *out = veri_failure("read", path, errno);
+        *out = veri_failure("read", path, bad);
         return false;
     }
     veri_sb sb = {0};
     char buf[4096];
     size_t n;
     while ((n = fread(buf, 1, sizeof buf, f)) > 0) veri_sb_push(&sb, buf, (int64_t)n);
-    int bad = ferror(f), err = errno;
+    bad = ferror(f);
+    int err = errno;
     fclose(f);
     if (bad) {
+        free(sb.owner);
         *out = veri_failure("read", path, err);
         return false;
     }
@@ -90,19 +96,27 @@ VERI_RT bool veri_read_file(veri_str path, veri_str *out) {
 }
 
 VERI_RT bool veri_write_file(veri_str path, veri_str text, veri_str *err) {
-    FILE *f = fopen(veri_cstr(path), "wb");
+    char *name = veri_cstr(path);
+    FILE *f = fopen(name, "wb");
+    int e = errno;
+    free(name);
     if (!f) {
-        *err = veri_failure("write", path, errno);
+        *err = veri_failure("write", path, e);
         return false;
     }
     bool ok = text.len == 0 || fwrite(text.ptr, 1, (size_t)text.len, f) == (size_t)text.len;
-    int e = errno;
+    e = errno;
     if (fclose(f) != 0 && ok) {
         ok = false;
         e = errno;
     }
     if (!ok) *err = veri_failure("write", path, e);
     return ok;
+}
+
+VERI_RT void veri_free_words(char **argv) {
+    for (int64_t i = 0; argv[i] != NULL; i++) free(argv[i]);
+    free(argv);
 }
 
 /* Run `name` with `n` words, give it `input`, and take what it writes. */
@@ -115,6 +129,7 @@ VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, v
     int in[2], o[2], e[2];
     if (pipe(in) != 0 || pipe(o) != 0 || pipe(e) != 0) {
         *err = veri_failure("run", name, errno);
+        veri_free_words(argv);
         return false;
     }
     posix_spawn_file_actions_t fa;
@@ -127,6 +142,7 @@ VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, v
     pid_t pid;
     int rc = posix_spawnp(&pid, argv[0], &fa, NULL, argv, environ);
     posix_spawn_file_actions_destroy(&fa);
+    veri_free_words(argv);
     close(in[0]);
     close(o[1]);
     close(e[1]);

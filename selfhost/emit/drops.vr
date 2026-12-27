@@ -11,8 +11,10 @@ module emit.drops
 
 use check.state
 use check.ty
+use emit.counts
 use emit.exprs
 use emit.gen
+use emit.news
 use emit.program
 use emit.types
 
@@ -58,11 +60,48 @@ fn holds(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
         if holds(&c, types.erase(m), depth + 1): return true
     false
 
-# `vdrop_T(a)` for every type that holds an array: the prototypes, then
-# the bodies (a type may hold itself through an array).
+# A part of a value `a` of some type: a field, or a payload, there only
+# if `only`, the start of a line, holds.
+pub type Part:
+    ty: Untrusted[Str]
+    only: Untrusted[Str]
+    place: Untrusted[Str]
+
+# The parts of a value of type `t` that is not an array.
+pub fn parts(c: &state.Checker, t: Untrusted[Str]) -> [Part]:
+    examples: parts(&state.Checker.new(), Untrusted("Option[Str]")).len == 1
+    let ok = Untrusted("if (a.tag == 0) ")
+    let one = Untrusted("if (a.tag == 1) ")
+    if ty.wraps(t, "Option"):
+        return [Part(ty: ty.first(t), only: one, place: Untrusted("a.value"))]
+    if ty.wraps(t, "Result"):
+        return [
+            Part(ty: ty.first(t), only: ok, place: Untrusted("a.ok")),
+            Part(ty: ty.second(t), only: one, place: Untrusted("a.err")),
+        ]
+    var out: [Part] = []
+    let i = c.find_type(t)
+    if i < 0: return out
+    let d = c.types[i].clone()
+    let always = Untrusted("")
+    if d.kind == "distinct":
+        return [Part(ty: d.base, only: always, place: Untrusted("a"))]
+    for f in d.fields:
+        out.push(Part(ty: f.ty, only: always, place: "a.f_{f.name}"))
+    for k in 0..d.variants.len:
+        let only = Untrusted("if (a.tag == {k}) ")
+        for f in d.variants[k].fields:
+            out.push(Part(ty: f.ty, only: only, place: "a.u.v{k}.f_{f.name}"))
+    out
+
+# `vdrop_T(a)` for every type that holds an array or a string (the
+# runtime has the one for `Str`): the prototypes, then the bodies (a type
+# may hold itself through an array).
 pub fn define(g: &mut gen.Gen, c: &state.Checker):
     examples: freed() > 0
-    let set = g.dropped.clone()
+    var set = g.dropped.clone()
+    for t in g.counted:
+        if t != "Str": set.push(t)
     for t in set:
         g.line("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a);")
     for t in set:
@@ -73,40 +112,22 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
 fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
     if ty.is_array(t):
         g.line(Untrusted("if (a == NULL) return;"))
-        part(
-            &mut g,
-            Untrusted("for (int64_t i = 0; i < a->len; i++) "),
-            ty.elem(t),
-            Untrusted("a->ptr[i]"),
-        )
+        let e = ty.elem(t)
+        let each = "for (int64_t i = 0; i < a->len; i++)"
+        if droppable(&g, e):
+            g.line("{each} vdrop_{types.mangle(e)}(a->ptr[i]);")
         g.line(Untrusted("veri_free(a->ptr);"))
         return g.line(Untrusted("veri_free(a);"))
-    let ok = Untrusted("if (a.tag == 0) ")
-    let one = Untrusted("if (a.tag == 1) ")
-    if ty.wraps(t, "Option"):
-        return part(&mut g, one, ty.first(t), Untrusted("a.value"))
-    if ty.wraps(t, "Result"):
-        part(&mut g, ok, ty.first(t), Untrusted("a.ok"))
-        return part(&mut g, one, ty.second(t), Untrusted("a.err"))
-    let i = c.find_type(t)
-    if i < 0: return
-    let d = c.types[i].clone()
-    if d.kind == "distinct":
-        return part(&mut g, Untrusted(""), d.base, Untrusted("a"))
-    for f in d.fields: part(&mut g, Untrusted(""), f.ty, "a.f_{f.name}")
-    for k in 0..d.variants.len:
-        let only = Untrusted("if (a.tag == {k}) ")
-        for f in d.variants[k].fields:
-            part(&mut g, only, f.ty, "a.u.v{k}.f_{f.name}")
+    # The arrays in a counted type (a function value's) are shared.
+    let owns = needs_drop(&g, t)
+    for p in parts(&c, t):
+        if counts.counts(&g, p.ty) or owns and needs_drop(&g, p.ty):
+            g.line("{p.only}vdrop_{types.mangle(p.ty)}({p.place});")
 
-# Free `value`, a part of type `t`, after `head`.
-fn part(
-    g: &mut gen.Gen,
-    head: Untrusted[Str],
-    t: Untrusted[Str],
-    value: Untrusted[Str],
-):
-    if needs_drop(&g, t): g.line("{head}vdrop_{types.mangle(t)}({value});")
+# Whether a place holding a `t` has something to let go of.
+pub fn droppable(g: &gen.Gen, t: Untrusted[Str]) -> bool:
+    examples: freed() > 0
+    needs_drop(&g, t) or counts.counts(&g, t)
 
 # Whether values of `t` hold an array that they own.
 pub fn needs_drop(g: &gen.Gen, t: Untrusted[Str]) -> bool:
@@ -117,15 +138,14 @@ pub fn needs_drop(g: &gen.Gen, t: Untrusted[Str]) -> bool:
         if d == e: return true
     false
 
-# `vdrop_T(value);` for a value that holds an array.
+# `vdrop_T(value);` for a value that holds an array or a string.
 pub fn drop_value(g: &mut gen.Gen, t: Untrusted[Str], value: Untrusted[Str]):
     examples: freed() > 0
-    part(&mut g, Untrusted(""), t, value)
+    if droppable(&g, t): g.line("vdrop_{types.mangle(t)}({value});")
 
 pub fn open_scope(g: &mut gen.Gen, is_loop: bool):
     examples: freed() > 0
-    if g.frees:
-        g.scopes.push(Scope(locals: [], is_loop: is_loop, defers: false))
+    g.scopes.push(Scope(locals: [], is_loop: is_loop, defers: false))
 
 # Free the locals of the innermost scope, except `kept`, and leave it.
 pub fn close_scope(g: &mut gen.Gen, kept: &[i64]):
@@ -140,7 +160,8 @@ pub fn close_scope(g: &mut gen.Gen, kept: &[i64]):
 # The innermost scope owns `local`.
 pub fn own(g: &mut gen.Gen, local: i64):
     examples: freed() > 0
-    if not g.frees or not needs_drop(&g, g.locals[local].ty): return
+    let t = g.locals[local].ty
+    if not counts.counts(&g, t) and not (g.frees and needs_drop(&g, t)): return
     g.scopes[g.scopes.len - 1].locals.push(local)
 
 # Free what the scopes being left own: all of them for `return`, those
@@ -162,6 +183,8 @@ fn free_locals(g: &mut gen.Gen, locals: &[i64], kept: &[i64]):
         var keep = false
         for k in kept:
             if k == l: keep = true
+        # A string's count is for the local alone.
+        if keep and counts.counts(&g, g.locals[l].ty): keep = false
         if not keep: drop_value(&mut g, g.locals[l].ty, g.local(l))
 
 # Whether `n`, a read of a local, moves it.
@@ -254,10 +277,10 @@ pub fn argument(
     examples: freed() > 0
     let v = exprs.expr(&mut g, &n)
     if not needs_drop(&g, n.ty): return v
-    if mode == "shared" and g.frees and fresh(&n):
-        let t = g.bind(n.ty, v)
-        lent.push(Lent(ty: n.ty, value: t))
-        return t
+    if mode == "shared":
+        let whole = news.of(&g, &n)
+        if whole.value.len > 0: lent.push(whole)
+        return v
     if mode == "owned" and (g.predicate or kept_place(&g, &n)):
         return "vclone_{types.mangle(n.ty)}({v})"
     v
@@ -299,7 +322,7 @@ fn freed() -> i64:
     var count = 0
     let src = "fn f() -> i64:\n    let xs = [1]\n    xs.len\n"
     for line in program.emitted(src):
-        if line == "        vdrop_arr_i64_(xs_0);": count += 1
+        if line == "        vdrop_arr_i64_(xs_1);": count += 1
     count
 
 fn tails() -> i64:

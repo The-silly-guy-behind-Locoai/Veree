@@ -76,44 +76,96 @@ fn run_with_input(mut cmd: std::process::Command, input: &[u8]) -> Outcome {
     }
 }
 
-#[test]
-fn interpreter_and_c_agree() {
+/// How many programs all the tests here compare at once: one for each
+/// processor.
+struct Slots {
+    free: std::sync::Mutex<usize>,
+    freed: std::sync::Condvar,
+}
+
+static SLOTS: std::sync::LazyLock<Slots> = std::sync::LazyLock::new(|| Slots {
+    free: std::sync::Mutex::new(std::thread::available_parallelism().map_or(2, |n| n.get())),
+    freed: std::sync::Condvar::new(),
+});
+
+/// A place among them, given back also when the comparison panics.
+struct Slot;
+
+impl Slot {
+    fn take() -> Slot {
+        let free = SLOTS.free.lock().expect("no panic with the lock");
+        let mut free = SLOTS
+            .freed
+            .wait_while(free, |n| *n == 0)
+            .expect("no panic with the lock");
+        *free -= 1;
+        Slot
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        *SLOTS.free.lock().expect("no panic with the lock") += 1;
+        SLOTS.freed.notify_one();
+    }
+}
+
+/// Run every program in the interpreter and as `built` builds and runs it
+/// (in a folder of the worker's own, with or without the proved checks),
+/// a few at a time, and require the same outcome.
+fn compare(label: &str, built: impl Fn(&SourceFile, &[u8], &Path, bool) -> Outcome + Sync) {
     let root = repo_root();
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("differential");
-    std::fs::create_dir_all(&work).expect("can create the work directory");
+    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("differential-{label}"));
     let mut files = vr_files(&root.join("tests/golden/run"));
     files.extend(vr_files(&root.join("examples")));
     assert!(!files.is_empty(), "no programs to compare");
-    let mut failures = Vec::new();
-    for path in &files {
+    // With the proved checks left out, nothing visible may change.
+    let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let failures = std::sync::Mutex::new(Vec::new());
+    let one = |path: &Path, work: &Path| {
         let text = std::fs::read_to_string(path).expect("program is readable");
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let file = SourceFile::new(name, text).at(path);
         let input = input_of(path);
         let interpreted = veri_cli::run_input(&file, &input);
-        let compiled = run_compiled(&file, &input, &work, false);
-        if interpreted != compiled {
-            failures.push(format!(
-                "{}\n--- interpreter ---\n{interpreted:#?}\n--- C ---\n{compiled:#?}",
-                path.display()
-            ));
-        }
-        // With the proved checks left out, nothing visible may change.
-        if have_z3() {
-            let erased = run_compiled(&file, &input, &work, true);
-            if interpreted != erased {
-                failures.push(format!(
-                    "{} (--proved)\n--- interpreter ---\n{interpreted:#?}\n--- C ---\n{erased:#?}",
+        for &proved in modes {
+            let ran = built(&file, &input, work, proved);
+            if interpreted != ran {
+                let flag = if proved { " (--proved)" } else { "" };
+                failures.lock().expect("no panic").push(format!(
+                    "{}{flag}\n--- interpreter ---\n{interpreted:#?}\n--- {label} ---\n{ran:#?}",
                     path.display()
                 ));
             }
         }
-    }
+    };
+    std::thread::scope(|s| {
+        for worker in 0..4 {
+            let work = work.join(worker.to_string());
+            std::fs::create_dir_all(&work).expect("can create the work directory");
+            let (next, files, one) = (&next, &files, &one);
+            s.spawn(move || {
+                while let Some(path) =
+                    files.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let _slot = Slot::take();
+                    one(path, &work);
+                }
+            });
+        }
+    });
+    let failures = failures.into_inner().expect("no panic");
     assert!(
         failures.is_empty(),
-        "the backends disagree:\n{}",
+        "the interpreter and {label} disagree:\n{}",
         failures.join("\n\n")
     );
+}
+
+#[test]
+fn interpreter_and_c_agree() {
+    compare("C", run_compiled);
 }
 
 /// The targets compared like C, each on machines that can run it:
@@ -225,35 +277,9 @@ fn interpreter_and_target_agree(target: Target) {
         eprintln!("this machine cannot run {target:?}: skipping the comparison");
         return;
     }
-    let root = repo_root();
-    let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("differential-{target:?}"));
-    std::fs::create_dir_all(&work).expect("can create the work directory");
-    let mut files = vr_files(&root.join("tests/golden/run"));
-    files.extend(vr_files(&root.join("examples")));
-    let mut failures = Vec::new();
-    for path in &files {
-        let text = std::fs::read_to_string(path).expect("program is readable");
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let file = SourceFile::new(name, text).at(path);
-        let input = input_of(path);
-        let interpreted = veri_cli::run_input(&file, &input);
-        let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };
-        for &proved in modes {
-            let built = run_built(target, &file, &input, &work, proved);
-            if interpreted != built {
-                let flag = if proved { " (--proved)" } else { "" };
-                failures.push(format!(
-                    "{}{flag}\n--- interpreter ---\n{interpreted:#?}\n--- {target:?} ---\n{built:#?}",
-                    path.display()
-                ));
-            }
-        }
-    }
-    assert!(
-        failures.is_empty(),
-        "the interpreter and {target:?} disagree:\n{}",
-        failures.join("\n\n")
-    );
+    compare(&format!("{target:?}"), |file, input, work, proved| {
+        run_built(target, file, input, work, proved)
+    });
 }
 
 #[test]

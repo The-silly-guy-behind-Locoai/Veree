@@ -14,7 +14,7 @@ VERI_RT bool veri_read_line(veri_str *out) {
         veri_sb_push(&sb, &ch, 1);
     }
     if (!any) return false;
-    if (c == '\n' && sb.len > 0 && sb.ptr[sb.len - 1] == '\r') sb.len--;
+    if (c == '\n' && sb.len > 0 && veri_sb_bytes(&sb)[sb.len - 1] == '\r') sb.len--;
     *out = veri_sb_done(&sb);
     return true;
 }

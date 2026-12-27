@@ -2,11 +2,19 @@
 //! and returns a C expression for its value. The returned C expression has
 //! no side effects and cannot trap, so it is safe to use later.
 
-use crate::{FnGen, bare, c_string};
+use crate::counts::How;
+use crate::{FnGen, c_string};
 use veri_ast::tast::*;
 
 impl FnGen<'_> {
     pub fn expr(&mut self, id: TExprId) -> String {
+        let s = self.value(id);
+        self.note_new(id, &s);
+        self.held_read(id, s)
+    }
+
+    /// [`FnGen::expr`] for a value only a part of which is used.
+    fn value(&mut self, id: TExprId) -> String {
         let e = self.prog.expr(id);
         let ty = e.ty.clone();
         let span = e.span;
@@ -83,7 +91,9 @@ impl FnGen<'_> {
                 let operand_ty = self.prog.expr(*l).ty.clone();
                 let ls = self.expr(*l);
                 let rs = self.expr(*r);
-                self.compare(*op, &operand_ty, &ls, &rs)
+                let same = self.compare(*op, &operand_ty, &ls, &rs);
+                let same = self.after_read(*l, &ty, same);
+                self.after_read(*r, &ty, same)
             }
             TExprKind::Chain(operands, ops) => self.chain(operands, ops),
             TExprKind::And(l, r) => self.logic(*l, *r, true),
@@ -96,6 +106,7 @@ impl FnGen<'_> {
                 let a = self.new_array(&ty, elem, &values.len().to_string());
                 for (i, v) in values.iter().enumerate() {
                     self.line(&format!("{a}->ptr[{i}] = {v};"));
+                    self.count(elem, &format!("{a}->ptr[{i}]"), How::Keep);
                 }
                 a
             }
@@ -107,14 +118,15 @@ impl FnGen<'_> {
                 } else {
                     format!("{b}->ptr[{i}]")
                 };
-                self.bind(&ty, &value)
+                let t = self.bind(&ty, &value);
+                self.after_read(*base, &ty, t)
             }
             TExprKind::Len(base) => {
                 let b = self.expr(*base);
                 if self.prog.expr(*base).ty == Ty::Str {
                     format!("{b}.len")
                 } else {
-                    format!("{b}->len")
+                    self.after_read(*base, &ty, format!("{b}->len"))
                 }
             }
             TExprKind::Slice(base, lo, hi) => self.slice(id, *base, *lo, *hi, &ty, span),
@@ -128,19 +140,26 @@ impl FnGen<'_> {
                 self.line(&format!("    {t}.tag = 1;"));
                 self.line(&format!("    {t}.value = {a}->ptr[--{a}->len];"));
                 self.line("}");
+                self.count(&ty, &t, How::Give);
                 t
             }
             TExprKind::Join(parts, sep) => {
                 let p = self.expr(*parts);
                 let s = self.expr(*sep);
-                self.bind(&Ty::Str, &format!("veri_join({p}->ptr, {p}->len, {s})"))
+                let t = self.made(&Ty::Str, &format!("veri_join({p}->ptr, {p}->len, {s})"));
+                self.after_read(*parts, &Ty::Str, t)
             }
-            TExprKind::Is(v, tag) => format!("({}.tag == {tag})", self.expr(*v)),
+            TExprKind::Is(v, tag) => {
+                let s = self.expr(*v);
+                self.after_read(*v, &ty, format!("({s}.tag == {tag})"))
+            }
             TExprKind::Implies(l, r) => self.implies(*l, *r),
             TExprKind::Field(base, i) => {
                 let base_ty = self.prog.expr(*base).ty.clone();
-                let b = self.expr(*base);
-                format!("{b}.f_{}", self.field_name(&base_ty, *i))
+                let b = self.value(*base);
+                self.note_new(*base, &b);
+                let field = format!("{b}.f_{}", self.field_name(&base_ty, *i));
+                self.after_read(*base, &ty, field)
             }
             TExprKind::Struct(fields) => {
                 let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
@@ -150,12 +169,22 @@ impl FnGen<'_> {
                     .map(|(i, v)| format!(".f_{} = {v}", self.field_name(&ty, i as u32)))
                     .collect();
                 let value = format!("{{{}}}", inits.join(", "));
-                self.bind(&ty, &value)
+                let t = self.bind(&ty, &value);
+                for (i, f) in fields.iter().enumerate() {
+                    let part = format!("{t}.f_{}", self.field_name(&ty, i as u32));
+                    self.keep_part(&ty, &self.prog.expr(*f).ty.clone(), &part);
+                }
+                t
             }
             TExprKind::Variant(tag, fields) => {
                 let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
                 let value = self.variant_init(&ty, *tag, &values);
-                self.bind(&ty, &value)
+                let t = self.bind(&ty, &value);
+                for (i, f) in fields.iter().enumerate() {
+                    let part = self.variant_field(&ty, &t, *tag, i as u32);
+                    self.keep_part(&ty, &self.prog.expr(*f).ty.clone(), &part);
+                }
+                t
             }
             TExprKind::Wrap(v) | TExprKind::Unwrap(v) => self.expr(*v),
             TExprKind::Near(a, b, tol) => self.near(*a, *b, *tol),
@@ -213,18 +242,8 @@ impl FnGen<'_> {
             }
             TExprKind::Quantified { .. } => self.quantified(id),
             TExprKind::Error => unreachable!("checked programs contain no errors"),
-            _ => {
-                // Statements and block expressions.
-                if matches!(ty, Ty::Unit | Ty::Never) {
-                    self.emit_into(id, None);
-                    return "0".into();
-                }
-                let t = self.temp();
-                let cty = self.cty(&ty);
-                self.line(&format!("{cty} {t};"));
-                self.emit_into(id, Some(&t));
-                t
-            }
+            // Statements and block expressions.
+            _ => self.nested(id),
         }
     }
 
@@ -260,83 +279,6 @@ impl FnGen<'_> {
         }
     }
 
-    fn compare(&self, op: CmpOp, operand_ty: &Ty, ls: &str, rs: &str) -> String {
-        let base = match operand_ty {
-            Ty::Distinct(id) => match self.prog.type_def(*id) {
-                TypeDef::Distinct { base, .. } => base.clone(),
-                _ => unreachable!("distinct id"),
-            },
-            t => t.clone(),
-        };
-        // Numbers, bool and () compare with C operators; everything else
-        // structurally, with the type's equality function.
-        if !matches!(base, Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Unit) {
-            let eq = format!("{}({ls}, {rs})", crate::types::eq_fn(self.prog, operand_ty));
-            return if op == CmpOp::Eq {
-                eq
-            } else {
-                format!("(!{eq})")
-            };
-        }
-        let sym = match op {
-            CmpOp::Eq => "==",
-            CmpOp::Ne => "!=",
-            CmpOp::Lt => "<",
-            CmpOp::Le => "<=",
-            CmpOp::Gt => ">",
-            CmpOp::Ge => ">=",
-        };
-        format!("({ls} {sym} {rs})")
-    }
-
-    /// `a < b <= c`: later operands are evaluated only while the chain
-    /// holds, and each operand only once.
-    fn chain(&mut self, operands: &[TExprId], ops: &[CmpOp]) -> String {
-        let result = self.temp();
-        self.line(&format!("bool {result} = false;"));
-        let operand_ty = self.prog.expr(operands[0]).ty.clone();
-        let first = self.expr(operands[0]);
-        let mut left = self.bind(&operand_ty, &first);
-        let opened = self.indent;
-        for (op, next) in ops.iter().zip(&operands[1..]) {
-            let r = self.expr(*next);
-            let right = self.bind(&operand_ty, &r);
-            let test = self.compare(*op, &operand_ty, &left, &right);
-            self.line(&format!("if ({}) {{", bare(&test)));
-            self.indent += 1;
-            left = right;
-        }
-        self.line(&format!("{result} = true;"));
-        while self.indent > opened {
-            self.indent -= 1;
-            self.line("}");
-        }
-        result
-    }
-
-    /// `and` / `or`: the right side is evaluated only when needed.
-    fn logic(&mut self, l: TExprId, r: TExprId, is_and: bool) -> String {
-        let ls = self.expr(l);
-        let saved = std::mem::take(&mut self.out);
-        self.indent += 1;
-        let rs = self.expr(r);
-        self.indent -= 1;
-        let rhs_code = std::mem::replace(&mut self.out, saved);
-        if rhs_code.is_empty() {
-            let sym = if is_and { "&&" } else { "||" };
-            return format!("({ls} {sym} {rs})");
-        }
-        let t = self.bind(&Ty::Bool, &ls);
-        let test = if is_and { t.clone() } else { format!("!{t}") };
-        self.line(&format!("if ({}) {{", bare(&test)));
-        self.out.push_str(&rhs_code);
-        self.indent += 1;
-        self.line(&format!("{t} = {rs};"));
-        self.indent -= 1;
-        self.line("}");
-        t
-    }
-
     fn interp(&mut self, parts: &[TInterp]) -> String {
         let values: Vec<(String, Ty)> = parts
             .iter()
@@ -366,7 +308,7 @@ impl FnGen<'_> {
                 }
             }
         }
-        self.bind(&Ty::Str, &format!("veri_sb_done(&{sb})"))
+        self.made(&Ty::Str, &format!("veri_sb_done(&{sb})"))
     }
 }
 

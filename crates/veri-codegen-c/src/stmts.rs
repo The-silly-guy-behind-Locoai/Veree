@@ -1,6 +1,7 @@
 //! Statements and block expressions. [`FnGen::emit_into`] emits an
 //! expression as statements, storing its value in `dest` when given.
 
+use crate::counts::{How, MARK};
 use crate::exprs::{arith_symbol, int_suffix};
 use crate::{FnGen, bare, c_string};
 use veri_ast::tast::*;
@@ -21,14 +22,20 @@ impl FnGen<'_> {
                 self.indent += 1;
                 self.open_scope(false);
                 for (i, item) in items.iter().enumerate() {
-                    let last = i + 1 == items.len();
-                    self.emit_into(*item, if last { dest } else { None });
+                    let to = if i + 1 == items.len() { dest } else { None };
+                    let pooled = self.pooled;
+                    self.emit_into(*item, to);
                     self.flush_zeros();
+                    let ends = self.prog.expr(*item).ty == Ty::Never;
+                    if to.is_none() && !ends && self.pooled != pooled {
+                        self.drain();
+                    }
                 }
                 let mut kept = Vec::new();
                 if dest.is_some() {
                     self.tail_locals(id, &mut kept);
                 }
+                self.hold_dest(id, dest);
                 self.close_scope(&kept);
                 self.indent -= 1;
                 self.line("}");
@@ -47,6 +54,7 @@ impl FnGen<'_> {
                 self.loop_depth(-1);
             }
             TExprKind::Let(local, v) => {
+                self.watch(&[*v]);
                 let value = self.expr(*v);
                 let ty = self.f.locals[local.0 as usize].ty.clone();
                 let name = self.local(*local);
@@ -57,28 +65,12 @@ impl FnGen<'_> {
                     format!("{} {name} = {value}; (void){name};", self.cty(&ty))
                 };
                 self.line(&line);
+                self.count(&ty, &name, How::Keep);
                 self.flush_zeros();
                 self.own(*local);
             }
             TExprKind::Assign(target, op, v) => self.assign(id, *target, *op, *v),
-            TExprKind::Return(v) => match v {
-                Some(v) => {
-                    let mut value = self.expr(*v);
-                    if self.frees() {
-                        // Read before what it may read is freed.
-                        let ty = self.prog.expr(*v).ty.clone();
-                        value = self.bind(&ty, &value);
-                    }
-                    self.free_leaving(true);
-                    self.leave_scopes(true, span);
-                    self.line(&format!("return {value};"));
-                }
-                None => {
-                    self.free_leaving(true);
-                    self.leave_scopes(true, span);
-                    self.line("return 0;");
-                }
-            },
+            TExprKind::Return(v) => self.return_stmt(*v, span),
             TExprKind::Scope(body) if self.threads.is_some() => self.scope_thread(*body, span),
             TExprKind::Scope(body) => self.emit_into(*body, None),
             TExprKind::Spawn(body) if self.threads.is_some() => self.spawn_thread(id, *body, span),
@@ -99,6 +91,7 @@ impl FnGen<'_> {
             }
             TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
             TExprKind::Assert(c) => {
+                self.watch(&[c.cond]);
                 self.spec_begin();
                 let cond = self.expr(c.cond);
                 let msg = c_string(&c.failure());
@@ -107,6 +100,7 @@ impl FnGen<'_> {
                 self.spec_end();
             }
             _ => {
+                self.watch(&[id]);
                 let value = self.expr(id);
                 if let Some(d) = dest {
                     self.line(&format!("{d} = {value};"));
@@ -117,6 +111,28 @@ impl FnGen<'_> {
                 }
             }
         }
+    }
+
+    /// `return`: the value is read, and its strings counted, before what
+    /// it may read is freed.
+    fn return_stmt(&mut self, v: Option<TExprId>, span: veri_diagnostics::Span) {
+        let mut value = "0".to_string();
+        let ty = v.map_or(Ty::Unit, |v| self.prog.expr(v).ty.clone());
+        if let Some(v) = v {
+            self.watch(&[v]);
+            value = self.expr(v);
+            if self.frees || self.counts(&ty) {
+                value = self.bind(&ty, &value);
+            }
+            self.count(&ty, &value, How::Keep);
+        }
+        self.free_leaving(true);
+        self.leave_scopes(true, span);
+        if self.pooled > 0 {
+            self.drain_to(MARK);
+        }
+        self.count(&ty, &value, How::Give);
+        self.line(&format!("return {value};"));
     }
 
     fn if_chain(
@@ -131,6 +147,7 @@ impl FnGen<'_> {
             }
             return;
         };
+        self.watch(&[*cond]);
         let c = self.expr(*cond);
         self.line(&format!("if ({}) {{", bare(&c)));
         self.indent += 1;
@@ -147,117 +164,10 @@ impl FnGen<'_> {
         self.line("}");
     }
 
-    fn loop_stmt(
-        &mut self,
-        kind: &TLoop,
-        invariants: &[TContract],
-        decreases: Option<&TContract>,
-        body: TExprId,
-    ) {
-        self.line("{");
-        self.indent += 1;
-        let decreases = decreases.filter(|c| self.keeps(Check::Contract(c.cond)));
-        let mut iterated = String::new();
-        let mut defers = false;
-        let measure = decreases.map(|_| {
-            let (has, prev) = (self.temp(), self.temp());
-            self.line(&format!("bool {has} = false;"));
-            self.line(&format!("int64_t {prev} = 0;"));
-            (has, prev)
-        });
-        match kind {
-            TLoop::Forever | TLoop::While(_) => self.line("for (;;) {"),
-            TLoop::Range { var, lo, hi } => {
-                let ty = self.prog.expr(*lo).ty.clone();
-                let lo = self.expr(*lo);
-                let lo = self.bind(&ty, &lo);
-                let hi = self.expr(*hi);
-                let hi = self.bind(&ty, &hi);
-                let v = self.local(*var);
-                let cty = self.cty(&ty);
-                self.line(&format!("for ({cty} {v} = {lo}; {v} < {hi}; {v}++) {{"));
-            }
-            TLoop::Each { array, .. } => {
-                let ty = self.prog.expr(*array).ty.clone();
-                defers = self.alias_defers(*array, &[body]);
-                if defers {
-                    self.open_deferring();
-                }
-                let a = self.expr(*array);
-                let a = self.bind(&ty, &a);
-                iterated = a.clone();
-                // The length is read once; each element is read (and
-                // bounds-checked) when its turn comes.
-                let (k, n) = (self.temp(), self.temp());
-                let loc = self.loc(self.prog.expr(*array).span);
-                self.line(&format!("int64_t {n} = {a}->len;"));
-                self.line(&format!("for (int64_t {k} = 0; {k} < {n}; {k}++) {{"));
-                if let TLoop::Each { var, .. } = kind {
-                    let Ty::Array(elem) = &ty else {
-                        unreachable!("for-each over an array")
-                    };
-                    let read = if self.keeps(Check::Element(*array)) {
-                        format!("{a}->ptr[veri_index({k}, {a}->len, {loc})]")
-                    } else {
-                        format!("{a}->ptr[{k}]")
-                    };
-                    let line = format!("{} {} = {read};", self.cty(elem), self.local(*var));
-                    self.indent += 1;
-                    self.line(&line);
-                    self.indent -= 1;
-                }
-            }
-        }
-        self.indent += 1;
-        if let TLoop::While(cond) = kind {
-            let c = self.expr(*cond);
-            self.line(&format!("if (!{c}) break;"));
-        }
-        let erased = self.erased;
-        self.spec_begin();
-        for c in invariants
-            .iter()
-            .filter(|c| !erased.contains(&Check::Contract(c.cond)))
-        {
-            let cond = self.expr(c.cond);
-            let msg = c_string(&format!("invariant failed: {}", c.text));
-            let line = format!("veri_check({cond}, {}, {msg});", self.loc(c.span));
-            self.line(&line);
-        }
-        if let (Some(c), Some((has, prev))) = (decreases, &measure) {
-            let m = self.expr(c.cond);
-            let text = c_string(&c.text);
-            let line = format!(
-                "veri_decreases({m}, &{has}, &{prev}, {}, {text});",
-                self.loc(c.span)
-            );
-            self.line(&line);
-        }
-        self.spec_end();
-        self.count_step();
-        self.open_scope(true);
-        self.emit_into(body, None);
-        self.close_scope(&[]);
-        self.indent -= 1;
-        self.line("}");
-        if let TLoop::Each { array, .. } = kind
-            && crate::drops::fresh(self.prog, *array)
-            && self.dropped(&self.prog.expr(*array).ty)
-        {
-            // A new array the loop goes over is freed after it.
-            let (ty, a) = (self.prog.expr(*array).ty.clone(), iterated.clone());
-            self.drop_value(&ty, &a);
-        }
-        if defers {
-            self.close_scope(&[]);
-        }
-        self.indent -= 1;
-        self.line("}");
-    }
-
     /// `target op= value`: the target's indices first, then the value, then
     /// the bounds checks, then the store.
     fn assign(&mut self, id: TExprId, target: TExprId, op: Option<ArithOp>, value: TExprId) {
+        self.watch(&[target, value]);
         let mut checks = Vec::new();
         let lvalue = self.place(target, &mut checks);
         let mut v = self.expr(value);
@@ -265,9 +175,10 @@ impl FnGen<'_> {
             self.line(&format!("veri_index({index}, {base}->len, {loc});"));
         }
         let full = self.prog.expr(target).ty.clone();
-        if op.is_none() && self.dropped(&full) {
+        if op.is_none() && (self.dropped(&full) || self.counts(&full)) {
             // The value it replaces has no other owner.
             v = self.bind(&full, &v);
+            self.count(&full, &v, How::Keep);
             self.flush_zeros();
             self.drop_value(&full, &lvalue);
         }
@@ -348,40 +259,5 @@ impl FnGen<'_> {
             }
             _ => unreachable!("checked program: assignment to a place"),
         }
-    }
-
-    pub fn quantified(&mut self, id: TExprId) -> String {
-        let TExprKind::Quantified {
-            forall,
-            var,
-            lo,
-            hi,
-            body,
-        } = &self.prog.expr(id).kind
-        else {
-            unreachable!("quantified expression")
-        };
-        let result = self.temp();
-        self.line(&format!("bool {result} = {forall};"));
-        let ty = self.prog.expr(*lo).ty.clone();
-        let l = self.expr(*lo);
-        let l = self.bind(&ty, &l);
-        let h = self.expr(*hi);
-        let h = self.bind(&ty, &h);
-        let v = self.local(*var);
-        let cty = self.cty(&ty);
-        self.line(&format!("for ({cty} {v} = {l}; {v} < {h}; {v}++) {{"));
-        self.indent += 1;
-        let b = self.expr(*body);
-        let test = if *forall { format!("!{b}") } else { b };
-        self.line(&format!("if ({}) {{", bare(&test)));
-        self.indent += 1;
-        self.line(&format!("{result} = {};", !forall));
-        self.line("break;");
-        self.indent -= 1;
-        self.line("}");
-        self.indent -= 1;
-        self.line("}");
-        result
     }
 }

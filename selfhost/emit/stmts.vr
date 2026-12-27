@@ -5,9 +5,11 @@ module emit.stmts
 
 use check.state
 use emit.aliases
+use emit.counts
 use emit.drops
 use emit.exprs
 use emit.gen
+use emit.loops
 use emit.operators
 use emit.program
 use emit.text
@@ -21,27 +23,37 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if k == "If": return if_into(&mut g, &n, 0, dest)
     if k == "Loop":
         g.threads.loops += 1
-        loop_into(&mut g, &n)
+        loops.loop_into(&mut g, &n)
         g.threads.loops -= 1
         return
     if k == "Match": return match_into(&mut g, &n, dest)
+    # The block's own statements watch for themselves.
+    if k != "Scope" and k != "Spawn": counts.watch(&mut g, &n.kids, n.kids.len)
     if k == "Let":
         let v = exprs.expr(&mut g, &n.kids[0])
-        let t = types.cname(g.locals[n.local].ty)
+        let held = g.locals[n.local].ty
+        let t = types.cname(held)
         let name = g.raw_local(n.local)
         # Erased checks can leave a local only they read.
         if g.erased.len > 0: g.line("{t} {name} = {v}; (void){name};")
         else: g.line("{t} {name} = {v};")
+        counts.count(&mut g, held, name, "KEEP")
         drops.flush_zeros(&mut g)
         return drops.own(&mut g, n.local)
     if k == "Assign": return assign(&mut g, &n)
     if k == "Return":
         var v = Untrusted("0")
-        if n.kids.len > 0: v = exprs.expr(&mut g, &n.kids[0])
-        # Read before what it may read is freed.
-        if n.kids.len > 0 and g.frees: v = g.bind(n.kids[0].ty, v)
+        var t = Untrusted("()")
+        if n.kids.len > 0:
+            t = n.kids[0].ty
+            # Read, and its strings counted, before what it may read is
+            # freed.
+            v = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
+            counts.count(&mut g, t, v, "KEEP")
         drops.free_leaving(&mut g, true)
         threads.leave_scopes(&mut g, true, n.start)
+        if g.pooled > 0: counts.drain(&mut g, counts.mark())
+        counts.count(&mut g, t, v, "GIVE")
         return g.line("return {v};")
     if g.threads.on and k == "Scope": return threads.scope_block(&mut g, &n)
     if g.threads.on and k == "Spawn": return threads.spawn(&mut g, &n)
@@ -72,23 +84,30 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     if dest.len > 0 and n.ty != "!": g.line("{dest} = {v};")
     elif g.frees and drops.fresh(&n):
         # A new value nothing takes.
-        drops.drop_value(&mut g, n.ty, v)
+        if drops.needs_drop(&g, n.ty): drops.drop_value(&mut g, n.ty, v)
 
 # A block: its statements in a C block, the last one's value to `dest`.
 fn block(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     g.open(Untrusted(""))
     drops.open_scope(&mut g, false)
     for i in 0..n.kids.len:
-        if i + 1 == n.kids.len: into(&mut g, &n.kids[i], dest)
-        else: into(&mut g, &n.kids[i], Untrusted(""))
+        let t = n.kids[i].ty
+        var to = Untrusted("")
+        if i + 1 == n.kids.len and t != "()" and t != "!": to = dest
+        let pooled = g.pooled
+        into(&mut g, &n.kids[i], to)
         drops.flush_zeros(&mut g)
+        if to.len == 0 and t != "!" and g.pooled != pooled:
+            counts.drain(&mut g, g.mark)
     if n.kids.len == 0 and dest.len > 0: g.line("{dest} = 0;")
+    counts.hold_dest(&mut g, &n, dest)
     close_scope(&mut g, &n, dest)
     g.close()
 
 # Free what the innermost scope owns, except what `n`, the code in it,
 # leaves in `dest` without moving it.
-fn close_scope(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+pub fn close_scope(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
+    examples: program.emitted("fn f():\n    let x = 1\n").len > 0
     var kept: [i64] = []
     if dest.len > 0: drops.tail_locals(&g, &n, &mut kept)
     drops.close_scope(&mut g, &kept)
@@ -99,6 +118,7 @@ fn close_scope(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
 fn if_into(g: &mut gen.Gen, n: &state.TNode, i: i64, dest: Untrusted[Str]):
     var to = dest
     if n.ty == "()" or n.ty == "!": to = Untrusted("")
+    counts.watch(&mut g, &n.kids[i..i + 1], 1)
     let c = exprs.expr(&mut g, &n.kids[i])
     g.open("if ({c})")
     into(&mut g, &n.kids[i + 1], to)
@@ -118,9 +138,11 @@ fn assign(g: &mut gen.Gen, n: &state.TNode):
     var v = exprs.expr(&mut g, &n.kids[1])
     for check in checks: g.line(check)
     let t = n.kids[0].ty
-    if n.text == "=" and g.frees and drops.needs_drop(&g, t):
+    let counted = counts.counts(&g, t)
+    if n.text == "=" and (counted or g.frees and drops.needs_drop(&g, t)):
         # The value it replaces has no other owner.
         v = g.bind(t, v)
+        counts.count(&mut g, t, v, "KEEP")
         drops.flush_zeros(&mut g)
         drops.drop_value(&mut g, t, place)
     if n.text == "=": return g.line("{place} = {v};")
@@ -195,9 +217,14 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
     # that the `match` moves; else they are part of it.
     let whole = n.kids[0].clone()
     let owns = (
-        drops.fresh(&whole)
-        or whole.kind == "Local" and drops.moves(&g, &whole)
+        g.frees
+        and drops.needs_drop(&g, t)
+        and (
+            drops.fresh(&whole)
+            or whole.kind == "Local" and drops.moves(&g, &whole)
+        )
     )
+    counts.watch(&mut g, &n.kids, 1)
     let waits = not owns and aliases.waits(&g, &whole, &n.kids, 1)
     let s = g.bind(t, exprs.expr(&mut g, &whole))
     let arms = n.kids.len - 1
@@ -218,14 +245,36 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         for j in 0..arm.locals.len:
             let id = arm.locals[j]
             let source = g.variant_field(t, s, arm.local, arm.places[j])
-            g.line(
-                "{types.cname(g.locals[id].ty)} {g.raw_local(id)} = {source};",
-            )
+            let held = g.locals[id].ty
+            let name = g.raw_local(id)
+            g.line("{types.cname(held)} {name} = {source};")
             if owns: drops.own(&mut g, id)
+            elif counts.counts(&g, held):
+                counts.count(&mut g, held, name, "KEEP")
+                drops.own(&mut g, id)
             elif waits: g.shared.push(id)
+        if owns: drop_unnamed(&mut g, &arm, t, s)
         into(&mut g, &arm.kids[0], to)
+        counts.hold_dest(&mut g, &arm.kids[0], to)
         close_scope(&mut g, &arm.kids[0], to)
     if arms > 0: g.close()
+
+# Free the parts of `s`, a value of type `t` that the `match` owns, that
+# `arm` does not name: all of it in an arm for the other variants.
+fn drop_unnamed(
+    g: &mut gen.Gen,
+    arm: &state.TNode,
+    t: Untrusted[Str],
+    s: Untrusted[Str],
+):
+    if arm.local < 0: return drops.drop_value(&mut g, t, s)
+    let fields = g.payload(t, arm.local)
+    for i in 0..fields.len:
+        var named = false
+        for p in arm.places:
+            if p == i: named = true
+        let part = g.variant_field(t, s, arm.local, i)
+        if not named: drops.drop_value(&mut g, fields[i], part)
 
 # A task runs to completion where it is spawned, as in the interpreter;
 # it starts and ends holding no lock.
@@ -236,73 +285,3 @@ fn spawn(g: &mut gen.Gen, n: &state.TNode):
     into(&mut g, &n.kids[0], Untrusted(""))
     let end = text.quote(Untrusted("task ended holding a lock"))
     g.line("veri_check(*veri_held_count() == 0, {at}, {end});")
-
-# `for lo..hi`, `for cond`, `for:`; each pass checks the invariants and
-# the measure of `decreases` before the body.
-fn loop_into(g: &mut gen.Gen, n: &state.TNode):
-    # The array a `for x in xs:` goes over, freed after it if it is new.
-    var over = Untrusted("")
-    var waits = false
-    var has = Untrusted("")
-    var prev = Untrusted("")
-    for i in n.local + 1..n.kids.len:
-        let cond = n.kids[i].kids[0].clone()
-        let kept = g.keeps("contract", cond.start, cond.end)
-        if n.kids[i].kind == "Decreases" and kept:
-            has = g.temp()
-            prev = g.temp()
-            g.line("bool {has} = false;")
-            g.line("int64_t {prev} = 0;")
-    g.open(Untrusted(""))
-    if n.text == "range":
-        let lo = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[0]))
-        let hi = g.bind(n.kids[0].ty, exprs.expr(&mut g, &n.kids[1]))
-        let v = g.raw_local(n.locals[0])
-        g.open(
-            "for ({types.cname(n.kids[0].ty)} {v} = {lo}; {v} < {hi}; {v}++)",
-        )
-    elif n.text == "each":
-        let t = n.kids[0].ty
-        waits = aliases.waits(&g, &n.kids[0], &n.kids, n.local)
-        if waits: aliases.open_waiting(&mut g)
-        let a = g.bind(t, exprs.expr(&mut g, &n.kids[0]))
-        if g.frees and drops.fresh(&n.kids[0]): over = a
-        let k = g.temp()
-        let count = g.temp()
-        g.line("int64_t {count} = {a}->len;")
-        g.open("for (int64_t {k} = 0; {k} < {count}; {k}++)")
-        let v = g.raw_local(n.locals[0])
-        let array = n.kids[0].clone()
-        var read = "{a}->ptr[veri_index({k}, {a}->len, {g.loc(array.start)})]"
-        if not g.keeps("element", array.start, array.end):
-            read = "{a}->ptr[{k}]"
-        g.line("{types.cname(g.locals[n.locals[0]].ty)} {v} = {read};")
-    else:
-        g.open(Untrusted("for (;;)"))
-        if n.text == "while":
-            let c = exprs.expr(&mut g, &n.kids[0])
-            g.line("if (!{c}) break;")
-    g.spec_begin()
-    for i in n.local + 1..n.kids.len:
-        let line = n.kids[i].clone()
-        let cond = line.kids[0].clone()
-        let said = g.text(cond.start, cond.end)
-        if not g.keeps("contract", cond.start, cond.end): continue
-        let v = exprs.expr(&mut g, &cond)
-        if line.kind == "Invariant":
-            let msg = text.quote("invariant failed: {said}")
-            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
-        else:
-            let at = g.loc(line.start)
-            g.line(
-                "veri_decreases({v}, &{has}, &{prev}, {at}, {text.quote(said)});",
-            )
-    g.spec_end()
-    g.count_step()
-    drops.open_scope(&mut g, true)
-    into(&mut g, &n.kids[n.local], Untrusted(""))
-    drops.close_scope(&mut g, &[])
-    g.close()
-    if over.len > 0: drops.drop_value(&mut g, n.kids[0].ty, over)
-    if waits: drops.close_scope(&mut g, &[])
-    g.close()
