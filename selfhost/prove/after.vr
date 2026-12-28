@@ -1,0 +1,148 @@
+module prove.after
+
+# After a loop: the facts that hold at every way out of it, as
+# crates/veri-prove/src/after.rs keeps them. The program evaluates an
+# invariant each time the body is about to run, and never at the end,
+# where `xs[i]` may be out of bounds. So a fact read there does not say
+# that its own checks hold: they are proved with it, or the fact is kept
+# as "if they hold, then so does it".
+
+use check.state
+use prove.exec
+use prove.exprs
+use prove.loops
+use prove.sorts
+
+# A fact about the loop, "" if there is none, and the checks that
+# evaluating it makes.
+type Fact:
+    term: Untrusted[Str]
+    needs: [Untrusted[Str]]
+
+# Go on after the loop: what it assigns is unknown, except for the facts
+# that hold at every way out.
+pub fn after_loop(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    invariants: &[state.TNode],
+    body: &state.TNode,
+    exits: &[loops.LoopExit],
+) -> Untrusted[Str] ! proc:
+    let saved_scopes = x.scopes.clone()
+    let saved_state = x.state.clone()
+    let saved_goals = x.goals_on
+    x.goals_on = false
+    # Candidates: each invariant, `not cond`, the final counter, and two
+    # about `steps`.
+    var found: [Str] = []
+    for f in 0..invariants.len + 4:
+        found.push(kept(&c, &mut x, &h, &n, &invariants, f, &exits))
+    x.scopes = saved_scopes
+    x.state = saved_state
+    loops.havoc_loop(&c, &mut x, &body, false)
+    let counter = exec.fresh(&mut x, Untrusted("Int"), Untrusted("count"))
+    let st = exec.fresh(&mut x, Untrusted("Int"), Untrusted("steps"))
+    exec.assume(&mut x, "(>= {st} {h.s0})")
+    x.state.steps = st
+    for f in 0..found.len:
+        if found[f] != "no":
+            let depth = x.scopes.len
+            let t = fact(&c, &mut x, &h, &n, &invariants, f, counter)
+            if found[f] == "safe" or t.needs.len == 0:
+                exec.assume(&mut x, t.term)
+            else:
+                let facts = exec.facts_since(&x, depth)
+                exec.truncate(&mut x, depth)
+                let needs = Str.join(t.needs, " ")
+                exec.assume(&mut x, "(=> (and {needs}) (and {facts} {t.term}))")
+    x.goals_on = saved_goals
+    Untrusted("0")
+
+# Whether candidate fact `f` holds at every way out: "safe" if it can also
+# be evaluated there, "partly" if it holds only where it can be, "no" if
+# it does not.
+fn kept(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    invariants: &[state.TNode],
+    f: i64,
+    exits: &[loops.LoopExit],
+) -> Str:
+    var safe = true
+    for e in exits:
+        x.scopes = e.scopes.clone()
+        x.state = e.state.clone()
+        let depth = x.scopes.len
+        let t = fact(&c, &mut x, &h, &n, &invariants, f, e.counter)
+        if t.term.len == 0: return "no"
+        let term = exec.wrap_since(&x, depth, t.term)
+        exec.truncate(&mut x, depth)
+        if safe and t.needs.len > 0:
+            safe = exec.holds(&mut x, "(and {Str.join(t.needs, " ")} {term})")
+            if safe: continue
+        if not exec.holds(&mut x, term): return "no"
+    if safe: "safe"
+    else: "partly"
+
+# Candidate fact number `f` about the loop, with counter `k`. The program
+# does not evaluate it here, so nothing says that its checks hold.
+fn fact(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    invariants: &[state.TNode],
+    f: i64,
+    k: Untrusted[Str],
+) -> Fact:
+    x.needs = []
+    x.needs_from = x.scopes.len
+    let term = fact_term(&c, &mut x, &h, &n, &invariants, f, k)
+    x.needs_from = -1
+    Fact(term: term, needs: x.needs.clone())
+
+fn fact_term(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    invariants: &[state.TNode],
+    f: i64,
+    k: Untrusted[Str],
+) -> Untrusted[Str]:
+    if f < invariants.len:
+        leave_iteration(&c, &mut x, &h, &n, k)
+        return exprs.spec_exec(&c, &mut x, &invariants[f].kids[0])
+    let which = f - invariants.len
+    let counted = h.kind == "range" or h.kind == "each"
+    if which == 0 and h.kind == "while":
+        let v = exprs.run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return v
+        return "(not {v})"
+    if which == 1 and counted:
+        return "(= {k} (ite (< {h.lo} {h.hi}) {h.hi} {h.lo}))"
+    # A `break` leaves one step more than the counter says.
+    if which == 2 and counted and h.simple:
+        return "(= {x.state.steps} (+ {h.s0} (- {k} {h.lo})))"
+    if which == 3 and counted and h.simple:
+        return "(<= {x.state.steps} (+ {h.s0} 1 (- {k} {h.lo})))"
+    Untrusted("")
+
+# Set the loop variable for reading an invariant after the loop. No
+# element belongs to the final counter: it can be any value.
+fn leave_iteration(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    k: Untrusted[Str],
+):
+    if h.kind == "range": exec.set_local(&mut x, n.locals[0], k)
+    elif h.kind == "each" and x.f >= 0:
+        let local = c.bodies[x.f].locals[n.locals[0]]
+        let v = exec.fresh(&mut x, sorts.sort(&c, local.ty), local.name)
+        exec.set_local(&mut x, n.locals[0], v)

@@ -87,6 +87,11 @@ pub type Exec:
     loops: [LoopCtx]
     # Off while reading facts that are assumed, not checked.
     goals_on: bool
+    # While a fact is read where the program does not evaluate it (after a
+    # loop): the checks that must hold for it to mean anything, each under
+    # the assumptions made since scope `needs_from`; -1 at other times.
+    needs: [Untrusted[Str]]
+    needs_from: i64
     # How deeply callee contracts are being read.
     depth: i64
     counter: i64
@@ -159,6 +164,8 @@ pub fn new_exec(s: smt.Session) -> Exec:
         scopes: [],
         loops: [],
         goals_on: true,
+        needs: [],
+        needs_from: -1,
         depth: 0,
         counter: 0,
         strings: [],
@@ -259,9 +266,15 @@ fn assumed() -> i64:
 # `forall`.
 pub fn wrap(x: &Exec, term: Untrusted[Str]) -> Untrusted[Str]:
     examples: wrap(&new_exec(smt.Session.new()), Untrusted("p")) == "p"
+    wrap_since(&x, 0, term)
+
+# `term` under the scopes since `depth`.
+pub fn wrap_since(x: &Exec, depth: i64, term: Untrusted[Str]) -> Untrusted[Str]:
+    requires depth >= 0
+    examples: wrap_since(&new_exec(smt.Session.new()), 0, Untrusted("p")) == "p"
     var out = term
     var i = x.scopes.len
-    for i > 0:
+    for i > depth:
         decreases i
         i -= 1
         let s = x.scopes[i]
@@ -294,6 +307,18 @@ pub fn facts_since(x: &Exec, depth: i64) -> Untrusted[Str]:
     if facts.len == 0: return Untrusted("true")
     if facts.len == 1: return facts[0]
     "(and {Str.join(facts, " ")})"
+
+# A check that is not a goal here: assumed, and noted in `needs`.
+pub fn unchecked(x: &mut Exec, term: Untrusted[Str]):
+    examples: noted() == 1
+    if x.needs_from >= 0: x.needs.push(wrap_since(&x, x.needs_from, term))
+    assume(&mut x, term)
+
+fn noted() -> i64:
+    var x = new_exec(smt.Session.new())
+    x.needs_from = 0
+    unchecked(&mut x, Untrusted("p"))
+    x.needs.len
 
 # Drop the scopes from `depth` on.
 pub fn truncate(x: &mut Exec, depth: i64):

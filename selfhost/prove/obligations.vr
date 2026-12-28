@@ -62,7 +62,7 @@ fn goal_then(
     then_assume: bool,
 ):
     if not x.goals_on:
-        exec.assume(&mut x, term)
+        exec.unchecked(&mut x, term)
         return
     let wrapped = exec.wrap(&x, term)
     let answer = x.smt.check("(not {wrapped})")
@@ -135,7 +135,8 @@ pub fn goal_or_unknown(
                 call: Untrusted(""),
             ))
         else: unsupported(&mut x, start, end, key, message, why)
-    exec.assume(&mut x, term)
+        exec.assume(&mut x, term)
+    else: exec.unchecked(&mut x, term)
 
 fn partial_count() -> i64:
     var x = exec.new_exec(smt.Session.new())

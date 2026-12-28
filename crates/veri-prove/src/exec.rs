@@ -68,6 +68,10 @@ pub struct Exec<'a> {
     pub loops: Vec<LoopCtx>,
     /// Off while reading facts that are assumed, not checked.
     pub goals_on: bool,
+    /// While a fact is read where the program does not evaluate it (after
+    /// a loop): the checks that must hold for it to mean anything, each
+    /// under the assumptions made since the scope depth given.
+    pub needs: Option<(usize, Vec<String>)>,
     /// How deeply callee contracts are being expanded.
     pub depth: usize,
     /// The parameters of `top` as (name, initial value, type), for
@@ -203,8 +207,13 @@ impl<'a> Exec<'a> {
     /// `term` under every scope: assumptions as implications, binders as
     /// `forall`.
     pub fn wrap(&self, term: &str) -> String {
+        self.wrap_since(0, term)
+    }
+
+    /// `term` under the scopes since `depth`.
+    pub fn wrap_since(&self, depth: usize, term: &str) -> String {
         let mut out = term.to_string();
-        for s in self.scopes.iter().rev() {
+        for s in self.scopes[depth..].iter().rev() {
             out = match s {
                 Scope::Assume(a) => format!("(=> {a} {out})"),
                 Scope::Bind { var, lo, hi } => format!(
@@ -267,7 +276,7 @@ impl<'a> Exec<'a> {
         then_assume: bool,
     ) {
         if !self.goals_on {
-            self.assume(term.to_string());
+            self.unchecked(term);
             return;
         }
         let wrapped = self.wrap(term);
@@ -323,6 +332,19 @@ impl<'a> Exec<'a> {
                 check,
                 also: Vec::new(),
             });
+            self.assume(term.to_string());
+        } else {
+            self.unchecked(term);
+        }
+    }
+
+    /// A check that is not a goal here: assumed, and noted in `needs`.
+    fn unchecked(&mut self, term: &str) {
+        if let Some((depth, _)) = self.needs {
+            let need = self.wrap_since(depth, term);
+            if let Some((_, needs)) = &mut self.needs {
+                needs.push(need);
+            }
         }
         self.assume(term.to_string());
     }

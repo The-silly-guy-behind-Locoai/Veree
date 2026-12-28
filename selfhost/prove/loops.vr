@@ -6,9 +6,10 @@ module prove.loops
 # they hold (every local the loop assigns, and the heap, unknown), one
 # more pass keeps them (and the measure goes down); (3) after the loop,
 # what it assigns is unknown except for the facts proved to hold at
-# every way out of it.
+# every way out of it (prove/after.vr).
 
 use check.state
+use prove.after
 use prove.calls
 use prove.exec
 use prove.exprs
@@ -20,7 +21,7 @@ use prove.walk
 # The loop being run: its kind, bounds, the array of a for-each loop and
 # its length, `steps` when it started, and whether each pass is one
 # step (the body has no loop or call).
-type Header:
+pub type Header:
     kind: Untrusted[Str]
     lo: Untrusted[Str]
     hi: Untrusted[Str]
@@ -29,7 +30,7 @@ type Header:
     simple: bool
 
 # A way out of the loop: its scopes, state and counter.
-type LoopExit:
+pub type LoopExit:
     scopes: [exec.Scope]
     state: exec.State
     counter: Untrusted[Str]
@@ -174,7 +175,7 @@ pub fn run(
     exec.truncate(&mut x, depth)
     x.state = start
     if exits.len == 0: return Untrusted("")
-    after_loop(&c, &mut x, &h, &n, &invariants, &body, &exits)
+    after.after_loop(&c, &mut x, &h, &n, &invariants, &body, &exits)
 
 # Whether the body runs with counter `k`.
 fn guard(
@@ -313,77 +314,6 @@ fn leave(
 ) -> LoopExit:
     exec.assume(&mut x, cond)
     LoopExit(scopes: x.scopes.clone(), state: x.state.clone(), counter: counter)
-
-# Go on after the loop: what it assigns is unknown, except for the facts
-# that hold at every way out.
-fn after_loop(
-    c: &state.Checker,
-    x: &mut exec.Exec,
-    h: &Header,
-    n: &state.TNode,
-    invariants: &[state.TNode],
-    body: &state.TNode,
-    exits: &[LoopExit],
-) -> Untrusted[Str]:
-    let saved_scopes = x.scopes.clone()
-    let saved_state = x.state.clone()
-    let saved_goals = x.goals_on
-    x.goals_on = false
-    # Candidates: each invariant, `not cond`, the final counter, and two
-    # about `steps`.
-    var proved: [i64] = []
-    for f in 0..invariants.len + 4:
-        var all = true
-        for e in exits:
-            if all:
-                x.scopes = e.scopes.clone()
-                x.state = e.state.clone()
-                let t = fact(&c, &mut x, &h, &n, &invariants, f, e.counter)
-                all = t.len > 0 and exec.holds(&mut x, t)
-        if all: proved.push(f)
-    x.scopes = saved_scopes
-    x.state = saved_state
-    havoc_loop(&c, &mut x, &body, false)
-    let counter = exec.fresh(&mut x, Untrusted("Int"), Untrusted("count"))
-    let st = exec.fresh(&mut x, Untrusted("Int"), Untrusted("steps"))
-    exec.assume(&mut x, "(>= {st} {h.s0})")
-    x.state.steps = st
-    for f in proved:
-        let t = fact(&c, &mut x, &h, &n, &invariants, f, counter)
-        exec.assume(&mut x, t)
-    x.goals_on = saved_goals
-    Untrusted("0")
-
-# Candidate fact number `f` about the loop, with counter `k`.
-fn fact(
-    c: &state.Checker,
-    x: &mut exec.Exec,
-    h: &Header,
-    n: &state.TNode,
-    invariants: &[state.TNode],
-    f: i64,
-    k: Untrusted[Str],
-) -> Untrusted[Str]:
-    if f < invariants.len:
-        let saved = x.goals_on
-        x.goals_on = false
-        enter_iteration(&c, &mut x, &h, &n, k)
-        x.goals_on = saved
-        return exprs.spec_exec(&c, &mut x, &invariants[f].kids[0])
-    let which = f - invariants.len
-    let counted = h.kind == "range" or h.kind == "each"
-    if which == 0 and h.kind == "while":
-        let v = exprs.run(&c, &mut x, &n.kids[0])
-        if v.len == 0: return v
-        return "(not {v})"
-    if which == 1 and counted:
-        return "(= {k} (ite (< {h.lo} {h.hi}) {h.hi} {h.lo}))"
-    # A `break` leaves one step more than the counter says.
-    if which == 2 and counted and h.simple:
-        return "(= {x.state.steps} (+ {h.s0} (- {k} {h.lo})))"
-    if which == 3 and counted and h.simple:
-        return "(<= {x.state.steps} (+ {h.s0} 1 (- {k} {h.lo})))"
-    Untrusted("")
 
 # `steps` at the start of any pass with counter `k`: at least as when
 # the loop started, and exact for a simple body.

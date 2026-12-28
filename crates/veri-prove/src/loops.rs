@@ -10,29 +10,29 @@
 //!    hold again the next time (and the measure went down);
 //! 3. after the loop, the locals it assigns are unknown, except for the
 //!    facts (each invariant, `not cond`, the final counter) that are
-//!    proved to hold at every way out of the loop.
+//!    proved to hold at every way out of the loop (after.rs).
 
 use crate::exec::{Exec, LoopCtx, Scope, State};
 use veri_ast::tast::*;
 
 /// The loop being run, as the steps below need it.
-struct Header<'k> {
-    kind: &'k TLoop,
-    lo: String,
-    hi: String,
+pub(crate) struct Header<'k> {
+    pub(crate) kind: &'k TLoop,
+    pub(crate) lo: String,
+    pub(crate) hi: String,
     /// The array of a for-each loop and its length when the loop started.
-    array: Option<(String, Ty, TExprId)>,
+    pub(crate) array: Option<(String, Ty, TExprId)>,
     /// `steps` when the loop started.
-    s0: String,
+    pub(crate) s0: String,
     /// Each iteration is exactly one step: the body has no loops or calls.
-    simple: bool,
+    pub(crate) simple: bool,
 }
 
 /// A way out of the loop: path facts, state and iteration counter.
-struct Exit {
-    scopes: Vec<Scope>,
-    state: State,
-    counter: String,
+pub(crate) struct Exit {
+    pub(crate) scopes: Vec<Scope>,
+    pub(crate) state: State,
+    pub(crate) counter: String,
 }
 
 impl Exec<'_> {
@@ -286,82 +286,6 @@ impl Exec<'_> {
         }
     }
 
-    /// Continue after the loop: what it assigns is unknown, except for
-    /// the facts that hold at every exit.
-    fn after_loop(
-        &mut self,
-        h: &Header,
-        invariants: &[TContract],
-        body: TExprId,
-        exits: Vec<Exit>,
-    ) -> Option<String> {
-        let saved_scopes = std::mem::take(&mut self.scopes);
-        let saved_state = self.state.clone();
-        let saved_goals = self.goals_on;
-        self.goals_on = false;
-        // Candidate facts: each invariant, `not cond`, the final counter,
-        // and two about `steps`.
-        let mut proved = Vec::new();
-        let candidates = invariants.len() + 4;
-        for fact in 0..candidates {
-            let mut all = true;
-            for exit in &exits {
-                self.scopes = exit.scopes.clone();
-                self.state = exit.state.clone();
-                let ok = match self.fact(h, invariants, fact, &exit.counter) {
-                    Some(f) => self.holds(&f),
-                    None => false,
-                };
-                if !ok {
-                    all = false;
-                    break;
-                }
-            }
-            if all {
-                proved.push(fact);
-            }
-        }
-        self.scopes = saved_scopes;
-        self.state = saved_state;
-        self.havoc_loop(body);
-        let counter = self.fresh("Int", "count");
-        let st = self.fresh("Int", "steps");
-        self.assume(format!("(>= {st} {})", h.s0));
-        self.state.steps = st;
-        for fact in proved {
-            if let Some(f) = self.fact(h, invariants, fact, &counter) {
-                self.assume(f);
-            }
-        }
-        self.goals_on = saved_goals;
-        Some("0".into())
-    }
-
-    /// Candidate fact number `n` about the loop, with counter `k`.
-    fn fact(&mut self, h: &Header, invariants: &[TContract], n: usize, k: &str) -> Option<String> {
-        if n < invariants.len() {
-            self.enter_iteration_quiet(h, k);
-            return self.spec_exec(invariants[n].cond);
-        }
-        match (n - invariants.len(), h.kind) {
-            (0, TLoop::While(cond)) => Some(format!("(not {})", self.exec(*cond)?)),
-            (1, TLoop::Range { .. } | TLoop::Each { .. }) => Some(format!(
-                "(= {k} (ite (< {} {}) {} {}))",
-                h.lo, h.hi, h.hi, h.lo
-            )),
-            // A `break` leaves one step more than the counter says.
-            (2 | 3, TLoop::Range { .. } | TLoop::Each { .. }) if h.simple => {
-                let rel = if n - invariants.len() == 2 { "=" } else { "<=" };
-                let extra = if rel == "=" { "" } else { " 1" };
-                Some(format!(
-                    "({rel} {} (+ {}{extra} (- {k} {})))",
-                    self.state.steps, h.s0, h.lo
-                ))
-            }
-            _ => None,
-        }
-    }
-
     /// `steps` at the start of any iteration with counter `k`: unknown
     /// but at least as when the loop started, and exact for a simple body.
     fn loop_steps(&mut self, h: &Header, k: &str) -> String {
@@ -372,14 +296,6 @@ impl Exec<'_> {
         }
         self.state.steps = st.clone();
         st
-    }
-
-    /// Set the loop variable without checking the element read.
-    fn enter_iteration_quiet(&mut self, h: &Header, k: &str) {
-        let saved = self.goals_on;
-        self.goals_on = false;
-        self.enter_iteration(h, k);
-        self.goals_on = saved;
     }
 }
 

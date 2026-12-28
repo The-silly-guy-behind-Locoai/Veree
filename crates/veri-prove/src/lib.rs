@@ -8,6 +8,7 @@
 //! contracts of the functions it calls. A goal is proved, refuted with a
 //! counterexample (the parameters' values), or left unknown.
 
+mod after;
 mod cache;
 mod calls;
 mod control;
@@ -181,6 +182,7 @@ fn prove_with(
             scopes: Vec::new(),
             loops: Vec::new(),
             goals_on: true,
+            needs: None,
             depth: 0,
             params: Vec::new(),
             initial: None,
