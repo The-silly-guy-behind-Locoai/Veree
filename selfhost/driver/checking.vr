@@ -35,14 +35,15 @@ pub type Checked:
 pub fn checked(
     path: Str,
     src: Untrusted[Str],
-) -> Checked ! clock, diverge, fs, io, rand: checked_with(path, src, true)
+) -> Checked ! clock, diverge, fs, io, net, proc, rand:
+    checked_with(path, src, true)
 
 # The program checked, with the anti-slop rules or not.
 pub fn checked_with(
     path: Str,
     src: Untrusted[Str],
     with_slop: bool,
-) -> Checked ! clock, diverge, fs, io, rand:
+) -> Checked ! clock, diverge, fs, io, net, proc, rand:
     let loaded = load.load(path, src)
     var c = state.Checker.new()
     var parsed: [[tree.Node]] = []

@@ -18,7 +18,7 @@ use driver.compare
 use driver.manifest
 use syntax.types
 
-pub fn publish(folder: Str) ! clock, diverge, fs, io, proc, rand:
+pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
     var dir = folder
     if dir == "veri.toml": dir = "."
     elif dir.len > 10 and dir[dir.len - 10..dir.len] == "/veri.toml":

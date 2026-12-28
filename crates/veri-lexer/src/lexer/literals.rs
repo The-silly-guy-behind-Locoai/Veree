@@ -155,6 +155,7 @@ impl Lexer<'_> {
                     self.pos += 1;
                 }
                 _ => {
+                    self.no_zero();
                     let ch = self.src[self.pos..].chars().next().unwrap_or('?');
                     text.push(ch);
                     self.pos += ch.len_utf8();

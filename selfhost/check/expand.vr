@@ -52,7 +52,7 @@ pub fn expand_all(
     c: &mut state.Checker,
     parsed: &mut [[tree.Node]],
     files: &[front.Given],
-) ! clock, diverge, io, rand:
+) ! clock, diverge, io, net, proc, rand:
     examples: expanded("macro two() = 2\n\nfn main(): print(two!())\n") == "ok"
     quotes.lower_all(&mut parsed)
     let progs = code_macros.check_programs(&c, &parsed, &files)

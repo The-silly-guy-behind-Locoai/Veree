@@ -6,6 +6,7 @@ use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::OnceLock;
 
 const PROGRAM: &str = r#"use std.http
 
@@ -93,13 +94,36 @@ fn folder(test: &str, program: &str) -> (PathBuf, PathBuf) {
     (dir, file)
 }
 
-/// How to run `file` in the interpreter and built for each target, by
-/// name; the interpreter first.
+/// selfhost/veri.vr built once for all tests: its interpreter is one more
+/// way to run a program.
+fn driver() -> PathBuf {
+    static EXE: OnceLock<PathBuf> = OnceLock::new();
+    let build = || {
+        let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("net");
+        std::fs::create_dir_all(&dir).expect("a folder");
+        let main = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../selfhost/veri.vr");
+        let text = std::fs::read_to_string(&main).expect("the driver's source");
+        let source = veri_diagnostics::SourceFile::new("veri.vr", text).at(&main);
+        let (c, exe) = (dir.join("veri.c"), dir.join("veri"));
+        if let Err(o) = veri_cli::compile_c_deep(&source, &c, &exe, false, Some(1_000_000)) {
+            panic!("selfhost/veri.vr does not build:\n{}", o.stderr);
+        }
+        exe
+    };
+    EXE.get_or_init(build).clone()
+}
+
+/// How to run `file` in both interpreters and built for each target, by
+/// name; the interpreter in Rust first.
 fn ways(dir: &Path, file: &Path) -> Vec<(&'static str, Vec<PathBuf>)> {
     let veri = PathBuf::from(env!("CARGO_BIN_EXE_veri"));
     let native =
         cfg!(any(target_os = "macos", target_os = "linux")) && cfg!(target_arch = "aarch64");
     let mut ways = vec![("run", vec![veri.clone(), "run".into(), file.to_path_buf()])];
+    if have("cc") {
+        let run = vec![driver(), "run".into(), file.to_path_buf()];
+        ways.push(("run in Veri", run));
+    }
     for (target, output, able) in [
         ("c", "net", have("cc")),
         ("js", "net.mjs", have("node")),

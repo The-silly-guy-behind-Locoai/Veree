@@ -21,7 +21,7 @@ pub fn prove(
     src: Untrusted[Str],
     json: bool,
     save: bool,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
     if k.c.diags.len > 0: checking.report(&k)
@@ -197,7 +197,7 @@ fn save_found(
 pub fn strong(
     path: Str,
     src: Untrusted[Str],
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
     if k.c.diags.len > 0: checking.report(&k)

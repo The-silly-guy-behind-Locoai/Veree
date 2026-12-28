@@ -39,7 +39,7 @@ pub fn parse_all(
     c: &mut state.Checker,
     files: &[Given],
     parsed: &mut [[tree.Node]],
-) -> Untrusted[Str] ! clock, diverge, io, rand:
+) -> Untrusted[Str] ! clock, diverge, io, net, proc, rand:
     examples: parsed_count("fn main(): ()\n") == 1
     for i in 0..files.len:
         let f = files[i].clone()

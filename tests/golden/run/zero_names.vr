@@ -1,0 +1,26 @@
+# A name that holds a zero character names nothing: the system would take
+# it as ending there, and open or run something else.
+
+fn show(r: Result[(), Str]):
+    match r:
+        Ok: print("written")
+        Err(e): print(e)
+
+fn run(name: Str, word: Str):
+    match run_program(name, [word], ""):
+        Ok(r): print("exit {r.code}")
+        Err(e): print(e)
+
+fn main():
+    match read_line():
+        Some(line):
+            # Nothing in the line has to be escaped, so this is the line.
+            let name = Html.escape(line).raw
+            print(name.len)
+            match read_file(name):
+                Ok(text): print("read {text.len} bytes")
+                Err(e): print(e)
+            show(write_file(name, "x"))
+            run(name, "a")
+            run("echo", name)
+        None: print("no input")

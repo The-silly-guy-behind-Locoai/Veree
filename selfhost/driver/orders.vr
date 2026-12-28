@@ -8,7 +8,7 @@ use run.explore
 use run.start
 
 # The command's words after `check`; false if they are not this command.
-pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, rand:
+pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
     var tasks = 3
     var steps = 50
     var path = ""

@@ -14,7 +14,7 @@ pub fn run(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     let k = n.kind
     if k == "Block":
         var last = value.unit()
@@ -230,7 +230,7 @@ pub fn path(
     fr: &mut [value.Value],
     n: &state.TNode,
     steps: &mut [Step],
-) -> i64 ! clock, diverge, io, rand:
+) -> i64 ! clock, diverge, io, net, proc, rand:
     if n.kind == "Field":
         let root = path(&w, &mut m, &mut fr, &n.kids[0], &mut steps)
         steps.push(Step(field: true, index: n.local, at: n.start))

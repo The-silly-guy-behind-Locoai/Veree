@@ -15,7 +15,10 @@ use run.value
 
 # Test function `k`: prints its line and gives 0 (passed), 1 (failed)
 # or -1 (skipped: not counted).
-pub fn property(w: &value.World, k: i64) -> i64 ! clock, diverge, io, rand:
+pub fn property(
+    w: &value.World,
+    k: i64,
+) -> i64 ! clock, diverge, io, net, proc, rand:
     let name = w.g.shown(k)
     var r = rng.Rng.new(name)
     var rejected = 0

@@ -258,9 +258,9 @@ fn driver_builds_programs() {
     assert!(built >= 50, "only {built} programs built");
 }
 
-/// `veri run` runs the programs of tests/golden/run and examples that the
-/// interpreter in Veri covers as the Rust interpreter runs them: the same
-/// output, error output and exit code.
+/// `veri run` runs every program of tests/golden/run and examples, in the
+/// interpreter in Veri, as the Rust interpreter runs it: the same output,
+/// error output and exit code.
 #[test]
 fn driver_runs_programs() {
     let exe = driver();
@@ -278,9 +278,6 @@ fn driver_runs_programs() {
     let (ran, wrong) = spread(&paths, |path, ran, wrong| {
         let input = std::fs::read(path.with_extension("in")).unwrap_or_default();
         let ours = run_with(exe, &["run", path.to_str().unwrap()], &input);
-        if ours.1.contains("does not run") || ours.1.starts_with("error: outside") {
-            return;
-        }
         *ran += 1;
         let theirs = veri_cli::run_input(&load(path), &input);
         if (ours.0.as_str(), ours.1.as_str(), ours.2)
@@ -299,7 +296,7 @@ fn driver_runs_programs() {
         }
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
-    assert!(ran >= 90, "only {ran} programs ran");
+    assert!(ran >= 150, "only {ran} programs ran");
 }
 
 /// `veri test` runs the examples, tests and property tests of each file
@@ -319,9 +316,6 @@ fn driver_tests_like_rust() {
     }
     let (compared, wrong) = spread(&paths, |path, compared, wrong| {
         let (out, err, code) = run_all(exe, &["test", path.to_str().unwrap()]);
-        if err.contains("does not run") || err.starts_with("error: outside") {
-            return;
-        }
         *compared += 1;
         let theirs = veri_cli::test_found(&load(path));
         if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {

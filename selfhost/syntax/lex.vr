@@ -277,11 +277,19 @@ impl Lexer:
         elif chars.is_alpha(c) or c == 95: self.word()
         else: self.punct()
 
+    # A zero character in a string or a comment is an error, as it is
+    # anywhere else: C, a program's arguments and Z3 end a text there.
+    fn no_zero(&mut self, at: i64):
+        if self.src.byte(at) == 0:
+            let message = Untrusted("unexpected character `\\u\{0\}`")
+            self.error("V0003", at, at + 1, message, Untrusted(""))
+
     fn comment(&mut self):
         let start = self.pos
         let doc = self.peek(1) == 35
         for self.pos < self.end and self.peek(0) != 10 and self.peek(0) != 13:
             decreases self.end - self.pos
+            self.no_zero(self.pos)
             self.pos += 1
         if self.depth > 0 or self.inner:
             return self.error(
@@ -553,7 +561,9 @@ impl Lexer:
                     Untrusted("write `\\\}` for a literal brace"),
                 )
                 i += 1
-            else: i += chars.char_len(c)
+            else:
+                self.no_zero(i)
+                i += chars.char_len(c)
         -1
 
 # The tokens of a source file, ending with Eof.

@@ -17,7 +17,10 @@ use syntax.lex
 use syntax.parse
 use syntax.tree
 
-pub fn diff(old_path: Str, new_path: Str) ! clock, diverge, fs, io, proc, rand:
+pub fn diff(
+    old_path: Str,
+    new_path: Str,
+) ! clock, diverge, fs, io, net, proc, rand:
     let old_src = source(old_path)
     let new_src = source(new_path)
     let paths = [old_path, new_path]
@@ -54,7 +57,7 @@ pub fn answer(
     path: Str,
     src: Untrusted[Str],
     qs: &[ask.Question],
-) -> [ask.Answer] ! clock, diverge, fs, io, proc, rand:
+) -> [ask.Answer] ! clock, diverge, fs, io, net, proc, rand:
     if qs.len == 0: return []
     let together = answer_all(path, src, &qs)
     if together.len == qs.len: return together

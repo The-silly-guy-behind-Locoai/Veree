@@ -57,6 +57,12 @@ VERI_RT char *veri_cstr(veri_str s) {
     return p;
 }
 
+/* The system ends a name at a NUL: one that holds a NUL would name
+   something else, so it names nothing. */
+VERI_RT bool veri_holds_nul(veri_str s) {
+    return s.len > 0 && memchr(s.ptr, 0, (size_t)s.len) != NULL;
+}
+
 VERI_RT veri_str veri_from_c(const char *p) {
     veri_str s = {p, (int64_t)strlen(p), NULL};
     return s;
@@ -90,6 +96,10 @@ VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
 }
 
 VERI_RT bool veri_read_file(veri_str path, veri_str *out) {
+    if (veri_holds_nul(path)) {
+        *out = veri_failure("read", path, EINVAL);
+        return false;
+    }
     char *name = veri_cstr(path);
     FILE *f = fopen(name, "rb");
     int bad = errno;
@@ -115,6 +125,10 @@ VERI_RT bool veri_read_file(veri_str path, veri_str *out) {
 }
 
 VERI_RT bool veri_write_file(veri_str path, veri_str text, veri_str *err) {
+    if (veri_holds_nul(path)) {
+        *err = veri_failure("write", path, EINVAL);
+        return false;
+    }
     char *name = veri_cstr(path);
     FILE *f = fopen(name, "wb");
     int e = errno;
@@ -141,6 +155,12 @@ VERI_RT void veri_free_words(char **argv) {
 /* Run `name` with `n` words, give it `input`, and take what it writes. */
 VERI_RT bool veri_run_program(veri_str name, const veri_str *words, int64_t n, veri_str input,
                               int64_t *code, veri_str *out, veri_str *err) {
+    bool bad = veri_holds_nul(name);
+    for (int64_t i = 0; i < n; i++) bad = bad || veri_holds_nul(words[i]);
+    if (bad) {
+        *err = veri_failure("run", name, EINVAL);
+        return false;
+    }
     char **argv = veri_alloc((n + 2) * (int64_t)sizeof(char *));
     argv[0] = veri_cstr(name);
     for (int64_t i = 0; i < n; i++) argv[i + 1] = veri_cstr(words[i]);

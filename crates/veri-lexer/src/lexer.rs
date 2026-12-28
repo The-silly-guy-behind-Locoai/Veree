@@ -202,10 +202,20 @@ impl<'a> Lexer<'a> {
         }
     }
 
+    /// A zero character in a string or a comment is an error, as it is
+    /// anywhere else: C, a program's arguments and Z3 end a text there.
+    fn no_zero(&mut self) {
+        if self.peek(0) == 0 {
+            let message = "unexpected character `\\u{0}`";
+            self.error(codes::BAD_CHAR, self.pos, self.pos + 1, message);
+        }
+    }
+
     fn comment(&mut self) {
         let start = self.pos;
         let doc = self.peek(1) == b'#';
         while self.pos < self.end && self.peek(0) != b'\n' && self.peek(0) != b'\r' {
+            self.no_zero();
             self.pos += 1;
         }
         if self.depth > 0 || self.inner {

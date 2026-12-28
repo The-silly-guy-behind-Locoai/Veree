@@ -24,7 +24,7 @@ type Judged:
 pub fn command(
     path: Str,
     src: Untrusted[Str],
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.checked(path, src)
     if k.failed.len > 0: commands.fail(k.failed)
     checking.report(&k)

@@ -22,7 +22,7 @@ pub fn task(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     var values: [value.Value] = []
     for kid in n.kids:
         values.push(eval.eval(&w, &mut m, &mut fr, &kid))
@@ -98,7 +98,7 @@ pub fn spawn(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) ! clock, diverge, io, rand:
+) ! clock, diverge, io, net, proc, rand:
     if m.held > 0:
         arith.trap(&w, &mut m, n.start, Untrusted("spawn while holding a lock"))
         return
@@ -143,7 +143,7 @@ pub fn scope(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) ! clock, diverge, io, rand:
+) ! clock, diverge, io, net, proc, rand:
     if not m.sched.on:
         eval.eval(&w, &mut m, &mut fr, &n.kids[0])
         return

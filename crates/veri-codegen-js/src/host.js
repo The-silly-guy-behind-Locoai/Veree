@@ -350,10 +350,16 @@ function veriWriteFile(path, text) {
 
 // A program's exit code (128 + n for signal n), output and error output.
 function veriRunProgram(name, words, input) {
-  const r = spawnSync(dec.decode(name), words.map((w) => dec.decode(w)), {
-    input,
-    maxBuffer: 1 << 30,
-  });
+  let r;
+  try {
+    r = spawnSync(dec.decode(name), words.map((w) => dec.decode(w)), {
+      input,
+      maxBuffer: 1 << 30,
+    });
+  } catch (error) {
+    // Node.js refuses a name or a word that holds a NUL.
+    r = { error };
+  }
   if (r.error) return [1, veriFailure('run', name, r.error)];
   const code = r.status !== null ? r.status : 128 + (constants.signals[r.signal] ?? 0);
   return [0, [BigInt(code), lossy(r.stdout), lossy(r.stderr)]];

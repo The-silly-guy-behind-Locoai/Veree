@@ -18,7 +18,7 @@ pub fn names(
     src: Untrusted[Str],
     place: Str,
     as_json: bool,
-) ! clock, diverge, fs, io, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let at = parse_place(place)
     if at.len == 0:
         commands.fail(Untrusted(

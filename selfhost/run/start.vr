@@ -18,7 +18,7 @@ pub fn run(
     files: &[front.Given],
     parsed: &[[tree.Node]],
     args: [Str],
-) ! clock, diverge, io, rand:
+) ! clock, diverge, io, net, proc, rand:
     var words: [Untrusted[Str]] = []
     for a in args: words.push(Untrusted(a))
     run_on(&c, &files, &parsed, value.Machine.new(words))
@@ -30,7 +30,7 @@ pub fn run_on(
     files: &[front.Given],
     parsed: &[[tree.Node]],
     m: value.Machine,
-) -> value.Machine ! clock, diverge, io, rand:
+) -> value.Machine ! clock, diverge, io, net, proc, rand:
     let w = world(&c, &files)
     var out = m
     for k in 0..c.fns.len:
@@ -54,7 +54,7 @@ pub fn replay(
     c: &state.Checker,
     files: &[front.Given],
     parsed: &[[tree.Node]],
-) -> Replayed ! clock, diverge, io, rand:
+) -> Replayed ! clock, diverge, io, net, proc, rand:
     let m = run_on(&c, &files, &parsed, value.Machine.testing(1000000))
     if m.stop == 1: return Replayed(trapped: true, said: m.said)
     if m.stop == 2:
@@ -107,7 +107,7 @@ pub fn world(c: &state.Checker, files: &[front.Given]) -> value.World:
 pub fn tests(
     c: &state.Checker,
     files: &[front.Given],
-) -> Tally ! clock, diverge, io, rand:
+) -> Tally ! clock, diverge, io, net, proc, rand:
     let w = world(&c, &files)
     var tally = Tally(ran: 0, failed: 0)
     for i in 0..c.bodies.len:

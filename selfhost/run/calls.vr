@@ -9,6 +9,7 @@ module run.calls
 use check.state
 use run.arith
 use run.eval
+use run.host
 use run.stmts
 use run.value
 
@@ -23,7 +24,7 @@ pub fn call(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     let k = n.local
     let modes = w.c.fns[k].modes.clone()
     var args: [value.Value] = []
@@ -56,7 +57,7 @@ pub fn invoke(
     k: i64,
     args: [value.Value],
     site: i64,
-) -> Done ! clock, diverge, io, rand:
+) -> Done ! clock, diverge, io, net, proc, rand:
     if not m.spend(): return Done(result: value.unit(), frame: [])
     if m.spec == 0: m.done += 1
     if m.depth < m.starts.len: m.starts[m.depth] = m.done
@@ -118,7 +119,7 @@ pub fn refine_check(
     t: Untrusted[Str],
     v: &value.Value,
     at: i64,
-) ! clock, diverge, io, rand:
+) ! clock, diverge, io, net, proc, rand:
     var k = -1
     for d in w.c.types:
         if d.name == t: k = d.pred
@@ -129,16 +130,14 @@ pub fn refine_check(
         let said = w.g.text(w.c.fns[k].start, w.c.fns[k].end)
         arith.trap(&w, &mut m, at, "refinement of `{t}` failed: {said}")
 
-# The command line, the error output and `exit`. Files and programs are
-# outside the interpreter in Veri (run/covers.vr): to it every text of
-# the program is text from outside, which cannot name a file or a
-# program unchecked.
+# The command line, the error output and `exit`; files, programs and the
+# network are in run/host.vr.
 pub fn system(
     w: &value.World,
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     var values: [value.Value] = []
     for kid in n.kids:
         values.push(eval.eval(&w, &mut m, &mut fr, &kid))
@@ -163,6 +162,10 @@ pub fn system(
             m.halt(3, Untrusted(""), code)
             return value.unit()
         exit(code)
+    if op != "program_args":
+        var given: [value.Value] = []
+        if op == "run_program": given = m.items(&values[1])
+        return host.call(op, &values, &given)
     var words: [value.Value] = []
     for a in m.args: words.push(value.Text(s: a))
     m.list(words)

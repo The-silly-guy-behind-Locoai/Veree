@@ -1,0 +1,137 @@
+module run.host
+
+# Files, programs and the network for the interpreter in Veri, with the
+# messages of every backend (veri-ast's tast/system.rs). To the
+# interpreter every text of the program it runs is text from outside, and
+# such text cannot name a file, a program or an address. The checker has
+# already seen that the program names them only with text of its own, so
+# here a path and a program with its arguments go to `sh` as quoted words
+# (`ShellArg`), and an address is used only when it holds nothing but
+# letters, digits, `-`, `.`, `_` and `:`.
+
+use run.value
+
+# The result of the operation `op` on its values. The items of a list
+# come as `words`, the arguments of a program.
+pub fn call(
+    op: Untrusted[Str],
+    values: &[value.Value],
+    words: &[value.Value],
+) -> value.Value ! net, proc:
+    if op == "next_request":
+        let port = value.int_of(&values[0])
+        return number(next_request(port))
+    if op == "read_request":
+        let conn = value.int_of(&values[0])
+        return value.Text(s: read_request(conn))
+    if op == "send_reply":
+        let conn = value.int_of(&values[0])
+        return finished(send_reply(conn, value.text_of(&values[1])))
+    let what = value.text_of(&values[0])
+    if op == "read_file": return read(what)
+    if op == "write_file": return write(what, value.text_of(&values[1]))
+    if op == "run_program":
+        return program(what, &words, value.text_of(&values[2]))
+    if not plain(what):
+        var verb = "reach"
+        if op == "open_port": verb = "listen on"
+        return failure(verb, what, "not an address like `host:80`")
+    # Such text is the same with HTML's characters escaped: it has none.
+    let address = Html.escape(what).raw
+    if op == "open_port": return number(open_port(address))
+    let data = value.text_of(&values[1])
+    if op == "exchange": return text(exchange(address, data))
+    text(exchange_tls(address, data))
+
+fn read(path: Untrusted[Str]) -> value.Value:
+    match shell("exec cat < {ShellArg.quote(path).raw}", Untrusted("")):
+        Ok(r):
+            if r.code == 0: return good(value.Text(s: r.out))
+            failure("read", path, reason(r.err))
+        Err: failure("read", path, "failed")
+
+fn write(path: Untrusted[Str], data: Untrusted[Str]) -> value.Value:
+    match shell("exec cat > {ShellArg.quote(path).raw}", data):
+        Ok(r):
+            if r.code == 0: return good(value.unit())
+            failure("write", path, reason(r.err))
+        Err: failure("write", path, "failed")
+
+fn shell(script: Str, data: Untrusted[Str]) -> Result[Exit, Str]:
+    run_program("env", ["LC_ALL=C", "sh", "-c", script], data)
+
+# Why `sh` or `cat` could not open a file, from what they say.
+fn reason(said: Untrusted[Str]) -> Str:
+    examples:
+        reason(Untrusted("sh: a: Permission denied\n")) == "permission denied"
+        reason(Untrusted("cat: stdin: Is a directory\n")) == "failed"
+    if ends(said, "No such file or directory\n"): return "not found"
+    if ends(said, "Permission denied\n"): return "permission denied"
+    "failed"
+
+fn ends(s: Untrusted[Str], tail: Str) -> bool:
+    examples: not ends(Untrusted("a"), "ba")
+    s.len >= tail.len and s[s.len - tail.len..s.len] == tail
+
+# Run a program: `sh`, under a name no program has, becomes it, so the
+# exit code, the input and the output are the program's own. When that
+# fails, `sh` says so under its name.
+fn program(
+    name: Untrusted[Str],
+    words: &[value.Value],
+    input: Untrusted[Str],
+) -> value.Value:
+    var script = "exec {ShellArg.quote(name).raw}"
+    for w in words: script = "{script} {ShellArg.quote(value.text_of(&w)).raw}"
+    match run_program("sh", ["-c", script, "veri-exec"], input):
+        Ok(r):
+            if starts(r.err, "veri-exec: "):
+                if r.code == 126:
+                    return failure("run", name, "permission denied")
+                return failure("run", name, "not found")
+            good(value.Fields(
+                items: [
+                    value.Num(n: r.code),
+                    value.Text(s: r.out),
+                    value.Text(s: r.err),
+                ],
+            ))
+        Err: failure("run", name, "failed")
+
+fn starts(s: Untrusted[Str], head: Str) -> bool:
+    examples: starts(Untrusted("veri-exec: x"), "veri-exec: ")
+    s.len >= head.len and s[0..head.len] == head
+
+fn plain(address: Untrusted[Str]) -> bool:
+    examples:
+        plain(Untrusted("a-b.c:80"))
+        not plain(Untrusted("a&b:80"))
+    for i in 0..address.len:
+        let c = address.byte(i)
+        let letter = c >= 97 and c <= 122 or c >= 65 and c <= 90 or c == 95
+        if not letter and (c < 45 or c > 58 or c == 47): return false
+    true
+
+fn number(r: Result[i64, Str]) -> value.Value:
+    match r:
+        Ok(n): good(value.Num(n: n))
+        Err(e): bad(Untrusted(e))
+
+fn text(r: Result[Untrusted[Str], Str]) -> value.Value:
+    match r:
+        Ok(s): good(value.Text(s: s))
+        Err(e): bad(Untrusted(e))
+
+fn finished(r: Result[(), Str]) -> value.Value:
+    match r:
+        Ok: good(value.unit())
+        Err(e): bad(Untrusted(e))
+
+fn failure(verb: Str, what: Untrusted[Str], why: Str) -> value.Value:
+    bad("cannot {verb} `{what}`: {why}")
+
+# `Ok(v)` and `Err(message)`.
+fn good(v: value.Value) -> value.Value: value.Tag(tag: 0, items: [v])
+
+fn bad(message: Untrusted[Str]) -> value.Value:
+    value.Tag(tag: 1, items: [value.Text(s: message)])

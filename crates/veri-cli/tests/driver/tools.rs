@@ -320,9 +320,6 @@ fn driver_explores_like_rust() {
             args.extend(flags);
             args.push(path.to_str().unwrap());
             let (out, err, code) = run_all(exe, &args);
-            if err.contains("does not run") {
-                continue;
-            }
             let theirs = veri_cli::explore(&file, limit);
             *compared += 1;
             if (out.as_str(), code) != (theirs.stdout.as_str(), theirs.code) {

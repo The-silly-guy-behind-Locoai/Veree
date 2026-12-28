@@ -9,7 +9,6 @@ use check.front
 use driver.checking
 use driver.load
 use fmt.layout
-use run.outside
 use run.start
 use syntax.items
 use syntax.lex
@@ -108,7 +107,7 @@ pub fn replay_found(
     path: Str,
     src: Untrusted[Str],
     call: Untrusted[Str],
-) -> Untrusted[Str] ! clock, diverge, fs, io, rand:
+) -> Untrusted[Str] ! clock, diverge, fs, io, net, proc, rand:
     let r = replay(path, src, call)
     if r.kind == "runs": return Untrusted("ok")
     if r.kind == "traps": return "FAILED: {r.said}"
@@ -127,7 +126,7 @@ pub fn replay(
     path: Str,
     src: Untrusted[Str],
     call: Untrusted[Str],
-) -> Replay ! clock, diverge, fs, io, rand:
+) -> Replay ! clock, diverge, fs, io, net, proc, rand:
     examples: replay("a.vr", Untrusted(""), Untrusted("f()")).kind == "stale"
     let stale = Replay(kind: "stale", said: Untrusted(""))
     var lines: [Untrusted[Str]] = []
@@ -147,7 +146,6 @@ pub fn replay(
     if front.first_error(&lexed, &p, made).code.len > 0: return stale
     let k = checking.checked_with(path, layout.file(nodes), false)
     if k.failed.len > 0 or k.c.diags.len > 0: return stale
-    if outside.missing(&k.c).len > 0: return stale
     let done = start.replay(&k.c, &k.files, &k.parsed)
     if done.trapped: return Replay(kind: "traps", said: done.said)
     if done.said == "ok": return Replay(kind: "runs", said: done.said)

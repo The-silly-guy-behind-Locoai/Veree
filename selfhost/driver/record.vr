@@ -22,7 +22,7 @@ pub fn record(
     src: Untrusted[Str],
     to: Str,
     args: [Str],
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let k = commands.ready(path, src)
     var words: [Untrusted[Str]] = []
     for a in args: words.push(Untrusted(a))
@@ -79,7 +79,7 @@ fn exit_code(m: &value.Machine) -> i64:
     0
 
 # `veri replay TRACE`.
-pub fn replay(to: Str) ! clock, diverge, fs, io, rand:
+pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
     var text = Untrusted("")
     match read_file(to):
         Ok(t): text = t

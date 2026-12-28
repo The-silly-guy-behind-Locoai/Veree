@@ -28,7 +28,7 @@ pub type Erased:
 
 # `veri build [--target T] [--proved] [--depth N] [--arch A] [--threads]
 # FILE`.
-pub fn command(args: [Str]) ! clock, diverge, fs, io, proc, rand:
+pub fn command(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
     var target = "c"
     var depth = 0
     var arch = ""

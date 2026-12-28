@@ -17,7 +17,7 @@ pub fn eval(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     let k = n.kind
     if k == "Int": return value.Num(n: arith.int_literal(n.text, n.flag))
     if k == "Float": return value.Real(x: arith.float_literal(n.text))
@@ -193,9 +193,8 @@ pub fn eval(
         return value.Num(n: m.done - start)
     stmts.run(&w, &mut m, &mut fr, &n)
 
-# A string as the parser keeps it: in quotes, with Rust's escapes. The
-# escapes `\0` and `\u{...}` are outside the interpreter for now
-# (run/covers.vr).
+# A string as the parser keeps it: in quotes, with escapes
+# (`syntax.chars.literal`).
 pub fn literal(kept: Untrusted[Str]) -> Untrusted[Str]:
     examples:
         literal(Untrusted("\"a\\nb\"")) == "a\nb"
@@ -415,7 +414,7 @@ pub fn spec(
     m: &mut value.Machine,
     fr: &mut [value.Value],
     n: &state.TNode,
-) -> value.Value ! clock, diverge, io, rand:
+) -> value.Value ! clock, diverge, io, net, proc, rand:
     m.spec += 1
     let v = eval(&w, &mut m, &mut fr, &n)
     m.spec -= 1

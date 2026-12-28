@@ -56,7 +56,7 @@ pub fn explore(
     p: &Program,
     tasks: i64,
     steps: i64,
-) -> Exploration ! clock, diverge, io, rand:
+) -> Exploration ! clock, diverge, io, net, proc, rand:
     let first = run(&p, &[])
     var x = Exploration(
         orders: 1,

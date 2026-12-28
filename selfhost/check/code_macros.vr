@@ -38,7 +38,7 @@ pub fn check_programs(
     c: &state.Checker,
     parsed: &[[tree.Node]],
     files: &[front.Given],
-) -> Programs ! clock, diverge, io, rand:
+) -> Programs ! clock, diverge, io, net, proc, rand:
     examples: check_programs(&state.Checker.new(), &[], &[]).worlds.len == 0
     var out = Programs(worlds: [], homes: [], diags: [])
     for m in 0..parsed.len:
@@ -176,7 +176,7 @@ pub fn generate(
     args: &[tree.Node],
     from: i64,
     to: i64,
-) -> Generated ! clock, diverge, io, rand:
+) -> Generated ! clock, diverge, io, net, proc, rand:
     examples:
         not generate(&Programs(worlds: [], homes: [], diags: []), 0, Untrusted("m"), &[], 0, 1).ok
     var wi = -1

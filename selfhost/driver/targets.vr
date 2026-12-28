@@ -26,7 +26,7 @@ pub fn build_js(
     path: Str,
     src: Untrusted[Str],
     proved: bool,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     var k = ready(path, src)
     needs_main(&k, "JavaScript")
     let e = building.erasure(&k, path, proved)
@@ -53,7 +53,7 @@ pub fn build_wasm(
     path: Str,
     src: Untrusted[Str],
     proved: bool,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     var k = ready(path, src)
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
@@ -95,7 +95,7 @@ pub fn build_wasi(
     path: Str,
     src: Untrusted[Str],
     proved: bool,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     var k = ready(path, src)
     needs_main(&k, "WASI")
     for i in 0..k.c.fns.len:
@@ -127,7 +127,7 @@ pub fn build_native(
     src: Untrusted[Str],
     proved: bool,
     arch: Str,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let own = word_of("-m")
     var host = ""
     if own == "arm64" or own == "aarch64": host = "arm64"
@@ -156,7 +156,7 @@ pub fn build_llvm(
     path: Str,
     src: Untrusted[Str],
     proved: bool,
-) ! clock, diverge, fs, io, proc, rand:
+) ! clock, diverge, fs, io, net, proc, rand:
     let mac = on_mac("LLVM code is linked")
     let compiler = ["-c", "exec \"$\{CLANG:-clang\}\" \"$@\"", "sh"]
     link_module(path, src, proved, &step.Llvm, mac, compiler)
@@ -252,7 +252,10 @@ fn base_name(path: Str) -> Str:
 
 # `veri build --target web FILE`: the page FILE.html, from the program's
 # views (one of them `App`).
-pub fn build_web(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
+pub fn build_web(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.trusting(ready(path, src))
     var g = emitter(&k)
     let name = k.files[0].file.file
@@ -273,7 +276,7 @@ pub fn build_web(path: Str, src: Untrusted[Str]) ! clock, diverge, fs, io, rand:
 pub fn ready(
     path: Str,
     src: Untrusted[Str],
-) -> checking.Checked ! clock, diverge, fs, io, rand:
+) -> checking.Checked ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
     if k.c.diags.len > 0: checking.report(&k)
