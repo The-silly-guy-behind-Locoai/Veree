@@ -11,10 +11,12 @@
 mod cache;
 mod calls;
 mod control;
+mod digits;
 mod exec;
 mod exprs;
 pub mod floats;
 mod heap;
+mod joins;
 mod loops;
 pub mod model;
 mod remainder;
@@ -194,6 +196,9 @@ fn prove_with(
             narrow,
             rems: BTreeMap::new(),
             made: BTreeMap::new(),
+            joins: Vec::new(),
+            join_declared: false,
+            digits: digits::Digits::default(),
             reads_text: reads_text || text_uses.compares,
             text_uses,
         };

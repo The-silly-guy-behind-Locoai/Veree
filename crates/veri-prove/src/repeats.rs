@@ -3,7 +3,7 @@
 //! the second call on, the solver is told that each result is what one
 //! function of the solver, `call_K`, gives for the arguments.
 
-use crate::exec::{Exec, Scope};
+use crate::exec::Exec;
 use crate::sorts;
 use veri_ast::tast::*;
 
@@ -47,7 +47,7 @@ impl Exec<'_> {
         }
         // Under a binder the call is one for each value of the variable,
         // which facts stated later could not name.
-        let free = !self.scopes.iter().any(|s| matches!(s, Scope::Bind { .. }));
+        let free = self.free();
         if free && !self.made.contains_key(&fid.0) {
             let once = Made::Once(args.to_vec(), result.to_string());
             self.made.insert(fid.0, once);

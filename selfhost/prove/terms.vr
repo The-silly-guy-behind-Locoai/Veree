@@ -3,6 +3,7 @@ module prove.terms
 # Arithmetic with its range goal, and comparisons, as SMT terms.
 
 use check.state
+use prove.digits
 use prove.exec
 use prove.obligations
 use prove.remainder
@@ -117,7 +118,10 @@ fn equal(
     if ty_is_array(t) and not sorts.needs_deep_eq(&c, t[1..t.len - 1]):
         let h = exec.heap_of(&c, &x, t[1..t.len - 1])
         let lens = x.state.lens
-        return "(and (= (select {lens} {a}) (select {lens} {b})) (forall ((k Int)) (=> (and (<= 0 k) (< k (select {lens} {a}))) (= (select (select {h} {a}) k) (select (select {h} {b}) k)))))"
+        let same = "(and (= (select {lens} {a}) (select {lens} {b})) (forall ((k Int)) (=> (and (<= 0 k) (< k (select {lens} {a}))) (= (select (select {h} {a}) k) (select (select {h} {b}) k)))))"
+        if x.compares_text and sorts.resolve(&c, t[1..t.len - 1]) == "Str":
+            digits.same_texts(&mut x, same, h, a, b)
+        return same
     # Arrays inside values, and floats, are not modeled.
     if sorts.needs_deep_eq(&c, t):
         return exec.fresh(&mut x, Untrusted("Bool"), Untrusted("eq"))

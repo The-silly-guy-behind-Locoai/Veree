@@ -49,7 +49,7 @@ impl Exec<'_> {
     }
 
     /// The contents and length of array `r` of element type `elem`.
-    fn contents(&self, elem: &Ty, r: &str) -> (String, String) {
+    pub fn contents(&self, elem: &Ty, r: &str) -> (String, String) {
         let heap = &self.state.heap[&self.heap_of(elem)];
         (
             format!("(select {heap} {r})"),

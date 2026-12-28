@@ -61,6 +61,7 @@ impl Interp<'_> {
                 let mut i = lo;
                 let mut answer = *forall;
                 while i < hi {
+                    self.step()?;
                     frame[var.0 as usize] = Value::Int(i);
                     if self.eval(frame, *body)?.bool() != *forall {
                         answer = !*forall;

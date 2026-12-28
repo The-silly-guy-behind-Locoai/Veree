@@ -9,6 +9,8 @@ module prove.exec
 
 use check.state
 use check.ty
+use prove.digits
+use prove.joins
 use prove.remainder
 use prove.repeats
 use prove.smt
@@ -118,11 +120,23 @@ pub type Exec:
     rems: [remainder.Rem]
     # The functions without effects called so far.
     made: [repeats.Made]
+    # The joined texts so far (prove/joins.vr), and whether `str_join` is
+    # declared.
+    joins: [joins.Joined]
+    join_declared: bool
+    # The numbers written as text and read from it so far.
+    digits: digits.Digits
     # The program looks into text (prove/text.vr).
     reads_text: bool
-    # Its proof compares text, or slices it (`text.uses`).
+    # Its proof compares text, slices it, or joins it and looks at some
+    # (`text.uses`).
     compares_text: bool
     slices_text: bool
+    joins_text: bool
+    # It writes integers as text and measures or looks into some, or needs
+    # to know that a number can be read back from its text.
+    measures_text: bool
+    numbers_text: bool
 
 pub fn new_state() -> State:
     examples: new_state().steps == "0"
@@ -164,9 +178,15 @@ pub fn new_exec(s: smt.Session) -> Exec:
         exact: true,
         rems: [],
         made: [],
+        joins: [],
+        join_declared: false,
+        digits: digits.none_yet(),
         reads_text: false,
         compares_text: false,
         slices_text: false,
+        joins_text: false,
+        measures_text: false,
+        numbers_text: false,
     )
 
 # The source text of a span.
@@ -254,6 +274,14 @@ pub fn wrap(x: &Exec, term: Untrusted[Str]) -> Untrusted[Str]:
 pub fn holds(x: &mut Exec, term: Untrusted[Str]) -> bool ! proc:
     let wrapped = wrap(&x, term)
     x.smt.check("(not {wrapped})") == "unsat"
+
+# Whether nothing around names a variable of a `forall`: a value made here
+# can then be named by facts stated later.
+pub fn free(x: &Exec) -> bool:
+    examples: free(&new_exec(smt.Session.new()))
+    for s in x.scopes:
+        if s.bind: return false
+    true
 
 # The conjunction of the assumptions made since scope `depth`.
 pub fn facts_since(x: &Exec, depth: i64) -> Untrusted[Str]:

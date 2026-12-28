@@ -8,6 +8,7 @@ module prove.prover
 use check.state
 use check.ty
 use prove.calls
+use prove.digits
 use prove.exec
 use prove.exprs
 use prove.heap
@@ -61,6 +62,7 @@ fn some(
             if exec.heap_index(&x, h) < 0:
                 x.heaps.push(h)
                 x.heap_sorts.push(sorts.sort(&c, ty.elem(t)))
+                heap.settle(&mut x)
     x.keeps = walk.keeps_arrays(&c)
     x.inlinable = walk.inlinable(&c)
     let reads = text.reads_text(&c)
@@ -78,19 +80,24 @@ fn some(
             restart(&mut x, &prelude)
             let b = c.bodies[k].clone()
             let does = text.uses(&c, &x.inlinable, &b.body, &b.contracts)
-            x.compares_text = does.compares
-            x.slices_text = does.slices
-            x.reads_text = reads or does.compares
+            use_text(&mut x, &does, reads)
             prove_fn(&c, &mut x, k)
     if only.len == 0 and one < 0:
         for i in 0..c.laws.len:
             restart(&mut x, &prelude)
             let does = text.uses(&c, &x.inlinable, &c.laws[i].body, &[])
-            x.compares_text = does.compares
-            x.slices_text = does.slices
-            x.reads_text = reads or does.compares
+            use_text(&mut x, &does, reads)
             prove_law(&c, &mut x, i)
     dedupe(&x.goals)
+
+# What a function's proof does with text decides which facts it gets.
+fn use_text(x: &mut exec.Exec, does: &text.Uses, reads: bool):
+    x.compares_text = does.compares
+    x.slices_text = does.slices
+    x.joins_text = does.joins
+    x.measures_text = does.measures
+    x.numbers_text = does.numbers
+    x.reads_text = reads or does.compares
 
 # Each function is proved from the declarations alone, with names
 # numbered from zero, as in Rust: so its questions, and their keys in the
@@ -102,6 +109,9 @@ fn restart(x: &mut exec.Exec, prelude: &[Untrusted[Str]]):
     x.string_names = []
     x.rems = []
     x.made = []
+    x.joins = []
+    x.join_declared = false
+    x.digits = digits.none_yet()
 
 fn starts(name: Untrusted[Str], prefix: Str) -> bool:
     name.len >= prefix.len and name[0..prefix.len] == prefix

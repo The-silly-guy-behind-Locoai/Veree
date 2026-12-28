@@ -5,7 +5,7 @@
 
 use veri_ast::tast::*;
 use veri_ast::walk::children;
-use veri_diagnostics::Sources;
+use veri_diagnostics::{Sources, one_line};
 
 /// The explanation of every function that has a contract.
 pub fn explain(prog: &TProgram, sources: &Sources) -> String {
@@ -372,7 +372,7 @@ impl Explainer<'_> {
             file.local(span.end) as usize,
         );
         let raw = file.text.get(a..b).unwrap_or("?");
-        let text = raw.split_whitespace().collect::<Vec<_>>().join(" ");
+        let text = one_line(raw);
         let simple = text
             .chars()
             .all(|c| c.is_alphanumeric() || matches!(c, '_' | '.' | '[' | ']' | '-'));

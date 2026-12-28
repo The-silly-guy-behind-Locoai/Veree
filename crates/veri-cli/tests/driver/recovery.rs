@@ -11,8 +11,9 @@ use super::{driver, load, repo_root, run_all, work};
 use std::path::{Path, PathBuf};
 
 /// Things a program written in a hurry might hold: lexer errors,
-/// statements outside a function, habits from other languages.
-const MISTAKES: [&str; 16] = [
+/// statements outside a function, habits from other languages, characters
+/// that are wide, take no room or are blank.
+const MISTAKES: [&str; 20] = [
     ";",
     " while",
     " ++",
@@ -29,6 +30,10 @@ const MISTAKES: [&str; 16] = [
     " =>",
     "\t",
     " é",
+    " \"\\é\"",
+    " \"日本\" $",
+    " 😀",
+    "\u{3000}e\u{301}",
 ];
 
 /// xorshift64, so the files are the same on every run.

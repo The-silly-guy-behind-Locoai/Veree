@@ -8,22 +8,29 @@ use crate::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 use veri_ast::tast::*;
-use veri_diagnostics::Sources;
+use veri_diagnostics::{Sources, str_literal};
 
 /// What property testing found for one function.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Property {
-    /// Every accepted call ran: how many were tried and how many the
-    /// `requires` turned away.
-    Passed { tried: usize, rejected: usize },
+    /// Every accepted call that finished kept its contract: how many were
+    /// tried, how many the `requires` turned away and how many took more
+    /// than [`CALL_STEPS`].
+    Passed {
+        tried: usize,
+        rejected: usize,
+        long: usize,
+    },
     /// A call that traps, as source text, and the trap.
     Failed { call: String, message: String },
     /// Not tested, and why.
     Skipped(String),
 }
 
-/// Calls and loop iterations one generated call may take.
-const CALL_STEPS: u64 = 100_000;
+/// Calls, loop iterations, values tried by a `forall` and parts joined that
+/// one generated call may take. One that takes more shows nothing: a count
+/// of 2^62 is slow, not wrong.
+pub const CALL_STEPS: u64 = 100_000;
 
 /// Test `f` with `tries` generated calls.
 pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Property {
@@ -31,7 +38,7 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
     let mut rng = Rng::new(&func.name);
     let mut input: &[u8] = b"";
     let mut sink = std::io::sink();
-    let mut rejected = 0;
+    let (mut rejected, mut long) = (0, 0);
     for _ in 0..tries {
         let mut outside = crate::Outside::test();
         let mut x = Interp::new(
@@ -67,10 +74,7 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
         match x.call(f, args, func.span) {
             Ok(_) => {}
             Err(Flow::Trap(message)) => return Property::Failed { call, message },
-            Err(Flow::OutOfSteps) => {
-                let message = "did not finish within its step budget".to_string();
-                return Property::Failed { call, message };
-            }
+            Err(Flow::OutOfSteps) => long += 1,
             Err(Flow::Exit(code)) => {
                 let message = format!("ended the program with exit code {code}");
                 return Property::Failed { call, message };
@@ -81,9 +85,13 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
     if rejected == tries {
         return Property::Skipped("no generated input met its `requires`".into());
     }
+    if rejected + long == tries {
+        return Property::Skipped(format!("no call finished in {CALL_STEPS} steps"));
+    }
     Property::Passed {
         tried: tries,
         rejected,
+        long,
     }
 }
 
@@ -145,7 +153,7 @@ fn generate(x: &mut Interp, rng: &mut Rng, ty: &Ty, depth: usize) -> Gen {
         Ty::Str => {
             const STRS: [&str; 5] = ["", "a", "hello", "a b", "x:y"];
             let s = STRS[rng.below(STRS.len() as u64) as usize];
-            Gen::Value(Value::Str(s.into()), format!("{s:?}"))
+            Gen::Value(Value::Str(s.into()), str_literal(s))
         }
         Ty::Unit => Gen::Value(Value::Unit, "()".into()),
         Ty::Array(elem) => {

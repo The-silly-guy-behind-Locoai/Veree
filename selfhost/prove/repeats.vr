@@ -53,9 +53,7 @@ pub fn repeated(
     if not known(&c, f.ret): return
     # Under a binder the call is one for each value of the variable, which
     # facts stated later could not name.
-    var free = true
-    for s in x.scopes:
-        if s.bind: free = false
+    let free = exec.free(&x)
     var at = -1
     for i in 0..x.made.len:
         if x.made[i].callee == k: at = i

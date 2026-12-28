@@ -9,7 +9,7 @@ mod token;
 
 pub use token::{Keyword, StrPart, Token, TokenKind};
 
-use veri_diagnostics::Diagnostic;
+use veri_diagnostics::{Diagnostic, quoted};
 
 /// Split `src` into tokens. Returns every token it could read and every
 /// error it found; the token list always ends with `Eof`.
@@ -66,7 +66,7 @@ fn dump_one(out: &mut String, t: &Token, depth: usize) {
         TokenKind::Float(_, text) => format!("Float {text}"),
         TokenKind::Comment { text, doc } => {
             let kind = if *doc { "DocComment" } else { "Comment" };
-            format!("{kind} {text:?}")
+            format!("{kind} {}", quoted(text))
         }
         TokenKind::Keyword(k) => format!("Keyword {}", k.as_str()),
         TokenKind::Str(parts) => {
@@ -74,7 +74,7 @@ fn dump_one(out: &mut String, t: &Token, depth: usize) {
             for p in parts {
                 match p {
                     StrPart::Text(s) => {
-                        let _ = writeln!(out, "{pad}  Text {s:?}");
+                        let _ = writeln!(out, "{pad}  Text {}", quoted(s));
                     }
                     StrPart::Code(tokens, _) => {
                         let _ = writeln!(out, "{pad}  Code");

@@ -12,6 +12,6 @@ proved 1 of 2 checks
    │     ───────────┬───────────  
    │                ╰───────────── not_proved
    │ 
-   │ Help: it fails when n = 8365; running `labelled(8365)` traps: ensures of `labelled` failed: result.len == 2
+   │ Help: it fails when n = 100000000000000; running `labelled(100000000000000)` traps: ensures of `labelled` failed: result.len == 2
 ───╯
 --- exit code 1 ---

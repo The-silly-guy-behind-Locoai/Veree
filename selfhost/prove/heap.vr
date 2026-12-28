@@ -7,6 +7,7 @@ module prove.heap
 
 use check.state
 use check.ty
+use export.fragment
 use prove.calls
 use prove.exec
 use prove.exprs
@@ -58,12 +59,14 @@ pub fn array_literal(
     allocate(&c, &mut x, elem, Untrusted("{values.len}"), contents)
 
 # The contents of array `r` with elements of type `elem`.
-fn contents(
+pub fn contents(
     c: &state.Checker,
     x: &exec.Exec,
     elem: Untrusted[Str],
     r: Untrusted[Str],
-) -> Untrusted[Str]: "(select {exec.heap_of(&c, &x, elem)} {r})"
+) -> Untrusted[Str]:
+    examples: true
+    "(select {exec.heap_of(&c, &x, elem)} {r})"
 
 pub fn array_len(x: &exec.Exec, r: Untrusted[Str]) -> Untrusted[Str]:
     examples:
@@ -370,3 +373,18 @@ pub fn roots_of(
             for m in more: out.push(m)
         return out
     [Untrusted("?")]
+
+# Move the last heap to its place among the others, which are in the order
+# of their names, as Rust's are.
+pub fn settle(x: &mut exec.Exec):
+    examples: true
+    var i = x.heaps.len - 1
+    for i > 0 and fragment.before(x.heaps[i], x.heaps[i - 1]):
+        decreases i
+        let name = x.heaps[i]
+        let sort = x.heap_sorts[i]
+        x.heaps[i] = x.heaps[i - 1]
+        x.heap_sorts[i] = x.heap_sorts[i - 1]
+        x.heaps[i - 1] = name
+        x.heap_sorts[i - 1] = sort
+        i -= 1

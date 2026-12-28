@@ -1,0 +1,35 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_joined_text.vr
+---
+proved 3 of 6 checks
+--- stderr ---
+[V0300] Error: in `trailing`, could not prove that `ensures` holds: result == "{a},"
+   ╭─[ fail_joined_text.vr:6:5 ]
+   │
+ 6 │     ensures result == "{a},"
+   │     ────────────┬───────────  
+   │                 ╰───────────── not_proved
+   │ 
+   │ Help: it fails when a = "x"; running `trailing("x")` traps: ensures of `trailing` failed: result == "{a},"
+───╯
+[V0300] Error: in `no_separator`, could not prove that `ensures` holds: result == "ab"
+    ╭─[ fail_joined_text.vr:12:5 ]
+    │
+ 12 │     ensures result == "ab"
+    │     ───────────┬──────────  
+    │                ╰──────────── not_proved
+    │ 
+    │ Help: it fails when sep = "+"; running `no_separator("+")` traps: ensures of `no_separator` failed: result == "ab"
+────╯
+[V0300] Error: in `other_parts`, could not prove that `ensures` holds: result
+    ╭─[ fail_joined_text.vr:18:5 ]
+    │
+ 18 │     ensures result
+    │     ───────┬──────  
+    │            ╰──────── not_proved
+    │ 
+    │ Help: it fails when a = "c"; running `other_parts("c")` traps: ensures of `other_parts` failed: result
+────╯
+--- exit code 1 ---

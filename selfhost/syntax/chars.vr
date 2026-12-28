@@ -12,9 +12,12 @@ pub fn is_alpha(c: i64) -> bool:
     examples: is_alpha(97)
     65 <= c and c <= 90 or 97 <= c and c <= 122
 
+# A blank inside a line.
 pub fn is_space(c: i64) -> bool:
-    examples: is_space(32)
-    c == 32 or c == 9 or c == 11 or c == 12
+    examples:
+        is_space(32)
+        not is_space(11)
+    c == 32 or c == 9
 
 # The bytes a character starting with byte `c` takes in UTF-8.
 pub fn char_len(c: i64) -> i64:
@@ -86,7 +89,8 @@ pub fn is_keyword(w: Untrusted[Str]) -> bool:
         if w == k: return true
     false
 
-# One character as Rust's debug format writes it inside quotes.
+# One character as trees and reports show it inside quotes: a quote, a
+# backslash, line breaks and tabs escaped.
 pub fn escape(c: Untrusted[Str]) -> Untrusted[Str]:
     examples: escape(Untrusted("\n")) == "\\n"
     let b = c.byte(0)
@@ -97,7 +101,7 @@ pub fn escape(c: Untrusted[Str]) -> Untrusted[Str]:
     elif b == 13: Untrusted("\\r")
     else: c
 
-# Text in quotes, as Rust's debug format writes it.
+# Text in quotes, as trees and reports show it.
 pub fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
     examples: debug(Untrusted("a")) == "\"a\""
     var out = Untrusted("")
@@ -108,6 +112,18 @@ pub fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
         out = "{out}{escape(s[i..i + n])}"
         i += n
     "\"{out}\""
+
+# A string literal of Veri whose value is `s`.
+pub fn literal(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: literal(Untrusted("a\{")) == "\"a\\\{\""
+    var out = Untrusted("")
+    var from = 0
+    let whole = debug(s)
+    for i in 0..whole.len:
+        if whole.byte(i) == 123 or whole.byte(i) == 125:
+            out = "{out}{whole[from..i]}\\"
+            from = i
+    "{out}{whole[from..whole.len]}"
 
 # Just past the closing quote of a string literal whose text starts at
 # `start`, or -1 if it is not closed on its line.

@@ -7,13 +7,15 @@
 //! variable of a `forall`). A goal is proved under all of them.
 
 use crate::Goal;
+use crate::digits;
+use crate::joins;
 use crate::repeats;
 use crate::smt::{Answer, Session};
 use crate::sorts;
 use crate::text;
 use std::collections::BTreeMap;
 use veri_ast::tast::*;
-use veri_diagnostics::{Sources, Span};
+use veri_diagnostics::{Sources, Span, one_line};
 
 /// The values on one path: locals of the current function, and the heap.
 #[derive(Clone, Debug)]
@@ -99,6 +101,12 @@ pub struct Exec<'a> {
     pub rems: BTreeMap<String, (String, String)>,
     /// The functions without effects called so far (repeats.rs).
     pub made: BTreeMap<u32, repeats::Made>,
+    /// The joined texts so far (joins.rs), and whether `str_join` is
+    /// declared.
+    pub joins: Vec<joins::Joined>,
+    pub join_declared: bool,
+    /// The numbers written as text and read from it so far (digits.rs).
+    pub digits: digits::Digits,
     /// The program looks into text (text.rs).
     pub reads_text: bool,
     /// What its proof does with text.
@@ -184,6 +192,12 @@ impl<'a> Exec<'a> {
         if fact != "true" {
             self.scopes.push(Scope::Assume(fact));
         }
+    }
+
+    /// Whether nothing around names a variable of a `forall`: a value made
+    /// here can then be named by facts stated later.
+    pub fn free(&self) -> bool {
+        !self.scopes.iter().any(|s| matches!(s, Scope::Bind { .. }))
     }
 
     /// `term` under every scope: assumptions as implications, binders as
@@ -371,7 +385,7 @@ impl<'a> Exec<'a> {
             file.local(span.end) as usize,
         );
         let raw = file.text.get(a..b).unwrap_or("");
-        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+        one_line(raw)
     }
 
     pub fn ty(&self, id: TExprId) -> &'a Ty {

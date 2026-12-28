@@ -40,6 +40,17 @@ pub fn total(xs: [i64]) -> i64:
     for x in xs: t += x
     t
 
+# A count can be so large that the call does not finish: that says nothing
+# about the contract.
+pub fn dots(n: i64) -> Str:
+    requires n >= 0
+    ensures result.len == n
+    var parts: [Str] = []
+    for i in 0..n:
+        invariant Str.join(parts, "").len == i
+        parts.push(".")
+    Str.join(parts, "")
+
 # The generator tries extreme values too, where this overflows.
 pub fn twice(x: i64) -> i64:
     ensures result == x + x

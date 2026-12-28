@@ -1,9 +1,9 @@
-# Code quoted in a hint may hold characters of several bytes.
-type Name = distinct Str
-
-fn greet(n: Name) -> Str: "é {n.raw}"
+# Wide characters take two columns in a terminal, and one that only
+# changes the character before it none: the mark is under the mistake.
 
 fn main():
-    let n: i64 = "é" + "ü"
-    greet("zoë")
-    print(f64[m]("é"))
+    let sizes = ["日本語", "한국어", "😀"]
+    print("日本語: {size}")
+    print("é, café: {size}")
+    print("e with an accent, é: {size}")
+    print(sizes.len)

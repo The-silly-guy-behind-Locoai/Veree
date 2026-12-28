@@ -158,6 +158,7 @@ pub fn eval(
         let items = m.items(&parts)
         var out = Untrusted("")
         for i in 0..items.len:
+            if not m.spend(): return value.unit()
             if i > 0: out = "{out}{value.text_of(&sep)}"
             out = "{out}{value.text_of(&items[i])}"
         return value.Text(s: out)
@@ -290,6 +291,7 @@ fn quantified(
     let lo = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
     let hi = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
     for v in lo..hi:
+        if not m.spend(): return value.unit()
         fr[n.locals[0]] = value.Num(n: v)
         let b = value.flag_of(&eval(&w, &mut m, &mut fr, &n.kids[2]))
         if m.flow > 0: return value.unit()

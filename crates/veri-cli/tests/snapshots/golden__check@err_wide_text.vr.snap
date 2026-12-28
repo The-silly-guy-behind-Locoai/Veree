@@ -4,31 +4,31 @@ expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_wide_text.vr
 ---
 --- stderr ---
-[V0109] Error: `+` does not join strings
-   ╭─[ err_wide_text.vr:7:18 ]
+[V0100] Error: unknown name `size`
+   ╭─[ err_wide_text.vr:6:18 ]
    │
- 7 │     let n: i64 = "é" + "ü"
-   │                  ────┬────  
-   │                      ╰────── plus_on_strings
+ 6 │     print("日本語: {size}")
+   │                     ──┬─  
+   │                       ╰─── unknown_name
    │ 
-   │ Help: build strings with interpolation: "{a}{b}"
+   │ Help: declare it with `let` or `var` first
 ───╯
-[V0103] Error: an argument of `greet`: expected Name, found Str
-   ╭─[ err_wide_text.vr:8:11 ]
+[V0100] Error: unknown name `size`
+   ╭─[ err_wide_text.vr:7:22 ]
    │
- 8 │     greet("zoë")
-   │           ──┬──  
-   │             ╰──── type_mismatch
+ 7 │     print("é, café: {size}")
+   │                      ──┬─  
+   │                        ╰─── unknown_name
    │ 
-   │ Help: wrap the value with the distinct type's name, like `UserId(n)`
+   │ Help: declare it with `let` or `var` first
 ───╯
-[V0103] Error: `f64[m]` needs a plain f64, found Str
-   ╭─[ err_wide_text.vr:9:11 ]
+[V0100] Error: unknown name `size`
+   ╭─[ err_wide_text.vr:8:35 ]
    │
- 9 │     print(f64[m]("é"))
-   │           ─────┬─────  
-   │                ╰─────── type_mismatch
+ 8 │     print("e with an accent, é: {size}")
+   │                                  ──┬─  
+   │                                    ╰─── unknown_name
    │ 
-   │ Help: convert it first: `f64("é")`
+   │ Help: declare it with `let` or `var` first
 ───╯
 --- exit code 1 ---

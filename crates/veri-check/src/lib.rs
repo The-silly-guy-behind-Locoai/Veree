@@ -53,7 +53,7 @@ mod views;
 use std::collections::HashMap;
 use veri_ast::Ast;
 use veri_ast::tast::*;
-use veri_diagnostics::{Code, Diagnostic, Span};
+use veri_diagnostics::{Code, Diagnostic, Span, one_line};
 
 pub use effects::EFFECTS;
 pub use modules::Module;
@@ -353,7 +353,7 @@ impl<'a> Checker<'a> {
     pub fn text(&self, span: Span) -> String {
         let local = (span.start - self.base) as usize..(span.end - self.base) as usize;
         let raw = self.src.get(local).unwrap_or("");
-        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+        one_line(raw)
     }
 
     /// Declare a new local in the innermost scope. Reports shadowing.

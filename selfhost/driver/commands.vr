@@ -152,7 +152,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, proc, rand:
     if running or symbol: path = args[1]
     match read_file(path):
         Ok(src):
-            if command == "tokens": lex.print_tokens(lex.lex(src), "")
+            if command == "tokens": tokens(path, src)
             elif command == "ast" and ast_json:
                 print(json.pretty(&jsonitems.file(&parsed(path, src))))
             elif command == "ast": ast(path, src, spans)
@@ -295,6 +295,15 @@ pub fn usage() ! io:
 pub fn fail(message: Untrusted[Str]) ! io:
     eprint("error: {message}")
     exit(1)
+
+# `veri tokens`: the tokens of a file, or every error of the lexer.
+fn tokens(path: Str, src: Untrusted[Str]):
+    let lexed = lex.lexed(src)
+    for f in lexed.faults:
+        let d = state.worded(f.code, f.start, f.end, f.message, f.hint)
+        drawing.show(&[load.alone(path, src)], &d, false)
+    if lexed.faults.len > 0: exit(1)
+    lex.print_tokens(lexed.toks.clone(), "")
 
 fn ast(path: Str, src: Untrusted[Str], spans: bool):
     for n in parsed(path, src): tree.print_tree(&n, "", spans)

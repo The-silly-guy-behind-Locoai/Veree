@@ -1,0 +1,59 @@
+# Numbers in text: different numbers have different text, the text of a
+# number gives the number back, and its length follows from its size.
+
+fn different(a: i64, b: i64) -> bool:
+    ensures result == (a != b)
+    "id-{a}" != "id-{b}"
+
+# Digits end where the `:` is, so both numbers are the same.
+fn pairs(a: i64, b: i64, c: i64, d: i64) -> bool:
+    ensures result == (a == c and b == d)
+    "{a}:{b}" == "{c}:{d}"
+
+fn zero(n: i64) -> bool:
+    ensures result == (n == 0)
+    "{n}" == "0"
+
+fn twelve() -> Option[i64]:
+    ensures result == Some(12)
+    "12".to_i64()
+
+fn back(n: i64) -> Option[i64]:
+    ensures result == Some(n)
+    "{n}".to_i64()
+
+# What follows the `=` is the number that was written.
+fn setting(port: i64) -> Option[i64]:
+    ensures result == Some(port)
+    let line = "port={port}"
+    line[5..].to_i64()
+
+# Asking twice gives the same answer.
+fn number(s: Str) -> i64:
+    requires s.to_i64() is Some
+    ensures s.to_i64() == Some(result)
+    match s.to_i64():
+        Some(n): n
+        None:
+            assert false
+            0
+
+fn pad(n: i64) -> Str:
+    requires 0 <= n < 100
+    ensures result.len == 2
+    if n < 10: "0{n}"
+    else: "{n}"
+
+# Elements with the same bytes are the same.
+fn cells(a: Str) -> bool:
+    ensures result
+    [a[0..a.len], "x"] == [a, "x"]
+
+fn main():
+    print(different(1, 2))
+    print(pairs(1, 2, 1, 2))
+    print(zero(0))
+    print(twelve() is Some and back(-7) is Some and setting(80) is Some)
+    print(number("42"))
+    print(pad(7))
+    print(cells("a"))

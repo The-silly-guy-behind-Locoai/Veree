@@ -28,7 +28,7 @@ pub use outside::{Outside, Tls};
 pub use page::drive;
 
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};
-pub use props::{Property, property};
+pub use props::{CALL_STEPS, Property, property};
 use std::io::{BufRead, Write};
 use veri_ast::tast::{FnId, TProgram};
 use veri_diagnostics::{Sources, Span};

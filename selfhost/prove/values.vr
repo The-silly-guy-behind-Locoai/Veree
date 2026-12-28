@@ -182,7 +182,7 @@ fn text(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
     let v = value_of(&mut x, term)
     for k in 0..x.string_names.len:
         if value_of(&mut x, x.string_names[k]) == v:
-            return chars.debug(x.strings[k])
+            return chars.literal(x.strings[k])
     match model.int(value_of(&mut x, "(str_len {term})")):
         Some(n):
             if 0 <= n and n <= 40:

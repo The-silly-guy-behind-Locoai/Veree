@@ -1,5 +1,5 @@
 use crate::token::{Keyword, Token, TokenKind};
-use veri_diagnostics::{Diagnostic, Span, codes};
+use veri_diagnostics::{Diagnostic, Span, codes, trim_end};
 
 mod literals;
 
@@ -219,7 +219,7 @@ impl<'a> Lexer<'a> {
             return;
         }
         let skip = if doc { 2 } else { 1 };
-        let text = self.src[start + skip..self.pos].trim_end().to_string();
+        let text = trim_end(&self.src[start + skip..self.pos]).to_string();
         let text = text.strip_prefix(' ').unwrap_or(&text).to_string();
         self.push(TokenKind::Comment { text, doc }, start, self.pos);
     }

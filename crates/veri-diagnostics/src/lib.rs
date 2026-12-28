@@ -79,3 +79,63 @@ impl Diagnostic {
         self
     }
 }
+
+/// The blanks of Veri: other characters that show as nothing are text.
+const BLANKS: [char; 4] = [' ', '\t', '\r', '\n'];
+
+/// `text` without the blanks at its start.
+pub fn trim_start(text: &str) -> &str {
+    text.trim_start_matches(BLANKS)
+}
+
+/// `text` without the blanks at its end.
+pub fn trim_end(text: &str) -> &str {
+    text.trim_end_matches(BLANKS)
+}
+
+/// `text` with each run of blanks made one space, and none at its ends.
+pub fn one_line(text: &str) -> String {
+    let words = text.split(BLANKS).filter(|w| !w.is_empty());
+    words.collect::<Vec<_>>().join(" ")
+}
+
+/// Text in quotes, as syntax trees, token lists and reports show it: `"`,
+/// `\\`, line breaks and tabs escaped, every other character as it is.
+/// (Rust's debug format escapes by the Unicode tables of its version.)
+pub fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(c),
+        }
+    }
+    out + "\""
+}
+
+/// A string literal of Veri whose value is `text`.
+pub fn str_literal(text: &str) -> String {
+    quoted(text).replace('{', "\\{").replace('}', "\\}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{one_line, quoted, str_literal, trim_end};
+
+    #[test]
+    fn only_ascii_blanks_are_blanks() {
+        assert_eq!(one_line(" a\n  b\u{3000} "), "a b\u{3000}");
+        assert_eq!(trim_end("a\u{a0}\t\n"), "a\u{a0}");
+    }
+
+    #[test]
+    fn only_quotes_backslashes_and_breaks_are_escaped() {
+        assert_eq!(quoted("a\"\\\n\t\r"), "\"a\\\"\\\\\\n\\t\\r\"");
+        assert_eq!(quoted("日本 e\u{301}{}"), "\"日本 e\u{301}{}\"");
+        assert_eq!(str_literal("{x}"), "\"\\{x\\}\"");
+    }
+}

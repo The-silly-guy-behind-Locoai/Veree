@@ -2,6 +2,7 @@
 
 use crate::ast::*;
 use crate::dump::{Dumper, type_params};
+use veri_diagnostics::quoted;
 
 impl Dumper<'_> {
     pub(crate) fn fn_decl(&mut self, depth: usize, f: &FnDecl) {
@@ -131,7 +132,7 @@ impl Dumper<'_> {
                 }
             }
             ItemKind::Test { name, body, .. } => {
-                self.line(0, &format!("Test {name:?}"));
+                self.line(0, &format!("Test {}", quoted(name)));
                 self.block(1, *body);
             }
             ItemKind::Macro(m) => {

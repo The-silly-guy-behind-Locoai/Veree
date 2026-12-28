@@ -2,7 +2,7 @@
 
 use crate::{BlockCtx, MAX_ERRORS, PResult, Parser};
 use veri_ast::*;
-use veri_diagnostics::{Diagnostic, codes};
+use veri_diagnostics::{Diagnostic, codes, trim_end};
 use veri_lexer::{Keyword, TokenKind};
 
 impl Parser {
@@ -82,7 +82,7 @@ impl Parser {
                     .with_hint("leave `{...}` out of the name"));
             }
         };
-        if name.trim().is_empty() {
+        if trim_end(&name).is_empty() {
             return Err(self
                 .error(codes::EXPECTED, name_span, "a test needs a name")
                 .with_hint("say what the test shows: `test \"pops in order\":`"));

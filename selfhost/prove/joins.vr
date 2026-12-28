@@ -1,0 +1,114 @@
+module prove.joins
+
+# `Str.join(parts, sep)` in the solver, as crates/veri-prove/src/joins.rs
+# has it: `str_join` of the array's contents, their number and the
+# separator. Each join comes with its last steps written out: of no parts
+# it is empty, of one it is that part, and of more it is the join of all
+# but the last, the separator and the last, joined from the left as
+# interpolated text is. Joins of arrays with the same parts are the same
+# text: each join is compared with those before it, also without its last
+# part, so that a loop that pushes can be followed.
+
+use check.state
+use prove.exec
+use prove.heap
+use prove.text
+
+# How many of its last steps a join is written out for; one of a list
+# written in place for all its parts, up to `listed()`.
+fn steps() -> i64: 2
+
+fn listed() -> i64: 16
+
+# A join: the array's contents, how many parts, and the separator.
+pub type Joined:
+    parts: Untrusted[Str]
+    count: Untrusted[Str]
+    sep: Untrusted[Str]
+
+impl Joined:
+    # The text of all parts but the last `less`.
+    pub fn text(self, less: i64) -> Untrusted[Str]:
+        examples: example().text(1) == "(str_join p (- n 1) s)"
+        "(str_join {self.parts} {self.number(less)} {self.sep})"
+
+    pub fn number(self, less: i64) -> Untrusted[Str]:
+        examples: example().number(0) == "n"
+        if less == 0: self.count
+        else: "(- {self.count} {less})"
+
+fn example() -> Joined:
+    Joined(parts: Untrusted("p"), count: Untrusted("n"), sep: Untrusted("s"))
+
+# `Str.join(array, sep)`, where `array` has the value `r`.
+pub fn join_text(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    array: &state.TNode,
+    r: Untrusted[Str],
+    sep: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: true
+    if not x.joins_text:
+        return exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+    if not x.join_declared:
+        x.join_declared = true
+        x.smt.send(Untrusted(
+            "(declare-fun str_join ((Array Int Str) Int Str) Str)",
+        ))
+    let contents = heap.contents(&c, &x, Untrusted("Str"), r)
+    let sort = Untrusted("(Array Int Str)")
+    let parts = exec.fresh(&mut x, sort, Untrusted("parts"))
+    exec.assume(&mut x, "(= {parts} {contents})")
+    let count = exec.fresh(&mut x, Untrusted("Int"), Untrusted("count"))
+    exec.assume(&mut x, "(= {count} {heap.array_len(&x, r)})")
+    let new = Joined(parts: parts, count: count, sep: sep)
+    var most = steps()
+    if array.kind == "Array":
+        most = array.kids.len
+        if most < 1: most = 1
+        if most > listed(): most = listed()
+    for less in 0..most: join_step(&mut x, &new, less)
+    for old in x.joins.clone():
+        same_parts(&mut x, &new, 0, &old, 0)
+        same_parts(&mut x, &new, 1, &old, 0)
+        same_parts(&mut x, &new, 0, &old, 1)
+    let whole = new.text(0)
+    # Under a binder the join is one for each value of the variable, which
+    # facts stated later could not name.
+    if exec.free(&x): x.joins.push(new)
+    whole
+
+# The join without its last `less` parts: nothing, its one part, or what
+# comes before its last part, the separator and that part.
+fn join_step(x: &mut exec.Exec, j: &Joined, less: i64):
+    let all = j.text(less)
+    let n = j.number(less)
+    exec.assume(&mut x, "(=> (= {n} 0) (= (str_len {all}) 0))")
+    exec.assume(&mut x, "(=> (= {n} 1) (= {all} (select {j.parts} 0)))")
+    let more = "(< 1 {n})"
+    let depth = x.scopes.len
+    exec.assume(&mut x, more)
+    let start = text.joined(&mut x, j.text(less + 1), j.sep)
+    let last = "(select {j.parts} {j.number(less + 1)})"
+    let whole = text.joined(&mut x, start, last)
+    exec.assume(&mut x, "(= {all} {whole})")
+    let facts = exec.facts_since(&x, depth)
+    exec.truncate(&mut x, depth)
+    exec.assume(&mut x, "(=> {more} {facts})")
+
+# The joins `a` and `b`, without their last parts, are the same text, or
+# differ in the number of parts, the separator or some part.
+fn same_parts(
+    x: &mut exec.Exec,
+    a: &Joined,
+    a_less: i64,
+    b: &Joined,
+    b_less: i64,
+):
+    let at = exec.fresh(&mut x, Untrusted("Int"), Untrusted("differ"))
+    let n = a.number(a_less)
+    exec.assume(
+        &mut x,
+        "(or (= {a.text(a_less)} {b.text(b_less)}) (not (= {n} {b.number(b_less)})) (not (= {a.sep} {b.sep})) (and (<= 0 {at}) (< {at} {n}) (not (= (select {a.parts} {at}) (select {b.parts} {at})))))",
+    )

@@ -47,6 +47,8 @@ pub fn contains(s: Str, needle: Str) -> bool:
 ## The parts of `s` between the places `sep` occurs.
 pub fn split(s: Str, sep: Str) -> [Str]:
     requires sep.len > 0
+    ensures result.len > 0
+    ensures Str.join(result, sep) == s
     examples:
         split("a,b,,c", ",") == ["a", "b", "", "c"]
         split("", ",") == [""]
@@ -57,6 +59,11 @@ pub fn split(s: Str, sep: Str) -> [Str]:
     for i <= s.len - sep.len:
         invariant 0 <= start <= i <= s.len
         invariant start == s.len or s.byte(start) < 128 or s.byte(start) >= 192
+        invariant parts.len == 0 implies start == 0
+        invariant (
+            parts.len > 0
+            implies s[..start] == "{Str.join(parts, sep)}{sep}"
+        )
         decreases s.len - i
         if matches_at(s, sep, i):
             parts.push(s[start..i])
@@ -69,6 +76,7 @@ pub fn split(s: Str, sep: Str) -> [Str]:
 ## `s` with every `from` replaced by `to`.
 pub fn replace(s: Str, from: Str, to: Str) -> Str:
     requires from.len > 0
+    ensures from == to implies result == s
     examples:
         replace("a-b-c", "-", "+") == "a+b+c"
         replace("aaa", "aa", "b") == "ba"
@@ -98,11 +106,15 @@ pub fn trim(s: Str) -> Str:
 ## `s` written `n` times.
 pub fn repeat(s: Str, n: i64) -> Str:
     requires n >= 0
+    ensures result.len == s.len * n
     examples:
         repeat("ab", 3) == "ababab"
         repeat("x", 0) == ""
     var parts: [Str] = []
-    for i in 0..n: parts.push(s)
+    for i in 0..n:
+        invariant parts.len == i
+        invariant Str.join(parts, "").len == s.len * i
+        parts.push(s)
     Str.join(parts, "")
 
 ## Whether `needle` occurs in `s` at byte `start`.

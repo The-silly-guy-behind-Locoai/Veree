@@ -451,10 +451,11 @@ impl Lexer:
             let c = self.src.byte(i)
             if c == 92:
                 let e = self.src.byte(i + 1)
+                let n = 1 + chars.char_len(e)
                 if e == 123 or e == 125: text = "{text}{self.src[i + 1..i + 2]}"
-                else: text = "{text}{self.src[i..i + 2]}"
+                else: text = "{text}{self.src[i..i + n]}"
                 has_text = true
-                i += 2
+                i += n
             elif c == 123:
                 if has_text: parts.push(part("Text", text, i, []))
                 text = empty()
@@ -489,6 +490,9 @@ impl Lexer:
             if i >= self.end or c == 10 or c == 13 or c == 34: return i
             if c == 92:
                 let e = self.peek(i + 1 - self.pos)
+                # At the end of the text nothing follows the backslash.
+                var size = 0
+                if i + 1 < self.end: size = chars.char_len(e)
                 let known = [110, 116, 114, 92, 34, 123, 125]
                 var ok = false
                 for k in known:
@@ -497,13 +501,13 @@ impl Lexer:
                     self.error(
                         "V0005",
                         i,
-                        i + 2,
+                        i + 1 + size,
                         Untrusted("unknown escape sequence"),
                         Untrusted(
                             "valid escapes are \\n \\t \\r \\\\ \\\" \\\{ \\\}",
                         ),
                     )
-                i += 2
+                i += 1 + size
             elif c == 123:
                 let close = chars.code_end(self.src, i + 1, self.end)
                 if close >= self.end or self.src.byte(close) != 125:

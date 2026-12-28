@@ -1,0 +1,6 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/number_text.vr
+---
+proved 16 of 16 checks

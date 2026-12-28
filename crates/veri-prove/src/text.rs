@@ -43,6 +43,14 @@ pub struct Uses {
     pub compares: bool,
     /// It slices text: then it needs to know where characters end.
     pub slices: bool,
+    /// It writes integers as text, and measures some text or looks into it.
+    pub measures: bool,
+    /// It reads numbers from text, or writes integers as text that it
+    /// compares: then it needs to know that the two are inverse.
+    pub numbers: bool,
+    /// It joins text and looks at some: then it needs to know what the
+    /// joined text is.
+    pub joins: bool,
 }
 
 /// What proving `f` does with text: in its body or contracts, in the
@@ -65,15 +73,29 @@ pub fn uses(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> Uses {
     }
     let mut seen = vec![false; prog.fns.len()];
     let mut uses = Uses::default();
+    let (mut joins, mut looks, mut shows, mut reads) = (false, false, false, false);
     while let Some(e) = stack.pop() {
         match &prog.expr(e).kind {
             TExprKind::Compare(CmpOp::Eq | CmpOp::Ne, a, _) | TExprKind::CtEq(a, _) => {
-                uses.compares |= holds_text(prog, &prog.expr(*a).ty, DEPTH);
+                uses.compares |= compared(prog, &prog.expr(*a).ty);
             }
             TExprKind::Chain(items, _) => {
-                uses.compares |= holds_text(prog, &prog.expr(items[0]).ty, DEPTH);
+                uses.compares |= compared(prog, &prog.expr(items[0]).ty);
             }
+            TExprKind::Interp(parts) => {
+                shows |= parts.iter().any(|p| match p {
+                    TInterp::Value(v) => matches!(
+                        sorts::resolve_distinct(prog, &prog.expr(*v).ty),
+                        Ty::I32 | Ty::I64
+                    ),
+                    TInterp::Text(_) => false,
+                });
+            }
+            TExprKind::Text(TextOp::ParseInt, _) => reads = true,
             TExprKind::Slice(base, ..) => uses.slices |= prog.expr(*base).ty == Ty::Str,
+            TExprKind::Len(v) => looks |= prog.expr(*v).ty == Ty::Str,
+            TExprKind::Byte(..) => looks = true,
+            TExprKind::Join(..) => joins = true,
             TExprKind::Call(callee, _) => {
                 let i = callee.0 as usize;
                 if !std::mem::replace(&mut seen[i], true) {
@@ -87,6 +109,11 @@ pub fn uses(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> Uses {
         }
         stack.extend(children(prog, e));
     }
+    uses.numbers = reads || shows && uses.compares;
+    uses.compares |= uses.numbers;
+    let looks = looks || uses.compares || uses.slices;
+    uses.joins = joins && looks;
+    uses.measures = shows && looks;
     uses
 }
 
@@ -106,6 +133,22 @@ fn ends(x: &str, at: &str) -> String {
         before(2),
         before(3),
         before(4)
+    )
+}
+
+/// Whether `==` on values of `ty` compares text that the prover follows.
+fn compared(prog: &TProgram, ty: &Ty) -> bool {
+    match sorts::resolve_distinct(prog, ty) {
+        Ty::Array(elem) => sorts::resolve_distinct(prog, &elem) == Ty::Str,
+        ty => holds_text(prog, &ty, DEPTH),
+    }
+}
+
+/// The texts `x` and `y` are the same, or differ in length or in the byte
+/// at `at`.
+pub fn same_text(x: &str, y: &str, at: &str) -> String {
+    format!(
+        "(or (= {x} {y}) (not (= (str_len {x}) (str_len {y}))) (and (<= 0 {at}) (< {at} (str_len {x})) (not (= (str_byte {x} {at}) (str_byte {y} {at})))))"
     )
 }
 
@@ -154,7 +197,7 @@ impl Exec<'_> {
 
     /// The texts `x` and `y` are the same, or differ in length or in a
     /// byte: one of the bytes of a literal, or some one.
-    fn same_bytes(&mut self, x: &str, y: &str) {
+    pub fn same_bytes(&mut self, x: &str, y: &str) {
         for (text, name) in [(y, x), (x, y)] {
             let literal = self.strings.iter().find(|(_, n)| *n == name);
             let Some(bytes) = literal.map(|(s, _)| s.as_bytes().to_vec()) else {
@@ -170,9 +213,7 @@ impl Exec<'_> {
             }
         }
         let at = self.fresh("Int", "differ");
-        self.assume(format!(
-            "(or (= {x} {y}) (not (= (str_len {x}) (str_len {y}))) (and (<= 0 {at}) (< {at} (str_len {x})) (not (= (str_byte {x} {at}) (str_byte {y} {at})))))"
-        ));
+        self.assume(same_text(x, y, &at));
     }
 
     /// The constant for a string literal, declared on first use with its
@@ -193,6 +234,7 @@ impl Exec<'_> {
             self.smt.tell(&format!("(assert (not (= {name} {other})))"));
         }
         self.strings.insert(s.to_string(), name.clone());
+        self.number_literal(&name, s);
         name
     }
 
@@ -244,13 +286,7 @@ impl Exec<'_> {
                 let (yes, no) = (self.str_literal("true"), self.str_literal("false"));
                 format!("(ite {x} {yes} {no})")
             }
-            Ty::I32 | Ty::I64 => {
-                // A sign and up to 19 digits.
-                let t = format!("(int_text {x})");
-                self.assume(format!("(<= 1 (str_len {t}) 20)"));
-                self.plain(&t, "(or (= b 45) (<= 48 b 57))");
-                t
-            }
+            Ty::I32 | Ty::I64 => self.number_text(x),
             Ty::F64 => {
                 // From `1.0` or `NaN` to `-2.2250738585072014e-308`.
                 let t = format!("(float_text {x})");
@@ -263,7 +299,7 @@ impl Exec<'_> {
     }
 
     /// Every byte `b` of the text `t` is as `rule` says.
-    fn plain(&mut self, t: &str, rule: &str) {
+    pub fn plain(&mut self, t: &str, rule: &str) {
         if self.reads_text {
             self.assume(format!(
                 "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {t}))) (let ((b (str_byte {t} k))) {rule})) :pattern ((str_byte {t} k))))"
@@ -272,7 +308,7 @@ impl Exec<'_> {
     }
 
     /// The text `a`, then the text `b`.
-    fn joined(&mut self, a: &str, b: &str) -> String {
+    pub fn joined(&mut self, a: &str, b: &str) -> String {
         let s = format!("(str_cat {a} {b})");
         self.assume(format!("(= (str_len {s}) (+ (str_len {a}) (str_len {b})))"));
         if self.reads_text {

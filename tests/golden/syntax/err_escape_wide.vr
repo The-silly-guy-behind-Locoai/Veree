@@ -1,0 +1,6 @@
+# An escape that Veri does not have, before a character of two bytes and
+# before one of three.
+
+fn main():
+    print("caf\é")
+    print("\日 {nope}")

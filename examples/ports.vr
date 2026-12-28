@@ -1,0 +1,46 @@
+@level proved
+
+# Numbers kept in lines of text, proved to come back as they were
+# written: the text of a number gives the number back.
+
+use std.text
+
+type Port = i64 where 0 <= self <= 65535
+
+## The line that keeps a port.
+pub fn line(port: Port) -> Str:
+    ensures result == "port={port}"
+    "port={port}"
+
+## The number in a line, if it is one of ours.
+pub fn port_of(s: Str) -> Option[i64]:
+    ensures not text.starts_with(s, "port=") implies result == None
+    if not text.starts_with(s, "port="): return None
+    s[5..].to_i64()
+
+## A port written and read again.
+pub fn kept(port: Port) -> Option[i64]:
+    ensures result == Some(port)
+    let s = line(port)
+    s[5..].to_i64()
+
+## A time as a clock shows it, `09:05`: always five characters.
+pub fn clock(hours: i64, minutes: i64) -> Str:
+    requires 0 <= hours < 24 and 0 <= minutes < 60
+    ensures result.len == 5
+    "{two(hours)}:{two(minutes)}"
+
+fn two(n: i64) -> Str:
+    requires 0 <= n < 100
+    ensures result.len == 2
+    if n < 10: "0{n}"
+    else: "{n}"
+
+fn main():
+    print(line(8080))
+    for s in [line(443), "port=", "port=eighty", "host=80"]:
+        match port_of(s):
+            Some(n): print("{s}: {n}")
+            None: print("{s}: no port")
+    print(kept(22) == Some(22))
+    print(clock(9, 5))

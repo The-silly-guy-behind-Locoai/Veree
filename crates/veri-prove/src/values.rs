@@ -4,6 +4,7 @@
 use crate::exec::Exec;
 use crate::sorts;
 use veri_ast::tast::*;
+use veri_diagnostics::str_literal;
 
 /// Arrays longer than this are shown by their length only.
 const MAX_SHOWN: i64 = 12;
@@ -179,7 +180,7 @@ impl Exec<'_> {
             .collect();
         for (text, constant) in literals {
             if self.value_of(&constant) == value {
-                return format!("{text:?}");
+                return str_literal(&text);
             }
         }
         let n = crate::model::int(&self.value_of(&format!("(str_len {term})"))).unwrap_or(-1);

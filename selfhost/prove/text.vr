@@ -8,6 +8,7 @@ module prove.text
 # about its two sides (`same_bytes`).
 
 use check.state
+use prove.digits
 use prove.exec
 use prove.exprs
 use prove.smt
@@ -42,11 +43,19 @@ fn reads(c: &state.Checker, n: &state.TNode) -> bool:
     false
 
 # What proving a function does with text: whether it compares text (then
-# it needs the facts about bytes too), and whether it slices text (then
-# it needs to know where characters end).
+# it needs the facts about bytes too), whether it slices text (then it
+# needs to know where characters end), whether it joins text and looks at
+# some (then it needs to know what the joined text is), whether it writes
+# integers as text and looks at some, and whether it reads numbers from
+# text or compares their text (then it needs to know that the two are
+# inverse).
 pub type Uses:
     compares: bool
     slices: bool
+    joins: bool
+    looks: bool
+    measures: bool
+    numbers: bool
 
 # What proving `body` does with text: in it or its contracts, in the
 # contracts of what it calls, in a body that runs in place, or in the
@@ -61,12 +70,27 @@ pub fn uses(
         not uses(&state.Checker.new(), &[], &state.error_node(0, 0), &[]).slices
     var seen: [bool] = []
     for f in c.fns: seen.push(false)
-    var found = Uses(compares: false, slices: false)
+    var found = Uses(
+        compares: false,
+        slices: false,
+        joins: false,
+        looks: false,
+        measures: false,
+        numbers: false,
+    )
     for t in c.types:
         if t.pred >= 0 and t.pred < c.bodies.len:
             look(&c, &inlinable, &mut seen, &c.bodies[t.pred].body, &mut found)
     for line in contracts: look(&c, &inlinable, &mut seen, &line, &mut found)
     look(&c, &inlinable, &mut seen, &body, &mut found)
+    # So far `numbers` says that it reads some, `measures` that it writes
+    # some.
+    if found.measures and found.compares: found.numbers = true
+    if found.numbers: found.compares = true
+    if found.compares or found.slices: found.looks = true
+    if not found.looks:
+        found.joins = false
+        found.measures = false
     found
 
 fn look(
@@ -78,9 +102,19 @@ fn look(
 ):
     let equal = n.kind == "Compare" and (n.text == "==" or n.text == "!=")
     if equal or n.kind == "CtEq" or n.kind == "Chain":
-        if holds(&c, n.kids[0].ty, depth()): found.compares = true
+        if compared(&c, n.kids[0].ty): found.compares = true
     elif n.kind == "Slice":
         if sorts.resolve(&c, n.kids[0].ty) == "Str": found.slices = true
+    elif n.kind == "Len":
+        if sorts.resolve(&c, n.kids[0].ty) == "Str": found.looks = true
+    elif n.kind == "Byte": found.looks = true
+    elif n.kind == "Join": found.joins = true
+    elif n.kind == "ParseInt": found.numbers = true
+    elif n.kind == "Interp":
+        for part in n.kids:
+            let t = sorts.resolve(&c, part.ty)
+            if part.kind != "Text" and (t == "i32" or t == "i64"):
+                found.measures = true
     elif n.kind == "Call" and n.local >= 0 and n.local < c.bodies.len:
         let k = n.local
         if not seen[k]:
@@ -119,6 +153,13 @@ pub fn after_whole(x: &mut exec.Exec, s: Untrusted[Str], at: Untrusted[Str]):
         "(=> (and (< 0 {at}) (< {at} (str_len {s})) {ends(s, at)}) {starts(s, at)})",
     )
 
+# Whether `==` on values of `t` compares text that the prover follows.
+fn compared(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    let r = sorts.resolve(&c, t)
+    if r.len > 1 and r.byte(0) == 91:
+        return sorts.resolve(&c, r[1..r.len - 1]) == "Str"
+    holds(&c, r, depth())
+
 # Whether text is in a value of `t`, at most `left` types deep.
 fn holds(c: &state.Checker, t: Untrusted[Str], left: i64) -> bool:
     let r = sorts.resolve(&c, t)
@@ -152,7 +193,8 @@ pub fn inside(
 
 # The texts `a` and `b` are the same, or differ in length or in a byte:
 # one of the bytes of a literal, or some one.
-fn same_bytes(x: &mut exec.Exec, a: Untrusted[Str], b: Untrusted[Str]):
+pub fn same_bytes(x: &mut exec.Exec, a: Untrusted[Str], b: Untrusted[Str]):
+    examples: true
     for name in [a, b]:
         for i in 0..x.string_names.len:
             if x.string_names[i] == name and x.strings[i].len <= known():
@@ -165,10 +207,17 @@ fn same_bytes(x: &mut exec.Exec, a: Untrusted[Str], b: Untrusted[Str]):
                 exec.assume(&mut x, "(or {Str.join(ways, " ")})")
                 return
     let at = exec.fresh(&mut x, Untrusted("Int"), Untrusted("differ"))
-    exec.assume(
-        &mut x,
-        "(or (= {a} {b}) (not (= (str_len {a}) (str_len {b}))) (and (<= 0 {at}) (< {at} (str_len {a})) (not (= (str_byte {a} {at}) (str_byte {b} {at})))))",
-    )
+    exec.assume(&mut x, same_text(a, b, at))
+
+# The texts `a` and `b` are the same, or differ in length or in the byte
+# at `at`.
+pub fn same_text(
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    at: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: true
+    "(or (= {a} {b}) (not (= (str_len {a}) (str_len {b}))) (and (<= 0 {at}) (< {at} (str_len {a})) (not (= (str_byte {a} {at}) (str_byte {b} {at})))))"
 
 # The constant for a string literal, declared on first use with its
 # length, its first bytes, and that it differs from the others.
@@ -185,6 +234,7 @@ pub fn literal(x: &mut exec.Exec, s: Untrusted[Str]) -> Untrusted[Str]:
     for other in x.string_names: x.smt.send("(assert (not (= {name} {other})))")
     x.strings.push(s)
     x.string_names.push(name)
+    digits.number_literal(&mut x, name, s)
     name
 
 fn literal_name() -> Untrusted[Str]:
@@ -224,12 +274,7 @@ fn shown(
         let yes = literal(&mut x, Untrusted("true"))
         let no = literal(&mut x, Untrusted("false"))
         "(ite {v} {yes} {no})"
-    elif ty == "i32" or ty == "i64":
-        # A sign and up to 19 digits.
-        let t = "(int_text {v})"
-        exec.assume(&mut x, "(<= 1 (str_len {t}) 20)")
-        plain(&mut x, t, "(or (= b 45) (<= 48 b 57))")
-        t
+    elif ty == "i32" or ty == "i64": digits.number_text(&mut x, v)
     elif ty == "f64":
         # From `1.0` or `NaN` to `-2.2250738585072014e-308`.
         let t = "(float_text {v})"
@@ -239,7 +284,8 @@ fn shown(
     else: exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
 
 # Every byte `b` of the text `t` is as `rule` says.
-fn plain(x: &mut exec.Exec, t: Untrusted[Str], rule: Str):
+pub fn plain(x: &mut exec.Exec, t: Untrusted[Str], rule: Str):
+    examples: true
     if x.reads_text:
         exec.assume(
             &mut x,
@@ -247,11 +293,12 @@ fn plain(x: &mut exec.Exec, t: Untrusted[Str], rule: Str):
         )
 
 # The text `a`, then the text `b`.
-fn joined(
+pub fn joined(
     x: &mut exec.Exec,
     a: Untrusted[Str],
     b: Untrusted[Str],
 ) -> Untrusted[Str]:
+    examples: true
     let s = "(str_cat {a} {b})"
     exec.assume(&mut x, "(= (str_len {s}) (+ (str_len {a}) (str_len {b})))")
     if x.reads_text:

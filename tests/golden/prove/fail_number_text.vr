@@ -1,0 +1,26 @@
+# Claims about numbers in text that are false: each has one
+# counterexample.
+
+# With nothing between them, two pairs can read the same.
+fn pairs(a: i64, b: i64) -> bool:
+    requires a == 1 and b == 23
+    ensures not result
+    "{a}{b}" == "{12}{3}"
+
+# Text that reads as a number is not always how the number is written.
+fn again(s: Str) -> bool:
+    requires s == "07"
+    ensures result
+    match s.to_i64():
+        Some(n): "{n}" == s
+        None: true
+
+fn short(n: i64) -> Str:
+    requires 99 <= n <= 100
+    ensures result.len == 2
+    "{n}"
+
+fn main():
+    print(pairs(1, 23))
+    print(again("07"))
+    print(short(99))

@@ -2,7 +2,7 @@
 
 use super::Lexer;
 use crate::token::{StrPart, TokenKind};
-use veri_diagnostics::{Span, codes};
+use veri_diagnostics::{Span, codes, trim_end};
 
 impl Lexer<'_> {
     pub(super) fn number(&mut self) {
@@ -111,6 +111,9 @@ impl Lexer<'_> {
                 }
                 b'\\' => {
                     let esc = self.peek(1);
+                    // At the end of the text nothing follows the backslash.
+                    let next = self.src[self.pos + 1..self.end].chars().next();
+                    let size = next.map_or(0, char::len_utf8);
                     let ch = match esc {
                         b'n' => '\n',
                         b't' => '\t',
@@ -123,7 +126,7 @@ impl Lexer<'_> {
                             self.error_hint(
                                 codes::BAD_ESCAPE,
                                 self.pos,
-                                self.pos + 2,
+                                self.pos + 1 + size,
                                 "unknown escape sequence",
                                 "valid escapes are \\n \\t \\r \\\\ \\\" \\{ \\}",
                             );
@@ -131,7 +134,7 @@ impl Lexer<'_> {
                         }
                     };
                     text.push(ch);
-                    self.pos += 2;
+                    self.pos += 1 + size;
                 }
                 b'{' => {
                     if !text.is_empty() {
@@ -222,7 +225,7 @@ impl Lexer<'_> {
             return None;
         }
         self.pos = i + 1;
-        if self.src[inner_start..i].trim().is_empty() {
+        if trim_end(&self.src[inner_start..i]).is_empty() {
             self.error(
                 codes::BAD_INTERPOLATION,
                 open,

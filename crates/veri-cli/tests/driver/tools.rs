@@ -10,12 +10,16 @@ use super::{driver, load, programs, repo_root, run_all, spread, work};
 fn driver_prints_trees_like_rust() {
     let exe = driver();
     let (compared, wrong) = spread(&programs(), |path, compared, wrong| {
-        let text = load(path).text;
-        let Ok(ast) = veri_parser::parse(&text) else {
+        let file = load(path);
+        let at = path.to_str().unwrap();
+        let tokens = veri_cli::tokens(&file);
+        if run_all(exe, &["tokens", at]) != (tokens.stdout, tokens.stderr, tokens.code) {
+            wrong.push(format!("{}: tokens", path.display()));
+        }
+        let Ok(ast) = veri_parser::parse(&file.text) else {
             return;
         };
         *compared += 1;
-        let at = path.to_str().unwrap();
         for (args, theirs) in [
             (vec!["ast", at], veri_ast::dump_ast(&ast)),
             (vec!["ast", "--spans", at], veri_ast::dump_ast_spans(&ast)),

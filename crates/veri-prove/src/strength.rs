@@ -5,7 +5,7 @@
 
 use crate::{Status, prove, prove_only};
 use veri_ast::tast::*;
-use veri_diagnostics::{Sources, Span};
+use veri_diagnostics::{Sources, Span, one_line};
 
 /// A change that every proof still accepts.
 #[derive(Debug, Clone, PartialEq)]
@@ -215,7 +215,7 @@ impl Changer<'_> {
             file.local(span.end) as usize,
         );
         let raw = file.text.get(a..b).unwrap_or("?");
-        raw.split_whitespace().collect::<Vec<_>>().join(" ")
+        one_line(raw)
     }
 }
 

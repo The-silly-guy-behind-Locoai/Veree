@@ -3,7 +3,7 @@
 //! It tells the reader nothing the code does not.
 
 use std::collections::BTreeSet;
-use veri_diagnostics::{Diagnostic, Span, codes};
+use veri_diagnostics::{Diagnostic, Span, codes, trim_end, trim_start};
 use veri_lexer::{StrPart, TokenKind};
 
 /// Words that carry no meaning of their own in a comment.
@@ -14,7 +14,7 @@ const STOP: &[&str] = &[
 
 pub fn filler(src: &str, base: u32, out: &mut Vec<Diagnostic>) {
     let lines: Vec<&str> = src.split_inclusive('\n').collect();
-    let is_comment = |l: &str| l.trim_start().starts_with('#');
+    let is_comment = |l: &str| trim_start(l).starts_with('#');
     let mut offset = 0;
     for (i, line) in lines.iter().enumerate() {
         let start = offset;
@@ -23,11 +23,11 @@ pub fn filler(src: &str, base: u32, out: &mut Vec<Diagnostic>) {
             && !(i > 0 && is_comment(lines[i - 1]))
             && lines
                 .get(i + 1)
-                .is_some_and(|n| !is_comment(n) && !n.trim().is_empty());
+                .is_some_and(|n| !is_comment(n) && !trim_start(n).is_empty());
         if !alone {
             continue;
         }
-        let text = line.trim().trim_start_matches('#');
+        let text = trim_start(trim_end(line)).trim_start_matches('#');
         let said: BTreeSet<String> = words(text)
             .into_iter()
             .filter(|w| !STOP.contains(&w.as_str()))
@@ -39,8 +39,8 @@ pub fn filler(src: &str, base: u32, out: &mut Vec<Diagnostic>) {
                 || w.strip_suffix('s').is_some_and(|s| next.contains(s))
         };
         if !said.is_empty() && said.iter().all(repeated) {
-            let indent = line.len() - line.trim_start().len();
-            let end = start + line.trim_end().len();
+            let indent = line.len() - trim_start(line).len();
+            let end = start + trim_end(line).len();
             let span = Span::new(base as usize + start + indent, base as usize + end);
             out.push(
                 Diagnostic::new(
@@ -54,23 +54,24 @@ pub fn filler(src: &str, base: u32, out: &mut Vec<Diagnostic>) {
     }
 }
 
-/// The lower-case words of a text: runs of letters and digits, with
+/// The lower-case words of a text: runs of ASCII letters and digits and of
+/// the characters beyond ASCII, with
 /// `snake_case` and `PascalCase` names split into their parts too.
 fn words(text: &str) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    for run in text.split(|c: char| !c.is_alphanumeric()) {
+    for run in text.split(|c: char| c.is_ascii() && !c.is_ascii_alphanumeric()) {
         if run.is_empty() {
             continue;
         }
-        out.insert(run.to_lowercase());
+        out.insert(run.to_ascii_lowercase());
         let mut part = String::new();
         for c in run.chars() {
-            if c.is_uppercase() && !part.is_empty() {
-                out.insert(std::mem::take(&mut part).to_lowercase());
+            if c.is_ascii_uppercase() && !part.is_empty() {
+                out.insert(std::mem::take(&mut part).to_ascii_lowercase());
             }
             part.push(c);
         }
-        out.insert(part.to_lowercase());
+        out.insert(part.to_ascii_lowercase());
     }
     out
 }

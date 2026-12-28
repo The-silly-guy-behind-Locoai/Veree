@@ -1,0 +1,3 @@
+# The file ends after a backslash, inside a string.
+
+fn main(): print("caf\

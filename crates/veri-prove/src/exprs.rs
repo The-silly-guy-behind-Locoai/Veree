@@ -100,9 +100,9 @@ impl Exec<'_> {
             TExprKind::Push(arr, v) => self.push(*arr, *v),
             TExprKind::Pop(arr) => self.pop(*arr, ty),
             TExprKind::Join(parts, sep) => {
-                self.exec(*parts)?;
-                self.exec(*sep)?;
-                Some(self.fresh("Str", "str"))
+                let r = self.exec(*parts)?;
+                let sep = self.exec(*sep)?;
+                Some(self.join_text(*parts, &r, &sep))
             }
             TExprKind::Is(v, tag) => {
                 let vty = self.ty(*v);
@@ -192,9 +192,9 @@ impl Exec<'_> {
                 }
                 Some(format!("(str_byte {sv} {iv})"))
             }
-            TExprKind::Text(_, v) => {
-                self.exec(*v)?;
-                Some(self.fresh_ty(ty, "text"))
+            TExprKind::Text(op, v) => {
+                let s = self.exec(*v)?;
+                Some(self.text_function(*op, &s, ty))
             }
             TExprKind::TryInto(v) => {
                 let x = self.exec(*v)?;
@@ -337,11 +337,17 @@ impl Exec<'_> {
     fn equal(&mut self, x: &str, y: &str, ty: &Ty) -> String {
         match ty {
             Ty::Array(elem) if !sorts::needs_deep_eq(self.prog, elem) => {
-                let heap = &self.state.heap[&sorts::heap_name(self.prog, elem)];
-                let lens = &self.state.lens;
-                format!(
-                    "(and (= (select {lens} {x}) (select {lens} {y})) (forall ((k Int)) (=> (and (<= 0 k) (< k (select {lens} {x}))) (= (select (select {heap} {x}) k) (select (select {heap} {y}) k)))))"
-                )
+                let heap = self.state.heap[&sorts::heap_name(self.prog, elem)].clone();
+                let lens = [self.array_len(x), self.array_len(y)];
+                let at = |k: &str| [x, y].map(|r| format!("(select (select {heap} {r}) {k})"));
+                let ([a, b], [n, m]) = (at("k"), &lens);
+                let equal = format!(
+                    "(and (= {n} {m}) (forall ((k Int)) (=> (and (<= 0 k) (< k {n})) (= {a} {b}))))"
+                );
+                if self.text_uses.compares && sorts::resolve_distinct(self.prog, elem) == Ty::Str {
+                    self.same_texts(&equal, [n, m], at);
+                }
+                equal
             }
             // Arrays inside values, and floats (where `==` is not
             // identity), are not modeled: the answer is left unknown.

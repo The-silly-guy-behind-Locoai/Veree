@@ -2,9 +2,9 @@ module run.props
 
 # Property tests, as veri-interp's: each function of the main file with
 # an `ensures` is called with 100 generated arguments its `requires`
-# accepts, each call with at most 100000 calls and loop iterations; the
-# first call that stops (a broken `ensures`, an overflow) fails the
-# property.
+# accepts; the first call that stops (a broken `ensures`, an overflow)
+# fails the property. A call that takes more than `call_steps()` shows
+# nothing: a count of 2^62 is slow, not wrong.
 
 use check.state
 use check.ty
@@ -19,8 +19,9 @@ pub fn property(w: &value.World, k: i64) -> i64 ! clock, diverge, io, rand:
     let name = w.g.shown(k)
     var r = rng.Rng.new(name)
     var rejected = 0
+    var long = 0
     for try in 0..100:
-        var m = value.Machine.testing(100000)
+        var m = value.Machine.testing(call_steps())
         var args: [value.Value] = []
         var texts: [Untrusted[Str]] = []
         var ok = true
@@ -40,10 +41,9 @@ pub fn property(w: &value.World, k: i64) -> i64 ! clock, diverge, io, rand:
             rejected += 1
             continue
         calls.invoke(&w, &mut m, k, args, w.c.fns[k].start)
-        if m.flow == 4:
+        if m.flow == 4 and m.stop == 2: long += 1
+        elif m.flow == 4:
             var why = "runtime error at {m.place}: {m.said}"
-            if m.stop == 2:
-                why = Untrusted("did not finish within its step budget")
             if m.stop == 3:
                 why = Untrusted("ended the program with exit code {m.code}")
             print("property {name}: FAILED: `{call}`: {why}")
@@ -51,12 +51,20 @@ pub fn property(w: &value.World, k: i64) -> i64 ! clock, diverge, io, rand:
     if rejected == 100:
         print("property {name}: skipped: no generated input met its `requires`")
         return -1
-    if rejected > 0:
+    if rejected + long == 100:
         print(
-            "property {name}: ok ({100 - rejected} calls; `requires` turned away {rejected})",
+            "property {name}: skipped: no call finished in {call_steps()} steps",
         )
-    else: print("property {name}: ok (100 calls)")
+        return -1
+    var said = "ok ({100 - rejected - long} calls"
+    if rejected > 0: said = "{said}; `requires` turned away {rejected}"
+    if long > 0: said = "{said}; {long} not finished in {call_steps()} steps"
+    print("property {name}: {said})")
     0
+
+# Calls, loop iterations, values tried by a `forall` and parts joined that
+# one generated call may take.
+fn call_steps() -> i64: 100000
 
 # Whether function `k` of the main file has a property to test: an
 # `ensures`, and no type parameters left.

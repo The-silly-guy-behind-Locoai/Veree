@@ -95,6 +95,9 @@ impl Interp<'_> {
             unreachable!("checked program: a string separator")
         };
         let parts: Vec<String> = items.borrow().iter().map(|v| v.display()).collect();
+        for _ in &parts {
+            self.step()?;
+        }
         Ok(Value::Str(parts.join(&sep).into()))
     }
 }

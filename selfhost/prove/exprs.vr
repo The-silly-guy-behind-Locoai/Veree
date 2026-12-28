@@ -8,8 +8,10 @@ module prove.exprs
 use check.state
 use prove.calls
 use prove.control
+use prove.digits
 use prove.exec
 use prove.heap
+use prove.joins
 use prove.obligations
 use prove.paths
 use prove.sorts
@@ -118,9 +120,11 @@ pub fn run(
     if k == "Push": return heap.push(&c, &mut x, &n)
     if k == "Pop": return heap.pop(&c, &mut x, &n)
     if k == "Join":
-        if run(&c, &mut x, &n.kids[0]).len == 0: return none
-        if run(&c, &mut x, &n.kids[1]).len == 0: return none
-        return exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+        let r = run(&c, &mut x, &n.kids[0])
+        if r.len == 0: return none
+        let sep = run(&c, &mut x, &n.kids[1])
+        if sep.len == 0: return none
+        return joins.join_text(&c, &mut x, &n.kids[0], r, sep)
     if k == "Is":
         let v = run(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
@@ -211,8 +215,11 @@ pub fn run(
         if x.slices_text: text.after_whole(&mut x, s, i)
         return "(str_byte {s} {i})"
     if k == "ParseInt" or k == "SafeText":
-        if run(&c, &mut x, &n.kids[0]).len == 0: return none
-        return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("text"))
+        let s = run(&c, &mut x, &n.kids[0])
+        if s.len == 0: return none
+        var name = n.text
+        if k == "ParseInt": name = Untrusted("parse_int")
+        return digits.text_function(&c, &mut x, name, s, n.ty)
     if k == "TryInto":
         let v = run(&c, &mut x, &n.kids[0])
         if v.len == 0: return none

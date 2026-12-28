@@ -8,8 +8,8 @@
 //! file given is tested, not the modules it uses.
 
 use veri_ast::tast::{FnId, TProgram};
-use veri_diagnostics::Sources;
-use veri_interp::{Property, Stop};
+use veri_diagnostics::{Sources, quoted};
+use veri_interp::{CALL_STEPS, Property, Stop};
 
 /// The most calls and loop iterations one example or test may take.
 const TEST_STEPS: u64 = 1_000_000;
@@ -35,7 +35,7 @@ pub fn run_tests(prog: &TProgram, sources: &Sources) -> (String, usize, usize) {
         })
         .collect();
     let tests = prog.tests.iter().filter(|t| here(t.func));
-    runs.extend(tests.map(|t| (format!("test {:?}", t.name), t.func, false)));
+    runs.extend(tests.map(|t| (format!("test {}", quoted(&t.name)), t.func, false)));
     for (label, f, example) in runs {
         ran += 1;
         let result = veri_interp::run_nullary(prog, sources, &mut std::io::sink(), f, TEST_STEPS);
@@ -58,13 +58,20 @@ pub fn run_tests(prog: &TProgram, sources: &Sources) -> (String, usize, usize) {
             continue;
         }
         let verdict = match veri_interp::property(prog, sources, id, PROPERTY_CALLS) {
-            Property::Passed { tried, rejected } if rejected > 0 => {
-                format!(
-                    "ok ({} calls; `requires` turned away {rejected})",
-                    tried - rejected
-                )
+            Property::Passed {
+                tried,
+                rejected,
+                long,
+            } => {
+                let mut said = format!("ok ({} calls", tried - rejected - long);
+                if rejected > 0 {
+                    said += &format!("; `requires` turned away {rejected}");
+                }
+                if long > 0 {
+                    said += &format!("; {long} not finished in {CALL_STEPS} steps");
+                }
+                said + ")"
             }
-            Property::Passed { tried, .. } => format!("ok ({tried} calls)"),
             Property::Failed { call, message } => format!("FAILED: `{call}`: {message}"),
             Property::Skipped(why) => {
                 out += &format!("property {}: skipped: {why}\n", f.name);

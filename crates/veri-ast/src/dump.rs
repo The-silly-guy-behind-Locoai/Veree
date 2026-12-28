@@ -3,7 +3,7 @@
 use crate::ast::*;
 use crate::expr::*;
 use std::fmt::Write;
-use veri_diagnostics::Span;
+use veri_diagnostics::{Span, quoted};
 
 pub fn dump_ast(ast: &Ast) -> String {
     dump(ast, false)
@@ -82,7 +82,7 @@ impl Dumper<'_> {
     pub(crate) fn comment(&mut self, depth: usize, c: &Comment) {
         self.mark(c.span);
         let kind = if c.doc { "DocComment" } else { "Comment" };
-        self.line(depth, &format!("{kind} {:?}", c.text));
+        self.line(depth, &format!("{kind} {}", quoted(&c.text)));
     }
 
     pub(crate) fn ty(&self, id: TypeExprId) -> String {
@@ -188,7 +188,7 @@ impl Dumper<'_> {
                 self.line(depth, "Str");
                 for p in pieces {
                     match p {
-                        StrPiece::Text(t) => self.line(depth + 1, &format!("Text {t:?}")),
+                        StrPiece::Text(t) => self.line(depth + 1, &format!("Text {}", quoted(t))),
                         StrPiece::Expr(e) => self.expr(depth + 1, *e),
                     }
                 }

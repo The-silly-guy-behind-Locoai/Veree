@@ -4,11 +4,12 @@ module driver.drawing
 # 0.6 (no color, byte spans): a header, the file and place, the lines of
 # the span with one label (the code's kind), the hint, and a foot. Only
 # ariadne's paths for one label are here: on one line (inline), or over
-# several (multi-line). Every character is one column wide, but a tab.
+# several (multi-line). A character takes the columns driver/widths.vr says.
 
 use check.front
 use check.state
 use driver.kinds
+use driver.widths
 
 # A line as ariadne reads it: where it starts, in characters and in
 # bytes, and its length in each, line break included.
@@ -252,9 +253,19 @@ fn shown(text: Untrusted[Str], l: &Line) -> Untrusted[Str]:
     examples:
         shown(Untrusted("ab  \n"), &lines_of(Untrusted("ab  \n"))[0]) == "ab"
     var to = l.byte + l.bytes
-    for to > l.byte and blank_byte(text.byte(to - 1)):
+    for to > l.byte:
         decreases to
-        to -= 1
+        # Where the last character starts.
+        var at = to - 1
+        for at > l.byte and 128 <= text.byte(at) < 192:
+            decreases at
+            at -= 1
+        let blank = (
+            blank_byte(text.byte(at))
+            or widths.blank(widths.number(text, at))
+        )
+        if not blank: break
+        to = at
     text[l.byte..to]
 
 fn blank_byte(b: i64) -> bool:
@@ -276,16 +287,19 @@ fn rendered(cut: Untrusted[Str]) -> Untrusted[Str]:
         elif b >= 224: n = 3
         elif b >= 192: n = 2
         if b == 9: out = "{out}{spaces((col / 4 + 1) * 4 - col)}"
-        elif blank_byte(b): out = "{out} "
+        elif blank_byte(b) or widths.blank(widths.number(cut, i)):
+            out = "{out} "
         else: out = "{out}{cut[i..i + n]}"
         col += 1
         i += n
     out
 
 # How many columns character `c` of a line's text takes: a tab to the
-# next multiple of four, past the end one.
+# next multiple of four, a wide character two, past the end one.
 fn width_at(cut: Untrusted[Str], c: i64) -> i64:
-    examples: width_at(Untrusted("\tx"), 0) == 4
+    examples:
+        width_at(Untrusted("\tx"), 0) == 4
+        width_at(Untrusted("a日"), 1) == 2
     var col = 0
     var i = 0
     for i < cut.len:
@@ -293,7 +307,7 @@ fn width_at(cut: Untrusted[Str], c: i64) -> i64:
         let b = cut.byte(i)
         if col == c:
             if b == 9: return (c / 4 + 1) * 4 - c
-            return 1
+            return widths.width(widths.number(cut, i))
         var n = 1
         if b >= 240: n = 4
         elif b >= 224: n = 3
