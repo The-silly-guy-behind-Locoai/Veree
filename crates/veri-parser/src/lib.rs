@@ -316,9 +316,16 @@ pub fn is_pascal_case(s: &str) -> bool {
         && s.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
+/// A name from its first letter on: a suggested name starts with a letter,
+/// so `_k` becomes `k`. Without one, `x` names a value.
+fn from_letter<'a>(s: &'a str, none: &'a str) -> &'a str {
+    let rest = s.trim_start_matches(|c: char| !c.is_ascii_alphabetic());
+    if rest.is_empty() { none } else { rest }
+}
+
 fn to_snake_case(s: &str) -> String {
     let mut out = String::new();
-    for (i, c) in s.chars().enumerate() {
+    for (i, c) in from_letter(s, "x").chars().enumerate() {
         if c.is_ascii_uppercase() {
             if i > 0 && !out.ends_with('_') {
                 out.push('_');
@@ -332,7 +339,8 @@ fn to_snake_case(s: &str) -> String {
 }
 
 fn to_pascal_case(s: &str) -> String {
-    s.split('_')
+    from_letter(s, "X")
+        .split('_')
         .filter(|p| !p.is_empty())
         .map(|p| {
             let mut cs = p.chars();

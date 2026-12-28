@@ -19,9 +19,21 @@ pub fn describe(kind: Str, text: Untrusted[Str]) -> Untrusted[Str]:
     if kind == "Eof": return Untrusted("end of file")
     "`{text}`"
 
+# A name from its first letter on: a suggested name starts with a letter,
+# so `_k` becomes `k`. Without one, `none` is the name.
+fn from_letter(s: Untrusted[Str], none: Str) -> Untrusted[Str]:
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if is_lower(b) or 65 <= b and b <= 90: return s[i..s.len]
+    Untrusted(none)
+
 # `maxOf` as `max_of`.
-pub fn snake(s: Untrusted[Str]) -> Untrusted[Str]:
-    examples: snake(Untrusted("maxOf")) == "max_of"
+pub fn snake(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        snake(Untrusted("maxOf")) == "max_of"
+        snake(Untrusted("_k")) == "k"
+        snake(Untrusted("_1")) == "x"
+    let s = from_letter(name, "x")
     var out = Untrusted("")
     for i in 0..s.len:
         let b = s.byte(i)
@@ -33,8 +45,11 @@ pub fn snake(s: Untrusted[Str]) -> Untrusted[Str]:
     out
 
 # `point_set` as `PointSet`.
-pub fn pascal(s: Untrusted[Str]) -> Untrusted[Str]:
-    examples: pascal(Untrusted("point_set")) == "PointSet"
+pub fn pascal(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        pascal(Untrusted("point_set")) == "PointSet"
+        pascal(Untrusted("_1")) == "X"
+    let s = from_letter(name, "X")
     var out = Untrusted("")
     var up = true
     for i in 0..s.len:
