@@ -157,6 +157,7 @@ impl FnGen<'_, '_> {
                     SysOp::Exchange => host::EXCHANGE,
                     SysOp::ExchangeTls => host::EXCHANGE_TLS,
                     SysOp::OpenPort => host::OPEN_PORT,
+                    SysOp::OpenPortTls => host::OPEN_PORT_TLS,
                     SysOp::NextRequest => host::NEXT_REQUEST,
                     SysOp::ReadRequest => host::READ_REQUEST,
                     SysOp::SendReply => host::SEND_REPLY,

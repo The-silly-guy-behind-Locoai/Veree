@@ -178,6 +178,15 @@ uint32_t veri_host_open_port(uint32_t address) {
     return veri_new_result(1, veri_new_str(e));
 }
 
+uint32_t veri_host_open_port_tls(uint32_t address, uint32_t cert, uint32_t key) {
+    veri_drain(0);
+    int64_t n;
+    veri_str e;
+    if (veri_open_port_tls(veri_mem_str(address), veri_mem_str(cert), veri_mem_str(key), &n, &e))
+        return veri_new_number(n);
+    return veri_new_result(1, veri_new_str(e));
+}
+
 uint32_t veri_host_next_request(int64_t port) {
     veri_drain(0);
     int64_t n;

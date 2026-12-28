@@ -211,6 +211,16 @@ VERI_RT int64_t veri_tls_read(veri_tls *t, char *p, int64_t n) {
     return -2;
 }
 #else
+VERI_RT void *veri_libssl(void) {
+#ifdef VERI_LIBSSL
+    return dlopen(VERI_LIBSSL, RTLD_LAZY);
+#else
+    void *lib = dlopen("libssl.so.3", RTLD_LAZY);
+    if (!lib) lib = dlopen("libssl.so.1.1", RTLD_LAZY);
+    return lib ? lib : dlopen("libssl.so", RTLD_LAZY);
+#endif
+}
+
 VERI_RT void veri_tls_close(veri_tls *t) {
     if (t->ssl) {
         VERI_FROM(t->lib, int, SSL_shutdown, void *);
@@ -246,13 +256,7 @@ VERI_RT int veri_tls_open(veri_tls *t, const char *host) {
         "SSL_new", "SSL_free", "SSL_ctrl", "SSL_set_fd", "SSL_set1_host", "SSL_get0_param",
         "SSL_connect", "SSL_read", "SSL_write", "SSL_shutdown", "SSL_get_error",
         "SSL_get_verify_result", "X509_VERIFY_PARAM_set1_ip_asc", "ERR_clear_error", NULL};
-#ifdef VERI_LIBSSL
-    t->lib = dlopen(VERI_LIBSSL, RTLD_LAZY);
-#else
-    t->lib = dlopen("libssl.so.3", RTLD_LAZY);
-    if (!t->lib) t->lib = dlopen("libssl.so.1.1", RTLD_LAZY);
-    if (!t->lib) t->lib = dlopen("libssl.so", RTLD_LAZY);
-#endif
+    t->lib = veri_libssl();
     if (!t->lib || !veri_has(t->lib, names)) return VERI_NO_TLS;
     VERI_FROM(t->lib, const void *, TLS_client_method, void);
     VERI_FROM(t->lib, void *, SSL_CTX_new, const void *);

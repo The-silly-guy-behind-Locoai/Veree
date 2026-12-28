@@ -65,6 +65,7 @@ pub fn system(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     elif op == "next_request": w.code.call(21)
     elif op == "read_request": w.code.call(22)
     elif op == "send_reply": w.code.call(23)
+    elif op == "open_port_tls": w.code.call(24)
     else: w.code.call(15)
 
 # Cells, locks and channels, as in the C backend: a task runs to

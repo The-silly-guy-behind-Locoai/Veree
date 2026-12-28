@@ -28,11 +28,11 @@ impl FnGen<'_> {
                 a
             }
             SysOp::ReadRequest => self.made(&ty, &format!("veri_read_request({})", values[0])),
-            SysOp::OpenPort | SysOp::NextRequest => {
+            SysOp::OpenPort | SysOp::OpenPortTls | SysOp::NextRequest => {
                 let (n, t) = (self.temp(), self.temp());
                 self.line(&format!("int64_t {n} = 0;"));
                 self.line(&format!("veri_str {t};"));
-                let call = format!("veri_{}({}, &{n}, &{t})", op.as_str(), values[0]);
+                let call = format!("veri_{}({}, &{n}, &{t})", op.as_str(), values.join(", "));
                 let value = format!(
                     "{call} ? ({oty}){{.tag = 0, .ok = {n}}} : ({oty}){{.tag = 1, .err = {t}}}"
                 );

@@ -34,12 +34,14 @@ pub fn call(
         return program(what, &words, value.text_of(&values[2]))
     if not plain(what):
         var verb = "reach"
-        if op == "open_port": verb = "listen on"
+        if op == "open_port" or op == "open_port_tls": verb = "listen on"
         return failure(verb, what, "not an address like `host:80`")
     # Such text is the same with HTML's characters escaped: it has none.
     let address = Html.escape(what).raw
     if op == "open_port": return number(open_port(address))
     let data = value.text_of(&values[1])
+    if op == "open_port_tls":
+        return number(open_port_tls(address, data, value.text_of(&values[2])))
     if op == "exchange": return text(exchange(address, data))
     text(exchange_tls(address, data))
 

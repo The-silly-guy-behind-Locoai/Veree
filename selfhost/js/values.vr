@@ -141,6 +141,8 @@ fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "exchange_tls":
         return bind(&mut g, "veriExchangeTls({v[0]}, {v[1]})")
     if op == "open_port": return bind(&mut g, "veriOpenPort({v[0]})")
+    if op == "open_port_tls":
+        return bind(&mut g, "veriOpenPortTls({Str.join(v, ", ")})")
     if op == "next_request": return bind(&mut g, "veriNextRequest({v[0]})")
     if op == "read_request": return bind(&mut g, "veriReadRequest({v[0]})")
     if op == "send_reply": return bind(&mut g, "veriSendReply({v[0]}, {v[1]})")

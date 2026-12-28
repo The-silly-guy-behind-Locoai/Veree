@@ -24,7 +24,7 @@ mod text;
 mod value;
 
 pub use format::format_f64;
-pub use outside::{Outside, Tls};
+pub use outside::{Listening, Outside, SecurePort, Tls};
 pub use page::drive;
 
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};

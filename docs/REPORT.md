@@ -26,7 +26,7 @@ Phases 1 to 9 of docs/PLAN.md are done, apart from the items listed under "What 
 - **The prover** models string contents only in part (lengths, bytes read with `s.byte(i)`, where characters start and how many bytes they have, the pieces of interpolated text, what `Str.join` gives, that a number can be read back from its text, and that texts with the same bytes are equal, but not what digits a number has), does not model `==` on values holding arrays or floats, or float `%`. Float goals are quick when they follow from bounds of rounding (decision 306) and slow when they need the exact bits. These are reported as undecided (V0301), never as proved.
 - **Pages** are tested in WebKit on macOS, under Node.js with a stand-in DOM, and against the interpreter; not in Chrome or Firefox.
 - **WASI** modules (decision 303) use preview 1, not components, and cannot start programs or use the network.
-- **The network:** servers speak plain HTTP and close each connection after its reply (no TLS, no WebSockets); a client on macOS uses TLS 1.2, not 1.3 (decisions 310 and 311). `veri check` is not incremental, on purpose (decision 304).
+- **The network:** servers speak HTTP and HTTPS and close each connection after its reply (no WebSockets); on macOS C and native programs use TLS 1.2, not 1.3 (decisions 310, 311 and 325). `veri check` is not incremental, on purpose (decision 304).
 
 ## What to do next
 

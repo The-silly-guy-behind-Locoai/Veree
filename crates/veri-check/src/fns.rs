@@ -23,6 +23,7 @@ const BUILTIN_FNS: &[&str] = &[
     "exchange",
     "exchange_tls",
     "open_port",
+    "open_port_tls",
     "next_request",
     "read_request",
     "send_reply",

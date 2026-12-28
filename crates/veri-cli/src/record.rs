@@ -190,7 +190,7 @@ pub fn replay_trace(trace_path: &Path) -> Outcome {
     // them.
     let after = trace.clock.last().map_or(TEST_CLOCK, |t| t.wrapping_add(1));
     let mut outside = veri_interp::Outside::new(trace.seed, Some(after));
-    outside.tls = Some(crate::tls::exchange_tls);
+    outside.tls = Some(crate::tls::TLS);
     outside.taped = trace.clock.iter().copied().collect();
     outside.args = trace.args.clone();
     let run = match taped_run(&file, &mut input, &mut std::io::sink(), outside) {

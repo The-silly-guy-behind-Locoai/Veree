@@ -236,6 +236,18 @@ impl Server:
             Err(why): Err(why)
             Ok(port): Ok(Server(port: port))
 
+    ## Listen on `address` over HTTPS. `certificate` and `key` are the text
+    ## of the PEM files an authority gives: the certificate, followed by
+    ## those of the authorities between, and its key.
+    pub fn listen_tls(
+        address: Str,
+        certificate: Untrusted[Str],
+        key: Untrusted[Str],
+    ) -> Result[Server, Str] ! net:
+        match open_port_tls(address, certificate, key):
+            Err(why): Err(why)
+            Ok(port): Ok(Server(port: port))
+
     ## Wait for the next request.
     pub fn next(self) -> Result[Request, Str] ! net:
         match next_request(self.port):

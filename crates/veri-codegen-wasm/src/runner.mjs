@@ -111,6 +111,11 @@ const imports = {
       const [tag, v] = veriOpenPort(bytes(address).slice());
       return tag === 0 ? newNumber(v) : newResult(1, newStr(v));
     },
+    open_port_tls(address, cert, key) {
+      const pem = [cert, key].map((s) => bytes(s).slice());
+      const [tag, v] = veriOpenPortTls(bytes(address).slice(), ...pem);
+      return tag === 0 ? newNumber(v) : newResult(1, newStr(v));
+    },
     next_request(port) {
       const [tag, v] = veriNextRequest(port);
       return tag === 0 ? newNumber(v) : newResult(1, newStr(v));

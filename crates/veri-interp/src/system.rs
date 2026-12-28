@@ -2,7 +2,7 @@
 //! the messages every backend gives.
 
 use crate::eval::{Interp, R};
-use crate::net::{exchange, reason};
+use crate::net::{Port, exchange, reason};
 use crate::value::Value;
 use std::cell::RefCell;
 use std::io::Write;
@@ -57,7 +57,7 @@ impl Interp<'_> {
                 let reached = match (split_address(&address), self.outside.tls) {
                     (None, _) => Err(failure("reach", &address, Reason::BadAddress)),
                     (_, None) => Err(failure("reach", &address, Reason::NoTls)),
-                    (_, Some(tls)) => tls(&address, args[1].text().as_bytes()),
+                    (_, Some(tls)) => (tls.exchange)(&address, args[1].text().as_bytes()),
                 };
                 match reached {
                     Ok(reply) => ok(str_value(&reply)),
@@ -68,6 +68,21 @@ impl Interp<'_> {
                 let address = args[0].text();
                 match self.net.open(&address) {
                     Ok(port) => ok(Value::Int(port)),
+                    Err(why) => err(failure("listen on", &address, why)),
+                }
+            }
+            SysOp::OpenPortTls => {
+                let address = args[0].text();
+                let opened = match (split_address(&address), self.outside.tls) {
+                    (None, _) => Err(Reason::BadAddress),
+                    (_, None) => Err(Reason::NoTls),
+                    (_, Some(tls)) => {
+                        let (cert, key) = (args[1].text(), args[2].text());
+                        (tls.listen)(&address, cert.as_bytes(), key.as_bytes())
+                    }
+                };
+                match opened {
+                    Ok(port) => ok(Value::Int(self.net.add(Port::Secure(port)))),
                     Err(why) => err(failure("listen on", &address, why)),
                 }
             }

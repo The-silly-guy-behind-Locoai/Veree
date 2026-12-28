@@ -345,6 +345,7 @@ const LAYER: &[(&str, &str, &str, &str)] = &[
     ("next_request", "a:l > i", "", "unreachable"),
     ("read_request", "a:l > i", "", "unreachable"),
     ("send_reply", "a:l b > i", "", "unreachable"),
+    ("open_port_tls", "a b c > i", "", "unreachable"),
 ];
 
 /// Which functions stand for the host's (by index), and the one to call

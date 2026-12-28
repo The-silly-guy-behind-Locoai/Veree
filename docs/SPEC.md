@@ -174,6 +174,7 @@ A toolchain written in Veri reads and writes files and runs other programs (`cc`
 | `exchange(address, data)` | `Result[Untrusted[Str], Str]`: connects to `host:port`, sends, and gives what comes back until the other side closes | `net` |
 | `exchange_tls(address, data)` | the same over TLS; the certificate must be valid for the host and trusted by the system | `net` |
 | `open_port(address)` | `Result[i64, Str]`: listens there; the port's number | `net` |
+| `open_port_tls(address, certificate, key)` | the same over TLS; the certificate and its key are the text of PEM files | `net` |
 | `next_request(port)` | `Result[i64, Str]`: waits for a whole HTTP request; its connection's number | `net` |
 | `read_request(conn)` | `Untrusted[Str]`: the request | `net` |
 | `send_reply(conn, text)` | `Result[(), Str]`: answers, and closes the connection | `net` |

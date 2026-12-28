@@ -93,6 +93,15 @@ impl Checker<'_> {
                 self.require(address, &Ty::Str, "the address");
                 vec![address]
             }),
+            SysOp::OpenPortTls => self.positional::<3>(args, name, span).map(|[a, c, k]| {
+                let address = self.expr(a, Some(&Ty::Str));
+                self.require(address, &Ty::Str, "the address");
+                vec![
+                    address,
+                    self.outside_text(c, "the certificate"),
+                    self.outside_text(k, "the key"),
+                ]
+            }),
             SysOp::NextRequest => self
                 .positional::<1>(args, name, span)
                 .map(|[p]| vec![self.number(p, "the port's number")]),
@@ -121,7 +130,9 @@ impl Checker<'_> {
             SysOp::ReadFile | SysOp::Exchange | SysOp::ExchangeTls => {
                 Ty::Result(Box::new(Ty::Untrusted(Box::new(Ty::Str))), message())
             }
-            SysOp::OpenPort | SysOp::NextRequest => Ty::Result(Box::new(Ty::I64), message()),
+            SysOp::OpenPort | SysOp::OpenPortTls | SysOp::NextRequest => {
+                Ty::Result(Box::new(Ty::I64), message())
+            }
             SysOp::ReadRequest => Ty::Untrusted(Box::new(Ty::Str)),
             SysOp::WriteFile | SysOp::SendReply => Ty::Result(Box::new(Ty::Unit), message()),
             SysOp::RunProgram => Ty::Result(Box::new(Ty::Struct(self.exit_type())), message()),

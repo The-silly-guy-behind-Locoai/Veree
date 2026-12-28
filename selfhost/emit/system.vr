@@ -37,14 +37,14 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "read_request":
         return counts.made(&mut g, n.ty, "veri_read_request({values[0]})")
     let t = g.temp()
-    if op == "open_port" or op == "next_request":
+    if op == "open_port" or op == "open_port_tls" or op == "next_request":
         let e = g.temp()
         g.line("int64_t {t} = 0;")
         g.line("veri_str {e};")
         return counts.made(
             &mut g,
             n.ty,
-            "veri_{op}({values[0]}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
+            "veri_{op}({Str.join(values, ", ")}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
         )
     if op == "read_file" or op == "exchange" or op == "exchange_tls":
         g.line("veri_str {t};")

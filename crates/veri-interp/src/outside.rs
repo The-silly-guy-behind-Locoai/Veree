@@ -7,6 +7,7 @@ use crate::sched::Step;
 use crate::value::Value;
 use std::collections::VecDeque;
 use veri_ast::tast::outside::{RANDOM_EMPTY, TEST_CLOCK, TEST_SEED, draw};
+use veri_ast::tast::system::Reason;
 use veri_diagnostics::Span;
 
 /// Where a run's random numbers and clock readings come from.
@@ -29,13 +30,30 @@ pub struct Outside {
     /// Also write the error output to the process's own as it is printed
     /// (`veri run`).
     pub echo_errors: bool,
-    /// `exchange_tls`: the reply, or the message of the failure. The
-    /// interpreter has no TLS of its own.
+    /// `exchange_tls` and `open_port_tls`. The interpreter has no TLS of
+    /// its own.
     pub tls: Option<Tls>,
 }
 
-/// An exchange with an address over TLS.
-pub type Tls = fn(&str, &[u8]) -> Result<String, String>;
+/// TLS, done by another program.
+#[derive(Clone, Copy, Debug)]
+pub struct Tls {
+    /// An exchange with an address: the reply, or the failure's message.
+    pub exchange: fn(&str, &[u8]) -> Result<String, String>,
+    /// Listen on an address with a certificate and its key, both PEM.
+    pub listen: fn(&str, &[u8], &[u8]) -> Listening,
+}
+
+/// A port opened over TLS, or why it was not.
+pub type Listening = Result<Box<dyn SecurePort>, Reason>;
+
+/// A port that clients reach over TLS.
+pub trait SecurePort {
+    /// Wait for a whole request: a number for its connection, and its text.
+    fn next(&mut self) -> Result<(i64, Vec<u8>), Reason>;
+    /// Answer the request on a connection, and close it.
+    fn reply(&mut self, conn: i64, text: &[u8]) -> Result<(), Reason>;
+}
 
 impl Outside {
     /// A run from `seed`, with a fake clock from `clock` or the real one.

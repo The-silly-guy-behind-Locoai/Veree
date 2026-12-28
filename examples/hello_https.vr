@@ -1,0 +1,39 @@
+# A web server over HTTPS. An authority gives the certificate and its key;
+# to try it, make a pair that only you trust:
+#
+#   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj /CN=localhost \
+#     -addext subjectAltName=DNS:localhost -keyout key.pem -out cert.pem
+#   veri run examples/hello_https.vr 127.0.0.1:8443 cert.pem key.pem
+#   curl --cacert cert.pem https://localhost:8443/
+
+use std.http
+
+fn main():
+    let args = program_args()
+    if args.len < 3:
+        print("usage: hello_https ADDRESS CERTIFICATE KEY")
+        return
+    match open(args[0], args[1], args[2]):
+        Err(why): print(why)
+        Ok(server):
+            print("listening on {args[0]}")
+            for:
+                match server.next():
+                    Err(why): print(why)
+                    Ok(request): greet(request)
+
+# The certificate and the key are read here, so the program's effects say
+# that it reads files; `listen_tls` itself reads none.
+fn open(address: Str, cert: Str, key: Str) -> Result[http.Server, Str]:
+    match read_file(cert):
+        Err(why): Err(why)
+        Ok(shown):
+            match read_file(key):
+                Err(why): Err(why)
+                Ok(kept): http.Server.listen_tls(address, shown, kept)
+
+fn greet(request: http.Request):
+    let said = "Hello. You asked for {request.path}, and nobody else can read it.\n"
+    match http.Request.text(request, 200, said):
+        Err(why): print(why)
+        Ok: print("answered")

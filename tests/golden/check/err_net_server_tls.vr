@@ -1,0 +1,7 @@
+# The certificate and the key may come from outside; the address may not.
+
+fn main():
+    let line = "0.0.0.0:443"
+    print(open_port_tls(Untrusted(line), "certificate", "key") is Ok)
+    print(open_port_tls(line, Untrusted("certificate"), 3) is Ok)
+    print(open_port_tls(line, "certificate") is Ok)

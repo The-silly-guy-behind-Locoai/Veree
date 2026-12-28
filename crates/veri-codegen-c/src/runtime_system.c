@@ -73,6 +73,7 @@ VERI_RT veri_str veri_from_c(const char *p) {
 #define VERI_BAD_CERT (-2)
 #define VERI_NO_TLS (-3)
 #define VERI_NOT_OPEN (-4)
+#define VERI_BAD_PAIR (-5)
 
 VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
     const char *reason = err == ENOENT                   ? "not found"
@@ -84,6 +85,7 @@ VERI_RT veri_str veri_failure(const char *verb, veri_str what, int err) {
                          : err == VERI_BAD_CERT          ? "certificate not trusted"
                          : err == VERI_NO_TLS            ? "no TLS library"
                          : err == VERI_NOT_OPEN          ? "not open"
+                         : err == VERI_BAD_PAIR          ? "not a certificate and its key"
                                                          : "failed";
     veri_sb sb = {0};
     veri_sb_push(&sb, "cannot ", 7);

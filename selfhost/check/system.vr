@@ -32,6 +32,7 @@ pub fn is_system(name: Untrusted[Str]) -> bool:
         "exchange",
         "exchange_tls",
         "open_port",
+        "open_port_tls",
         "next_request",
         "read_request",
         "send_reply",
@@ -134,7 +135,7 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         or name == "exchange_tls"
         or name == "send_reply"
     ): count = 2
-    if name == "run_program": count = 3
+    if name == "run_program" or name == "open_port_tls": count = 3
     if not rules.positional(&mut c, &e, count):
         return state.error_node(e.start, e.end)
     var kids: [state.TNode] = []
@@ -165,7 +166,12 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         kids.push(list)
         kids.push(outside_text(&mut c, &e.kids[2], "the program's input"))
         t = "Result[{exit_type(&mut c)}, Str]"
-    elif name == "exchange" or name == "exchange_tls" or name == "open_port":
+    elif (
+        name == "exchange"
+        or name == "exchange_tls"
+        or name == "open_port"
+        or name == "open_port_tls"
+    ):
         let address = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
         rules.require(
             &mut c,
@@ -175,7 +181,10 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         )
         kids.push(address)
         t = Untrusted("Result[i64, Str]")
-        if name != "open_port":
+        if name == "open_port_tls":
+            kids.push(outside_text(&mut c, &e.kids[1], "the certificate"))
+            kids.push(outside_text(&mut c, &e.kids[2], "the key"))
+        elif name != "open_port":
             kids.push(outside_text(&mut c, &e.kids[1], "the data sent"))
             t = Untrusted("Result[Untrusted[Str], Str]")
     elif name == "next_request":

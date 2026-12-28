@@ -34,10 +34,14 @@ function veriExchangeTls(address, data) {
   return netReach(address, data, true);
 }
 
-function veriOpenPort(address) {
+function veriOpenPort(address, pair = null) {
   const at = netAddress(address);
-  const [tag, v] = at === null ? [1, NO_ADDRESS] : netAsk('open', at);
+  const [tag, v] = at === null ? [1, NO_ADDRESS] : netAsk('open', at, pair);
   return tag === 0 ? [0, v] : [1, veriFailure('listen on', address, { reason: v })];
+}
+
+function veriOpenPortTls(address, cert, key) {
+  return veriOpenPort(address, [dec.decode(cert), dec.decode(key)]);
 }
 
 function netFailure(verb, id, reason) {
@@ -162,11 +166,27 @@ function netMain(port, signal) {
     });
   }
 
-  async function open([host, number]) {
-    const net = await import('node:net');
+  async function open([host, number], pair) {
+    const { createServer } = await import(pair === null ? 'node:net' : 'node:tls');
+    const options = { allowHalfOpen: true };
+    if (pair !== null) {
+      const [cert, key] = pair;
+      Object.assign(options, { cert, key, minVersion: 'TLSv1.2', handshakeTimeout: LIMIT });
+    }
+    const at = { ready: [], wake: null };
+    let server;
+    try {
+      if (pair !== null) {
+        // A key of another kind than the certificate's goes unnoticed.
+        const { X509Certificate, createPrivateKey } = await import('node:crypto');
+        const own = new X509Certificate(pair[0]).checkPrivateKey(createPrivateKey(pair[1]));
+        if (!own) throw new Error('not a pair');
+      }
+      server = createServer(options, (s) => take(at, s));
+    } catch {
+      return [1, 'not a certificate and its key'];
+    }
     return new Promise((resolve) => {
-      const at = { ready: [], wake: null };
-      const server = net.createServer({ allowHalfOpen: true }, (s) => take(at, s));
       server.on('error', (e) => resolve([1, why(e)]));
       server.listen({ host, port: number, backlog: 128 }, () => {
         const id = BigInt(ports.size + 1);
@@ -192,15 +212,26 @@ function netMain(port, signal) {
     conns.delete(id);
     const { s } = conn;
     return new Promise((resolve) => {
+      let timer;
       const end = (answer) => {
+        clearTimeout(timer);
         resolve(answer);
         s.destroy();
       };
       if (s.destroyed) return end([1, 'failed']);
       s.on('error', () => end([1, 'failed']));
       s.on('close', () => end([1, 'failed']));
-      s.setTimeout(LIMIT, () => end([1, 'timed out']));
-      s.end(text, (e) => end(e ? [1, 'failed'] : [0, 0]));
+      // In pieces: each one the client takes gives it more time. (A
+      // socket's own limit would start again with whatever it sends.)
+      let at = 0;
+      const send = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => end([1, 'timed out']), LIMIT);
+        const piece = text.subarray(at, (at += 65536));
+        if (at < text.length) s.write(piece, (e) => (e ? end([1, 'failed']) : send()));
+        else s.end(piece, (e) => end(e ? [1, 'failed'] : [0, 0]));
+      };
+      send();
     });
   }
 

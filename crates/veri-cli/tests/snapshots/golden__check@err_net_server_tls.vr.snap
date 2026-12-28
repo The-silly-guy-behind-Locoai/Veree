@@ -1,0 +1,30 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_net_server_tls.vr
+---
+--- stderr ---
+[V0103] Error: the address: expected Str, found Untrusted[Str]
+   ╭─[ err_net_server_tls.vr:5:25 ]
+   │
+ 5 │     print(open_port_tls(Untrusted(line), "certificate", "key") is Ok)
+   │                         ───────┬───────  
+   │                                ╰───────── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0103] Error: the key: expected Str, found i64
+   ╭─[ err_net_server_tls.vr:6:57 ]
+   │
+ 6 │     print(open_port_tls(line, Untrusted("certificate"), 3) is Ok)
+   │                                                         ┬  
+   │                                                         ╰── type_mismatch
+───╯
+[V0104] Error: `open_port_tls` takes 3 argument(s), found 2
+   ╭─[ err_net_server_tls.vr:7:11 ]
+   │
+ 7 │     print(open_port_tls(line, "certificate") is Ok)
+   │           ─────────────────┬────────────────  
+   │                            ╰────────────────── wrong_argument_count
+───╯
+--- exit code 1 ---

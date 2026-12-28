@@ -2,11 +2,15 @@
 //! and over TLS, and servers in Veri against clients of the test. The same
 //! program prints the same in the interpreter and on every target.
 
+#[path = "net/https.rs"]
+mod https;
+
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 const PROGRAM: &str = r#"use std.http
 
@@ -113,6 +117,25 @@ fn driver() -> PathBuf {
     EXE.get_or_init(build).clone()
 }
 
+/// The C program in `dir` built to use OpenSSL, as on Linux, where a Mac
+/// has it too.
+fn with_openssl(dir: &Path) -> Option<(&'static str, Vec<PathBuf>)> {
+    let brew = "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib";
+    if !cfg!(target_os = "macos") || !Path::new(brew).exists() {
+        return None;
+    }
+    let program = dir.join("with_openssl");
+    printed(
+        Command::new("cc")
+            .args(["-std=c11", "-O1", "-fsanitize=address,undefined"])
+            .arg(format!("-DVERI_LIBSSL=\"{brew}\""))
+            .arg(dir.join("c/net.c"))
+            .arg("-o")
+            .arg(&program),
+    );
+    Some(("c with OpenSSL", vec![program]))
+}
+
 /// How to run `file` in both interpreters and built for each target, by
 /// name; the interpreter in Rust first.
 fn ways(dir: &Path, file: &Path) -> Vec<(&'static str, Vec<PathBuf>)> {
@@ -152,6 +175,20 @@ fn ways(dir: &Path, file: &Path) -> Vec<(&'static str, Vec<PathBuf>)> {
         });
     }
     ways
+}
+
+/// A port for a server started next. Systems give outgoing connections
+/// ports from 32768 up, so no other test's client takes it before.
+fn free_port() -> u16 {
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let start = std::process::id() as u16 % 10_000;
+    loop {
+        let n = NEXT.fetch_add(1, Ordering::Relaxed);
+        let port = 20_000 + (start + n) % 12_000;
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
 }
 
 fn command(way: &[PathBuf]) -> Command {
@@ -311,20 +348,7 @@ fn checks_certificates_on_every_target() {
     std::io::BufRead::read_line(&mut out, &mut port).expect("a port");
     let port = port.trim();
     let mut ways = ways(&dir, &file);
-    // The way to OpenSSL that Linux takes, where a Mac has it too.
-    let brew = "/opt/homebrew/opt/openssl@3/lib/libssl.3.dylib";
-    if cfg!(target_os = "macos") && Path::new(brew).exists() {
-        let program = dir.join("with_openssl");
-        printed(
-            Command::new("cc")
-                .args(["-std=c11", "-O1", "-fsanitize=address,undefined"])
-                .arg(format!("-DVERI_LIBSSL=\"{brew}\""))
-                .arg(dir.join("c/net.c"))
-                .arg("-o")
-                .arg(&program),
-        );
-        ways.push(("c with OpenSSL", vec![program]));
-    }
+    ways.extend(with_openssl(&dir));
     let trusted = same_everywhere(&ways, port, Some(&dir.join("ca.pem")));
     let refused = same_everywhere(&ways, port, None);
     let _ = server.kill();
@@ -407,9 +431,7 @@ fn serves_clients_on_every_target() {
     let (dir, file) = folder("server", &program);
     let mut expected: Option<(String, String)> = None;
     for (name, way) in ways(&dir, &file) {
-        let free = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let address = free.local_addr().expect("an address").to_string();
-        drop(free);
+        let address = format!("127.0.0.1:{}", free_port());
         let mut server = command(&way)
             .arg(&address)
             .stdout(Stdio::piped())

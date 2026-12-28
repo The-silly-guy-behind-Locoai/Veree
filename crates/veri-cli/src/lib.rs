@@ -290,7 +290,7 @@ pub fn run(file: &SourceFile) -> Outcome {
 pub fn run_input(file: &SourceFile, input: &[u8]) -> Outcome {
     let mut out = Vec::new();
     let mut outside = veri_interp::Outside::test();
-    outside.tls = Some(tls::exchange_tls);
+    outside.tls = Some(tls::TLS);
     let mut outcome = run_to(file, &mut &input[..], &mut out, &mut outside);
     outcome.stdout = String::from_utf8_lossy(&out).into_owned();
     outcome
@@ -327,7 +327,7 @@ pub fn outside_from_env() -> veri_interp::Outside {
         nanos ^ u64::from(std::process::id()).rotate_left(32)
     });
     let mut outside = veri_interp::Outside::new(seed, number(CLOCK_VAR).map(|c| c as i64));
-    outside.tls = Some(tls::exchange_tls);
+    outside.tls = Some(tls::TLS);
     outside
 }
 

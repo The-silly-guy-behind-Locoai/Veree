@@ -32,6 +32,10 @@
 //!   connection. A client that sends something else gets [`REFUSAL`], one
 //!   that takes longer than [`NET_SECONDS`] is dropped, and neither holds
 //!   up the others: all connections are read at once. Effect `net`.
+//! - `open_port_tls(address, certificate, key)`: the same, over TLS (1.2
+//!   or later). Both are PEM text: the server's certificate, then those of
+//!   the authorities between it and one the clients trust; and its key,
+//!   without a password. A client that cannot agree on keys is dropped.
 //! - `eprint(x)`: prints a value and a line break on the error output, as
 //!   `print` does on the output (effect `io`).
 //! - `exit(code)`: ends the program with exit code `code`, which must be
@@ -50,6 +54,7 @@ pub enum SysOp {
     Exchange,
     ExchangeTls,
     OpenPort,
+    OpenPortTls,
     NextRequest,
     ReadRequest,
     SendReply,
@@ -68,6 +73,7 @@ impl SysOp {
             SysOp::Exchange => "exchange",
             SysOp::ExchangeTls => "exchange_tls",
             SysOp::OpenPort => "open_port",
+            SysOp::OpenPortTls => "open_port_tls",
             SysOp::NextRequest => "next_request",
             SysOp::ReadRequest => "read_request",
             SysOp::SendReply => "send_reply",
@@ -85,6 +91,7 @@ impl SysOp {
             SysOp::Exchange
             | SysOp::ExchangeTls
             | SysOp::OpenPort
+            | SysOp::OpenPortTls
             | SysOp::NextRequest
             | SysOp::ReadRequest
             | SysOp::SendReply => "net",
@@ -101,6 +108,7 @@ impl SysOp {
             SysOp::Exchange,
             SysOp::ExchangeTls,
             SysOp::OpenPort,
+            SysOp::OpenPortTls,
             SysOp::NextRequest,
             SysOp::ReadRequest,
             SysOp::SendReply,
@@ -210,6 +218,7 @@ pub enum Reason {
     NoTls,
     InUse,
     NotOpen,
+    BadPair,
     Other,
 }
 
@@ -225,8 +234,28 @@ impl Reason {
             Reason::NoTls => "no TLS library",
             Reason::InUse => "already in use",
             Reason::NotOpen => "not open",
+            Reason::BadPair => "not a certificate and its key",
             Reason::Other => "failed",
         }
+    }
+
+    /// The reason whose text is `text`; `Other` for any other text.
+    pub fn from_text(text: &str) -> Reason {
+        [
+            Reason::NotFound,
+            Reason::Denied,
+            Reason::Refused,
+            Reason::TimedOut,
+            Reason::BadAddress,
+            Reason::BadCertificate,
+            Reason::NoTls,
+            Reason::InUse,
+            Reason::NotOpen,
+            Reason::BadPair,
+        ]
+        .into_iter()
+        .find(|r| r.as_str() == text)
+        .unwrap_or(Reason::Other)
     }
 }
 
@@ -255,6 +284,7 @@ mod tests {
             "exchange",
             "exchange_tls",
             "open_port",
+            "open_port_tls",
             "next_request",
             "read_request",
             "send_reply",
@@ -267,6 +297,14 @@ mod tests {
             failure("read", "a.txt", Reason::NotFound),
             "cannot read `a.txt`: not found"
         );
+    }
+
+    #[test]
+    fn reasons_round_trip() {
+        for r in [Reason::BadPair, Reason::InUse, Reason::Other] {
+            assert_eq!(Reason::from_text(r.as_str()), r);
+        }
+        assert_eq!(Reason::from_text("on fire"), Reason::Other);
     }
 
     #[test]

@@ -111,6 +111,7 @@ impl FnGen<'_, '_> {
                         format!("veriExchangeTls({}, {})", values[0], values[1])
                     }
                     SysOp::OpenPort => format!("veriOpenPort({})", values[0]),
+                    SysOp::OpenPortTls => format!("veriOpenPortTls({})", values.join(", ")),
                     SysOp::NextRequest => format!("veriNextRequest({})", values[0]),
                     SysOp::ReadRequest => format!("veriReadRequest({})", values[0]),
                     SysOp::SendReply => format!("veriSendReply({}, {})", values[0], values[1]),
