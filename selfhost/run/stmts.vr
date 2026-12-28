@@ -217,9 +217,12 @@ fn assign(
     var v = eval.eval(&w, &mut m, &mut fr, &n.kids[1])
     if m.flow > 0: return
     let old = read(&w, &mut m, fr[root].clone(), &steps)
+    # In tests and replays a trap is recorded, and the store must not run.
+    if m.flow > 0: return
     if n.text != "=":
         let t = w.g.base(n.kids[0].ty)
         v = arith.arith(&w, &mut m, n.text[0..1], t, &old, &v, n.kids[0].start)
+        if m.flow > 0: return
     fr[root] = store(&mut m, fr[root].clone(), &steps, 0, v.clone())
     if n.text != "=": calls.refine_check(&w, &mut m, n.kids[0].ty, &v, n.start)
 
