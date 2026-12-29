@@ -16,7 +16,8 @@ jobs:
   lint:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      # This version reads repositories with SHA-256 names.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: rustup component add clippy rustfmt
       - run: cargo fmt --check
       - run: cargo clippy --all-targets -- -D warnings
@@ -25,10 +26,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [driver, differential, "targets --test golden --test tooling --test std", "selfhost --test bootstrap --test launcher", "memory --test export --test net --test guesses"]
+        part: [driver, differential, "targets --test golden --test tooling --test std", "selfhost --test bootstrap --test launcher", "memory --test export --test net --test guesses --test solver"]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # The Z3 of the runner's packages is too old.
       - uses: actions/setup-python@v5
         with:
@@ -42,5 +43,5 @@ jobs:
   crates:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: cargo test --workspace --exclude veri-cli
