@@ -52,13 +52,30 @@ pub fn method_call(
                 Untrusted("the separator of `Str.join`"),
             )
             return state.made("Join", result, &e, [parts, sep])
+        if m == "from_bytes" and nargs == 1:
+            let want = Untrusted("[i64]")
+            let bytes = exprs.expr(&mut c, &e.kids[1], want)
+            rules.require(
+                &mut c,
+                &bytes,
+                want,
+                Untrusted("the bytes of `Str.from_bytes`"),
+            )
+            var made = state.made(
+                "SafeText",
+                Untrusted("Option[Untrusted[Str]]"),
+                &e,
+                [bytes],
+            )
+            made.text = Untrusted("from_bytes")
+            return made
         c.say(
             "V0121",
             e.start,
             e.end,
             "`Str` has no function `{m}` with these arguments",
             Untrusted(
-                "the one string function is `Str.join(parts, separator)`",
+                "write `Str.join(parts, separator)` or `Str.from_bytes(bytes)`",
             ),
         )
         exprs.check_args(&mut c, e.kids[1..e.kids.len])

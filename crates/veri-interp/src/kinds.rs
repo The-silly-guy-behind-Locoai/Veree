@@ -171,7 +171,10 @@ impl Interp<'_> {
             }
             TExprKind::Text(op, v) => {
                 let s = self.eval(frame, *v)?;
-                crate::text::apply(*op, &s.text())
+                match &s {
+                    Value::Array(bytes) => crate::text::from_bytes(&bytes.borrow()),
+                    s => crate::text::apply(*op, &s.text()),
+                }
             }
             TExprKind::Steps => Value::Int(self.done - self.starts.last().copied().unwrap_or(0)),
             TExprKind::Array(items) => {

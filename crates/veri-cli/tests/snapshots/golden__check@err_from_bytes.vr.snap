@@ -1,0 +1,41 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_from_bytes.vr
+---
+--- stderr ---
+[V0103] Error: the value in `Some`: expected Untrusted[Str], found Str
+   ╭─[ err_from_bytes.vr:5:45 ]
+   │
+ 5 │     print(Str.from_bytes([72, 105]) == Some("Hi"))
+   │                                             ──┬─  
+   │                                               ╰─── type_mismatch
+   │ 
+   │ Help: mark text as coming from outside with `Untrusted(s)`
+───╯
+[V0103] Error: the bytes of `Str.from_bytes`: expected [i64], found Str
+   ╭─[ err_from_bytes.vr:6:26 ]
+   │
+ 6 │     match Str.from_bytes("Hi"):
+   │                          ──┬─  
+   │                            ╰─── type_mismatch
+───╯
+[V0103] Error: an argument of `number`: expected Str, found Untrusted[Str]
+   ╭─[ err_from_bytes.vr:7:31 ]
+   │
+ 7 │         Some(s): print(number(s))
+   │                               ┬  
+   │                               ╰── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0121] Error: `Str` has no function `from_bytes` with these arguments
+   ╭─[ err_from_bytes.vr:9:11 ]
+   │
+ 9 │     print(Str.from_bytes([72], [105]))
+   │           ─────────────┬─────────────  
+   │                        ╰─────────────── invalid_call
+   │ 
+   │ Help: write `Str.join(parts, separator)` or `Str.from_bytes(bytes)`
+───╯
+--- exit code 1 ---

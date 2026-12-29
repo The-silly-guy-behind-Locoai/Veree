@@ -147,6 +147,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     if c.diags.len == 0:
         hashing.lower(&mut c)
         order.hold_operands(&mut c)
+        order.copy_olds(&mut c)
 
 # The stages `veri names` runs, as names.rs: declarations, bodies and
 # tests, with `c.cursor` looking for the place.

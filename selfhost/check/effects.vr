@@ -191,7 +191,7 @@ fn signature(
                     e.end,
                     "`{e.text}` is not an effect",
                     Untrusted(
-                        "the effects are `clock`, `diverge`, `io`, `rand` and `task`",
+                        "the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
                     ),
                 )
             elif twice:
@@ -221,14 +221,17 @@ fn signature(
     if missing.len > 0:
         var s = ""
         if missing.len > 1: s = "s"
+        let all = Str.join(effects, ", ")
+        var hint = "a `pub fn` lists its effects: add `! {all}` before the `:`"
+        for e in missing:
+            if e == "diverge":
+                hint = "a loop in it, or in what it calls, may never end: give that loop a `decreases` line, or add `! {all}` before the `:`"
         c.say(
             "V0130",
             c.fns[k].start,
             c.fns[k].end,
             "`{name}` has the effect{s} `{Str.join(missing, "`, `")}`, but its signature does not say so",
-            Untrusted(
-                "a `pub fn` lists its effects: add `! {Str.join(effects, ", ")}` before the `:`",
-            ),
+            Untrusted(hint),
         )
     for e in written:
         var had = false

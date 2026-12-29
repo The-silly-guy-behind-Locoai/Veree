@@ -12,6 +12,7 @@ use prove.digits
 use prove.exec
 use prove.heap
 use prove.joins
+use prove.names
 use prove.obligations
 use prove.paths
 use prove.sorts
@@ -31,12 +32,23 @@ pub fn spec_exec(
     x.spec -= 1
     v
 
-# The term of `n`, or "" when no path gets past it.
+# The term of `n`, or "" when no path gets past it. A long one gets a
+# name (prove/names.vr).
 pub fn run(
     c: &state.Checker,
     x: &mut exec.Exec,
     n: &state.TNode,
 ) -> Untrusted[Str] ! proc:
+    let v = term(&c, &mut x, &n)
+    if v.len == 0: return v
+    names.name_state(&c, &mut x)
+    names.named(&mut x, v, sorts.sort(&c, n.ty))
+
+fn term(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
     let k = n.kind
     let none = Untrusted("")
     if k == "Int":
@@ -132,10 +144,10 @@ pub fn run(
     if k == "Field":
         let v = run(&c, &mut x, &n.kids[0])
         if v.len == 0: return none
-        let names = sorts.accessors(&c, n.kids[0].ty, 0)
-        if n.local >= names.len:
+        let accs = sorts.accessors(&c, n.kids[0].ty, 0)
+        if n.local >= accs.len:
             return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("field"))
-        let t = "({names[n.local]} {v})"
+        let t = "({accs[n.local]} {v})"
         calls.typed(&c, &mut x, t, n.ty)
         return t
     if k == "Struct" or k == "Variant":
@@ -296,6 +308,12 @@ pub fn guarded(
     let v = run(&c, &mut x, &n)
     let facts = exec.facts_since(&x, depth)
     exec.truncate(&mut x, depth)
+    # It never ends (`a or exit(1)`): the program goes on only where `cond`
+    # does not hold, and the value is never read.
+    if v.len == 0:
+        x.state = before
+        exec.assume(&mut x, "(not {cond})")
+        return Untrusted("false")
     x.state = paths.merge(cond, &x.state, &before)
     exec.assume(&mut x, "(=> {cond} {facts})")
     v

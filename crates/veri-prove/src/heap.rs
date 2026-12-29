@@ -185,8 +185,9 @@ impl Exec<'_> {
     }
 
     /// `x.clone()`: an array of copied elements gets a new reference with
-    /// the same length and contents; any deeper copy is a value the prover
-    /// knows only by its type.
+    /// the same length and contents, one of others a new reference of which
+    /// only the length is known; a struct is made of copies of its fields.
+    /// The copy of a sum type is a value known only by its type.
     pub fn clone_value(&mut self, x: &str, ty: &Ty) -> String {
         if self.prog.is_copy(ty) {
             return x.to_string();
@@ -195,6 +196,27 @@ impl Exec<'_> {
             Ty::Array(elem) if self.prog.is_copy(elem) => {
                 let (contents, len) = self.contents(elem, x);
                 self.allocate(elem, &len, &contents)
+            }
+            Ty::Array(elem) => {
+                let sort = sorts::sort(self.prog, elem);
+                let contents = self.fresh(&format!("(Array Int {sort})"), "items");
+                let len = self.array_len(x);
+                self.allocate(elem, &len, &contents)
+            }
+            Ty::Distinct(_) => self.clone_value(x, &self.prog.base(ty)),
+            Ty::Struct(id) => {
+                let TypeDef::Struct { fields, .. } = self.prog.type_def(*id) else {
+                    unreachable!("a struct type")
+                };
+                let (make, get) = sorts::ctor(self.prog, ty, 0);
+                let mut parts = Vec::new();
+                for (f, get) in fields.iter().zip(get) {
+                    parts.push(self.clone_value(&format!("({get} {x})"), &f.ty));
+                }
+                if parts.is_empty() {
+                    return x.to_string();
+                }
+                format!("({make} {})", parts.join(" "))
             }
             _ => self.fresh_ty(ty, "copy"),
         }

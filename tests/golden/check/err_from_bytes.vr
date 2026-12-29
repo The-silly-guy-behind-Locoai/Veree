@@ -1,0 +1,9 @@
+# `Str.from_bytes` takes an array of `i64` and gives text from outside.
+fn number(s: Str) -> i64: s.len
+
+fn main():
+    print(Str.from_bytes([72, 105]) == Some("Hi"))
+    match Str.from_bytes("Hi"):
+        Some(s): print(number(s))
+        None: print("no text")
+    print(Str.from_bytes([72], [105]))

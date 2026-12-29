@@ -1,0 +1,17 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_forall_never.vr
+---
+proved 3 of 4 checks
+--- stderr ---
+[V0300] Error: in `either`, could not prove that index `n` is within the bounds of `xs`
+    ╭─[ fail_forall_never.vr:10:5 ]
+    │
+ 10 │     xs[n]
+    │     ──┬──  
+    │       ╰──── not_proved
+    │ 
+    │ Help: it fails when n = 1; running `either(1)` traps: index 1 is out of bounds for an array of length 1
+────╯
+--- exit code 1 ---

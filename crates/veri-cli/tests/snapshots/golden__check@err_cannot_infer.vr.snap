@@ -20,7 +20,7 @@ input_file: tests/golden/check/err_cannot_infer.vr
    │             ─┬  
    │              ╰── cannot_infer_type
    │ 
-   │ Help: add a type annotation, like `let xs: [i32] = []`
+   │ Help: add a type annotation, like `let xs: [i32] = []`, or call a function that returns the empty array
 ───╯
 [V0116] Error: cannot tell the error type of this Result
    ╭─[ err_cannot_infer.vr:4:13 ]

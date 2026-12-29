@@ -122,6 +122,7 @@ fn restart(x: &mut exec.Exec, prelude: &[Untrusted[Str]]):
     x.counter = 0
     x.strings = []
     x.string_names = []
+    x.names = []
     x.rems = []
     x.made = []
     x.joins = []
@@ -135,10 +136,28 @@ fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
     let f = c.fns[k].clone()
     let b = c.bodies[k].clone()
     begin(&c, &mut x, k, &b.locals, f.params.len, &f.modes)
-    x.goals_on = false
+    # A function used as a value is called where no one sees which function
+    # it is, so its `requires` must hold of any arguments.
+    var valued = -1
+    for i in 0..c.valued.len:
+        if c.valued[i].f == k: valued = i
     for line in b.contracts:
         if line.kind == "Requires":
-            let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            let cond = line.kids[0].clone()
+            x.goals_on = valued >= 0
+            let v = exprs.spec_exec(&c, &mut x, &cond)
+            if valued >= 0 and v.len > 0:
+                let at = c.valued[valued]
+                obligations.goal_on(
+                    &c,
+                    &mut x,
+                    "contract {cond.start} {cond.end} {k}",
+                    v,
+                    at.start,
+                    at.end,
+                    Untrusted("valued {cond.start}"),
+                    "`requires` holds for all arguments, as its use as a value needs: {exec.said(&x, cond.start, cond.end)}",
+                )
             exec.assume(&mut x, v)
     x.goals_on = true
     let promise = possible.promise(&c, &x, k)

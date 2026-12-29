@@ -12,6 +12,20 @@ use veri_ast::aliases::disturbs;
 use veri_ast::tast::*;
 use veri_ast::walk::children;
 
+/// `old(xs)` of a value that holds an array is a copy made on entry: the
+/// array itself is what the body changes.
+pub(crate) fn copy_olds(prog: &mut TProgram) {
+    for i in 0..prog.fns.len() {
+        for k in 0..prog.fns[i].olds.len() {
+            let e = prog.fns[i].olds[k].1;
+            let TExpr { ty, span, .. } = prog.expr(e).clone();
+            if prog.holds_array(&ty) {
+                prog.fns[i].olds[k].1 = prog.add_expr(TExprKind::Clone(e), ty, span);
+            }
+        }
+    }
+}
+
 pub(crate) fn hold_operands(prog: &mut TProgram) {
     for i in 0..prog.fns.len() {
         let body = prog.fns[i].body;

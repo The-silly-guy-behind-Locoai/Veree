@@ -147,6 +147,11 @@ impl Parser:
             hint = "to continue an expression on the next line, wrap it in parentheses"
         if k == "Indent":
             hint = "this line is indented more than the line before it"
+        if self.at("Punct", "_") and what == "an expression":
+            hint = "`_` is only a pattern of `match`; a loop variable needs a name, also where nothing reads it"
+        let literal = k == "Int" or k == "Float" or k == "Str"
+        if literal and what.len > 9 and what[0..9] == "a pattern":
+            hint = "`match` takes apart sum types, `Option` and `Result`; compare numbers, text and `bool` with `if` and `elif`"
         self.fail_hint(what, hint)
 
     # Like `fail`, with words that say how to fix it.

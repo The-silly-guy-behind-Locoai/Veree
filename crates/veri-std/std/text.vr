@@ -117,6 +117,22 @@ pub fn repeat(s: Str, n: i64) -> Str:
         parts.push(s)
     Str.join(parts, "")
 
+## The character with the number `code` in Unicode, like `€` for 8364;
+## `None` where there is no such character.
+pub fn character(code: i64) -> Option[Untrusted[Str]]:
+    ensures result is Some implies 0 <= code <= 1114111
+    examples:
+        character(8364) == Some(Untrusted("€"))
+        character(55296) is None
+        character(-1) is None
+    if code < 0 or code > 1114111: return None
+    if code < 128: return Str.from_bytes([code])
+    let last = 128 + code % 64
+    if code < 2048: return Str.from_bytes([192 + code / 64, last])
+    let third = 128 + code / 64 % 64
+    if code < 65536: return Str.from_bytes([224 + code / 4096, third, last])
+    Str.from_bytes([240 + code / 262144, 128 + code / 4096 % 64, third, last])
+
 ## Whether `needle` occurs in `s` at byte `start`.
 fn matches_at(s: Str, needle: Str, start: i64) -> bool:
     requires 0 <= start and start + needle.len <= s.len

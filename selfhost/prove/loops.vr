@@ -132,7 +132,12 @@ pub fn run(
         exec.assume(&mut x, "(and (<= {h.lo} {k}) (< {k} {h.hi}))")
         counters.assume_counters(&mut x, &counted, "(- {k} {h.lo})")
     elif h.kind == "while":
+        # The condition ran before the loop, or after the body: its
+        # checks are proved there, where more is known.
+        let saved = x.goals_on
+        x.goals_on = false
         let g2 = guard(&c, &mut x, &h, &n, k)
+        x.goals_on = saved
         if g2.len == 0: return g2
         exec.assume(&mut x, g2)
     enter_iteration(&c, &mut x, &h, &n, k)

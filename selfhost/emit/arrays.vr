@@ -4,6 +4,7 @@ module emit.arrays
 
 use check.state
 use emit.counts
+use emit.drops
 use emit.exprs
 use emit.gen
 use emit.news
@@ -32,7 +33,7 @@ fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
 pub fn array(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     examples: made_array() > 0
     var values: [Untrusted[Str]] = []
-    for kid in n.kids: values.push(exprs.expr(&mut g, &kid))
+    for kid in n.kids: values.push(drops.given(&mut g, &kid))
     let a = new_array(&mut g, n.ty, Untrusted("{values.len}"))
     for i in 0..values.len:
         g.line("{a}->ptr[{i}] = {values[i]};")

@@ -89,6 +89,26 @@ VERI_RT veri_str veri_quote(veri_str s, const char *with, int64_t n) {
     return veri_sb_done(&sb);
 }
 
+/* The text with bytes `xs`, if they are valid UTF-8. */
+VERI_RT bool veri_from_bytes(const int64_t *xs, int64_t n, veri_str *out) {
+    veri_sb sb = {0};
+    bool ok = true;
+    for (int64_t i = 0; i < n && ok; i++) {
+        ok = xs[i] >= 0 && xs[i] <= 255;
+        char c = (char)(unsigned char)(xs[i] & 255);
+        veri_sb_push(&sb, &c, 1);
+    }
+    /* Held by the pool, so given back if it is no text. */
+    veri_str s = veri_sb_done(&sb);
+    for (int64_t i = 0; i < n && ok;) {
+        int size = veri_utf8((const unsigned char *)s.ptr + i, n - i);
+        ok = size > 0;
+        i += size;
+    }
+    *out = s;
+    return ok;
+}
+
 VERI_RT bool veri_check_path(veri_str s) {
     if (s.len == 0 || s.ptr[0] == '/') return false;
     int64_t start = 0;

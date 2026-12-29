@@ -61,28 +61,38 @@ impl TProgram {
     /// Whether values of `ty` are copied rather than moved: it holds no
     /// array.
     pub fn is_copy(&self, ty: &Ty) -> bool {
-        fn go(prog: &TProgram, ty: &Ty, depth: usize) -> bool {
-            if depth > 32 {
-                return true;
-            }
-            match ty {
-                Ty::Array(_) => false,
-                Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => go(prog, t, depth + 1),
-                Ty::Result(t, e) => go(prog, t, depth + 1) && go(prog, e, depth + 1),
-                Ty::Struct(id) if prog.moves.contains(id) => false,
-                Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match prog.type_def(*id) {
-                    TypeDef::Struct { fields, .. } => {
-                        fields.iter().all(|f| go(prog, &f.ty, depth + 1))
-                    }
-                    TypeDef::Sum { variants, .. } => variants
-                        .iter()
-                        .all(|v| v.fields.iter().all(|f| go(prog, &f.ty, depth + 1))),
-                    TypeDef::Distinct { base, .. } => go(prog, base, depth + 1),
-                },
-                _ => true,
-            }
+        !self.holds(ty, 0, &|t| match t {
+            Ty::Array(_) => true,
+            Ty::Struct(id) => self.moves.contains(id),
+            _ => false,
+        })
+    }
+
+    /// Whether a value of `ty` holds an array, directly or inside. (Not a
+    /// cell: a copy of one is the same cell.)
+    pub fn holds_array(&self, ty: &Ty) -> bool {
+        self.holds(ty, 0, &|t| matches!(t, Ty::Array(_)))
+    }
+
+    /// Whether `ty` is or holds a type that `is` accepts.
+    fn holds(&self, ty: &Ty, depth: usize, is: &dyn Fn(&Ty) -> bool) -> bool {
+        if depth > 32 {
+            return false;
         }
-        go(self, ty, 0)
+        let go = |t: &Ty| self.holds(t, depth + 1, is);
+        is(ty)
+            || match ty {
+                Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => go(t),
+                Ty::Result(t, e) => go(t) || go(e),
+                Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => match self.type_def(*id) {
+                    TypeDef::Struct { fields, .. } => fields.iter().any(|f| go(&f.ty)),
+                    TypeDef::Sum { variants, .. } => {
+                        variants.iter().any(|v| v.fields.iter().any(|f| go(&f.ty)))
+                    }
+                    TypeDef::Distinct { base, .. } => go(base),
+                },
+                _ => false,
+            }
     }
 
     /// The refinement of `ty`, if it is a refinement type.

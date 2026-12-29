@@ -16,9 +16,9 @@ impl Exec<'_> {
         v
     }
 
-    /// The value of expression `id`, or `None` if no path gets past it
-    /// (it returned, broke out of a loop, or cannot be reached).
-    pub fn exec(&mut self, id: TExprId) -> Option<String> {
+    /// The value of expression `id`, which `exec` gives a name if it is
+    /// long (names.rs).
+    pub(crate) fn exec_kind(&mut self, id: TExprId) -> Option<String> {
         let e = self.prog.expr(id);
         let (ty, span) = (&e.ty, e.span);
         match &e.kind {
@@ -216,6 +216,8 @@ impl Exec<'_> {
 
     /// Run `id` only on paths where `cond` holds (the right operand of
     /// `and`, `or`, `implies`). Its effects on the state count only there.
+    /// If it never gets to its end (`a or exit(1)`), the program goes on
+    /// only where `cond` does not hold, and the value is never read.
     pub fn guarded(&mut self, cond: &str, id: TExprId) -> Option<String> {
         let before = self.state.clone();
         let depth = self.scopes.len();
@@ -223,9 +225,14 @@ impl Exec<'_> {
         let value = self.exec(id);
         let facts = self.facts_since(depth);
         self.scopes.truncate(depth);
+        let Some(value) = value else {
+            self.state = before;
+            self.assume(format!("(not {cond})"));
+            return Some("false".into());
+        };
         self.state = merge(cond, &self.state, &before);
         self.assume(format!("(=> {cond} {facts})"));
-        value
+        Some(value)
     }
 
     fn chain(&mut self, items: &[TExprId], ops: &[CmpOp]) -> Option<String> {

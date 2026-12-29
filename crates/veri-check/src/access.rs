@@ -105,7 +105,7 @@ impl Checker<'_> {
                 codes::CANNOT_INFER,
                 span,
                 "cannot tell the element type of `[]`",
-                "add a type annotation, like `let xs: [i32] = []`",
+                "add a type annotation, like `let xs: [i32] = []`, or call a function that returns the empty array",
             );
             return self.error_expr(span);
         }

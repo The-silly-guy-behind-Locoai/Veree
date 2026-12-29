@@ -10,6 +10,7 @@
 //! itself only through an array.
 
 use veri_ast::tast::*;
+use veri_ast::walk::children;
 use veri_diagnostics::Span;
 
 /// Lower every function value of `prog`.
@@ -33,6 +34,7 @@ pub(crate) fn lower(prog: &mut TProgram) {
             id
         })
         .collect();
+    note_values(prog);
     let map = |t: &Ty| map_ty(t, &types, &ids);
     // The variants: (type index, target, field types, whether each field
     // is wrapped in an array).
@@ -138,6 +140,31 @@ pub(crate) fn lower(prog: &mut TProgram) {
     each_type_mut(prog, &mut |t| *t = map(t));
 }
 
+/// Note where the program first makes a value of each named function, for
+/// the prover: from there on it can be called with any arguments. (Not in
+/// examples and tests, which run and are not proved.)
+fn note_values(prog: &mut TProgram) {
+    for i in 0..prog.fns.len() {
+        if prog.is_test(FnId(i as u32)) {
+            continue;
+        }
+        let f = &prog.fns[i];
+        let mut rest = vec![f.body];
+        rest.extend(f.requires.iter().chain(&f.ensures).map(|c| c.cond));
+        while let Some(id) = rest.pop() {
+            rest.extend(children(prog, id));
+            let e = prog.expr(id);
+            if let TExprKind::Closure(Closure::Named(func)) = &e.kind {
+                let (func, span) = (*func, e.span);
+                let first = prog.valued.entry(func).or_insert(span);
+                if span.start < first.start {
+                    *first = span;
+                }
+            }
+        }
+    }
+}
+
 /// The function that calls a value of the sum type `id` for `fn_ty`.
 fn dispatcher(
     prog: &mut TProgram,
@@ -203,7 +230,9 @@ fn dispatcher(
             prog.moved.insert(read, None);
             args.push(read);
         }
-        let body = prog.add_expr(TExprKind::Call(*func, args), ret.clone(), span);
+        // A `requires` that fails is reported where the value was made.
+        let at = prog.valued.get(func).copied().unwrap_or(span);
+        let body = prog.add_expr(TExprKind::Call(*func, args), ret.clone(), at);
         arms.push(TArm {
             pattern: TPattern::Tag {
                 tag: tag as u32,

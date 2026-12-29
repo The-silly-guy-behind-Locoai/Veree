@@ -31,6 +31,8 @@ pub fn launch(args: &[String]) -> Result<i32, Outcome> {
     let exe = driver_binary()?;
     let status = Command::new(&exe)
         .args(args)
+        // A Z3 beside this program is not beside the driver.
+        .env("VERI_Z3", veri_prove::z3_program())
         .status()
         .map_err(|e| failure(format!("cannot run {}: {e}", exe.display())))?;
     Ok(status.code().unwrap_or(EXIT_ERRORS))

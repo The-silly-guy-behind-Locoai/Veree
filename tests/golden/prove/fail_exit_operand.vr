@@ -1,0 +1,30 @@
+# An `exit` that only runs sometimes ends only those paths.
+fn either(n: i64) -> i64:
+    requires 0 <= n <= 1
+
+    let ok = n == 1 or exit(1)
+    print(ok)
+    let xs = [1]
+    xs[n]
+
+fn last(n: i64) -> i64:
+    requires 0 <= n <= 1
+
+    let xs = [1]
+    if n == 1: print(n)
+    elif exit(1): print(n)
+    xs[n]
+
+# Where the program does go on, the condition is known.
+fn known(n: i64) -> i64:
+    requires 0 <= n <= 1
+
+    let ok = n == 1 or exit(1)
+    print(ok)
+    let xs = [1]
+    xs[1 - n]
+
+fn main():
+    print(either(1))
+    print(last(1))
+    print(known(1))

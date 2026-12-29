@@ -44,6 +44,13 @@ fn turn(d: &mut Digit, to: i64) -> i64:
     if 0 <= to <= 9: d = to
     d
 
+fn part(n: i64) -> i64:
+    requires n != 3
+    ensures n > 3 implies result >= 0
+    50 / (n - 3)
+
+fn through(f: fn(i64) -> i64, n: i64) -> i64: f(n)
+
 ";
 
 /// The program made from `seed`: always the same one.
@@ -186,6 +193,9 @@ impl Guesser {
                 out.push(format!("{name}{part}"));
                 if at == At::End && matches!(kind, Kind::Lent | Kind::Struct) {
                     out.push(format!("old({name}{part})"));
+                    if let Some(place) = part.strip_suffix(".len") {
+                        out.push(format!("old({name}{place}).len"));
+                    }
                 }
             }
         }
@@ -260,9 +270,15 @@ impl Guesser {
             })
             .collect();
         if let (At::End, Some(xs)) = (at, self.one_of(&whole))
-            && self.chance(15)
+            && self.chance(20)
         {
-            return format!("{xs} == old({xs})");
+            return match self.below(3) {
+                0 => format!("{xs} == old({xs})"),
+                1 => format!(
+                    "forall k in 0..{xs}.len: k < old({xs}).len implies {xs}[k] {op} old({xs})[k]"
+                ),
+                _ => format!("old({xs}).len > 0 implies old({xs})[0] {op} {a}"),
+            };
         }
         if let Some(o) = scope.iter().find(|n| n.kind == Kind::Maybe)
             && self.chance(30)
@@ -353,6 +369,7 @@ impl Guesser {
                 let call = match lent.map(|p| &p.name) {
                     Some(p) if self.chance(50) => format!("grow(&mut {p})"),
                     Some(p) => format!("turn(&mut {p}.z, {})", self.atom(scope, At::Inside)),
+                    None if self.chance(50) => format!("through(part, {value})"),
                     None => value,
                 };
                 self.local(scope, &pad, call)

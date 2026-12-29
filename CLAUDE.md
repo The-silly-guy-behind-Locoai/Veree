@@ -92,6 +92,8 @@ crates/veri-cli/           the `veri` binary, plus golden and differential tests
 selfhost/                  phase 7: the compiler's stages rewritten in Veri
 tests/golden/              name.vr with snapshots of output or errors
 examples/                  small .vr programs
+editors/vscode/            the VS Code extension: colors, errors, proofs, layout
+bench/                     problems for models that write Veri, and their grader
 docs/                      SPEC.md, PHASE1.md, PLAN.md, DECISIONS.md, ITERATING.md
 ```
 
@@ -264,3 +266,12 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - Refined values that change (decisions 335 and 336): veri-check refine.rs `argument_value`, `coerce_argument`, `refined_place`, `check_whole`; selfhost check/exprs.vr `argument`, places.vr, rules.vr. Any new way to change a place must call `check_whole`. Tests: run/refine_lent.vr, check/err_refine_lent.vr, err_refine_part.vr; examples/thermostat.vr.
 - C whose meaning C leaves open (decision 337) can pass every test with Clang and fail with GCC: run the tests on Linux too (CONTRIBUTING.md).
 - Promises nothing can keep (decision 339): veri-prove src/possible.rs, selfhost prove/possible.vr; `Status::Impossible`, V0304. Test: prove/fail_impossible.vr.
+- `old` of arrays, functions as values, `unsafe:` in proved builds (decisions 340 to 342): veri-check order.rs `copy_olds`, closures/lower.rs `note_values` (`TProgram.valued`), veri-prove `proved_checks` (`called_unsafely`); selfhost check/order.vr, lowering.vr (`Checker.valued`), prove/erase.vr. Any new way to run code that the prover does not walk must keep the `requires` of what it calls.
+- VS Code (decision 343): editors/vscode; lib/core.js has the logic, lib/tools.js runs `veri`, extension.js connects them. Run `node --test` there (`VERI_BIN` names the compiler) after changing keywords, codes of the prover or the JSON of diagnostics.
+- `Str.from_bytes` (decision 344) is `TextOp::FromBytes`, the only `TExprKind::Text` whose operand is an array; in Veri a `SafeText` node with text `from_bytes`. WebAssembly's is the runtime helper `from_bytes` (0 for no text).
+- Benchmark (decision 345): bench/, `VERI=/path/to/veri python3 bench/test_bench.py` after changing the language or the wording of the guide (`bench/GUIDE.md`, whose samples it checks).
+- Answers of Z3 (decision 348): veri-prove src/solver.rs is the running process (`Solver::ask` gives None after any error) and `program()` picks it (350); src/smt.rs keeps what was said and starts a new solver after a failure. Change the version text of the cache in smt.rs and selfhost prove/smt.vr when what an answer means changes. Test: crates/veri-cli/tests/solver.rs.
+- Values given away in C (decision 349): `FnGen::given` (veri-codegen-c src/calls.rs), selfhost emit/drops.vr `given`: every place that stores an operand in a new value must use it, not `expr`. Tests: free/contracts.vr, free/olds.vr.
+- Installers: `pyproject.toml` (maturin), `packaging/`, `.github/workflows/release.yml`; docs/RELEASING.md says how to release.
+- Paths that end (decision 351): `exec` gives None (in Veri "") when no path gets past an expression. Code that runs an operand only sometimes must not hand that None on: it assumes the operand did not run. Tests: prove/fail_exit_operand.vr, fail_forall_never.vr.
+- Long terms (decision 352): veri-prove src/names.rs `exec` (around `exec_kind`) names values and parts of the state longer than 200 bytes; selfhost prove/names.vr. Both must name the same terms in the same order.

@@ -114,6 +114,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
         units::erase_units(&mut c.prog);
         hashing::lower(&mut c.prog);
         order::hold_operands(&mut c.prog);
+        order::copy_olds(&mut c.prog);
         Ok(c.prog)
     } else {
         c.diags.sort_by_key(|d| (d.span.start, d.span.end));

@@ -193,7 +193,8 @@ fn prove_json() {
 const TRAP: i32 = 101;
 
 /// Soundness: a program whose every check is proved never traps, and every
-/// program that traps has a check that is not proved.
+/// program that traps has a check that is not proved. (Except in an
+/// `unsafe:` block, whose code is trusted: `veri trust` lists it.)
 #[test]
 fn proved_programs_do_not_trap() {
     if !have_z3() {
@@ -211,6 +212,9 @@ fn proved_programs_do_not_trap() {
     files.extend(top(root.join("examples")));
     for path in files {
         let file = load(&path);
+        if file.text.contains("unsafe:") {
+            continue;
+        }
         let proved = veri_cli::prove(&file, false).code == 0;
         // Not `exit(3)`, which a program may do on purpose.
         let traps = veri_cli::run_input(&file, &input_of(&path)).code == TRAP;

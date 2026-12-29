@@ -116,3 +116,11 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
   - [x] **P9.14, the prover on loops that call:** what a loop lends as `&mut` changes (decision 331); counters, lengths and untouched arrays need no `invariant` (decisions 332 and 333). In both compilers. Tests: prove/fail_lent_in_loop.vr, loop_shape.vr, fail_loop_shape.vr, guesses.rs; examples/dice.vr.
   - [x] **P9.15, refined values that change:** `&mut` lends the place itself (decision 335), a refined array changes as a whole (decision 336). In both compilers. Tests: run/refine_lent.vr, check/err_refine_lent.vr, err_refine_part.vr, guesses.rs; examples/thermostat.vr.
   - [x] **P9.16, promises nothing can keep:** a function no call can reach is reported, not proved (decision 339).
+  - [x] **P9.17, three holes in the prover:** `old` of arrays, functions with a `requires` as values, `requires` inside `unsafe:` (decisions 340 to 342).
+  - [x] **P9.18, VS Code:** an extension with colors, errors, proofs and layout (decision 343).
+  - [x] **P9.19, text of bytes:** `Str.from_bytes` (decision 344).
+  - [x] **P9.20, a benchmark:** 40 problems for models that write Veri (decision 345).
+  - [x] **P9.21, what the benchmark showed:** loop conditions proved where they run (decision 346), better hints (347).
+  - [x] **P9.22, answers of the solver:** none counts for another question or after an error (decision 348); values made in contracts own what they hold in C (349); which Z3 runs (350).
+  - [x] **P9.24, the prover again:** operands that never end stop only their own paths (decision 351); long terms have names, so proofs no longer fill the memory (352).
+  - [ ] **P9.23, installers:** a pip wheel, a Homebrew formula and a release workflow are written (docs/INSTALL.md, docs/RELEASING.md), and the wheel is tested on macOS with an Apple processor. The first release is open.

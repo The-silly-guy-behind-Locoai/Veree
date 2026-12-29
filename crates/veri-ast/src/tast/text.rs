@@ -1,6 +1,7 @@
 //! Functions on text from outside the program: the only ways to turn an
-//! `Untrusted[Str]` into something a program may use. The interpreter
-//! (veri-interp src/text.rs) and the C runtime implement them alike.
+//! `Untrusted[Str]` into something a program may use, and the one to make
+//! text of bytes. The interpreter (veri-interp src/text.rs) and the C
+//! runtime implement them alike.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextOp {
@@ -18,6 +19,10 @@ pub enum TextOp {
     /// `s.to_i64()`: `Some(n)` for an optional `-` and decimal digits
     /// that fit in i64, nothing else; else `None`.
     ParseInt,
+    /// `Str.from_bytes(xs)`, of an `[i64]`: `Some` of the text with these
+    /// bytes if they are valid UTF-8, else `None`. It counts as text from
+    /// outside, whose bytes a program may have read one by one.
+    FromBytes,
 }
 
 impl TextOp {
@@ -29,6 +34,7 @@ impl TextOp {
             TextOp::QuoteShell => "ShellArg.quote",
             TextOp::CheckPath => "SafePath.check",
             TextOp::ParseInt => "to_i64",
+            TextOp::FromBytes => "Str.from_bytes",
         }
     }
 }

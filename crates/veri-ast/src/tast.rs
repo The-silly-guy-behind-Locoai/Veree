@@ -28,7 +28,7 @@ use veri_diagnostics::Span;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TExprId(pub u32);
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct FnId(pub u32);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct LocalId(pub u32);
@@ -171,6 +171,10 @@ pub struct TProgram {
     /// (veri-check closures/lower.rs): compiled, not proved, since the one
     /// check it holds is the read of a copy kept in an array of one.
     pub dispatch: Vec<FnId>,
+    /// The named functions used as values, each with the first place where
+    /// one is made: the prover asks that their `requires` hold of any
+    /// arguments, since a call of a value does not show its function.
+    pub valued: std::collections::BTreeMap<FnId, Span>,
     /// One function per trait law and `impl`: it must return `true` for
     /// all arguments. Laws are proved, never run.
     pub laws: Vec<TLaw>,

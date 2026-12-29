@@ -102,7 +102,7 @@ impl FnGen<'_> {
                 let Ty::Array(elem) = &ty else {
                     unreachable!("array literal has an array type")
                 };
-                let values: Vec<String> = items.iter().map(|i| self.expr(*i)).collect();
+                let values: Vec<String> = items.iter().map(|i| self.given(*i)).collect();
                 let a = self.new_array(&ty, elem, &values.len().to_string());
                 for (i, v) in values.iter().enumerate() {
                     self.line(&format!("{a}->ptr[{i}] = {v};"));
@@ -162,7 +162,7 @@ impl FnGen<'_> {
                 self.after_read(*base, &ty, field)
             }
             TExprKind::Struct(fields) => {
-                let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
+                let values: Vec<String> = fields.iter().map(|f| self.given(*f)).collect();
                 let inits: Vec<String> = values
                     .iter()
                     .enumerate()
@@ -177,7 +177,7 @@ impl FnGen<'_> {
                 t
             }
             TExprKind::Variant(tag, fields) => {
-                let values: Vec<String> = fields.iter().map(|f| self.expr(*f)).collect();
+                let values: Vec<String> = fields.iter().map(|f| self.given(*f)).collect();
                 let value = self.variant_init(&ty, *tag, &values);
                 let t = self.bind(&ty, &value);
                 for (i, f) in fields.iter().enumerate() {

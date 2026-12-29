@@ -21,10 +21,12 @@ mod heap;
 mod joins;
 mod loops;
 pub mod model;
+mod names;
 mod possible;
 mod remainder;
 mod repeats;
 mod smt;
+mod solver;
 mod sorts;
 pub mod strength;
 mod tasks;
@@ -34,6 +36,7 @@ mod views;
 mod walk;
 
 use exec::{Exec, State};
+pub use solver::program as z3_program;
 use std::collections::{BTreeMap, BTreeSet};
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span};
@@ -206,6 +209,7 @@ fn prove_with(
             steps_base: "0".into(),
             spec: 0,
             narrow,
+            names: BTreeMap::new(),
             rems: BTreeMap::new(),
             made: BTreeMap::new(),
             joins: Vec::new(),
@@ -270,9 +274,19 @@ impl Exec<'_> {
             self.set_local(*p, v);
         }
         self.initial = Some(self.state.clone());
-        self.goals_on = false;
+        // A function used as a value is called where no one sees which
+        // function it is, so its `requires` must hold of any arguments.
+        let valued = self.prog.valued.get(&self.top_id()).copied();
         for c in &f.requires {
+            self.goals_on = valued.is_some();
             if let Some(v) = self.spec_exec(c.cond) {
+                if let Some(at) = valued {
+                    let msg = format!(
+                        "`requires` holds for all arguments, as its use as a value needs: {}",
+                        c.text
+                    );
+                    self.goal(Check::Contract(c.cond), &v, at, msg);
+                }
                 self.assume(v);
             }
         }
@@ -366,18 +380,39 @@ fn used_types(prog: &TProgram) -> Vec<Ty> {
 }
 
 /// The checks whose every goal is proved: they can never fail at runtime.
-pub fn proved_checks(goals: &[Goal]) -> BTreeSet<Check> {
+/// Not the `requires` of a function an `unsafe:` block calls: the prover
+/// does not look inside one, so no goal says anything about that call.
+pub fn proved_checks(prog: &TProgram, goals: &[Goal]) -> BTreeSet<Check> {
     let checks = |g: &Goal| std::iter::once(g.check).chain(g.also.clone());
-    let failed: BTreeSet<Check> = goals
+    let failed = goals
         .iter()
         .filter(|g| g.status != Status::Proved)
-        .flat_map(checks)
-        .collect();
+        .flat_map(checks);
+    let kept: BTreeSet<Check> = failed.chain(called_unsafely(prog)).collect();
     goals
         .iter()
         .flat_map(checks)
-        .filter(|c| !failed.contains(c))
+        .filter(|c| !kept.contains(c))
         .collect()
+}
+
+/// The `requires` lines of the functions that `unsafe:` blocks call.
+fn called_unsafely(prog: &TProgram) -> Vec<Check> {
+    let mut out = Vec::new();
+    for e in &prog.exprs {
+        let TExprKind::Unsafe { body, .. } = &e.kind else {
+            continue;
+        };
+        let mut rest = vec![*body];
+        while let Some(id) = rest.pop() {
+            rest.extend(veri_ast::walk::children(prog, id));
+            if let TExprKind::Call(f, _) = &prog.expr(id).kind {
+                let lines = prog.func(*f).requires.iter();
+                out.extend(lines.map(|c| Check::Contract(c.cond)));
+            }
+        }
+    }
+    out
 }
 
 /// One goal per (place, message): a check reached on several paths is

@@ -102,6 +102,8 @@ pub struct Exec<'a> {
     /// Prove that every `i64` stays within ±(2^53 - 1), where JavaScript's
     /// numbers hold integers exactly (`fits_numbers`).
     pub narrow: bool,
+    /// The long terms that have a name (names.rs).
+    pub names: BTreeMap<String, String>,
     /// The remainders written so far: `a % b` to `(a, b)` (remainder.rs).
     pub rems: BTreeMap<String, (String, String)>,
     /// The functions without effects called so far (repeats.rs).

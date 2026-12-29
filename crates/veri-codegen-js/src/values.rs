@@ -137,6 +137,7 @@ impl FnGen<'_, '_> {
                     TextOp::QuoteShell => format!("quote({s}, true)"),
                     TextOp::CheckPath => format!("veri_check_path({s})"),
                     TextOp::ParseInt => format!("veri_parse_i64({s})"),
+                    TextOp::FromBytes => format!("veri_from_bytes({s})"),
                 };
                 self.bind(&value)
             }

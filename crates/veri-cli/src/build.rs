@@ -101,7 +101,7 @@ fn proved_away(prog: &TProgram, sources: &Sources, proved: bool) -> Result<Erasu
         crate::export::require_certified(prog, sources, &in_std)?;
     }
     let checks = if proved {
-        veri_prove::proved_checks(&goals)
+        veri_prove::proved_checks(prog, &goals)
     } else {
         proving::proved_at_level(prog, &goals)
     };

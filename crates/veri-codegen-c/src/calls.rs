@@ -22,6 +22,11 @@ impl FnGen<'_> {
                 let lvalue = self.place(place, &mut Vec::new());
                 values.push(format!("&{lvalue}"));
             } else {
+                if mode == ParamMode::Owned {
+                    let v = self.given(*a);
+                    values.push(v);
+                    continue;
+                }
                 let v = self.expr(*a);
                 let aty = self.prog.expr(*a).ty.clone();
                 if mode == ParamMode::Shared
@@ -31,13 +36,6 @@ impl FnGen<'_> {
                     // A new value lent to the call: freed after it.
                     lent.push(whole);
                     values.push(v);
-                } else if mode == ParamMode::Owned
-                    && !self.prog.owned.is_empty()
-                    && crate::drops::needs_drop(self.prog, &aty)
-                    && (self.predicate || crate::drops::kept_place(self.prog, *a))
-                {
-                    let clone = crate::clone::clone_fn(self.prog, &aty);
-                    values.push(format!("{clone}({v})"));
                 } else {
                     values.push(v);
                 }
@@ -53,5 +51,23 @@ impl FnGen<'_> {
             self.drop_value(&aty, &v);
         }
         out
+    }
+
+    /// `e` as a value someone else will own: an argument, or a part of a
+    /// new value. A place that is only read, as in a contract, is copied:
+    /// both would free it otherwise.
+    pub(crate) fn given(&mut self, e: TExprId) -> String {
+        let v = self.expr(e);
+        let ty = self.prog.expr(e).ty.clone();
+        if !self.prog.owned.is_empty()
+            && crate::drops::needs_drop(self.prog, &ty)
+            && (self.predicate || crate::drops::kept_place(self.prog, e))
+        {
+            let copy = format!("{}({v})", crate::clone::clone_fn(self.prog, &ty));
+            let copy = self.bind(&ty, &copy);
+            self.after_copy(e);
+            return copy;
+        }
+        v
     }
 }

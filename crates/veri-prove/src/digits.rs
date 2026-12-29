@@ -86,6 +86,7 @@ impl Exec<'_> {
             TextOp::QuoteShell => "quote_shell",
             TextOp::CheckPath => "check_path",
             TextOp::ParseInt => "parse_int",
+            TextOp::FromBytes => return self.text_of_bytes(s, ty),
         };
         self.declare_text(name, &sorts::sort(self.prog, ty));
         let v = format!("({name} {s})");
@@ -93,6 +94,18 @@ impl Exec<'_> {
         if op == TextOp::ParseInt && self.text_uses.numbers {
             self.number_read(s, &v, ty);
         }
+        v
+    }
+
+    /// `Str.from_bytes` of the array `xs`: a text of these bytes, or none.
+    fn text_of_bytes(&mut self, xs: &str, ty: &Ty) -> String {
+        let v = self.fresh_ty(ty, "text");
+        let (contents, len) = self.contents(&Ty::I64, xs);
+        let (some, value) = sorts::ctor(self.prog, ty, 1);
+        let text = format!("({} {v})", value[0]);
+        self.assume(format!(
+            "(=> ((_ is {some}) {v}) (and (= (str_len {text}) {len}) (forall ((k Int)) (! (=> (and (<= 0 k) (< k {len})) (= (str_byte {text} k) (select {contents} k))) :pattern ((str_byte {text} k))))))"
+        ));
         v
     }
 

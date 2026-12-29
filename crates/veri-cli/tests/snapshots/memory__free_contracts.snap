@@ -1,0 +1,6 @@
+---
+source: crates/veri-cli/tests/memory.rs
+expression: printed
+---
+124750
+exit 0

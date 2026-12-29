@@ -25,6 +25,6 @@ input_file: tests/golden/check/err_str_join.vr
    │           ──────────┬─────────  
    │                     ╰─────────── invalid_call
    │ 
-   │ Help: the one string function is `Str.join(parts, separator)`
+   │ Help: write `Str.join(parts, separator)` or `Str.from_bytes(bytes)`
 ───╯
 --- exit code 1 ---

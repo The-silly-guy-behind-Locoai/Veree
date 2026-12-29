@@ -175,6 +175,7 @@ fn first_alloc(c: &state.Checker, n: &state.TNode, starts: &[i64]) -> Site:
         var op = "ShellArg.quote"
         if n.text == "escape_html": op = "Html.escape"
         if n.text == "quote_sql": op = "Sql.quote"
+        if n.text == "from_bytes": op = "Str.from_bytes"
         what = Untrusted("`{op}` allocates the new text")
     if k == "Clone" and not c.is_copy(n.ty):
         what = Untrusted("`.clone()` allocates new arrays")

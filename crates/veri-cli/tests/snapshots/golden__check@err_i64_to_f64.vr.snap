@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_i64_to_f64.vr
+---
+--- stderr ---
+[V0111] Error: cannot convert i64 to f64 without losing values
+   ╭─[ err_i64_to_f64.vr:2:25 ]
+   │
+ 2 │ fn half(n: i64) -> f64: f64(n) / 2.0
+   │                         ───┬──  
+   │                            ╰──── lossy_conversion
+   │ 
+   │ Help: i64 to f64 can lose precision; an i32 never does: match on `x.try_into[i32]()`, then convert that
+───╯
+--- exit code 1 ---

@@ -76,7 +76,8 @@ impl Checker<'_> {
         }
     }
 
-    /// `Str.join(parts, sep)`, the one function called on a type name.
+    /// `Str.join(parts, sep)` and `Str.from_bytes(bytes)`, the functions
+    /// called on the type's name.
     /// Returns `None` if `recv` is not the name `Str`.
     pub(crate) fn str_function(
         &mut self,
@@ -88,12 +89,19 @@ impl Checker<'_> {
         if !matches!(&self.ast.expr(recv).kind, ExprKind::Name(n) if n == "Str") {
             return None;
         }
+        if name.text == "from_bytes" && args.len() == 1 {
+            let want = Ty::Array(Box::new(Ty::I64));
+            let bytes = self.expr(args[0], Some(&want));
+            self.require(bytes, &want, "the bytes of `Str.from_bytes`");
+            let ty = Ty::Option(Box::new(Ty::Untrusted(Box::new(Ty::Str))));
+            return Some(self.add(TExprKind::Text(TextOp::FromBytes, bytes), ty, span));
+        }
         if name.text != "join" || args.len() != 2 {
             self.error_hint(
                 codes::BAD_CALL,
                 span,
                 format!("`Str` has no function `{}` with these arguments", name.text),
-                "the one string function is `Str.join(parts, separator)`",
+                "write `Str.join(parts, separator)` or `Str.from_bytes(bytes)`",
             );
             self.check_args(args.iter().copied());
             return Some(self.error_expr(span));

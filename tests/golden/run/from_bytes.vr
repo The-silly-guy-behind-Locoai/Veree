@@ -1,0 +1,50 @@
+# `Str.from_bytes` makes text of bytes, and gives `None` unless they are
+# valid UTF-8. The text counts as text from outside.
+fn show(bytes: &[i64]):
+    match Str.from_bytes(bytes):
+        Some(s): print("{bytes.len} bytes: {s}")
+        None: print("{bytes.len} bytes: no text")
+
+# The bytes of the character with code `n`, whether it is one or not.
+fn encoded(n: i64) -> [i64]:
+    requires 0 <= n <= 2097151
+    if n < 128: return [n]
+    if n < 2048: return [192 + n / 64, 128 + n % 64]
+    if n < 65536: return [224 + n / 4096, 128 + n / 64 % 64, 128 + n % 64]
+    [240 + n / 262144, 128 + n / 4096 % 64, 128 + n / 64 % 64, 128 + n % 64]
+
+fn same(s: Str) -> bool:
+    ensures result
+    var bytes: [i64] = []
+    for i in 0..s.len:
+        invariant bytes.len == i
+        invariant forall k in 0..i: bytes[k] == s.byte(k)
+        bytes.push(s.byte(i))
+    match Str.from_bytes(bytes):
+        Some(t): t == s
+        None: true
+
+fn main():
+    show(&[])
+    show(&[72, 105])
+    # The first and last character of each length, and the euro sign.
+    for n in [127, 128, 2047, 2048, 8364, 55295, 57344, 65535, 65536, 128512, 1114111]:
+        match Str.from_bytes(encoded(n)):
+            Some(s): print("{n}: {s.len} bytes")
+            None: print("{n}: no text")
+    # Surrogates, past the last character, written too long.
+    show(&encoded(55296))
+    show(&encoded(57343))
+    show(&encoded(1114112))
+    show(&[192, 128])
+    show(&[224, 159, 191])
+    show(&[240, 143, 191, 191])
+    # Cut short, or no first byte; no bytes at all.
+    show(&[226, 130])
+    show(&[226, 130, 65])
+    show(&[128])
+    show(&[245, 128, 128, 128])
+    show(&[256])
+    show(&[-1])
+    show(&[65, -9223372036854775808, 65])
+    print(same("añ€😀"))

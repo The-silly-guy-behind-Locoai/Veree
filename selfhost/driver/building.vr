@@ -158,7 +158,7 @@ pub fn erasure(
         for g in goals: at.push(at_level(&k.c, g.function))
         proofs.require_proved(&k, &goals, &at)
         exporting.require_certified(&k, path)
-    let all = erase.proved_checks(&goals)
+    let all = erase.proved_checks(&k.c, &goals)
     var checks = all.clone()
     if not proved:
         checks = []

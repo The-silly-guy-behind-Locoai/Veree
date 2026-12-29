@@ -1,0 +1,35 @@
+# The checks of a loop's condition hold each time it runs: before the
+# loop, and after the body, where the invariants held.
+fn count(n: i64) -> i64:
+    requires 0 <= n <= 1000000
+    ensures result >= 0
+    var r = 0
+    for r + 1 <= n:
+        invariant 0 <= r <= 1000000
+        decreases n - r
+        r += 1
+    r
+
+fn root(n: i64) -> i64:
+    requires 0 <= n <= 1000000
+    ensures 0 <= result <= 1000
+    var r = 0
+    for r < 1000 and (r + 1) * (r + 1) <= n:
+        invariant 0 <= r <= 1000
+        decreases 1000 - r
+        r += 1
+    r
+
+fn find(xs: &[i64], want: i64) -> i64:
+    ensures 0 <= result <= xs.len
+    var i = 0
+    for i < xs.len and xs[i] != want:
+        invariant 0 <= i <= xs.len
+        decreases xs.len - i
+        i += 1
+    i
+
+fn main():
+    print(count(5))
+    print(root(99))
+    print(find(&[4, 5, 6], 5))

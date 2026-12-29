@@ -120,9 +120,10 @@ fn first_alloc(
         TExprKind::Interp(_) => Some("building this string allocates".into()),
         TExprKind::Join(..) => Some("`join` allocates the joined string".into()),
         TExprKind::ReadLine => Some("`read_line` allocates the line".into()),
-        TExprKind::Text(op @ (TextOp::EscapeHtml | TextOp::QuoteSql | TextOp::QuoteShell), _) => {
-            Some(format!("`{}` allocates the new text", op.as_str()))
-        }
+        TExprKind::Text(
+            op @ (TextOp::EscapeHtml | TextOp::QuoteSql | TextOp::QuoteShell | TextOp::FromBytes),
+            _,
+        ) => Some(format!("`{}` allocates the new text", op.as_str())),
         TExprKind::Clone(_) if !prog.is_copy(&e.ty) => {
             Some("`.clone()` allocates new arrays".into())
         }

@@ -134,6 +134,16 @@ impl FnGen<'_> {
                 );
                 self.made(&ty, &value)
             }
+            TExprKind::Text(TextOp::FromBytes, v) => {
+                let xs = self.expr(*v);
+                let text = self.temp();
+                self.line(&format!("veri_str {text};"));
+                let value = format!(
+                    "veri_from_bytes({xs}->ptr, {xs}->len, &{text}) ? ({oty}){{.tag = 1, .value = {text}}} : ({oty}){{.tag = 0}}"
+                );
+                let made = self.made(&ty, &value);
+                self.after_read(*v, &ty, made)
+            }
             TExprKind::Text(op, v) => {
                 let s = self.expr(*v);
                 let s = self.bind(&Ty::Str, &s);
@@ -151,6 +161,7 @@ impl FnGen<'_> {
                             "veri_parse_i64({s}, &{n}) ? ({oty}){{.tag = 1, .value = {n}}} : ({oty}){{.tag = 0}}"
                         )
                     }
+                    TextOp::FromBytes => unreachable!("made of an array, above"),
                 };
                 self.made(&ty, &value)
             }

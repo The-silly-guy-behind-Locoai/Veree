@@ -91,6 +91,9 @@ pub(crate) fn wrapper_fn(
     erased: &BTreeSet<Check>,
 ) -> String {
     let mut g = FnGen::new(prog, file, f, erased);
+    // The contracts' own new values are freed as soon as they are read.
+    let frees = !prog.owned.is_empty();
+    g.frees = frees;
     g.line("veri_enter(site);");
     g.count_step();
     if g.steps {
@@ -109,15 +112,21 @@ pub(crate) fn wrapper_fn(
     // In a program that frees arrays, the body may free or change what
     // it is given, so `old(x)` and the parameters `ensures` reads are
     // copies made before it runs, freed after the checks.
-    let frees = !prog.owned.is_empty();
     let mut copies: Vec<(Ty, String)> = Vec::new();
     for (local, e) in &f.olds {
         let lty = f.locals[local.0 as usize].ty.clone();
+        // A copy of a new value would leave the value itself to nobody.
+        let e = match &prog.expr(*e).kind {
+            TExprKind::Clone(v) if drops::fresh(prog, *v) => v,
+            _ => e,
+        };
         let mut v = g.expr(*e);
         let counts = g.counts(&lty);
         if frees && drops::needs_drop(prog, &lty) {
             if !drops::fresh(prog, *e) {
-                v = format!("{}({v})", crate::clone::clone_fn(prog, &lty));
+                let copy = format!("{}({v})", crate::clone::clone_fn(prog, &lty));
+                v = g.bind(&lty, &copy);
+                g.after_copy(*e);
             }
             copies.push((lty.clone(), local_name(f, *local)));
         }

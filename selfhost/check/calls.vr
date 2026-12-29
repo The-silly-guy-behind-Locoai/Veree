@@ -226,7 +226,7 @@ fn convert(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         hint = "narrow with `x.try_into[i32]()`, which returns None if the value does not fit"
     elif v.ty == "f64": hint = "phase 1 has no float-to-integer conversion"
     elif v.ty == "i64" and to == "f64":
-        hint = "i64 to f64 can lose precision, so phase 1 has no such conversion"
+        hint = "i64 to f64 can lose precision; an i32 never does: match on `x.try_into[i32]()`, then convert that"
     elif c.is_distinct(v.ty): hint = "unwrap a distinct value with `.raw` first"
     elif ty.is_measure(v.ty): hint = "take the unit away with `.raw` first"
     let message = "cannot convert {ty.shown(v.ty)} to {to} without losing values"

@@ -174,11 +174,14 @@ impl Exec<'_> {
         // What evaluating each condition taught (a call's `ensures`),
         // which holds when the earlier conditions failed.
         let mut learned: Vec<String> = Vec::new();
+        // A later condition that never ends (`elif exit(1):`): only the
+        // branches taken before it get to the end of the `if`.
+        let mut stopped = false;
         for (c, body) in branches {
             let before = self.scopes.len();
             let Some(cond) = self.exec(*c) else {
-                self.scopes.truncate(depth);
-                return None;
+                stopped = true;
+                break;
             };
             let facts = self.facts_since(before);
             if facts != "true" {
@@ -189,6 +192,7 @@ impl Exec<'_> {
             self.assume(format!("(not {cond})"));
         }
         match otherwise {
+            _ if stopped => {}
             Some(body) => self.branch("true", &negs, body, &mut live),
             None => live.push(Path {
                 cond: "true".into(),
@@ -319,7 +323,12 @@ impl Exec<'_> {
                 facts.join(" ")
             ));
         }
-        let value = value?;
+        // A body that never ends: the program gets past this only where
+        // there is nothing to go through.
+        let Some(value) = value else {
+            self.assume(format!("(>= {lo} {hi})"));
+            return Some(forall.to_string());
+        };
         Some(if forall {
             format!("(forall (({q} Int)) (=> {range} {value}))")
         } else {

@@ -398,8 +398,15 @@ fn safe_text(
     fr: &mut [value.Value],
     n: &state.TNode,
 ) -> value.Value:
-    let s = value.text_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+    let v = eval(&w, &mut m, &mut fr, &n.kids[0])
     let op = n.text
+    if op == "from_bytes":
+        var bytes: [i64] = []
+        for item in m.items(&v): bytes.push(value.int_of(&item))
+        match Str.from_bytes(bytes):
+            Some(made): return value.some(value.Text(s: made))
+            None: return value.none()
+    let s = value.text_of(&v)
     if op == "escape_html": return value.Text(s: Untrusted(Html.escape(s).raw))
     if op == "quote_sql": return value.Text(s: Untrusted(Sql.quote(s).raw))
     if op == "quote_shell":

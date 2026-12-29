@@ -24,6 +24,19 @@ pub fn read_line(input: &mut dyn std::io::BufRead) -> Value {
     }
 }
 
+/// `Str.from_bytes`: the text with these bytes, if they are valid UTF-8.
+pub fn from_bytes(bytes: &[Value]) -> Value {
+    let byte = |v: &Value| match v {
+        Value::Int(n) => u8::try_from(*n).ok(),
+        _ => unreachable!("checked program: a byte is an i64"),
+    };
+    let bytes: Option<Vec<u8>> = bytes.iter().map(byte).collect();
+    match bytes.map(String::from_utf8) {
+        Some(Ok(text)) => Value::Variant(1, vec![Value::Str(Rc::from(text))]),
+        _ => Value::Variant(0, vec![]),
+    }
+}
+
 /// Apply a text function to `s`.
 pub fn apply(op: TextOp, s: &str) -> Value {
     let text = |t: String| Value::Str(Rc::from(t));
@@ -63,5 +76,6 @@ pub fn apply(op: TextOp, s: &str) -> Value {
                 _ => Value::Variant(0, vec![]),
             }
         }
+        TextOp::FromBytes => unreachable!("made of an array: `from_bytes`"),
     }
 }

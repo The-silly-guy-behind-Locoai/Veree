@@ -11,6 +11,7 @@ use check.state
 use check.ty
 use prove.digits
 use prove.joins
+use prove.names
 use prove.remainder
 use prove.repeats
 use prove.smt
@@ -121,6 +122,8 @@ pub type Exec:
     iter_terms: [Untrusted[Str]]
     # Every value of the last counterexample could be written down.
     exact: bool
+    # The long terms that have a name (prove/names.vr).
+    names: [names.Name]
     # The remainders written so far (prove/remainder.vr).
     rems: [remainder.Rem]
     # The functions without effects called so far.
@@ -188,6 +191,7 @@ pub fn new_exec(s: smt.Session) -> Exec:
         iter_names: [],
         iter_terms: [],
         exact: true,
+        names: [],
         rems: [],
         made: [],
         joins: [],

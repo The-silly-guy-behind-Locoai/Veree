@@ -340,7 +340,14 @@ impl Explainer<'_> {
                 "the `unsafe` block's value".into()
             }
             TExprKind::Local(l) => match self.f.olds.iter().find(|(o, _)| o == l) {
-                Some((_, e)) => format!("{} on entry", self.term(*e)),
+                Some((_, e)) => {
+                    // An array is kept as a copy (veri-check order.rs).
+                    let kept = match &self.prog.expr(*e).kind {
+                        TExprKind::Clone(place) => *place,
+                        _ => *e,
+                    };
+                    format!("{} on entry", self.term(kept))
+                }
                 None => self.f.locals[l.0 as usize].name.clone(),
             },
             TExprKind::Len(a) => format!("the length of {}", self.term(*a)),

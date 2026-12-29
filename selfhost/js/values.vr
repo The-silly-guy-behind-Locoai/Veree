@@ -80,6 +80,7 @@ pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "escape_html": return bind(&mut g, "escapeHtml({v[0]})")
     if op == "quote_sql": return bind(&mut g, "quote({v[0]}, false)")
     if op == "quote_shell": return bind(&mut g, "quote({v[0]}, true)")
+    if op == "from_bytes": return bind(&mut g, "veri_from_bytes({v[0]})")
     bind(&mut g, "veri_check_path({v[0]})")
 
 fn bind(g: &mut gen.Gen, value: Untrusted[Str]) -> Untrusted[Str]:

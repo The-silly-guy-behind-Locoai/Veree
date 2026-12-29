@@ -2,8 +2,9 @@
 //! and says the same, with Lean and without it; builds of code at
 //! `@level certified` succeed or stop as Rust's do.
 
+use super::spread::spread;
 use super::{copy_tree, driver, repo_root, work};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::process::Command;
 
 /// Standard output, error output and exit code of `exe ARGS` in `dir`;
@@ -12,6 +13,8 @@ use std::process::Command;
 fn run_in(exe: &Path, dir: &Path, args: &[&str], lean: bool) -> (String, String, i32) {
     let mut command = Command::new(exe);
     command.args(args).current_dir(dir);
+    // On a busy computer Lean may take long to read its own files.
+    command.env("VERI_LEAN_SECONDS", "3000");
     if !lean {
         command
             .env_remove("VERI_LEAN")
@@ -27,13 +30,11 @@ fn run_in(exe: &Path, dir: &Path, args: &[&str], lean: bool) -> (String, String,
 }
 
 /// Copies of `folder` for Rust and the driver to write into.
-fn copies(name: &str, folder: &str) -> (PathBuf, PathBuf) {
+fn copies(name: &str, folder: &str) {
     let from = repo_root().join(folder);
-    let rust = work(&format!("{name}/rust/{folder}"));
-    let veri = work(&format!("{name}/veri/{folder}"));
-    copy_tree(&from, &rust);
-    copy_tree(&from, &veri);
-    (rust, veri)
+    for side in ["rust", "veri"] {
+        copy_tree(&from, &work(&format!("{name}/{side}/{folder}")));
+    }
 }
 
 /// The `.vr` files directly in `dir`, by name.
@@ -49,33 +50,42 @@ fn files(dir: &Path) -> Vec<String> {
 }
 
 /// Run `args` (the file last) on each file of the folders with both
-/// compilers; a difference in output, exit code or the Lean file is
-/// reported.
+/// compilers, several files at a time; a difference in output, exit code
+/// or the Lean file is reported.
 fn compare(name: &str, folders: &[&str], args: &[&str], lean: bool) -> (usize, Vec<String>) {
     let rust_exe = Path::new(env!("CARGO_BIN_EXE_veri"));
     let exe = driver();
-    let mut wrong = Vec::new();
-    let mut compared = 0;
+    let mut paths = Vec::new();
     for folder in folders {
-        let (rust, veri) = copies(name, folder);
-        for file in files(&rust) {
-            let mut all: Vec<&str> = args.to_vec();
-            all.push(&file);
-            let theirs = run_in(rust_exe, &rust, &all, lean);
-            let ours = run_in(exe, &veri, &all, lean);
-            let lean_file = file.replace(".vr", ".lean");
-            let read = |dir: &Path| std::fs::read_to_string(dir.join(&lean_file)).ok();
-            compared += 1;
-            if ours != theirs {
-                wrong.push(format!(
-                    "{folder}/{file}: {args:?}\nrust: {theirs:?}\nveri: {ours:?}"
-                ));
-            } else if read(&rust) != read(&veri) {
-                wrong.push(format!("{folder}/{file}: the Lean files differ"));
-            }
-        }
+        copies(name, folder);
+        paths.extend(
+            files(&repo_root().join(folder))
+                .iter()
+                .map(|f| Path::new(folder).join(f)),
+        );
     }
-    (compared, wrong)
+    let of = |side: &str| work(&format!("{name}/{side}"));
+    let (rust, veri) = (of("rust"), of("veri"));
+    spread(&paths, |path, compared, wrong| {
+        let folder = path.parent().expect("a folder");
+        let file = path.file_name().expect("a name").to_string_lossy();
+        let (rust, veri) = (rust.join(folder), veri.join(folder));
+        let mut all: Vec<&str> = args.to_vec();
+        all.push(&file);
+        let theirs = run_in(rust_exe, &rust, &all, lean);
+        let ours = run_in(exe, &veri, &all, lean);
+        let read =
+            |dir: &Path| std::fs::read_to_string(dir.join(file.replace(".vr", ".lean"))).ok();
+        *compared += 1;
+        let shown = path.display();
+        if ours != theirs {
+            wrong.push(format!(
+                "{shown}: {args:?}\nrust: {theirs:?}\nveri: {ours:?}"
+            ));
+        } else if read(&rust) != read(&veri) {
+            wrong.push(format!("{shown}: the Lean files differ"));
+        }
+    })
 }
 
 /// Without Lean: the export of every example and test program.

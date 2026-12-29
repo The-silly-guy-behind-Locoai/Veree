@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_unsafe_requires.vr
+---
+5
+--- stderr ---
+runtime error at trap_unsafe_requires.vr:12:9: requires of `halve` failed: b > 0
+--- exit code 101 ---

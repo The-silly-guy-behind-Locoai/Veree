@@ -276,8 +276,8 @@ pub fn fresh(n: &state.TNode) -> bool:
         or k == "Pop"
     )
 
-# Whether `n` is a place read without moving it. Given to a parameter
-# that owns its value, as only a contract does, it is passed as a copy.
+# Whether `n` is a place read without moving it. Given to someone who
+# owns its value, as only a contract does, it is passed as a copy.
 fn kept_place(g: &gen.Gen, n: &state.TNode) -> bool:
     let k = n.kind
     if k == "Wrap" or k == "Unwrap" or k == "Refine":
@@ -294,14 +294,25 @@ pub fn argument(
     lent: &mut [Lent],
 ) -> Untrusted[Str]:
     examples: freed() > 0
+    if mode == "owned": return given(&mut g, &n)
     let v = exprs.expr(&mut g, &n)
-    if not needs_drop(&g, n.ty): return v
-    if mode == "shared":
+    if mode == "shared" and needs_drop(&g, n.ty):
         let whole = news.of(&g, &n)
         if whole.value.len > 0: lent.push(whole)
-        return v
-    if mode == "owned" and (g.predicate or kept_place(&g, &n)):
-        return "vclone_{types.mangle(n.ty)}({v})"
+    v
+
+# `n` as a value someone else will own: an argument, or a part of a new
+# value. A place that is only read is copied: both would free it
+# otherwise.
+pub fn given(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: freed() > 0
+    let v = exprs.expr(&mut g, &n)
+    if not needs_drop(&g, n.ty): return v
+    if g.predicate or kept_place(&g, &n):
+        let whole = news.of(&g, &n)
+        let copy = g.bind(n.ty, "vclone_{types.mangle(n.ty)}({v})")
+        news.free(&mut g, whole)
+        return copy
     v
 
 # Whether function `k` is the predicate of a refinement type, which the

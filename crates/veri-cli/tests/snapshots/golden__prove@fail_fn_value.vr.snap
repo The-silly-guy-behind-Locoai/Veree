@@ -1,0 +1,26 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_fn_value.vr
+---
+proved 7 of 9 checks
+--- stderr ---
+[V0300] Error: in `split`, could not prove that `requires` holds for all arguments, as its use as a value needs: b != 0
+    ╭─[ fail_fn_value.vr:21:17 ]
+    │
+ 21 │     print(apply(split, 7))
+    │                 ──┬──  
+    │                   ╰──── not_proved
+    │ 
+    │ Help: it fails when b = 0; running `split(0)` traps: requires of `split` failed: b != 0
+────╯
+[V0300] Error: in `first`, could not prove that `requires` holds for all arguments, as its use as a value needs: xs.len > 0
+    ╭─[ fail_fn_value.vr:23:13 ]
+    │
+ 23 │     let g = first
+    │             ──┬──  
+    │               ╰──── not_proved
+    │ 
+    │ Help: it fails when xs = []; running `first([])` traps: requires of `first` failed: xs.len > 0
+────╯
+--- exit code 1 ---

@@ -282,7 +282,7 @@ fn close(c: Conn[Open]) -> Conn[Closed] ! net
 
 ### Untrusted input
 
-Data from `io`, `net` and `fs` arrives as `Untrusted[T]`. SQL, HTML, shell commands and file paths take safe types (`Sql`, `Html`, `ShellArg`, `SafePath`), and the only way to build one from untrusted data is through an escaping or validating function. Injection bugs become type errors. Text built from untrusted text, by interpolation or `Str.join`, is untrusted too. The `view` layer escapes text automatically.
+Data from `io`, `net` and `fs` arrives as `Untrusted[T]`. SQL, HTML, shell commands and file paths take safe types (`Sql`, `Html`, `ShellArg`, `SafePath`), and the only way to build one from untrusted data is through an escaping or validating function. Injection bugs become type errors. Text built from untrusted text, by interpolation or `Str.join`, is untrusted too, and so is what `Str.from_bytes` makes of bytes. The `view` layer escapes text automatically.
 
 ### Secret values
 
@@ -309,6 +309,7 @@ A function can be a value. A lambda, `fn(x: i64) -> i64: x * k`, has typed param
 - Function values are pure: neither a lambda's body nor a function named as a value may have effects, `diverge` included. Code with effects calls functions directly.
 - A generic function, or one that borrows a parameter, cannot be a value; wrap a call in a lambda instead. Function values cannot be compared with `==`, and contracts cannot make them.
 - Arguments of a call of a function value move, as they do into an owning parameter.
+- A call of a value does not show which function runs, so a named function with a `requires` is proved to accept all arguments of its types where it is made a value. Put what it needs in the types of its parameters (`b: Divisor`).
 
 Function values compile to plain data: each function type is a sum type with one variant per lambda and named function used at that type (holding what the lambda copied), and a call of a value is a `match` on it. So every backend, the prover and the explorer handle them with no new construct, and a closure costs no allocation unless it copies another function value.
 
@@ -376,7 +377,7 @@ Modules can only call modules at the same level or higher, unless the call is wr
 ### Contract language
 
 - `requires P`: the caller must prove P.
-- `ensures P`: the function guarantees P. `result` is the return value; `old(x)` is x on entry.
+- `ensures P`: the function guarantees P. `result` is the return value; `old(x)` is x on entry (of an array, a copy).
 - `invariant P`: holds on every loop iteration, or for every value of a type. Some facts need none: how far a counter gets that a pass changes only by written numbers (`n += 1`), and that arrays keep their length in a loop that only replaces elements.
 - `decreases e`: a measure that shrinks each iteration or recursive call, proving termination. On a function it is written after `ensures`, reads only parameters the function owns, and is checked at every call the function makes of itself. A loop or a function has one.
 - `forall i in 0..n: P` and `exists i in 0..n: P`: bounded quantifiers. Unbounded ones are allowed only in `ghost` code.

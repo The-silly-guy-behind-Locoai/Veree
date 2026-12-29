@@ -198,6 +198,18 @@ function veri_read_line() {
 
 function veri_check_path(s) { return checkPath(s) ? [1, s] : [0]; }
 
+// The text with these bytes, if they are valid UTF-8.
+function veri_from_bytes(xs) {
+  if (xs.some((x) => x < 0n || x > 255n)) return [0];
+  const text = Uint8Array.from(xs, Number);
+  try {
+    new TextDecoder('utf-8', { fatal: true }).decode(text);
+  } catch {
+    return [0];
+  }
+  return [1, text];
+}
+
 function veri_parse_i64(s) {
   const v = parseI64(s);
   return v === null ? [0] : [1, v];

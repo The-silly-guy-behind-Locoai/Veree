@@ -34,6 +34,7 @@ pub struct Rt {
     pub boundary: u32,
     pub str_slice: u32,
     pub join: u32,
+    pub from_bytes: u32,
     pub new_array: u32,
     pub push_slot: u32,
     pub pop_slot: u32,
@@ -70,6 +71,7 @@ impl Rt {
             ("boundary", self.boundary),
             ("str_slice", self.str_slice),
             ("join", self.join),
+            ("from_bytes", self.from_bytes),
             ("new_array", self.new_array),
             ("push_slot", self.push_slot),
             ("pop_slot", self.pop_slot),
@@ -169,6 +171,7 @@ pub fn build(cx: &mut Ctx) {
     rt.boundary = cx.reserve();
     rt.str_slice = cx.reserve();
     rt.join = cx.reserve();
+    rt.from_bytes = cx.reserve();
     rt.new_array = cx.reserve();
     rt.push_slot = cx.reserve();
     rt.pop_slot = cx.reserve();
@@ -190,6 +193,7 @@ pub fn build(cx: &mut Ctx) {
         (rt.boundary, boundary()),
         (rt.str_slice, str_slice(cx, &rt)),
         (rt.join, join(&rt)),
+        (rt.from_bytes, from_bytes(&rt)),
         (rt.new_array, new_array(&rt)),
         (rt.push_slot, push_slot(&rt)),
         (rt.pop_slot, pop_slot()),

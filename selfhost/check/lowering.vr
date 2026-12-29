@@ -92,6 +92,13 @@ pub fn lower(c: &mut state.Checker):
             origin: -1,
             stem: types[k],
         ))
+    var valued: [state.Valued] = []
+    for b in c.bodies:
+        # Examples and tests run, and are not proved.
+        if b.sig != -1:
+            note_values(&b.body, &mut valued)
+            for k in b.contracts: note_values(&k, &mut valued)
+    c.valued = valued
     var dispatch: [i64] = []
     for k in 0..types.len: dispatch.push(dispatcher(&mut c, types[k], &made[k]))
     var bodies = c.bodies.clone()
@@ -155,6 +162,21 @@ fn targets(
             made[k].targets.push(f)
             made[k].counts.push(count)
     for kid in n.kids: targets(&c, &kid, &types, &mut made)
+
+# Note where a value of each named function is made, the first place in
+# the source of each.
+fn note_values(n: &state.TNode, out: &mut [state.Valued]):
+    if n.kind == "FnValue" and n.local >= 0:
+        var known = false
+        for i in 0..out.len:
+            if out[i].f == n.local:
+                known = true
+                if n.start < out[i].start:
+                    out[i].start = n.start
+                    out[i].end = n.end
+        if not known:
+            out.push(state.Valued(f: n.local, start: n.start, end: n.end))
+    for kid in n.kids: note_values(&kid, &mut out)
 
 # Whether `t` holds a function value somewhere, before lowering.
 fn holds_fn(c: &state.Checker, t: Untrusted[Str], depth: i64) -> bool:
@@ -237,6 +259,11 @@ fn dispatcher(c: &mut state.Checker, t: Untrusted[Str], made: &Made) -> i64:
         arm.local = tag
         var call = state.node("Call", ret, 0, 0)
         call.local = f
+        # A `requires` that fails is reported where the value was made.
+        for v in c.valued:
+            if v.f == f:
+                call.start = v.start
+                call.end = v.end
         for i in 0..made.counts[tag]:
             let field = c.fns[f].params[i]
             var held = field

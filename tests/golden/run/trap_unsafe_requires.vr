@@ -1,0 +1,13 @@
+# The prover does not look inside an `unsafe:` block, so a build that
+# leaves proved checks out keeps the `requires` of what the block calls,
+# though every other call of it is proved.
+fn halve(a: i64, b: i64) -> i64:
+    requires b > 0
+    a / b
+
+fn main():
+    print(halve(10, 2))
+    let r = unsafe:
+        trusted ensures true
+        halve(7, 0)
+    print(r)

@@ -84,7 +84,7 @@ runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
 
 ## Build
 
-You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`). Two more are optional:
+To install with pip or Homebrew once there is a release, see [docs/INSTALL.md](docs/INSTALL.md). To build it, you need Rust 1.88 or newer and a C compiler available as `cc` (or set `$CC`). Two more are optional:
 
 - **Z3**, for `veri prove` and code at `@level proved` (`brew install z3`, or set `$VERI_Z3`). Use a recent version: Z3 4.8, which some Linux systems still package, gives up on checks that a newer one proves; `pip install z3-solver` gets a new one there.
 - **Node.js** 20 or newer, to run programs built for JavaScript, WebAssembly or WASI.
@@ -151,7 +151,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Modules | `use stats.summary` loads `stats/summary.vr` (which starts with `module stats.summary`); its `pub` items are `summary.Summary`, `summary.f(x)`. Modules of one package may use each other in a cycle |
 | Conditionals | `if` / `elif` / `else`, an expression |
 | Loops | `for:`, `for cond:`, `for x in xs:`, `for i in 0..n:` with `break`, `continue` |
-| Strings | `"Hello, {name}!"`; interpolation is the only way to build strings. `s.len` is in bytes (UTF-8), `s[i..j]` slices at character boundaries, `s.byte(i)` reads one byte (0 to 255), `Str.join(parts, sep)` joins |
+| Strings | `"Hello, {name}!"`; interpolation is the only way to build strings. `s.len` is in bytes (UTF-8), `s[i..j]` slices at character boundaries, `s.byte(i)` reads one byte (0 to 255), `Str.join(parts, sep)` joins; `Str.from_bytes(bytes)` makes text of an `[i64]`, if it is valid UTF-8 |
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
 | Refinement types | `type Percent = i64 where 0 <= self <= 100`; `let p: Percent = 50` checks the value, `p + 1` reads it as an i64, and `veri prove` uses the fact |
@@ -350,7 +350,7 @@ The standard library is written in Veri and built into the compiler; `use std.te
 | `std.collections` | `filled(value, n)` (`n` copies), `Map[K, V]`, hashed, keys in the order they were first set (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
 | `std.http` | `get(url)`, `post(url, kind, body)` (a `Reply` with `status`, `head`, `body`), `header(&reply, name)`, `parse(text)`; `Server.listen(address)`, `Server.listen_tls(address, certificate, key)`, `server.next()` (a `Request` with `verb`, `path`, `head`, `body`, `header(name)`), answered with `Request.page(r, status, html)`, `Request.text` or `Request.json` |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
-| `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat` |
+| `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat`, `character(code)` (the character with this number in Unicode, if there is one) |
 
 ```veri
 use std.text
@@ -360,6 +360,10 @@ fn main():
 ```
 
 examples/tally.vr reads a small table with `std.text` and `std.math`; examples/word_count.vr counts words with a `Map`, and examples/anagrams.vr uses arrays as keys (any value `==` compares has `.hash()`). examples/settings.vr writes settings as text and proves that they are read back unchanged; examples/endings.vr cuts endings off file names and proves that no character is cut in two.
+
+### Editors
+
+[editors/vscode](editors/vscode) is an extension for VS Code: colors, errors as you save, the layout of `veri fmt`, the names in scope, and a command that proves the file. It has been tested outside VS Code only.
 
 ### No slop
 

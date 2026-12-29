@@ -182,6 +182,14 @@ impl Parser {
                 d.with_hint("to continue an expression on the next line, wrap it in parentheses")
             }
             TokenKind::Indent => d.with_hint("this line is indented more than the line before it"),
+            TokenKind::Underscore if expected == "an expression" => d.with_hint(
+                "`_` is only a pattern of `match`; a loop variable needs a name, also where nothing reads it",
+            ),
+            TokenKind::Int(_) | TokenKind::Float(..) | TokenKind::Str(_)
+                if expected.starts_with("a pattern") =>
+            {
+                d.with_hint("`match` takes apart sum types, `Option` and `Result`; compare numbers, text and `bool` with `if` and `elif`")
+            }
             _ => d,
         }
     }

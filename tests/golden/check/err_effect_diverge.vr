@@ -1,0 +1,12 @@
+# A loop that may never end is an effect; `decreases` shows that it ends.
+pub fn down(n: i64) -> i64:
+    ensures result <= n
+    var x = n
+    for x > 0: x -= 1
+    x
+
+pub fn odd() -> i64 ! file:
+    ensures result == 1
+    1
+
+fn main(): print(down(3) + odd())

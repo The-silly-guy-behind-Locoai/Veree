@@ -17,6 +17,7 @@ use emit.counts
 use emit.drops
 use emit.exprs
 use emit.gen
+use emit.news
 use emit.stmts
 use emit.text
 use emit.threads
@@ -62,9 +63,11 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
             g.threads.count = 0
             body_fn(&mut g, &c.bodies[k], k)
             threads.place_tasks(&mut g, at)
-            g.frees = false
+            # The contracts' own new values are freed once they are read.
+            g.frees = true
             g.predicate = false
             wrapper_fn(&mut g, &c.bodies[k], k)
+            g.frees = false
     for k in 0..c.fns.len:
         let f = c.fns[k].clone()
         if f.owner.len == 0 and f.name == "main":
@@ -168,11 +171,17 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     var copies: [drops.Lent] = []
     for line in b.contracts:
         if line.kind == "Old":
-            var v = exprs.expr(&mut g, &line.kids[0])
+            # A copy of a new value would leave the value to nobody.
+            var kept = line.kids[0].clone()
+            if kept.kind == "Clone" and drops.fresh(&kept.kids[0]):
+                kept = kept.kids[0].clone()
+            var v = exprs.expr(&mut g, &kept)
             let name = g.raw_local(line.local)
             if drops.needs_drop(&g, line.ty):
-                if not drops.fresh(&line.kids[0]):
-                    v = "vclone_{types.mangle(line.ty)}({v})"
+                if not drops.fresh(&kept):
+                    let whole = news.of(&g, &kept)
+                    v = g.bind(line.ty, "vclone_{types.mangle(line.ty)}({v})")
+                    news.free(&mut g, whole)
                 copies.push(drops.Lent(ty: line.ty, value: name))
             g.line("{types.cname(line.ty)} {name} = {v};")
             if counts.counts(&g, line.ty):

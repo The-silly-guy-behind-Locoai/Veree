@@ -115,8 +115,12 @@ impl Exec<'_> {
                 self.assume_counters(&counters, &format!("(- {k} {})", h.lo));
             }
             TLoop::While(_) => {
-                let g = self.guard(&h, &k)?;
-                self.assume(g);
+                // The condition ran before the loop, or after the body:
+                // its checks are proved there, where more is known.
+                let saved = std::mem::replace(&mut self.goals_on, false);
+                let g = self.guard(&h, &k);
+                self.goals_on = saved;
+                self.assume(g?);
             }
             TLoop::Forever => {}
         }

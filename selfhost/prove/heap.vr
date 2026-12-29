@@ -230,7 +230,9 @@ pub fn slice(
     allocate(&c, &mut x, elem, count, shifted)
 
 # `x.clone()`: an array of copied elements gets a new reference with the
-# same length and contents; a deeper copy is known only by its type.
+# same length and contents, one of others a new reference of which only
+# the length is known; a struct is made of copies of its fields. The copy
+# of a sum type is a value known only by its type.
 pub fn clone_value(
     c: &state.Checker,
     x: &mut exec.Exec,
@@ -248,7 +250,24 @@ pub fn clone_value(
             array_len(&x, v),
             contents(&c, &x, elem, v),
         )
-    calls.fresh_ty(&c, &mut x, t, Untrusted("copy"))
+    if ty.is_array(r):
+        let elem = ty.elem(r)
+        let items = exec.fresh(
+            &mut x,
+            "(Array Int {sorts.sort(&c, elem)})",
+            Untrusted("items"),
+        )
+        return allocate(&c, &mut x, elem, array_len(&x, v), items)
+    if not sorts.is_struct(&c, r):
+        return calls.fresh_ty(&c, &mut x, t, Untrusted("copy"))
+    let get = sorts.accessors(&c, r, 0)
+    let kinds = sorts.field_types(&c, r, 0)
+    if kinds.len == 0: return v
+    var made = "({sorts.ctor(&c, r, 0)}"
+    for i in 0..kinds.len:
+        let part = clone_value(&c, &mut x, "({get[i]} {v})", kinds[i])
+        made = "{made} {part}"
+    "{made})"
 
 pub fn push(
     c: &state.Checker,

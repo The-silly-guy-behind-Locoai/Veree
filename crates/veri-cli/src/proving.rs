@@ -89,7 +89,7 @@ pub fn proved_at_level(
     prog: &veri_ast::tast::TProgram,
     goals: &[Goal],
 ) -> std::collections::BTreeSet<veri_ast::tast::Check> {
-    let proved = veri_prove::proved_checks(goals);
+    let proved = veri_prove::proved_checks(prog, goals);
     goals
         .iter()
         .filter(|g| at_level_proved(prog, &g.function) && proved.contains(&g.check))

@@ -171,6 +171,11 @@ pub type TraitImpl:
     fns: [tree.Node]
     generic: bool
 
+pub type Valued:
+    f: i64
+    start: i64
+    end: i64
+
 pub type Local:
     name: Untrusted[Str]
     ty: Untrusted[Str]
@@ -287,6 +292,10 @@ pub type Checker:
     secret: bool
     # Whether some code calls `.hash()` (check/hashing.vr).
     hashed: bool
+    # The named functions used as values, each with the first place where
+    # one is made: the prover asks that their `requires` hold of any
+    # arguments, since a call of a value does not show its function.
+    valued: [Valued]
     # The functions with `ensures alloc 0`, and whether `steps` is out of
     # place here (in `requires` and `decreases`).
     no_alloc: [i64]
@@ -391,6 +400,7 @@ impl Checker:
             measured: false,
             secret: false,
             hashed: false,
+            valued: [],
             no_alloc: [],
             stacks: [],
             no_steps: false,
@@ -763,6 +773,11 @@ impl Checker:
         if k < 0 or k >= self.fns.len or self.fns[k].item >= 0: return false
         let n = self.fns[k].name
         n.len > 8 and n[0..8] == "call fn(" or n.len > 5 and n[0..5] == "hash "
+
+    # Whether the type is an array or holds one somewhere.
+    pub fn holds_array(self, t: Untrusted[Str]) -> bool:
+        examples: Checker.new().holds_array(Untrusted("Option[[i64]]"))
+        self.holds(t, "array", 0)
 
     # Whether the type is a function type or holds one somewhere.
     pub fn holds_fn(self, t: Untrusted[Str]) -> bool:

@@ -32,7 +32,8 @@ const NAMES: [(&str, &str); 13] = [
 /// The commands that ask whether `formula` can hold together with
 /// `facts`; `None` if it has nothing to do with floats.
 pub fn script(facts: &[String], formula: &str) -> Option<String> {
-    if !formula.contains("(fp") {
+    let about = |f: &String| f.starts_with("(define-fun ") && f.contains("(fp");
+    if !formula.contains("(fp") && !facts.iter().any(about) {
         return None;
     }
     let mut said = String::new();

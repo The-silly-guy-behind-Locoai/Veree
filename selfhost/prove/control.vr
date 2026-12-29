@@ -174,13 +174,16 @@ fn if_value(
     # holds when the earlier conditions failed.
     var learned: [Untrusted[Str]] = []
     var i = 0
+    # A later condition that never ends (`elif exit(1):`): only the branches
+    # taken before it get to the end of the `if`.
+    var stopped = false
     for i + 1 < n.kids.len:
         decreases n.kids.len - i
         let before = x.scopes.len
         let cond = exprs.run(&c, &mut x, &n.kids[i])
         if cond.len == 0:
-            exec.truncate(&mut x, depth)
-            return cond
+            stopped = true
+            break
         let facts = exec.facts_since(&x, before)
         if facts != "true":
             learned.push(
@@ -190,9 +193,9 @@ fn if_value(
         negs.push("(not {cond})")
         exec.assume(&mut x, "(not {cond})")
         i += 2
-    if i < n.kids.len:
+    if not stopped and i < n.kids.len:
         branch(&c, &mut x, Untrusted("true"), &negs, &n.kids[i], &mut live)
-    else:
+    elif not stopped:
         live.push(Branch(
             cond: Untrusted("true"),
             full: "(and true {Str.join(negs.clone(), " ")})",
@@ -312,7 +315,12 @@ fn quantified(
             &mut x,
             "(forall (({q} Int)) (=> {range} (and true {Str.join(facts, " ")})))",
         )
-    if v.len == 0: return v
+    # A body that never ends: the program gets past this only where there
+    # is nothing to go through.
+    if v.len == 0:
+        exec.assume(&mut x, "(>= {lo} {hi})")
+        if n.kind == "Forall": return Untrusted("true")
+        return Untrusted("false")
     if n.kind == "Forall": return "(forall (({q} Int)) (=> {range} {v}))"
     "(exists (({q} Int)) (and {range} {v}))"
 

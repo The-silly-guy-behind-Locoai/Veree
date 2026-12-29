@@ -222,7 +222,7 @@ fn quantified(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 fn construct(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     var inits = Untrusted("")
     for i in 0..n.kids.len:
-        let v = expr(&mut g, &n.kids[i])
+        let v = drops.given(&mut g, &n.kids[i])
         let one = ".{g.field_name(n.ty, i)} = {v}"
         if i == 0: inits = one
         else: inits = "{inits}, {one}"
@@ -242,7 +242,7 @@ fn variant(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 
 fn tagged(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     var values: [Untrusted[Str]] = []
-    for kid in n.kids: values.push(expr(&mut g, &kid))
+    for kid in n.kids: values.push(drops.given(&mut g, &kid))
     let tag = n.local
     let t = n.ty
     if t.len > 7 and t[0..7] == "Option[" and tag == 1:
@@ -319,8 +319,16 @@ fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
 # Text made safe: escaped, quoted, or a path checked.
 fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let s_value = expr(&mut g, &n.kids[0])
-    let s = g.bind(Untrusted("Str"), s_value)
     let op = n.text
+    if op == "from_bytes":
+        let whole = news.of(&g, &n.kids[0])
+        let out = g.temp()
+        g.line("veri_str {out};")
+        let t = types.cname(n.ty)
+        let read = "veri_from_bytes({s_value}->ptr, {s_value}->len, &{out}) ? ({t})\{.tag = 1, .value = {out}\} : ({t})\{.tag = 0\}"
+        let made = counts.made(&mut g, n.ty, read)
+        return news.after_read(&mut g, whole, n.ty, made)
+    let s = g.bind(Untrusted("Str"), s_value)
     if op == "escape_html":
         return counts.made(&mut g, n.ty, "veri_escape_html({s})")
     if op == "quote_sql":

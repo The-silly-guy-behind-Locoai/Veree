@@ -381,3 +381,122 @@ pub(super) fn join(rt: &Rt) -> Func {
     c.local_get(r);
     f.done()
 }
+
+/// `from_bytes(xs) -> s`: the string with the bytes in array `xs`, or 0 if
+/// they are not valid UTF-8. `need` counts the bytes the character being
+/// read still lacks, the next of which is in `lo..=hi`.
+pub(super) fn from_bytes(rt: &Rt) -> Func {
+    let mut f = Fb::new(&[I32], &[I32]);
+    let (n, data, i, r, need) = (
+        f.local(I32),
+        f.local(I32),
+        f.local(I32),
+        f.local(I32),
+        f.local(I32),
+    );
+    let (b, lo, hi) = (f.local(I64), f.local(I64), f.local(I64));
+    let c = &mut f.c;
+    let any_byte = |c: &mut Code| {
+        c.i64_const(0x80);
+        c.local_set(lo);
+        c.i64_const(0xBF);
+        c.local_set(hi);
+    };
+    let unless = |c: &mut Code, from: i64, to: i64| {
+        c.local_get(b);
+        c.i64_const(from);
+        c.op(I64_LT_S);
+        c.local_get(b);
+        c.i64_const(to);
+        c.op(I64_GT_S);
+        c.op(I32_OR);
+        c.if_(None);
+        c.i32_const(0);
+        c.op(RETURN);
+        c.end();
+    };
+    // After the first byte `first`, the next one is at least or at most
+    // `bound`.
+    let after = |c: &mut Code, first: i64, limit: u32, bound: i64| {
+        c.local_get(b);
+        c.i64_const(first);
+        c.op(I64_EQ);
+        c.if_(None);
+        c.i64_const(bound);
+        c.local_set(limit);
+        c.end();
+    };
+    c.local_get(0);
+    c.load(I32, 0);
+    c.local_set(n);
+    c.local_get(0);
+    c.load(I32, 8);
+    c.local_set(data);
+    c.local_get(n);
+    c.i32_const(4);
+    c.op(I32_ADD);
+    c.call(rt.alloc);
+    c.local_tee(r);
+    c.local_get(n);
+    c.store(I32, 0);
+    any_byte(c);
+    count_loop(c, i, n, |c| {
+        slot_addr(c, data, i);
+        c.load(I64, 0);
+        c.local_set(b);
+        c.local_get(need);
+        c.if_(None);
+        c.local_get(b);
+        c.local_get(lo);
+        c.op(I64_LT_S);
+        c.local_get(b);
+        c.local_get(hi);
+        c.op(I64_GT_S);
+        c.op(I32_OR);
+        c.if_(None);
+        c.i32_const(0);
+        c.op(RETURN);
+        c.end();
+        any_byte(c);
+        c.local_get(need);
+        c.i32_const(1);
+        c.op(I32_SUB);
+        c.local_set(need);
+        c.else_();
+        unless(c, 0, 0xF4);
+        c.local_get(b);
+        c.i64_const(0x80);
+        c.op(I64_GE_S);
+        c.if_(None);
+        unless(c, 0xC2, 0xF4);
+        c.i32_const(1);
+        c.local_get(b);
+        c.i64_const(0xE0);
+        c.op(I64_GE_S);
+        c.op(I32_ADD);
+        c.local_get(b);
+        c.i64_const(0xF0);
+        c.op(I64_GE_S);
+        c.op(I32_ADD);
+        c.local_set(need);
+        after(c, 0xE0, lo, 0xA0);
+        after(c, 0xED, hi, 0x9F);
+        after(c, 0xF0, lo, 0x90);
+        after(c, 0xF4, hi, 0x8F);
+        c.end();
+        c.end();
+        c.local_get(r);
+        c.local_get(i);
+        c.op(I32_ADD);
+        c.local_get(b);
+        c.op(I32_WRAP_I64);
+        c.store8(4);
+    });
+    c.local_get(need);
+    c.if_(None);
+    c.i32_const(0);
+    c.op(RETURN);
+    c.end();
+    c.local_get(r);
+    f.done()
+}

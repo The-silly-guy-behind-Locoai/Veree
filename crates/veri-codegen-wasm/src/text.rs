@@ -51,6 +51,17 @@ impl FnGen<'_, '_> {
     /// The functions on text from outside.
     pub(crate) fn text_op(&mut self, op: TextOp, v: TExprId) {
         self.expr(v);
+        if op == TextOp::FromBytes {
+            // The new string, or 0.
+            let from_bytes = self.cx.rt.from_bytes;
+            self.c().call(from_bytes);
+            let s = self.stash(PTR);
+            self.c().local_get(s);
+            self.c().i32_const(0);
+            self.c().op(I32_NE);
+            let some = self.stash(Val::I32);
+            return self.option(some, s, &Ty::Str);
+        }
         let s = self.stash(PTR);
         self.c().local_get(s);
         match op {
@@ -74,6 +85,7 @@ impl FnGen<'_, '_> {
                 let n = self.stash(Val::I64);
                 self.option(ok, n, &Ty::I64);
             }
+            TextOp::FromBytes => unreachable!("made of an array, above"),
         }
     }
 

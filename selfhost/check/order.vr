@@ -18,6 +18,19 @@ pub fn hold_operands(c: &mut state.Checker):
             hold(&c, &mut b.locals, &mut b.body)
             c.bodies[i] = b
 
+# `old(xs)` of a value that holds an array is a copy made on entry: the
+# array itself is what the body changes.
+pub fn copy_olds(c: &mut state.Checker):
+    examples: front.first_code("fn main(): ()\n") == "ok"
+    for i in 0..c.bodies.len:
+        for k in 0..c.bodies[i].contracts.len:
+            let line = c.bodies[i].contracts[k].clone()
+            if line.kind == "Old" and c.holds_array(line.ty):
+                let place = line.kids[0].clone()
+                var copy = state.node("Clone", line.ty, place.start, place.end)
+                copy.kids.push(place)
+                c.bodies[i].contracts[k].kids = [copy]
+
 # Whether anything in `n` lends with `&mut`, assigns or takes: only then
 # has it an operand to hold.
 fn touches(c: &state.Checker, n: &state.TNode) -> bool:

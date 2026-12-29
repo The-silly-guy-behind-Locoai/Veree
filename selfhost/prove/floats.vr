@@ -28,9 +28,9 @@ pub fn script(
     examples:
         script(&[], Untrusted("(< 1 2)")) == ""
         script(&[], Untrusted("(fp.lt x x)")).len > 1000
-    var about = false
-    for i in 0..formula.len:
-        if at(formula, i, "(fp"): about = true
+    var about = has_floats(formula)
+    for s in said:
+        if at(s, 0, "(define-fun ") and not about: about = has_floats(s)
     if not about: return Untrusted("")
     var lines = [
         Untrusted("(set-option :smt.mbqi false)"),
@@ -54,6 +54,11 @@ pub fn script(
     for r in rest: lines.push(r)
     lines.push(Untrusted("(check-sat)"))
     Str.join(lines, "\n")
+
+fn has_floats(text: Untrusted[Str]) -> bool:
+    for i in 0..text.len:
+        if at(text, i, "(fp"): return true
+    false
 
 # Whether `word` stands in `text` at byte `i`.
 fn at(text: Untrusted[Str], i: i64, word: Str) -> bool:

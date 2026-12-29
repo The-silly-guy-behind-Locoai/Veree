@@ -20,6 +20,16 @@ pub fn text_op(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
     examples:
         program.built("fn main():\n    let s = Untrusted(\"12\")\n    print(s.to_i64() == Some(12))\n").len > 0
     exprs.expr(&c, &mut w, &n.kids[0])
+    if n.text == "from_bytes":
+        # The new string, or 0.
+        w.code.call(binary.helper("from_bytes"))
+        let made = w.stash(instr.i32_ty())
+        w.code.local_get(made)
+        w.code.i32_const(0)
+        w.code.op("i32.ne")
+        let some = w.stash(instr.i32_ty())
+        exprs.option(&mut w, some, made, Untrusted("Str"))
+        return
     let s = w.stash(instr.i32_ty())
     w.code.local_get(s)
     if n.kind == "ParseInt":

@@ -262,16 +262,26 @@ fn a_client_that_takes_nothing_holds_up_no_target() {
     let mut ways = ways(&dir, &file);
     ways.extend(with_openssl(&dir));
     let run = |name: &str, way: &[PathBuf], how: &str| {
-        let port = free_port();
-        let mut server = command(way)
-            .args([&format!("127.0.0.1:{port}"), how])
-            .arg(&dir)
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("starts");
-        let mut out = BufReader::new(server.stdout.take().expect("piped"));
-        let mut log = String::new();
-        out.read_line(&mut log).expect("a line");
+        let start = |port: u16| {
+            let mut server = command(way)
+                .args([&format!("127.0.0.1:{port}"), how])
+                .arg(&dir)
+                .stdout(Stdio::piped())
+                .spawn()
+                .expect("starts");
+            let mut out = BufReader::new(server.stdout.take().expect("piped"));
+            let mut log = String::new();
+            out.read_line(&mut log).expect("a line");
+            (port, server, out, log)
+        };
+        let (mut port, mut server, mut out, mut log) = start(free_port());
+        // Another program may have taken the port since it was free.
+        for _ in 0..3 {
+            if log.contains("already in use") {
+                let _ = server.wait();
+                (port, server, out, log) = start(free_port());
+            }
+        }
         assert_eq!(log, "ready\n", "{name}, {how}");
         let seen = printed(
             Command::new("node")

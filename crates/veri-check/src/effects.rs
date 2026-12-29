@@ -178,7 +178,7 @@ impl Checker<'_> {
                         codes::UNKNOWN_EFFECT,
                         e.span,
                         msg,
-                        "the effects are `clock`, `diverge`, `io`, `rand` and `task`",
+                        "the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
                     );
                 } else if declared.contains(&e.text.as_str()) {
                     self.duplicate(&e.text, e.span);
@@ -212,7 +212,13 @@ impl Checker<'_> {
                     if missing.len() == 1 { "" } else { "s" },
                     missing.join("`, `")
                 );
-                let hint = format!("a `pub fn` lists its effects: add `! {all}` before the `:`");
+                let mut hint =
+                    format!("a `pub fn` lists its effects: add `! {all}` before the `:`");
+                if missing.contains(&"diverge") {
+                    hint = format!(
+                        "a loop in it, or in what it calls, may never end: give that loop a `decreases` line, or add `! {all}` before the `:`"
+                    );
+                }
                 self.error_hint(codes::UNDECLARED_EFFECT, s.decl.name.span, msg, hint);
             }
             for e in &s.decl.effects {

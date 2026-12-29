@@ -1,6 +1,5 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 115
 expression: "show(&veri_cli::check(&load(path), false))"
 input_file: tests/golden/check/err_effect_undeclared.vr
 ---
@@ -21,6 +20,6 @@ input_file: tests/golden/check/err_effect_undeclared.vr
    │        ──┬─  
    │          ╰─── undeclared_effect
    │ 
-   │ Help: a `pub fn` lists its effects: add `! diverge` before the `:`
+   │ Help: a loop in it, or in what it calls, may never end: give that loop a `decreases` line, or add `! diverge` before the `:`
 ───╯
 --- exit code 1 ---

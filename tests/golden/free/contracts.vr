@@ -1,0 +1,30 @@
+# Values made inside contracts and asserts own what they hold: a place
+# put into one is copied, and the value is freed once it is read.
+type Box:
+    xs: [i64]
+
+fn twice(xs: &[i64]) -> [i64]:
+    var out: [i64] = []
+    for x in xs: out.push(x)
+    out
+
+fn wrapped(xs: &[i64]) -> Box: Box(xs: twice(&xs))
+
+fn grow(xs: &mut [i64]):
+    requires twice(&xs).len > 0
+    requires wrapped(&xs).xs.len > 0
+    ensures twice(&xs).len == xs.len
+    ensures wrapped(&xs).xs[0] == xs[0]
+    ensures Box(xs: xs).xs.len == xs.len
+    ensures Box(xs: xs) == wrapped(&xs)
+    xs.push(1)
+
+fn main():
+    var total = 0
+    for i in 0..500:
+        var xs = [i, 2, 3]
+        grow(&mut xs)
+        assert twice(&xs).len == 4
+        assert Box(xs: xs).xs.len == 4
+        total += xs[0]
+    print(total)

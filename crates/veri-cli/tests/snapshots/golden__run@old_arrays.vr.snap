@@ -1,0 +1,8 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/old_arrays.vr
+---
+3 2 1 4
+3 2 high
+0 high

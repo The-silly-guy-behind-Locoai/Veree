@@ -4,7 +4,7 @@ Veri is experimental: the language still changes, and a change may be turned dow
 
 ## Set up
 
-You need Rust 1.85 or newer and a C compiler. Some tests need more, and skip themselves without it:
+You need Rust 1.88 or newer and a C compiler. Some tests need more, and skip themselves without it:
 
 | Tool | Needed for |
 | --- | --- |

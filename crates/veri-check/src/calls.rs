@@ -197,7 +197,7 @@ impl Checker<'_> {
             }
             (Ty::F64, _) => "phase 1 has no float-to-integer conversion",
             (Ty::I64, Ty::F64) => {
-                "i64 to f64 can lose precision, so phase 1 has no such conversion"
+                "i64 to f64 can lose precision; an i32 never does: match on `x.try_into[i32]()`, then convert that"
             }
             (Ty::Distinct(_), _) => "unwrap a distinct value with `.raw` first",
             (Ty::Measure(..), _) => "take the unit away with `.raw` first",

@@ -89,13 +89,17 @@ impl Session:
     # Z3's output for `script`, trimmed.
     fn run(&mut self, script: Untrusted[Str]) -> Untrusted[Str]:
         if self.version.len == 0:
-            match run_program("z3", ["--version"], ""):
-                Ok(done): self.version = trimmed(done.out)
+            match run_program("sh", ["-c", "exec {z3()} --version"], ""):
+                Ok(done):
+                    self.version = trimmed(done.out)
+                    if done.code != 0 or self.version.len == 0:
+                        self.broken = Untrusted("cannot run Z3")
+                        return Untrusted("")
                 Err(e):
                     self.broken = Untrusted(e)
                     return Untrusted("")
         var d = Digest.new()
-        d.add(Untrusted("veri proof cache 1"))
+        d.add(Untrusted("veri proof cache 2"))
         d.add(self.version)
         d.add(Untrusted("{rlimit()}"))
         d.add(Untrusted("{timeout_ms()}"))
@@ -114,12 +118,19 @@ fn trimmed(out: Untrusted[Str]) -> Untrusted[Str]:
         end -= 1
     out[0..end]
 
+# Z3's program, for a shell: `$VERI_Z3`, else the `z3` on the PATH. When
+# `veri` starts this driver, it names the `z3` beside it (launch.rs).
+fn z3() -> Str:
+    examples: z3().len == 15
+    "\"$\{VERI_Z3-z3\}\""
+
 # The script around a run of Z3, given the key as `$1`: the answer kept
 # under the key in the proof cache folder (as crates/veri-prove src/
-# cache.rs finds it), else Z3's, kept there when Z3 finished.
+# cache.rs finds it), else Z3's, kept there when Z3 finished; not an
+# `unknown` that took long, which another run could decide.
 fn cached() -> Str:
     examples: cached().len > 100
-    let z3 = "z3 -in -smt2 -t:{timeout_ms()}"
+    let z3 = "{z3()} -in -smt2 -t:{timeout_ms()}"
     let lines = [
         "d=$VERI_PROOF_CACHE",
         "if [ -z \"$d\" ]; then",
@@ -131,7 +142,8 @@ fn cached() -> Str:
         "k=$1; p=$d/$(printf %.2s \"$k\"); f=$p/$\{k#??\}",
         "if [ -s \"$f\" ]; then cat \"$f\"; exit 0; fi",
         "mkdir -p \"$p\" 2>/dev/null || exec {z3}",
-        "{z3} > \"$f.$$\"; s=$?",
+        "t=$(date +%s); {z3} > \"$f.$$\"; s=$?; t=$(($(date +%s) - t))",
+        "if [ $t -gt {timeout_ms() / 2000} ] && grep -q unknown \"$f.$$\"; then s=1; fi",
         "cat \"$f.$$\"",
         "if [ $s -eq 0 ] && [ -s \"$f.$$\" ]; then mv \"$f.$$\" \"$f\"; else rm -f \"$f.$$\"; fi",
         "exit $s",

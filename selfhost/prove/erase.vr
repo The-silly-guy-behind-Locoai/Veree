@@ -8,20 +8,42 @@ module prove.erase
 use check.state
 use prove.exec
 
-# The checks every goal of which was proved.
-pub fn proved_checks(goals: &[exec.Goal]) -> [Str]:
-    examples: proved_checks(&[]).len == 0
+# The checks every goal of which was proved. Not the `requires` of a
+# function an `unsafe:` block calls: the prover does not look inside one,
+# so no goal says anything about that call.
+pub fn proved_checks(c: &state.Checker, goals: &[exec.Goal]) -> [Str]:
+    examples: proved_checks(&state.Checker.new(), &[]).len == 0
+    var kept: [Str] = []
+    for b in c.bodies: called_unsafely(&c, &b.body, false, &mut kept)
     var out: [Str] = []
     for g in goals:
         var known = false
-        for c in out:
-            if c == g.check: known = true
+        for o in out:
+            if o == g.check: known = true
         if not known:
             var all = true
+            for u in kept:
+                if u == g.check: all = false
             for h in goals:
                 if h.check == g.check and h.status != "proved": all = false
             if all: out.push(g.check)
     out
+
+# The `requires` lines of the functions called in `n` inside an `unsafe:`
+# block.
+fn called_unsafely(
+    c: &state.Checker,
+    n: &state.TNode,
+    inside: bool,
+    out: &mut [Str],
+):
+    if inside and n.kind == "Call" and n.local < c.bodies.len:
+        for line in c.bodies[n.local].contracts:
+            if line.kind == "Requires":
+                let e = line.kids[0].clone()
+                out.push("contract {e.start} {e.end} {n.local}")
+    let within = inside or n.kind == "Block" and n.text == "unsafe"
+    for kid in n.kids: called_unsafely(&c, &kid, within, &mut out)
 
 # How many checks the goals are about.
 pub fn count(goals: &[exec.Goal]) -> i64:

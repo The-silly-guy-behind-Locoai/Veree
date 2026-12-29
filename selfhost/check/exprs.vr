@@ -393,7 +393,9 @@ fn array(
             e.start,
             e.end,
             Untrusted("cannot tell the element type of `[]`"),
-            Untrusted("add a type annotation, like `let xs: [i32] = []`"),
+            Untrusted(
+                "add a type annotation, like `let xs: [i32] = []`, or call a function that returns the empty array",
+            ),
         )
         return state.error_node(e.start, e.end)
     var items: [state.TNode] = []
