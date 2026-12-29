@@ -4,6 +4,7 @@ module check.rules
 # without checking it: types that must match, operators, literals,
 # places that must be `var`, and borrows. check.code calls them.
 
+use check.safe_text
 use check.state
 use check.tasks
 use check.ty
@@ -24,6 +25,7 @@ pub fn require(
     var hint = literal_text(&c, &v)
     if hint.len == 0 and tasks.is_lock(v.ty) and tasks.is_lock(want):
         hint = Untrusted(lock_hint())
+    elif hint.len == 0 and safe_text.is_safe(v.ty): hint = safe_text.hint(v.ty)
     elif hint.len == 0 and c.refined(want) >= 0:
         hint = conversion(&c, v.ty, c.unrefined(want))
     elif hint.len == 0: hint = conversion(&c, v.ty, want)

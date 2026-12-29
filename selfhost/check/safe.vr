@@ -30,6 +30,8 @@ pub fn is_safe(c: &state.Checker, name: Untrusted[Str]) -> bool:
 pub fn safe_type(c: &mut state.Checker, name: Untrusted[Str]) -> Untrusted[Str]:
     examples: made() == 1
     if c.find_type(name) >= 0: return name
+    # Then `units.erase_all` turns arrays of it into arrays of `Str`.
+    c.measured = true
     c.types.push(state.TypeDef(
         kind: "distinct",
         name: name,

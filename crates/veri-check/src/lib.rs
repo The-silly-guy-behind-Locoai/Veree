@@ -35,6 +35,7 @@ mod ownership;
 mod recursion;
 mod refine;
 mod resources;
+mod safe_text;
 mod secrets;
 mod states;
 mod stmts;

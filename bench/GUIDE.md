@@ -475,7 +475,7 @@ fn main():
 
 ## Programs, input and untrusted text
 
-A complete program has `fn main():`. `print` writes a line. `read_line()` gives the next line of the standard input without its line break as `Option[Untrusted[Str]]`, and `None` at the end of the input. Text that comes from outside is `Untrusted[Str]`: you can **compare it with `==`, measure `.len`, read `.byte(i)`, slice `[a..b]`, interpolate it, print it and call `.to_i64()`**, but you cannot pass it where a `Str` is needed (not to `std.text` functions). Scan its bytes and slice it instead. HTML text from it must go through `Html.escape`: `Html("<li>{Html.escape(line).raw}</li>")` is an `Html`, and `.raw` is its text.
+A complete program has `fn main():`. `print` writes a line. `read_line()` gives the next line of the standard input without its line break as `Option[Untrusted[Str]]`, and `None` at the end of the input. Text that comes from outside is `Untrusted[Str]`: you can **compare it with `==`, measure `.len`, read `.byte(i)`, slice `[a..b]`, interpolate it, print it and call `.to_i64()`**, but you cannot pass it where a `Str` is needed (not to `std.text` functions). Scan its bytes and slice it instead. HTML text from it must go through `Html.escape`: text with an `Html` value in it, like `"<li>{Html.escape(line)}</li>"`, is `Html` too, and `.raw` is its text, for printing. `Html("<br>")` makes one from text you wrote.
 
 ```veri
 fn comma_at(line: Untrusted[Str]) -> Option[i64]:

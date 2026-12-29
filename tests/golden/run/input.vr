@@ -6,10 +6,10 @@ type Page:
 
 fn greet(name: Untrusted[Str]) -> Page:
     let safe = Html.escape(name)
-    Page(body: Html("<p>Hello, {safe.raw}!</p>"))
+    Page(body: "<p>Hello, {safe}!</p>")
 
 fn lookup(name: Untrusted[Str]) -> Sql:
-    Sql("SELECT * FROM users WHERE name = {Sql.quote(name).raw}")
+    "SELECT * FROM users WHERE name = {Sql.quote(name)}"
 
 fn main():
     var seen: [Untrusted[Str]] = []

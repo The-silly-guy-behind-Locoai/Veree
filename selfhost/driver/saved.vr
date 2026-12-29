@@ -43,7 +43,7 @@ pub fn found_calls(path: Str) -> [Found] ! diverge, fs, proc:
         var text = Untrusted("")
         match SafePath.check(name):
             Some(safe):
-                match read_file("{dir}/{safe.raw}"):
+                match read_file("{dir}/{safe}"):
                     Ok(t): text = t
                     Err(e):
                         if e.len >= 0: text = Untrusted("")

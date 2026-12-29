@@ -118,33 +118,31 @@ fn plain_url_byte(b: i64) -> bool:
 
 ## `u` as the inside of a double-quoted attribute: bytes outside the
 ## usual address characters become `%XX`, the rest is HTML-escaped.
-pub fn url_attr(u: Untrusted[Str]) -> Str:
+pub fn url_attr(u: Untrusted[Str]) -> Html:
     examples:
-        url_attr(Untrusted("a b\"c")) == "a%20b%22c"
-        url_attr(Untrusted("x&y")) == "x&amp;y"
-    var parts: [Str] = []
+        url_attr(Untrusted("a b\"c")).raw == "a%20b%22c"
+        url_attr(Untrusted("x&y")).raw == "x&amp;y"
+    var parts: [Html] = []
     var start = 0
     for k in 0..u.len:
         invariant 0 <= start and start <= k
         let b = u.byte(k)
         if not plain_url_byte(b):
-            parts.push(Html.escape(markdown_text.piece(u, start, k)).raw)
+            parts.push(Html.escape(markdown_text.piece(u, start, k)))
             let h = hex()
-            parts.push(
+            parts.push(Html(
                 "%{h[b / 16 % 16..b / 16 % 16 + 1]}{h[b % 16..b % 16 + 1]}",
-            )
+            ))
             start = k + 1
-    parts.push(Html.escape(markdown_text.piece(u, start, u.len)).raw)
+    parts.push(Html.escape(markdown_text.piece(u, start, u.len)))
     Str.join(parts, "")
-
-fn esc(t: Untrusted[Str]) -> Str: Html.escape(t).raw
 
 # The plain text of parts `from` up to the close that matches an image
 # open at `from - 1`: what goes in `alt`. Gives the index of that close.
 fn alt_text(
     parts: &[markdown_inline.Inline],
     from: i64,
-    out: &mut [Str],
+    out: &mut [Html],
 ) -> i64:
     requires 0 <= from and from <= parts.len
     ensures result >= from and result <= parts.len
@@ -155,10 +153,10 @@ fn alt_text(
         invariant depth >= 1
         decreases parts.len - k
         match parts[k]:
-            Text(text): out.push(esc(text))
-            Code(text): out.push(esc(text))
-            Soft: out.push(" ")
-            Hard: out.push(" ")
+            Text(text): out.push(Html.escape(text))
+            Code(text): out.push(Html.escape(text))
+            Soft: out.push(Html(" "))
+            Hard: out.push(Html(" "))
             ImageOpen: depth += 1
             ImageClose:
                 depth -= 1
@@ -172,12 +170,12 @@ fn alt_text(
         k += 1
     k
 
-fn title_attr(title: Untrusted[Str]) -> Str:
-    if title.len == 0: ""
-    else: " title=\"{esc(title)}\""
+fn title_attr(title: Untrusted[Str]) -> Html:
+    if title.len == 0: Html("")
+    else: " title=\"{Html.escape(title)}\""
 
 ## Write the HTML of `parts` to `out`.
-fn inlines(parts: &[markdown_inline.Inline], out: &mut [Str]):
+fn inlines(parts: &[markdown_inline.Inline], out: &mut [Html]):
     var open_links: [bool] = []
     var in_link = false
     var k = 0
@@ -185,14 +183,14 @@ fn inlines(parts: &[markdown_inline.Inline], out: &mut [Str]):
         invariant 0 <= k and k <= parts.len
         decreases parts.len - k
         match parts[k]:
-            Text(text): out.push(esc(text))
-            Code(text): out.push("<code>{esc(text)}</code>")
-            Soft: out.push("\n")
-            Hard: out.push("<br />\n")
-            EmphOpen: out.push("<em>")
-            EmphClose: out.push("</em>")
-            StrongOpen: out.push("<strong>")
-            StrongClose: out.push("</strong>")
+            Text(text): out.push(Html.escape(text))
+            Code(text): out.push("<code>{Html.escape(text)}</code>")
+            Soft: out.push(Html("\n"))
+            Hard: out.push(Html("<br />\n"))
+            EmphOpen: out.push(Html("<em>"))
+            EmphClose: out.push(Html("</em>"))
+            StrongOpen: out.push(Html("<strong>"))
+            StrongClose: out.push(Html("</strong>"))
             LinkOpen(url, title):
                 let tag = safe_url(url) and not in_link
                 if tag:
@@ -203,11 +201,11 @@ fn inlines(parts: &[markdown_inline.Inline], out: &mut [Str]):
                 match open_links.pop():
                     Some(tag):
                         if tag:
-                            out.push("</a>")
+                            out.push(Html("</a>"))
                             in_link = false
                     None: ()
             ImageOpen(url, title):
-                var alt: [Str] = []
+                var alt: [Html] = []
                 let close = alt_text(&parts, k + 1, &mut alt)
                 let text = Str.join(alt, "")
                 if safe_url(url):
@@ -235,48 +233,48 @@ fn blocks(
     bs: &[markdown_blocks.Block],
     flat: bool,
     depth: i64,
-    out: &mut [Str],
+    out: &mut [Html],
 ):
     requires 0 <= depth and depth <= max_depth()
     if depth == max_depth(): return
     for k in 0..bs.len:
         match bs[k]:
             Heading(level, kids):
-                out.push("<{tags(level)}>")
+                out.push(Html("<{tags(level)}>"))
                 inlines(&kids, &mut out)
-                out.push("</{tags(level)}>\n")
+                out.push(Html("</{tags(level)}>\n"))
             Paragraph(kids):
                 if flat:
                     inlines(&kids, &mut out)
-                    if k + 1 < bs.len: out.push("\n")
+                    if k + 1 < bs.len: out.push(Html("\n"))
                 else:
-                    out.push("<p>")
+                    out.push(Html("<p>"))
                     inlines(&kids, &mut out)
-                    out.push("</p>\n")
+                    out.push(Html("</p>\n"))
             Quote(kids):
-                out.push("<blockquote>\n")
+                out.push(Html("<blockquote>\n"))
                 blocks(&kids, false, depth + 1, &mut out)
-                out.push("</blockquote>\n")
+                out.push(Html("</blockquote>\n"))
             Bullets(tight, kids):
-                out.push("<ul>\n")
+                out.push(Html("<ul>\n"))
                 blocks(&kids, tight, depth + 1, &mut out)
-                out.push("</ul>\n")
+                out.push(Html("</ul>\n"))
             Numbered(start, tight, kids):
-                if start == 1: out.push("<ol>\n")
-                else: out.push("<ol start=\"{start}\">\n")
+                if start == 1: out.push(Html("<ol>\n"))
+                else: out.push(Html("<ol start=\"{start}\">\n"))
                 blocks(&kids, tight, depth + 1, &mut out)
-                out.push("</ol>\n")
+                out.push(Html("</ol>\n"))
             Item(kids):
-                out.push("<li>")
+                out.push(Html("<li>"))
                 if not flat or kids.len > 0 and not is_paragraph(&kids, 0):
-                    out.push("\n")
+                    out.push(Html("\n"))
                 blocks(&kids, flat, depth + 1, &mut out)
-                out.push("</li>\n")
+                out.push(Html("</li>\n"))
             CodeBlock(info, text):
                 out.push(code_open(info))
-                out.push(esc(text))
-                out.push("</code></pre>\n")
-            Rule: out.push("<hr />\n")
+                out.push(Html.escape(text))
+                out.push(Html("</code></pre>\n"))
+            Rule: out.push(Html("<hr />\n"))
 
 fn is_paragraph(bs: &[markdown_blocks.Block], k: i64) -> bool:
     if 0 <= k and k < bs.len:
@@ -292,13 +290,13 @@ fn is_paragraph(bs: &[markdown_blocks.Block], k: i64) -> bool:
     else: false
 
 # `info` as a class: letters, digits and a few marks only.
-fn code_open(info: Untrusted[Str]) -> Str:
-    if info.len == 0: return "<pre><code>"
+fn code_open(info: Untrusted[Str]) -> Html:
+    if info.len == 0: return Html("<pre><code>")
     for k in 0..info.len:
         let b = info.byte(k)
         if not (markdown_text.is_alnum(b) or b == 45 or b == 95 or b == 43 or b == 46 or b == 35):
-            return "<pre><code>"
-    "<pre><code class=\"language-{esc(info)}\">"
+            return Html("<pre><code>")
+    "<pre><code class=\"language-{Html.escape(info)}\">"
 
 ## The HTML of parsed blocks. Blocks nested more than 64 deep, which `parse`
 ## never makes, are left out. A tree built by hand is written as it is: an
@@ -306,9 +304,9 @@ fn code_open(info: Untrusted[Str]) -> Str:
 pub fn render(bs: &[markdown_blocks.Block]) -> Html:
     examples:
         render(&markdown_blocks.parse(Untrusted("*a*"))).raw == "<p><em>a</em></p>\n"
-    var out: [Str] = []
+    var out: [Html] = []
     blocks(&bs, false, 0, &mut out)
-    Html(Str.join(out, ""))
+    Str.join(out, "")
 
 ## The HTML of the Markdown text `t`. Any text is accepted.
 pub fn to_html(t: Untrusted[Str]) -> Html:

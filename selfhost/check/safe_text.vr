@@ -1,0 +1,150 @@
+module check.safe_text
+
+# Text with a value of a safe type in it is of that type:
+# `"<li>{Html.escape(name)}</li>"` is `Html`, since the rest is the
+# program's own text. Text from outside and other kinds of safe text are
+# errors there, and `.raw` of a safe type is untrusted text again.
+
+use check.code
+use check.state
+use check.ty
+
+# Whether `t` is one of the safe types, which no program can declare.
+pub fn is_safe(t: Untrusted[Str]) -> bool:
+    examples:
+        is_safe(Untrusted("Html"))
+        not is_safe(Untrusted("[Html]"))
+    t == "Html" or t == "Sql" or t == "ShellArg" or t == "SafePath"
+
+# The type of text made of `parts`: a safe type if a value of one is
+# among them, untrusted if one of them is, else `Str`. Safe values are
+# then read as the text they are.
+pub fn text_type(
+    c: &mut state.Checker,
+    parts: &mut [state.TNode],
+) -> Untrusted[Str]:
+    examples:
+        code.first_code("fn f(a: Html, b: Sql) -> Html:\n    \"\{a\} \{b\}\"\n") == "V0103"
+    var kind = Untrusted("")
+    var outside = false
+    for p in parts:
+        if p.ty == "Untrusted[Str]": outside = true
+        if kind.len == 0 and is_safe(p.ty): kind = p.ty
+    if kind.len > 0:
+        check_pieces(&mut c, &parts, kind)
+        for i in 0..parts.len:
+            if is_safe(parts[i].ty):
+                let p = parts[i].clone()
+                var plain = state.node(
+                    "Unwrap",
+                    Untrusted("Str"),
+                    p.start,
+                    p.end,
+                )
+                plain.kids.push(p)
+                parts[i] = plain
+        return kind
+    if outside: Untrusted("Untrusted[Str]")
+    else: Untrusted("Str")
+
+# Every part of a text of the safe type `kind` fits into it.
+fn check_pieces(
+    c: &mut state.Checker,
+    parts: &[state.TNode],
+    kind: Untrusted[Str],
+):
+    # The quote the program's text has opened so far, 0 for none.
+    var open = 0
+    for i in 0..parts.len:
+        let p = parts[i].clone()
+        let next = i + 1 < parts.len and parts[i + 1].kind != "Text"
+        if p.kind == "Text": open = open_quote(kind, p.text, open)
+        elif p.ty == "Untrusted[Str]" or is_safe(p.ty) and p.ty != kind:
+            let message = "{ty.shown(p.ty)} does not fit into `{kind}` text"
+            c.say("V0103", p.start, p.end, message, Untrusted(made_for(kind)))
+        elif p.ty == kind and open != 0:
+            c.say(
+                "V0103",
+                p.start,
+                p.end,
+                "a `{kind}` value inside `{mark(open)}` quotes",
+                Untrusted(
+                    "remove the quotes around it: `quote` writes its own",
+                ),
+            )
+        elif kind == "SafePath" and next:
+            c.say(
+                "V0103",
+                p.start,
+                p.end,
+                Untrusted("two parts of a path without text between them"),
+                Untrusted(
+                    "write the `/` between them, like `\"\{folder\}/\{name\}\"`: two safe parts can make `..` together",
+                ),
+            )
+
+# How to make a piece of `kind` text from other text.
+fn made_for(kind: Untrusted[Str]) -> Str:
+    if kind == "Html": "escape it for where it goes: `Html.escape(x)`"
+    elif kind == "Sql": "quote it for where it goes: `Sql.quote(x)`"
+    elif kind == "ShellArg": "quote it for where it goes: `ShellArg.quote(x)`"
+    else: "check it first: `SafePath.check(x)`"
+
+fn mark(quote: i64) -> Str:
+    if quote == 39: "'"
+    elif quote == 34: "\""
+    else: "`"
+
+# The quote that is open after `text`, given the one open before it. HTML
+# has escaped both quotes, so a value may stand between them there. The
+# text is a literal in escaped form: a `"` in it follows a backslash, and
+# one without is the literal's own.
+fn open_quote(kind: Untrusted[Str], text: Untrusted[Str], before: i64) -> i64:
+    examples:
+        open_quote(Untrusted("Sql"), Untrusted("\"a = '\""), 0) == 39
+        open_quote(Untrusted("Sql"), Untrusted("\"a = ''\""), 0) == 0
+        open_quote(Untrusted("Sql"), Untrusted("\"a = \\\"\""), 0) == 34
+        open_quote(Untrusted("Sql"), Untrusted("\"\\\\\""), 0) == 0
+        open_quote(Untrusted("Html"), Untrusted("\"a='\""), 0) == 0
+    if kind != "Sql" and kind != "ShellArg": return 0
+    var open = before
+    var escaped = false
+    for i in 0..text.len:
+        let b = text.byte(i)
+        let quote = b == 39 or b == 96 or b == 34 and escaped
+        if quote and open == b: open = 0
+        elif quote and open == 0: open = b
+        escaped = b == 92 and not escaped
+    open
+
+# The type of the text `Str.join` makes of parts of type `parts`: `Str`
+# unless they are text from outside or safe text.
+pub fn joined(parts: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        joined(Untrusted("[Html]")) == "Html"
+        joined(Untrusted("[SafePath]")) == "Str"
+    if not ty.is_array(parts): return Untrusted("Str")
+    let e = ty.elem(parts)
+    if e == "Untrusted[Str]" or is_safe(e) and e != "SafePath": e
+    else: Untrusted("Str")
+
+# The hint for a value of the safe type `t` where another type is wanted.
+pub fn hint(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: hint(Untrusted("Html")).len > 0
+    "text with a value of `{t}` in it, like `\"\{x\} ...\"`, is `{t}` already; `x.raw` gives its text, which is untrusted"
+
+# A type in which arrays of safe text are arrays of `Str`, so that they
+# can be joined and handed to a program: `Option[[Html]]` is
+# `Option[[Str]]`.
+pub fn erase_lists(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        erase_lists(Untrusted("Option[[Html]]")) == "Option[[Str]]"
+        erase_lists(Untrusted("Option[Html]")) == "Option[Html]"
+    if ty.is_array(t):
+        if is_safe(ty.elem(t)): return Untrusted("[Str]")
+        return "[{erase_lists(ty.elem(t))}]"
+    if ty.wraps(t, "Result"):
+        return "Result[{erase_lists(ty.first(t))}, {erase_lists(ty.second(t))}]"
+    for w in ["Option", "Shared", "Secret", "Untrusted"]:
+        if ty.wraps(t, w): return "{w}[{erase_lists(ty.first(t))}]"
+    t

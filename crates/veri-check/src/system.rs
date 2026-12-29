@@ -78,7 +78,10 @@ impl Checker<'_> {
                 self.require(program, &Ty::Str, "the program's name");
                 let words = Ty::Array(Box::new(Ty::Str));
                 let list = self.expr(a, Some(&words));
-                self.require(list, &words, "the program's arguments");
+                let quoted = matches!(self.ty_of(list), Ty::Array(e) if self.safe_name(e) == Some("ShellArg"));
+                if !quoted {
+                    self.require(list, &words, "the program's arguments");
+                }
                 vec![program, list, self.outside_text(i, "the program's input")]
             }),
             SysOp::Exchange | SysOp::ExchangeTls => {

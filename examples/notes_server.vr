@@ -6,11 +6,9 @@
 use std.http
 
 fn page(notes: &[Untrusted[Str]]) -> Html:
-    var items: [Str] = []
-    for note in notes: items.push("<li>{Html.escape(note).raw}</li>")
-    Html(
-        "<!DOCTYPE html><title>Notes</title><h1>Notes</h1><ul>{Str.join(items, "")}</ul>",
-    )
+    var items: [Html] = []
+    for note in notes: items.push("<li>{Html.escape(note)}</li>")
+    "<!DOCTYPE html><title>Notes</title><h1>Notes</h1><ul>{Str.join(items, "")}</ul>"
 
 # Answer one request; false once the server is to stop.
 fn serve(r: http.Request, notes: &mut [Untrusted[Str]]) -> bool:

@@ -25,7 +25,11 @@ impl Checker<'_> {
                 let TypeDef::Distinct { base, .. } = self.prog.type_def(*id) else {
                     unreachable!("distinct type id")
                 };
-                let base = base.clone();
+                // Escaped for one place, a safe type's text is not for others.
+                let base = match self.safe_name(&bty) {
+                    Some(_) => Ty::Untrusted(Box::new(Ty::Str)),
+                    None => base.clone(),
+                };
                 self.add(TExprKind::Unwrap(b), base, span)
             }
             (Ty::Struct(id), field) => {
@@ -112,6 +116,11 @@ impl Checker<'_> {
         let mut out = Vec::new();
         for item in items {
             let mut v = self.expr(*item, elem.as_ref());
+            // Safe text where a list of text is wanted: the list is of the
+            // safe type, for `Str.join` and a program's arguments.
+            if out.is_empty() && elem == Some(Ty::Str) && self.safe_name(self.ty_of(v)).is_some() {
+                elem = Some(self.ty_of(v).clone());
+            }
             match &elem {
                 Some(t) => {
                     let t = t.clone();

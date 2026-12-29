@@ -1,0 +1,16 @@
+# Text escaped for one place does not fit into another, and a quoted
+# value brings its own quotes.
+fn page(x: Untrusted[Str]) -> Html: "<p>{Html.escape(x)} {x}</p>"
+
+fn both(x: Untrusted[Str]) -> Html: "<p>{Html.escape(x)} {Sql.quote(x)}</p>"
+
+fn query(x: Untrusted[Str]) -> Sql: "SELECT '{Sql.quote(x)}'"
+
+fn again(x: Untrusted[Str]) -> Html: Html("<p>{Html.escape(x)}</p>")
+
+fn path(x: SafePath, y: SafePath) -> SafePath: "a/{x}{y}"
+
+fn list(xs: [Html], ys: [Sql]) -> Html: Str.join([xs[0], ys[0]], "")
+
+fn double(x: Untrusted[Str]) -> Sql:
+    "SELECT \"{Sql.quote(x)}\", '' {Sql.quote(x)}"

@@ -11,10 +11,10 @@ use std.sql_float
 
 ## The bytes of `text` with `values` in place of its `?`s: one statement,
 ## without its `;`, with no line break and no zero byte.
-pub fn line(text: Str, values: &[sql.Value]) -> Result[[i64], Str]:
+pub fn line(text: Untrusted[Str], values: &[sql.Value]) -> Result[[i64], Str]:
     examples:
-        line("a", &[]) == Ok([97])
-        line("--x", &[]) is Err
+        line(Untrusted("a"), &[]) == Ok([97])
+        line(Untrusted("--x"), &[]) is Err
     var out: [i64] = []
     var used = 0
     var ended = false
@@ -88,16 +88,16 @@ fn one_line(out: &[i64]) -> bool:
 
 fn space(b: i64) -> bool: b == 32 or b == 9 or b == 10 or b == 12 or b == 13
 
-fn next_is(text: Str, i: i64, b: i64) -> bool:
+fn next_is(text: Untrusted[Str], i: i64, b: i64) -> bool:
     requires 0 <= i < text.len
     i + 1 < text.len and text.byte(i + 1) == b
 
-fn digit_at(text: Str, i: i64) -> bool:
+fn digit_at(text: Untrusted[Str], i: i64) -> bool:
     requires 0 <= i <= text.len
     i < text.len and 48 <= text.byte(i) <= 57
 
 # Where the comment that opens before `from` ends, past its `*/`.
-fn comment_end(text: Str, from: i64) -> Option[i64]:
+fn comment_end(text: Untrusted[Str], from: i64) -> Option[i64]:
     requires 0 <= from <= text.len
     for i in from..text.len:
         if text.byte(i) == 42 and next_is(text, i, 47): return Some(i + 2)
@@ -106,7 +106,11 @@ fn comment_end(text: Str, from: i64) -> Option[i64]:
 # Copy the quoted text or name that starts at `start`; where it ends. A
 # quote is doubled inside, except in `[...]`. A string that holds a line
 # break is written as bytes, which keeps it on the line.
-fn quoted(out: &mut [i64], text: Str, start: i64) -> Result[i64, Str]:
+fn quoted(
+    out: &mut [i64],
+    text: Untrusted[Str],
+    start: i64,
+) -> Result[i64, Str]:
     requires 0 <= start < text.len
     let open = text.byte(start)
     let close = if open == 91: 93

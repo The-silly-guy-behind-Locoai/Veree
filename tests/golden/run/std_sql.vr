@@ -47,7 +47,7 @@ fn main():
     show(&with("SELECT ?", sql.Blob(bytes: [256])))
     show(&with("SELECT '?', \"a?\", [b?] -- ?\n , /* ? */ ?", sql.Null))
     let name = Sql.quote(Untrusted("a\n.quit"))
-    show(&sql.Statement(text: Sql("SELECT {name.raw}"), values: []))
+    show(&sql.Statement(text: "SELECT {name}", values: []))
     for bad in ["SELECT ?1", "SELECT :a", "SELECT $a", "SELECT 'open", "SELECT 1; DELETE FROM t", ""]:
         show(&sql.Statement(text: Sql(bad), values: []))
     show(&sql.Statement(text: Sql("SELECT ?"), values: []))

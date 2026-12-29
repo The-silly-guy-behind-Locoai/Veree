@@ -10,6 +10,7 @@ module check.units
 use check.brackets
 use check.code
 use check.exprs
+use check.safe_text
 use check.state
 use check.ty
 use syntax.tree
@@ -258,9 +259,13 @@ fn erase_node(n: state.TNode) -> state.TNode:
     for i in 0..out.kids.len: out.kids[i] = erase_node(out.kids[i].clone())
     out
 
-# A type text without its units: `[f64[m]]` is `[f64]`.
+# The type the backends see: `[f64[m]]` is `[f64]`, `[Html]` is `[Str]`.
 pub fn erase(t: Untrusted[Str]) -> Untrusted[Str]:
-    examples: erase(Untrusted("Option[f64[m/s]]")) == "Option[f64]"
+    examples: erase(Untrusted("[Html]")) == "[Str]"
+    safe_text.erase_lists(without_units(t))
+
+fn without_units(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: without_units(Untrusted("Option[f64[m/s]]")) == "Option[f64]"
     var out = Untrusted("")
     var i = 0
     for i < t.len:

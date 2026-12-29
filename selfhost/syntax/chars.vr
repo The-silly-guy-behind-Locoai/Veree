@@ -267,3 +267,18 @@ pub fn escape_default(c: Untrusted[Str]) -> Untrusted[Str]:
         rest = rest / 16
     if hex.len == 0: hex = "0"
     Untrusted("\\u\{{hex}\}")
+
+# Text of printable ASCII from outside as the program's own text, made
+# from characters written here; "" for any other text. For a caller that
+# has checked it: a path from `SafePath.check`, or an address.
+pub fn own(text: Untrusted[Str]) -> Str:
+    examples:
+        own(Untrusted("a/b~")) == "a/b~"
+        own(Untrusted("a\n")) == ""
+    let known = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+    var out: [Str] = []
+    for i in 0..text.len:
+        let b = text.byte(i) - 32
+        if b < 0 or b >= known.len: return ""
+        out.push(known[b..b + 1])
+    Str.join(out, "")

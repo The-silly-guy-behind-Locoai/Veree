@@ -22,14 +22,10 @@ fn parse(line: Untrusted[Str]) -> Option[Entry]:
     None
 
 fn row(e: Entry) -> Html:
-    Html(
-        "<li><b>{Html.escape(e.name).raw}</b>: {Html.escape(e.message).raw}</li>",
-    )
+    "<li><b>{Html.escape(e.name)}</b>: {Html.escape(e.message)}</li>"
 
 fn insert(e: Entry) -> Sql:
-    Sql(
-        "INSERT INTO book VALUES ({Sql.quote(e.name).raw}, {Sql.quote(e.message).raw})",
-    )
+    "INSERT INTO book VALUES ({Sql.quote(e.name)}, {Sql.quote(e.message)})"
 
 fn main():
     var count = 0

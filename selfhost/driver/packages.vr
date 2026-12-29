@@ -211,14 +211,14 @@ pub fn open(
 
 # The path of `rel` from folder `dir`: each leading `../` goes up from
 # `dir`, and the rest must be a safe path; `None` if it is not one.
-pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[Str] ! diverge:
+pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[SafePath] ! diverge:
     var at = dir
     var rest = rel
     for rest.len >= 3 and rest[0..3] == "../":
         at = up(at)
         rest = rest[3..rest.len]
     match SafePath.check(rest):
-        Some(safe): Some("{at}/{safe.raw}")
+        Some(safe): Some("{at}/{safe}")
         None: None
 
 # The folder above `dir`.

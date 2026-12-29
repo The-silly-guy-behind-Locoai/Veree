@@ -14,6 +14,7 @@ use driver.trace
 use run.start
 use run.value
 use run.word
+use syntax.chars
 
 # The program at `path` run as `veri run` runs it, keeping its trace in
 # `to`.
@@ -89,11 +90,12 @@ pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
     let t = got.trace.clone()
     var path = ""
     match packages.place(load.parent(to), t.program):
-        Some(p): path = p
-        None:
-            commands.fail(
-                "the driver in Veri replays only programs in the trace's folder or below it, not {t.program}",
-            )
+        Some(p): path = chars.own(p.raw)
+        None: ()
+    if path.len == 0:
+        commands.fail(
+            "the driver in Veri replays only programs in the trace's folder or below it, with ASCII names, not {t.program}",
+        )
     var src = Untrusted("")
     match read_file(path):
         Ok(s): src = s

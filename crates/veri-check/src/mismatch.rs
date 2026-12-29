@@ -21,6 +21,10 @@ impl Checker<'_> {
         let hint = self.literal_hint(id).or_else(|| {
             if self.is_lock(&got) && self.is_lock(want) {
                 Some(LOCK_HINT.into())
+            } else if let Some(name) = self.safe_name(&got) {
+                Some(format!(
+                    "text with a value of `{name}` in it, like `\"{{x}} ...\"`, is `{name}` already; `x.raw` gives its text, which is untrusted"
+                ))
             } else if self.prog.refinement(want).is_some() {
                 // A refinement type takes a value of its base type.
                 conversion_hint(&got, &self.prog.base(want))

@@ -13,6 +13,7 @@ use check.infer
 use check.places
 use check.rules
 use check.safe
+use check.safe_text
 use check.secrets
 use check.state
 use check.tasks
@@ -31,13 +32,11 @@ pub fn method_call(
     let fail = state.error_node(e.start, e.end)
     if e.kids[0].kind == "Name" and e.kids[0].text == "Str":
         if m == "join" and nargs == 2:
-            # Parts from outside give text from outside.
-            var strs = Untrusted("[Str]")
-            let parts = exprs.expr(&mut c, &e.kids[1], strs)
-            var result = Untrusted("Str")
-            if parts.ty == "[Untrusted[Str]]":
-                strs = parts.ty
-                result = Untrusted("Untrusted[Str]")
+            # Parts from outside give text from outside and safe parts safe
+            # text, as interpolation does.
+            let parts = exprs.expr(&mut c, &e.kids[1], Untrusted("[Str]"))
+            let result = safe_text.joined(parts.ty)
+            let strs = "[{result}]"
             rules.require(
                 &mut c,
                 &parts,

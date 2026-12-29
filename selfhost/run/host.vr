@@ -10,6 +10,7 @@ module run.host
 # letters, digits, `-`, `.`, `_` and `:`.
 
 use run.value
+use syntax.chars
 
 # The result of the operation `op` on its values. The items of a list
 # come as `words`, the arguments of a program.
@@ -36,8 +37,7 @@ pub fn call(
         var verb = "reach"
         if op == "open_port" or op == "open_port_tls": verb = "listen on"
         return failure(verb, what, "not an address like `host:80`")
-    # Such text is the same with HTML's characters escaped: it has none.
-    let address = Html.escape(what).raw
+    let address = chars.own(what)
     if op == "open_port": return number(open_port(address))
     let data = value.text_of(&values[1])
     if op == "open_port_tls":
@@ -46,21 +46,25 @@ pub fn call(
     text(exchange_tls(address, data))
 
 fn read(path: Untrusted[Str]) -> value.Value:
-    match shell("exec cat < {ShellArg.quote(path).raw}", Untrusted("")):
+    match shell("exec cat < {ShellArg.quote(path)}", Untrusted("")):
         Ok(r):
             if r.code == 0: return good(value.Text(s: r.out))
             failure("read", path, reason(r.err))
         Err: failure("read", path, "failed")
 
 fn write(path: Untrusted[Str], data: Untrusted[Str]) -> value.Value:
-    match shell("exec cat > {ShellArg.quote(path).raw}", data):
+    match shell("exec cat > {ShellArg.quote(path)}", data):
         Ok(r):
             if r.code == 0: return good(value.unit())
             failure("write", path, reason(r.err))
         Err: failure("write", path, "failed")
 
-fn shell(script: Str, data: Untrusted[Str]) -> Result[Exit, Str]:
-    run_program("env", ["LC_ALL=C", "sh", "-c", script], data)
+fn shell(script: ShellArg, data: Untrusted[Str]) -> Result[Exit, Str]:
+    run_program(
+        "env",
+        [ShellArg("LC_ALL=C"), ShellArg("sh"), ShellArg("-c"), script],
+        data,
+    )
 
 # Why `sh` or `cat` could not open a file, from what they say.
 fn reason(said: Untrusted[Str]) -> Str:
@@ -83,9 +87,9 @@ fn program(
     words: &[value.Value],
     input: Untrusted[Str],
 ) -> value.Value:
-    var script = "exec {ShellArg.quote(name).raw}"
-    for w in words: script = "{script} {ShellArg.quote(value.text_of(&w)).raw}"
-    match run_program("sh", ["-c", script, "veri-exec"], input):
+    var script = "exec {ShellArg.quote(name)}"
+    for w in words: script = "{script} {ShellArg.quote(value.text_of(&w))}"
+    match run_program("sh", [ShellArg("-c"), script, ShellArg("veri-exec")], input):
         Ok(r):
             if starts(r.err, "veri-exec: "):
                 if r.code == 126:

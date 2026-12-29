@@ -1,0 +1,43 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_safe_raw.vr
+---
+--- stderr ---
+[V0103] Error: the value wrapped in Html: expected Str, found Untrusted[Str]
+   ╭─[ err_safe_raw.vr:3:42 ]
+   │
+ 3 │ fn page(x: Untrusted[Str]) -> Html: Html("<p>{Sql.quote(x).raw}</p>")
+   │                                          ─────────────┬─────────────  
+   │                                                       ╰─────────────── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0103] Error: the value wrapped in Sql: expected Str, found Untrusted[Str]
+   ╭─[ err_safe_raw.vr:5:35 ]
+   │
+ 5 │ fn query(p: SafePath) -> Sql: Sql("SELECT '{p.raw}'")
+   │                                   ─────────┬────────  
+   │                                            ╰────────── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0103] Error: the function's result: expected Str, found Untrusted[Str]
+   ╭─[ err_safe_raw.vr:7:27 ]
+   │
+ 7 │ fn plain(x: Html) -> Str: x.raw
+   │                           ──┬──  
+   │                             ╰──── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0103] Error: an array element: expected Str, found Untrusted[Str]
+   ╭─[ err_safe_raw.vr:9:32 ]
+   │
+ 9 │ fn run(x: ShellArg) -> [Str]: [x.raw]
+   │                                ──┬──  
+   │                                  ╰──── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+--- exit code 1 ---

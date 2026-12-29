@@ -1,5 +1,4 @@
-fn item(line: Untrusted[Str]) -> Html:
-    Html("<li>{Html.escape(line).raw}</li>")
+fn item(line: Untrusted[Str]) -> Html: "<li>{Html.escape(line)}</li>"
 
 fn main():
     print("<ul>")

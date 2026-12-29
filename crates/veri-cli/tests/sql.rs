@@ -81,7 +81,7 @@ fn main():
                 None: print("no cell")
                 Some(v): print(show(v.clone()))
     let name = Sql.quote(Untrusted("a\n.shell echo PWNED"))
-    tx(path, &[sql.Statement(text: Sql("SELECT {name.raw}"), values: [])])
+    tx(path, &[sql.Statement(text: "SELECT {name}", values: [])])
     tx(path, &[st(".shell echo PWNED", [])])
     tx(path, &[st("ATTACH 'other.db' AS o", [])])
     tx(path, &[st("SELECT writefile('written', 'x')", [])])

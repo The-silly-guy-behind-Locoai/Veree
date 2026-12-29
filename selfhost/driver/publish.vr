@@ -16,6 +16,7 @@ use driver.checking
 use driver.commands
 use driver.compare
 use driver.manifest
+use syntax.chars
 use syntax.types
 
 pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
@@ -90,16 +91,16 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
 
 fn release_dir() -> Str: ".veri/release"
 
-# The path of file `rel` of the package in `dir`.
+# The path of file `rel` of the package in `dir`, for the loader.
 fn path_of(dir: Str, rel: Untrusted[Str]) -> Str:
-    match SafePath.check(rel):
-        Some(safe): "{dir}/{safe.raw}"
-        None: dir
+    let own = chars.own(rel)
+    if own.len == 0: commands.fail("cannot read {dir}/{rel}: name it in ASCII")
+    "{dir}/{own}"
 
 fn read(dir: Str, rel: Untrusted[Str]) -> Untrusted[Str]:
     match SafePath.check(rel):
         Some(safe):
-            match read_file("{dir}/{safe.raw}"):
+            match read_file("{dir}/{safe}"):
                 Ok(t): return t
                 Err(e): commands.fail("cannot read {dir}/{rel}: {e}")
         None: commands.fail("cannot read {dir}/{rel}")
@@ -175,7 +176,7 @@ fn compare_all(
         var had = false
         match SafePath.check(name):
             Some(safe):
-                match read_file("{release}/{safe.raw}"):
+                match read_file("{release}/{safe}"):
                     Ok(t):
                         old = t
                         had = true
@@ -234,16 +235,21 @@ fn finish(
     for i in 0..files.len:
         match SafePath.check(files[i]):
             Some(safe):
-                let path = "{release}/{safe.raw}"
-                if ok: ok = done(run_program("mkdir", ["-p", parent(path)], ""))
-                if ok: ok = written(path, current[i])
+                let path = "{release}/{safe}"
+                let up = ShellArg.quote(parent(path.raw))
+                let make = [ShellArg("-c"), "mkdir -p {up}"]
+                if ok: ok = done(run_program("sh", make, ""))
+                if ok:
+                    match write_file(path, current[i]):
+                        Ok: ()
+                        Err: ok = false
             None: ok = false
     if ok: ok = written("{release}/veri.toml", manifest_text)
     if not ok:
         commands.fail(Untrusted("cannot record the release in {release}"))
 
-fn parent(path: Str) -> Str:
-    examples: parent("a/b/c.vr") == "a/b"
+fn parent(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: parent(Untrusted("a/b/c.vr")) == "a/b"
     var end = 0
     for i in 0..path.len:
         if path.byte(i) == 47: end = i

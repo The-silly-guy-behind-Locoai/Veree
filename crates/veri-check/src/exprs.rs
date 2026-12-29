@@ -152,14 +152,14 @@ impl Checker<'_> {
             return self.add(TExprKind::Str(t.clone()), Ty::Str, span);
         }
         let mut parts = Vec::new();
-        let mut untrusted = false;
         for p in pieces {
             match p {
                 StrPiece::Text(t) => parts.push(TInterp::Text(t.clone())),
                 StrPiece::Expr(e) => {
                     let v = self.expr(*e, None);
-                    self.require_printable(v, "interpolation");
-                    untrusted |= matches!(self.ty_of(v), Ty::Untrusted(_));
+                    if self.safe_name(&self.ty_of(v).clone()).is_none() {
+                        self.require_printable(v, "interpolation");
+                    }
                     parts.push(TInterp::Value(v));
                     if let Ty::Measure(_, units) = self.ty_of(v) {
                         parts.push(TInterp::Text(format!(
@@ -170,12 +170,7 @@ impl Checker<'_> {
                 }
             }
         }
-        // Text with untrusted text in it is untrusted too.
-        let ty = if untrusted {
-            Ty::Untrusted(Box::new(Ty::Str))
-        } else {
-            Ty::Str
-        };
+        let ty = self.text_type(&mut parts);
         self.add(TExprKind::Interp(parts), ty, span)
     }
 

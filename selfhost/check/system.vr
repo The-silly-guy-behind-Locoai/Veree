@@ -156,12 +156,13 @@ pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
             Untrusted("the program's name"),
         )
         let list = exprs.expr(&mut c, &e.kids[1], Untrusted("[Str]"))
-        rules.require(
-            &mut c,
-            &list,
-            Untrusted("[Str]"),
-            Untrusted("the program's arguments"),
-        )
+        if list.ty != "[ShellArg]":
+            rules.require(
+                &mut c,
+                &list,
+                Untrusted("[Str]"),
+                Untrusted("the program's arguments"),
+            )
         kids.push(program)
         kids.push(list)
         kids.push(outside_text(&mut c, &e.kids[2], "the program's input"))

@@ -407,12 +407,11 @@ fn safe_text(
             Some(made): return value.some(value.Text(s: made))
             None: return value.none()
     let s = value.text_of(&v)
-    if op == "escape_html": return value.Text(s: Untrusted(Html.escape(s).raw))
-    if op == "quote_sql": return value.Text(s: Untrusted(Sql.quote(s).raw))
-    if op == "quote_shell":
-        return value.Text(s: Untrusted(ShellArg.quote(s).raw))
+    if op == "escape_html": return value.Text(s: Html.escape(s).raw)
+    if op == "quote_sql": return value.Text(s: Sql.quote(s).raw)
+    if op == "quote_shell": return value.Text(s: ShellArg.quote(s).raw)
     match SafePath.check(s):
-        Some(p): value.some(value.Text(s: Untrusted(p.raw)))
+        Some(p): value.some(value.Text(s: p.raw))
         None: value.none()
 
 # A contract's expression: calls in it are not counted by `steps`.

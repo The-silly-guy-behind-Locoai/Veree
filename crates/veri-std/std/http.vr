@@ -274,7 +274,7 @@ impl Request:
     ## Answer with a page. Text from outside gets into `Html` only escaped.
     pub fn page(r: Request, status: i64, html: Html) -> Result[(), Str] ! net:
         requires 200 <= status <= 599
-        reply(&r, status, "text/html", Untrusted(html.raw))
+        reply(&r, status, "text/html", html.raw)
 
     ## Answer with plain text, which a browser shows as it is.
     pub fn text(

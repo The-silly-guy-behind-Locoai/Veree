@@ -232,26 +232,37 @@ fn holds_secret(ty: &Ty) -> bool {
 /// check, not a representation.
 pub(crate) fn erase_units(prog: &mut TProgram) {
     remember_secrets(prog);
-    fn erase(ty: &mut Ty) {
+    fn erase(ty: &mut Ty, safe: &[TypeId]) {
         match ty {
             Ty::Measure(base, _) => *ty = (**base).clone(),
             Ty::Secret(inner) | Ty::Untrusted(inner) => {
                 let mut inner = (**inner).clone();
-                erase(&mut inner);
+                erase(&mut inner, safe);
                 *ty = inner;
             }
-            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => erase(t),
+            // An array of a safe type is one of `Str`, so that it can be
+            // joined and handed to a program.
+            Ty::Array(t) if matches!(**t, Ty::Distinct(id) if safe.contains(&id)) => {
+                **t = Ty::Str;
+            }
+            Ty::Array(t) | Ty::Option(t) | Ty::Shared(t) => erase(t, safe),
             Ty::Result(t, e) => {
-                erase(t);
-                erase(e);
+                erase(t, safe);
+                erase(e, safe);
             }
             Ty::Fn(ps, r) => {
-                ps.iter_mut().for_each(erase);
-                erase(r);
+                ps.iter_mut().for_each(|p| erase(p, safe));
+                erase(r, safe);
             }
             _ => {}
         }
     }
+    let is_safe = |t: &TypeDef| matches!(t, TypeDef::Distinct { name, .. } if crate::untrusted::SAFE_TYPES.contains(&name.as_str()));
+    let safe: Vec<TypeId> = (0..prog.types.len())
+        .filter(|i| is_safe(&prog.types[*i]))
+        .map(|i| TypeId(i as u32))
+        .collect();
+    let erase = |ty: &mut Ty| erase(ty, &safe);
     prog.secrets = prog.exprs.iter().any(|e| holds_secret(&e.ty));
     for e in &mut prog.exprs {
         erase(&mut e.ty);

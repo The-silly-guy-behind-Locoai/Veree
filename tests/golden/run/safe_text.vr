@@ -1,0 +1,44 @@
+# Text with a value of a safe type in it is of that type, and so is what
+# `Str.join` makes of such values.
+
+type Site:
+    pages: [Html]
+    title: Option[Html]
+
+fn row(name: Untrusted[Str], n: i64) -> Html:
+    "<li title=\"{Html.escape(name)}\">{Html.escape(name)}: {n}</li>"
+
+fn list(names: &[Untrusted[Str]]) -> Html:
+    var rows: [Html] = []
+    for i in 0..names.len: rows.push(row(names[i], i))
+    "<ul>{Str.join(rows, "")}</ul>"
+
+fn find(name: Untrusted[Str]) -> Sql:
+    "SELECT 'it''s', * FROM users WHERE name = {Sql.quote(name)}"
+
+fn echo(word: Untrusted[Str]) -> ShellArg: "echo {ShellArg.quote(word)}"
+
+fn file(folder: SafePath, name: SafePath) -> SafePath: "data/{folder}/{name}"
+
+fn main():
+    var names: [Untrusted[Str]] = []
+    for:
+        match read_line():
+            None: break
+            Some(line): names.push(line)
+    print(list(&names).raw)
+    var site = Site(pages: [list(&names)], title: Some(Html("<b>Hi</b>")))
+    site.pages.push(Html("<hr>"))
+    print("{site.pages.len} pages, {Str.join(site.pages, "|").raw.len} bytes")
+    match site.title:
+        Some(t): print(t.raw)
+        None: ()
+    let both = Str.join([Html.escape(names[0]), Html("<br>")], " ")
+    print(both.raw)
+    print(find(names[1]).raw)
+    match run_program("sh", [ShellArg("-c"), echo(names[1])], ""):
+        Ok(r): print(r.out)
+        Err(e): print(e)
+    match SafePath.check(Untrusted("a/b")):
+        Some(p): print(file(p, p).raw)
+        None: print("no path")
