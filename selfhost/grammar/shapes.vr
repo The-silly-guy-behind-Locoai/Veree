@@ -258,7 +258,9 @@ pub fn views(defs: &mut json.J):
     let decl = [
         req("name", r("Name")),
         may("params", schema.list(r("Param"))),
+        may("requires", schema.list(r("Expr"))),
         may("states", states),
+        may("invariants", schema.list(r("Expr"))),
         may("body", schema.list(r("ViewNode"))),
     ]
     schema.def(&mut defs, "ViewDecl", schema.obj(decl))

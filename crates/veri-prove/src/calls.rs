@@ -16,11 +16,16 @@ impl Exec<'_> {
         for a in args {
             values.push(self.exec(*a)?);
         }
-        // The callee can change the arrays its arguments reach, and no
-        // others (there are no global variables).
+        let callee = self.prog.func(fid);
+        // The callee can change the arrays its arguments reach, except
+        // those it is only shown (`&T`), and no others (there are no
+        // global variables).
         let mut roots = Some(Vec::new());
         let changes = !self.keeps_arrays[fid.0 as usize];
-        for (a, v) in args.iter().zip(&values).filter(|_| changes) {
+        for ((a, v), mode) in args.iter().zip(&values).zip(&callee.modes) {
+            if !changes || *mode == ParamMode::Shared {
+                continue;
+            }
             roots = match (roots, self.roots_of(v, self.ty(*a))) {
                 (Some(mut all), Some(more)) => {
                     all.extend(more);
@@ -29,7 +34,6 @@ impl Exec<'_> {
                 _ => None,
             };
         }
-        let callee = self.prog.func(fid);
         // Arrays the callee may leave in a `&mut` parameter: its own, and
         // those moved into the call; any other is new.
         let mut kept: Vec<Vec<String>> = Vec::new();
@@ -101,13 +105,30 @@ impl Exec<'_> {
                 None => self.fresh_ty(&callee.ret, &callee.name),
             }
         } else {
-            self.havoc_arrays(roots.as_deref());
+            self.havoc_arrays(roots.as_deref(), roots.as_deref());
             let s = self.fresh("Int", &format!("{}_steps", callee.name));
             self.assume(format!("(>= {s} 0)"));
             self.state.steps = format!("(+ {start} {s})");
             let result = self.fresh_ty(&callee.ret, &format!("{}_result", callee.name));
             self.set_local(callee.result, result.clone());
             self.repeated(fid, &values, &result);
+            // The arrays it gives are new, or came with what it was given
+            // to keep or to change.
+            let given: Vec<_> = args.iter().zip(&values).zip(&callee.modes).collect();
+            let listed = given.iter().all(|((a, v), mode)| {
+                **mode == ParamMode::Shared || self.roots_of(v, self.ty(**a)).is_some()
+            });
+            if listed {
+                let lent = given.iter().zip(&kept);
+                let own: Vec<String> = lent
+                    .filter(|((_, mode), _)| **mode != ParamMode::Shared)
+                    .flat_map(|(_, refs)| refs.clone())
+                    .collect();
+                for r in self.direct_refs(&result, &callee.ret) {
+                    let same: String = own.iter().map(|o| format!(" (= {r} {o})")).collect();
+                    self.assume(format!("(or (not (select {alloc_before} {r})){same})"));
+                }
+            }
             for (i, p) in &lent {
                 let ty = &callee.locals[p.0 as usize].ty;
                 let v = self.fresh_ty(ty, &callee.locals[p.0 as usize].name);
@@ -198,8 +219,10 @@ impl Exec<'_> {
     }
 
     /// Goals: every `ensures` of the function being proved holds when it
-    /// returns `value`.
+    /// returns `value`; for a click handler, that its view's invariants
+    /// hold again.
     pub fn check_ensures(&mut self, value: &str) {
+        self.kept_by_click();
         let top = self.top;
         self.set_local(top.result, value.to_string());
         for c in &top.ensures {

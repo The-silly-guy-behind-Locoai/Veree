@@ -4,6 +4,7 @@
 //! order. A click handler takes the states as `&mut`.
 
 use super::FnId;
+use veri_diagnostics::Span;
 
 /// A style, with each property's value as CSS.
 #[derive(Clone, Debug)]
@@ -17,10 +18,25 @@ pub struct TStyle {
 pub struct TView {
     pub name: String,
     pub params: Vec<String>,
+    /// What must hold of the parameters wherever the view is shown:
+    /// functions of them.
+    pub requires: Vec<TRule>,
     /// Each state's name and the function from the parameters that gives
     /// its first value.
     pub states: Vec<(String, FnId)>,
+    /// What holds of the states from the start and after every change:
+    /// functions of the states alone, since a parameter can change while
+    /// they stay.
+    pub invariants: Vec<TRule>,
     pub body: Vec<TNode>,
+}
+
+/// A `requires` or `invariant` line of a view: the function that gives
+/// its condition, and its source text.
+#[derive(Clone, Debug)]
+pub struct TRule {
+    pub func: FnId,
+    pub text: String,
 }
 
 #[derive(Clone, Debug)]
@@ -42,6 +58,7 @@ pub enum TNode {
     Input {
         label: FnId,
         state: usize,
+        span: Span,
     },
     /// A link to the view with this index, which has no parameters.
     Link {
@@ -70,5 +87,6 @@ pub enum TNode {
     Use {
         view: usize,
         args: Vec<FnId>,
+        span: Span,
     },
 }

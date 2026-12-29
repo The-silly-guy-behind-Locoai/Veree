@@ -213,10 +213,12 @@ pub(super) fn views(def: &mut impl FnMut(&str, Value)) {
         obj(vec![
             req("name", r("Name")),
             may("params", list(r("Param"))),
+            may("requires", list(r("Expr"))),
             may(
                 "states",
                 list(obj(vec![req("name", r("Name")), req("value", r("Expr"))])),
             ),
+            may("invariants", list(r("Expr"))),
             may("body", list(r("ViewNode"))),
         ]),
     );

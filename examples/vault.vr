@@ -25,6 +25,7 @@ impl Vault:
 fn main():
     var v = Vault.new(4821)
     for guess in [1111, 4821, 2222, 3333, 4444, 4821]:
+        invariant 0 <= v.failures <= 3
         let opened = v.try_open(guess)
         print(
             "guess {guess}: open {opened}, failures {v.failures}, locked {v.locked()}",

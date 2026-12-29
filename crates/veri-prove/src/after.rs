@@ -11,13 +11,15 @@ use veri_ast::tast::*;
 
 impl Exec<'_> {
     /// Continue after the loop: what it assigns is unknown, except for
-    /// the facts that hold at every exit.
+    /// the facts that hold at every exit and those `known` tells, given
+    /// the final counter.
     pub(crate) fn after_loop(
         &mut self,
         h: &Header,
         invariants: &[TContract],
-        body: TExprId,
+        repeated: &[TExprId],
         exits: Vec<Exit>,
+        known: impl FnOnce(&mut Self, &str),
     ) -> Option<String> {
         let saved_scopes = std::mem::take(&mut self.scopes);
         let saved_state = self.state.clone();
@@ -33,11 +35,12 @@ impl Exec<'_> {
         }
         self.scopes = saved_scopes;
         self.state = saved_state;
-        self.havoc_loop(body);
+        self.havoc_loop(repeated);
         let counter = self.fresh("Int", "count");
         let st = self.fresh("Int", "steps");
         self.assume(format!("(>= {st} {})", h.s0));
         self.state.steps = st;
+        known(self, &counter);
         for (n, safe) in proved {
             let depth = self.scopes.len();
             let Some((f, needs)) = self.fact(h, invariants, n, &counter) else {
@@ -114,7 +117,10 @@ impl Exec<'_> {
             return self.spec_exec(invariants[n].cond);
         }
         match (n - invariants.len(), h.kind) {
-            (0, TLoop::While(cond)) => Some(format!("(not {})", self.exec(*cond)?)),
+            // Asking again would say nothing if asking changes something.
+            (0, TLoop::While(cond)) if !self.changes(*cond) => {
+                Some(format!("(not {})", self.exec(*cond)?))
+            }
             (1, TLoop::Range { .. } | TLoop::Each { .. }) => Some(format!(
                 "(= {k} (ite (< {} {}) {} {}))",
                 h.lo, h.hi, h.hi, h.lo
@@ -130,6 +136,13 @@ impl Exec<'_> {
             }
             _ => None,
         }
+    }
+
+    /// Whether running `e` can change a local or an array.
+    fn changes(&self, e: TExprId) -> bool {
+        let mut fx = crate::walk::Effects::default();
+        crate::walk::effects(self.prog, self.keeps_arrays, e, &mut fx);
+        !fx.assigned.is_empty() || !fx.touched.is_empty()
     }
 
     /// Set the loop variable for reading an invariant after the loop. No

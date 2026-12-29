@@ -267,11 +267,15 @@ fn view_lines(out: &mut fromcode.Out, d: &json.Json, public: Str):
     out.lines.push(
         "{public}view {vname}({param_list(&fromcode.field(&d, "params"))}):",
     )
+    for e in json.items(&fromcode.field(&d, "requires")):
+        out.lines.push("    requires {fromcode.expr(&e)}")
     for s in json.items(&fromcode.field(&d, "states")):
         let sname = fromcode.name(&fromcode.field(&s, "name"))
         out.lines.push(
             "    state {sname} = {fromcode.expr(&fromcode.field(&s, "value"))}",
         )
+    for e in json.items(&fromcode.field(&d, "invariants")):
+        out.lines.push("    invariant {fromcode.expr(&e)}")
     nodes(&mut out, &fromcode.field(&d, "body"), 1)
 
 fn nodes(out: &mut fromcode.Out, list: &json.Json, depth: i64):

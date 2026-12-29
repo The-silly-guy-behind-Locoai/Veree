@@ -45,13 +45,24 @@ impl Printer<'_> {
         self.out
             .push_str(&format!("view {}({}):\n", v.name.text, params.join(", ")));
         self.indent += 1;
+        self.view_rules("requires", &v.requires);
         for s in &v.states {
             self.pad();
             let line = format!("state {} = {}\n", s.name.text, self.expr(s.value));
             self.out.push_str(&line);
         }
-        self.view_nodes(&v.body, v.states.is_empty());
+        self.view_rules("invariant", &v.invariants);
+        let none = v.requires.is_empty() && v.states.is_empty() && v.invariants.is_empty();
+        self.view_nodes(&v.body, none);
         self.indent -= 1;
+    }
+
+    fn view_rules(&mut self, word: &str, rules: &[ExprId]) {
+        for e in rules {
+            self.pad();
+            let line = format!("{word} {}\n", self.expr(*e));
+            self.out.push_str(&line);
+        }
     }
 
     fn view_nodes(&mut self, nodes: &[ViewNode], mut first: bool) {

@@ -114,7 +114,7 @@ impl Exec<'_> {
                 trusted,
                 ..
             } => {
-                self.havoc_loop(*body);
+                self.havoc_loop(&[*body]);
                 let more = self.fresh("Int", "unsafe_steps");
                 self.assume(format!("(>= {more} 0)"));
                 self.state.steps = format!("(+ {} {more})", self.state.steps);

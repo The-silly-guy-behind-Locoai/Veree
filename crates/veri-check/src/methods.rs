@@ -48,8 +48,7 @@ impl Checker<'_> {
             } else {
                 None
             };
-            let arg = self.argument(*a, s.modes[skip + i], &s.name);
-            let v = self.expr(arg, h.as_ref());
+            let v = self.argument_value(*a, s.modes[skip + i], h.as_ref(), &s.name);
             let vty = self.ty_of(v).clone();
             // A mismatch is reported below, against the substituted type.
             let _ = self.unify(pat, &vty, &mut b);
@@ -74,9 +73,9 @@ impl Checker<'_> {
             );
             return self.error_expr(span);
         }
-        for (v, pat) in values.iter_mut().zip(&s.params) {
+        for ((v, pat), mode) in values.iter_mut().zip(&s.params).zip(&s.modes) {
             let want = self.subst(pat, &b);
-            *v = self.coerce(*v, &want, &format!("an argument of `{}`", s.name));
+            *v = self.coerce_argument(*v, *mode, &want, &format!("an argument of `{}`", s.name));
         }
         let ret = self.subst(&s.ret, &b);
         let fid = match s.fixed {
@@ -223,8 +222,14 @@ impl Checker<'_> {
         if let Ty::Param(p) = self.ty_of(r).clone() {
             return Some(self.trait_call(&p, name, Some(r), args, span));
         }
-        let owner = self.owner_name(self.ty_of(r))?;
-        let &src = self.methods.get(&(owner.clone(), name.text.clone()))?;
+        // A refinement type's own methods come before those of its base.
+        let place = self.refined_place(r);
+        let find = |r: TExprId| {
+            let owner = self.owner_name(self.ty_of(r))?;
+            let &src = self.methods.get(&(owner.clone(), name.text.clone()))?;
+            Some((r, owner, src))
+        };
+        let (mut r, owner, src) = find(place).or_else(|| find(r))?;
         self.check_method_visible(src, name.span);
         if !self.sources[src].has_self {
             let msg = format!("`{}` has no `self`", self.sources[src].name);
@@ -236,6 +241,7 @@ impl Checker<'_> {
         // `x.f()` lends `x`, mutably for a `&mut self` method.
         if self.sources[src].modes.first() == Some(&ParamMode::Mut) {
             self.lend_mut(recv);
+            r = place;
         }
         Some(self.call_source(src, vec![r], args, hint, span))
     }

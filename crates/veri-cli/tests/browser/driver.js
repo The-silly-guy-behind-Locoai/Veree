@@ -47,18 +47,20 @@ while (app.childNodes.length === 0) {
   if (performance.now() - began > 10000) throw new Error('the page drew nothing');
   await new Promise((done) => setTimeout(done, 5));
 }
+// As the other drivers say that an action cannot be done.
+const stop = (line, why) => `${lines.join('\n')}\n--- ${line}: ${why}\n`;
 print('start');
 for (const line of text.split('\n').map((l) => l.trim()).filter(Boolean)) {
   const [verb, ...rest] = line.split(' ');
   const arg = rest.join(' ');
   if (verb === 'click') {
     const e = [...app.querySelectorAll('button, a')].find((b) => b.textContent === arg);
-    if (!e) throw new Error(`${line}: nothing to click`);
+    if (!e) return stop(line, 'nothing to click');
     if (e.tagName === 'A') await going(() => e.click());
     else e.click();
   } else if (verb === 'type') {
     const [label, ...typed] = arg.split(': ');
-    if (!field(label)) throw new Error(`${line}: no field labelled ${label}`);
+    if (!field(label)) return stop(line, `no field labelled ${label}`);
     // As a browser types: the character goes in, then the event.
     for (const ch of typed.join(': ')) {
       const now = field(label);

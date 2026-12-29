@@ -1,0 +1,27 @@
+# Refined values in a page: a view's parameter is checked where the view
+# is shown, and buttons lend a state's refined parts.
+type Percent = i64 where 0 <= self <= 100
+
+type Few = [i64] where 0 < self.len <= 3
+
+type Room:
+    name: Str
+    heat: Percent
+
+fn warm(heat: &mut Percent):
+    if heat < 100: heat += 1
+
+view Bar(share: Percent, marks: Few):
+    text "{1000 / (share + 1)} {marks[0]} of {marks.len}"
+
+view App():
+    state room = Room(name: "kitchen", heat: 99)
+    state extra = 1
+    invariant 0 <= extra <= 3
+    column:
+        text "{room.name} {room.heat}"
+        Bar(share: room.heat, marks: [7, 8])
+        Bar(share: extra * 30, marks: [extra])
+        button "Warm" on click: warm(&mut room.heat)
+        button "More" on click:
+            if extra < 3: extra += 1

@@ -1,0 +1,5 @@
+view App():
+    state count = 0
+    invariant count >= 0
+    requires count < 5
+    text "{count}"

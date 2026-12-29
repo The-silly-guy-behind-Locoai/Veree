@@ -53,9 +53,15 @@ pub fn view(w: &mut Walk, v: &ViewDecl) {
     for p in &v.params {
         w.declare(&p.name, Kind::Param);
     }
+    for e in &v.requires {
+        w.expr(*e);
+    }
     for s in &v.states {
         w.expr(s.value);
         w.declare(&s.name, Kind::Let);
+    }
+    for e in &v.invariants {
+        w.expr(*e);
     }
     nodes(w, &v.body);
 }

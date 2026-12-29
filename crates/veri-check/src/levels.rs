@@ -59,7 +59,7 @@ impl Checker<'_> {
                     f.span,
                     format!(
                         "`{}` is at level `{}`, so it must finish, but it may run forever",
-                        f.name,
+                        self.prog.shown_name(FnId(i as u32)),
                         f.level.as_str()
                     ),
                     "give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`".into(),
@@ -76,7 +76,7 @@ impl Checker<'_> {
                     span,
                     format!(
                         "`{}` is at level `{}`, so it cannot call `{}`, which is only `{}`",
-                        f.name,
+                        self.prog.shown_name(FnId(i as u32)),
                         f.level.as_str(),
                         g.name,
                         g.level.as_str()

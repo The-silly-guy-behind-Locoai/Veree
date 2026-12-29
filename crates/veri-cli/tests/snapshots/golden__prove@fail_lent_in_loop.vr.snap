@@ -1,0 +1,62 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_lent_in_loop.vr
+---
+proved 7 of 13 checks
+--- stderr ---
+[V0300] Error: in `body`, could not prove that `assert` holds: n == 0
+    ╭─[ fail_lent_in_loop.vr:23:5 ]
+    │
+ 23 │     assert n == 0
+    │     ──────┬──────  
+    │           ╰──────── not_proved
+    │ 
+    │ Help: it can fail; running `body()` traps: assert failed: n == 0
+────╯
+[V0300] Error: in `method`, could not prove that `assert` holds: m.hits == 0
+    ╭─[ fail_lent_in_loop.vr:28:5 ]
+    │
+ 28 │     assert m.hits == 0
+    │     ─────────┬────────  
+    │              ╰────────── not_proved
+    │ 
+    │ Help: it can fail; running `method()` traps: assert failed: m.hits == 0
+────╯
+[V0300] Error: in `field`, could not prove that `assert` holds: m.hits == 0
+    ╭─[ fail_lent_in_loop.vr:33:5 ]
+    │
+ 33 │     assert m.hits == 0
+    │     ─────────┬────────  
+    │              ╰────────── not_proved
+    │ 
+    │ Help: it can fail; running `field()` traps: assert failed: m.hits == 0
+────╯
+[V0300] Error: in `condition`, could not prove that `assert` holds: n == 4
+    ╭─[ fail_lent_in_loop.vr:40:5 ]
+    │
+ 40 │     assert n == 4
+    │     ──────┬──────  
+    │           ╰──────── not_proved
+    │ 
+    │ Help: it can fail; running `condition()` traps: assert failed: n == 4
+────╯
+[V0300] Error: in `no_pass`, could not prove that `assert` holds: n == 9
+    ╭─[ fail_lent_in_loop.vr:47:5 ]
+    │
+ 47 │     assert n == 9
+    │     ──────┬──────  
+    │           ╰──────── not_proved
+    │ 
+    │ Help: it can fail; running `no_pass()` traps: assert failed: n == 9
+────╯
+[V0300] Error: in `block`, could not prove that `assert` holds: n == 0
+    ╭─[ fail_lent_in_loop.vr:54:5 ]
+    │
+ 54 │     assert n == 0
+    │     ──────┬──────  
+    │           ╰──────── not_proved
+    │ 
+    │ Help: it can fail; running `block()` traps: assert failed: n == 0
+────╯
+--- exit code 1 ---

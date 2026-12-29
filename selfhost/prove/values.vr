@@ -248,7 +248,8 @@ pub fn call_text(
     examples:
         call_text(&state.Checker.new(), &exec.new_exec(smt.Session.new()), &[]) == ""
     let k = x.top
-    if not x.exact or k < 0 or k >= c.fns.len: return Untrusted("")
+    if not x.exact or k < 0 or k >= c.fns.len or c.view_at(k) >= 0:
+        return Untrusted("")
     let f = c.fns[k].clone()
     let b = c.bodies[k].clone()
     let in_main_file = x.bases.len < 2 or f.start < x.bases[1]

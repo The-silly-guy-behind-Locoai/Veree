@@ -64,6 +64,19 @@ pub fn explain(
                             parts.push(
                                 "law {rule.info[0].text} of {trait_name}\n  For every {every}: {fact}.\n",
                             )
+    for m in 0..parsed.len:
+        for item in parsed[m]:
+            if item.kind == "View":
+                var lines = Untrusted("")
+                for kid in item.kids:
+                    if kid.kind == "Requires":
+                        lines = "{lines}  Needs: {sentence(&x, &kid.kids[0])}.\n"
+                    if kid.kind == "Invariant":
+                        lines = "{lines}  Keeps: {sentence(&x, &kid.kids[0])}.\n"
+                if lines.len > 0:
+                    let names = phrases.join_plain(&param_names(&item), ", ")
+                    let key = c.key_in(m, item.info[0].text)
+                    parts.push("view {key}({names})\n{lines}")
     var seen: [Untrusted[Str]] = []
     for s in c.fns:
         let template = s.generics.len > 0 and s.origin < 0

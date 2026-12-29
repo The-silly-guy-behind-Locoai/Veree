@@ -95,7 +95,7 @@ fn build_c(
     depth: i64,
     threads: bool,
 ):
-    var k = targets.ready(path, src)
+    var k = targets.runnable(path, src)
     let e = erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = targets.emitter(&k)
@@ -194,11 +194,14 @@ fn has_level(c: &state.Checker) -> bool:
             let level = c.modules[f.home].level
             let high = level == "proved" or level == "certified"
             if high and not checking.in_std(&c, f.home): return true
+    for f in c.views:
+        if f.home < c.modules.len:
+            let level = c.modules[f.home].level
+            if level == "proved" or level == "certified": return true
     false
 
 fn at_level(c: &state.Checker, k: i64) -> bool:
     examples: not at_level(&state.Checker.new(), 0)
-    if k < 0 or k >= c.fns.len: return false
-    let m = c.fns[k].home
+    let m = c.home_of(k)
     if m < 0 or m >= c.modules.len: return false
     c.modules[m].level == "proved" or c.modules[m].level == "certified"

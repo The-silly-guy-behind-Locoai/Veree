@@ -1,0 +1,42 @@
+# A refined value lent with `&mut`, and a refinement type's own methods:
+# every change is checked against the type.
+type Percent = i64 where 0 <= self <= 100
+
+type Low = [i64] where forall i in 0..self.len: self[i] < 10
+
+type Box:
+    share: Percent
+
+impl Percent:
+    fn up(&mut self, n: i64):
+        requires 0 <= n <= 100
+        if self + n > 100: self = 100
+        else: self += n
+
+    fn left(self) -> i64: 100 - self
+
+fn change(p: &mut Percent, to: i64):
+    requires 0 <= to <= 100
+    p = to
+
+fn put[T](place: &mut T, value: T): place = value
+
+fn main():
+    var p: Percent = 10
+    change(&mut p, 50)
+    print(p)
+    var b = Box(share: 1)
+    for i in 0..3: change(&mut b.share, i * 30)
+    print(b.share)
+    put(&mut p, 70)
+    p.up(20)
+    print(p.left())
+    p.up(20)
+    print(p.left())
+    # An array of a refinement type changes as a whole.
+    var low: Low = [1, 2]
+    var next = low.clone()
+    next[0] = 9
+    next.push(next.len)
+    low = next
+    print(low[0] + low[2])

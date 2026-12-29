@@ -4,57 +4,112 @@
 use veri_ast::tast::*;
 use veri_ast::walk::children;
 
+impl Effects {
+    /// Whether the arrays `l` holds are those it held before, or made by
+    /// the code since.
+    pub fn keeps_own(&self, l: LocalId) -> bool {
+        !(self.replaced.contains(&l) || self.moves && self.lent.contains(&l))
+    }
+}
+
 /// What a loop body can change.
 #[derive(Default)]
 pub struct Effects {
-    /// The locals it assigns (the root of each assignment target).
+    /// The locals it assigns: the root of each assignment target, and of
+    /// each place it lends as `&mut` (the call writes it back).
     pub assigned: Vec<LocalId>,
+    /// Those of them that it lends.
+    pub lent: Vec<LocalId>,
+    /// Those of them whose arrays it can replace by others.
+    pub replaced: Vec<LocalId>,
+    /// It can move an array it did not make into a call, which can leave
+    /// it in something lent.
+    pub moves: bool,
     /// The array-valued expressions whose arrays it can change (the
     /// target of `push`, `pop` and `xs[i] = v`, and call arguments).
     pub touched: Vec<TExprId>,
+    /// Those of them whose length it can change.
+    pub resized: Vec<TExprId>,
     /// It can create arrays.
     pub allocates: bool,
 }
 
 pub fn effects(prog: &TProgram, keeps: &[bool], id: TExprId, fx: &mut Effects) {
+    own_effects(prog, keeps, id, fx);
+    for c in children(prog, id) {
+        effects(prog, keeps, c, fx);
+    }
+}
+
+/// What `id` changes itself, apart from its sub-expressions.
+pub fn own_effects(prog: &TProgram, keeps: &[bool], id: TExprId, fx: &mut Effects) {
     let kind = &prog.expr(id).kind;
     match kind {
         TExprKind::Assign(target, _, _) => {
-            let mut place = *target;
-            loop {
-                match &prog.expr(place).kind {
-                    TExprKind::Local(l) => {
-                        if !fx.assigned.contains(l) {
-                            fx.assigned.push(*l);
-                        }
-                        break;
-                    }
-                    TExprKind::Field(base, _) => place = *base,
-                    TExprKind::Index(base, _) => {
-                        fx.touched.push(*base);
-                        break;
-                    }
-                    _ => break,
-                }
+            if let Some(l) = assigned(prog, *target, fx)
+                && crate::sorts::reaches_array(prog, &prog.expr(*target).ty)
+            {
+                fx.replaced.push(l);
             }
         }
-        TExprKind::Push(a, _) | TExprKind::Pop(a) => fx.touched.push(*a),
+        TExprKind::Push(a, _) | TExprKind::Pop(a) => {
+            fx.touched.push(*a);
+            fx.resized.push(*a);
+        }
         TExprKind::Array(_) | TExprKind::Slice(..) => fx.allocates = true,
         TExprKind::Call(callee, args) => {
             fx.allocates = true;
-            if keeps[callee.0 as usize] {
-                // Changes no array that already exists.
-            } else {
-                fx.touched.extend(
-                    args.iter()
-                        .filter(|a| crate::sorts::reaches_array(prog, &prog.expr(**a).ty)),
+            let f = prog.func(*callee);
+            for ((a, p), mode) in args.iter().zip(&f.params).zip(&f.modes) {
+                // An array changes in the heap, and stays the same array.
+                let array = matches!(f.locals[p.0 as usize].ty, Ty::Array(_));
+                if *mode == ParamMode::Mut && !array {
+                    let l = assigned(prog, *a, fx);
+                    fx.lent.extend(l);
+                }
+                let made = matches!(
+                    prog.expr(*a).kind,
+                    TExprKind::Array(_)
+                        | TExprKind::Slice(..)
+                        | TExprKind::Clone(_)
+                        | TExprKind::Call(..)
                 );
+                if *mode == ParamMode::Owned && !made {
+                    fx.moves |= crate::sorts::reaches_array(prog, &prog.expr(*a).ty);
+                }
+            }
+            // Some change no array that already exists, and none changes
+            // what it is only shown (`&T`).
+            if !keeps.get(callee.0 as usize).is_some_and(|k| *k) {
+                let arrays = args.iter().zip(&f.modes).filter(|(a, mode)| {
+                    **mode != ParamMode::Shared
+                        && crate::sorts::reaches_array(prog, &prog.expr(**a).ty)
+                });
+                let arrays: Vec<TExprId> = arrays.map(|(a, _)| *a).collect();
+                fx.touched.extend(&arrays);
+                fx.resized.extend(&arrays);
             }
         }
         _ => {}
     }
-    for c in children(prog, id) {
-        effects(prog, keeps, c, fx);
+}
+
+/// Code that changes `place` changes the local it is in, which this
+/// returns, or the array.
+fn assigned(prog: &TProgram, place: TExprId, fx: &mut Effects) -> Option<LocalId> {
+    match &prog.expr(place).kind {
+        TExprKind::Local(l) => {
+            if !fx.assigned.contains(l) {
+                fx.assigned.push(*l);
+            }
+            Some(*l)
+        }
+        TExprKind::Field(base, _) | TExprKind::Unwrap(base) => assigned(prog, *base, fx),
+        TExprKind::Index(base, _) => {
+            fx.touched.push(*base);
+            None
+        }
+        _ => None,
     }
 }
 

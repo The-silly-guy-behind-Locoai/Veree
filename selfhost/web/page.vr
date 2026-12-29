@@ -146,12 +146,32 @@ fn view_fn(c: &state.Checker, g: &mut gen.Gen, j: i64):
     g.out.push(Untrusted(""))
 
 fn entry(g: &gen.Gen, c: &state.Checker, v: &ui.View) -> Untrusted[Str]:
+    let needs = rules(&g, &c, &v.needs, "requires of `{v.name}`")
+    let keeps = rules(&g, &c, &v.keeps, "invariant of `{v.name}`")
     var states: [Untrusted[Str]] = []
     for f in v.states: states.push(func(&g, &c, f))
     var id = 0
     let body = nodes(&g, &c, &v.body, &mut id)
     let list = Str.join(states, ", ")
-    "  {exprs.quote(v.name)}: \{ params: {v.params}, states: [{list}], body: {body} \},"
+    closed(
+        "  {exprs.quote(v.name)}: \{ params: {v.params}, requires: {needs}, states: [{list}], invariants: {keeps}, body: {body} \},",
+    )
+
+# The `requires` or `invariant` lines of a view: pairs of the condition
+# and the message of the trap when it does not hold.
+fn rules(
+    g: &gen.Gen,
+    c: &state.Checker,
+    list: &[i64],
+    what: Untrusted[Str],
+) -> Untrusted[Str]:
+    var pairs: [Untrusted[Str]] = []
+    for f in list:
+        let v = c.views[f].clone()
+        let said = g.text(v.start, v.end)
+        let failed = "runtime error at {g.place(v.start)}: {what} failed: {said}"
+        pairs.push("[{func(&g, &c, f)}, {exprs.quote(failed)}]")
+    "[{Str.join(pairs, ", ")}]"
 
 # A function of the names in scope, which come as one array.
 fn func(g: &gen.Gen, c: &state.Checker, f: i64) -> Untrusted[Str]:

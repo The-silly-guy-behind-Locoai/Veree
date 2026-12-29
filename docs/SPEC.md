@@ -144,6 +144,8 @@ fn head[T](xs: &NonEmpty[T]) -> &T:
     xs[0]          # no bounds check: len > 0 is known
 ```
 
+A refined value changes only where its type can be checked: `p = e` and `p += e` check the new value, `&mut p` is lent only to a parameter of the same type, and an array of a refinement type changes as a whole (change a copy, then assign it).
+
 Types may mention values (`Array[T, n]`, `Ring[T, cap]`), which gives most of the power of dependent types without the full complexity.
 
 ### Effects
@@ -375,7 +377,7 @@ Modules can only call modules at the same level or higher, unless the call is wr
 
 - `requires P`: the caller must prove P.
 - `ensures P`: the function guarantees P. `result` is the return value; `old(x)` is x on entry.
-- `invariant P`: holds on every loop iteration, or for every value of a type.
+- `invariant P`: holds on every loop iteration, or for every value of a type. Some facts need none: how far a counter gets that a pass changes only by written numbers (`n += 1`), and that arrays keep their length in a loop that only replaces elements.
 - `decreases e`: a measure that shrinks each iteration or recursive call, proving termination. On a function it is written after `ensures`, reads only parameters the function owns, and is checked at every call the function makes of itself. A loop or a function has one.
 - `forall i in 0..n: P` and `exists i in 0..n: P`: bounded quantifiers. Unbounded ones are allowed only in `ghost` code.
 - `examples:` concrete input/output pairs. They run as tests and are checked against the spec, which catches specs that are wrong.
@@ -598,6 +600,31 @@ Views also get checks that plain HTML cannot:
 - Static text and background colors meet WCAG AA contrast.
 - Internal links point to views that exist.
 - State updates are type-checked, and `state` can only change inside event handlers.
+
+A view has contracts of its own. They come before what it shows: `requires` lines about its parameters, then its `state` lines, then `invariant` lines about its states.
+
+```veri
+view Progress(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    requires 0 < whole <= 1000
+    text "{part * 100 / whole}%"
+
+view App():
+    state done = 0
+    invariant 0 <= done <= 5
+    column:
+        Progress(part: done, whole: 5)
+        if done < 5:
+            button "One more" on click: done += 1
+```
+
+The prover shows that no click, typed text or first value can make a check on the page fail. It proves each expression and click handler from what is true wherever that code runs: the view's `requires` and `invariant`s, the conditions of the `if`s around it, and the range or array of the `for`s around it. In turn it proves that:
+
+- the `invariant`s hold of the first values of the states;
+- they hold again after each click, and after any text typed into a field;
+- the `requires` hold wherever another view shows this one.
+
+An `invariant` reads states only, since a parameter can change while the states stay. Where a rule is not proved, the page checks it as it runs, and one that fails replaces the page with the message, as any failed check does. A page at `@level proved` is not built until everything on it is proved.
 
 ## Standard library and tooling
 

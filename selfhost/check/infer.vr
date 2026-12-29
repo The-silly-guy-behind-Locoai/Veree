@@ -8,7 +8,6 @@ use check.calls
 use check.code
 use check.exprs
 use check.generics
-use check.places
 use check.rules
 use check.state
 use check.traits
@@ -40,8 +39,7 @@ pub fn call(
         var h = Untrusted("")
         if generics.all_bound(pat, &s.generics, &bound):
             h = generics.subst(&mut c, pat, &s.generics, &bound)
-        let arg = places.argument(&mut c, &a, s.modes[k], c.full_name(f))
-        let v = exprs.expr(&mut c, &arg, h)
+        let v = exprs.argument(&mut c, &a, s.modes[k], h, c.full_name(f))
         generics.unify(pat, v.ty, &s.generics, &mut bound)
         values.push(v)
     if hint.len > 0:
@@ -67,7 +65,13 @@ pub fn call(
     let context = "an argument of `{c.full_name(f)}`"
     for i in 0..values.len:
         let want = generics.subst(&mut c, s.params[i], &s.generics, &bound)
-        kids.push(rules.coerce(&mut c, values[i].clone(), want, context))
+        kids.push(rules.coerce_argument(
+            &mut c,
+            values[i].clone(),
+            s.modes[i],
+            want,
+            context,
+        ))
     let ret = generics.subst(&mut c, s.ret, &s.generics, &bound)
     for b in bound:
         if ty.has_param(b) or ty.is_bottom(b):

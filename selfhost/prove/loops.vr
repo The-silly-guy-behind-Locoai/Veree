@@ -11,6 +11,7 @@ module prove.loops
 use check.state
 use prove.after
 use prove.calls
+use prove.counters
 use prove.exec
 use prove.exprs
 use prove.heap
@@ -63,6 +64,17 @@ pub fn run(
         h.array = exprs.run(&c, &mut x, &n.kids[0])
         if h.array.len == 0: return h.array
         h.hi = heap.array_len(&x, h.array)
+    var repeated = [body.clone()]
+    if h.kind == "while": repeated.push(n.kids[0].clone())
+    var fx = walk.no_effects()
+    walk.effects(&c, &x.keeps, &body, &mut fx)
+    let counted = counters.counters(
+        &x,
+        &c,
+        &fx.assigned,
+        &repeated[1..repeated.len],
+        &body,
+    )
     let start = x.state.clone()
     let depth = x.scopes.len
     var exits: [LoopExit] = []
@@ -71,6 +83,9 @@ pub fn run(
     let lo = h.lo
     let g = guard(&c, &mut x, &h, &n, lo)
     if g.len == 0: return g
+    # The condition itself can change things (`for next(&mut n) < 5:`).
+    let asked = x.state.clone()
+    let asked_depth = x.scopes.len
     exec.assume(&mut x, g)
     enter_iteration(&c, &mut x, &h, &n, lo)
     for line in invariants:
@@ -81,9 +96,11 @@ pub fn run(
             Untrusted("invariant start"),
             "invariant holds when the loop starts",
         )
+    var first = Untrusted("")
     for d in decreases_line:
         let m = exprs.spec_exec(&c, &mut x, &d.kids[0])
         if m.len == 0: return m
+        first = m
         obligations.clause(
             &c,
             &mut x,
@@ -94,27 +111,34 @@ pub fn run(
             Untrusted("decreases start"),
             "`decreases` is not negative: {exec.said(&x, d.kids[0].start, d.kids[0].end)}",
         )
-    exec.truncate(&mut x, depth)
-    x.state = start.clone()
+    exec.truncate(&mut x, asked_depth)
+    x.state = asked
     exits.push(leave(&mut x, "(not {g})", lo))
     exec.truncate(&mut x, depth)
+    x.state = start.clone()
 
     # 2. Any later time round.
     let shown = x.iter_names.len
-    havoc_loop(&c, &mut x, &body, true)
+    let entering = x.state.clone()
+    havoc_loop(&c, &mut x, &repeated, true)
+    counters.own_array(&mut x, &h, &n, &entering)
     let k = exec.fresh(&mut x, Untrusted("Int"), Untrusted("iter"))
     loop_steps(&mut x, &h, k)
     if h.kind == "range" and x.f >= 0:
         x.iter_names.push(c.bodies[x.f].locals[n.locals[0]].name)
         x.iter_terms.push(k)
+    counters.assume_directions(&mut x, &counted)
     if h.kind == "range" or h.kind == "each":
         exec.assume(&mut x, "(and (<= {h.lo} {k}) (< {k} {h.hi}))")
+        counters.assume_counters(&mut x, &counted, "(- {k} {h.lo})")
     elif h.kind == "while":
         let g2 = guard(&c, &mut x, &h, &n, k)
         if g2.len == 0: return g2
         exec.assume(&mut x, g2)
     enter_iteration(&c, &mut x, &h, &n, k)
     let measure = assume_facts(&c, &mut x, &invariants, &decreases_line)
+    if h.kind != "range" and h.kind != "each" and measure.len > 0:
+        counters.assume_counters(&mut x, &counted, "(- {first} {measure})")
     # The iteration starts: one step.
     x.state.steps = "(+ {x.state.steps} 1)"
     let inner = x.scopes.len
@@ -175,7 +199,17 @@ pub fn run(
     exec.truncate(&mut x, depth)
     x.state = start
     if exits.len == 0: return Untrusted("")
-    after.after_loop(&c, &mut x, &h, &n, &invariants, &body, &exits)
+    after.after_loop(
+        &c,
+        &mut x,
+        &h,
+        &n,
+        &invariants,
+        &repeated,
+        &exits,
+        &counted,
+        first,
+    )
 
 # Whether the body runs with counter `k`.
 fn guard(
@@ -245,54 +279,67 @@ fn assume_facts(
     x.goals_on = saved
     measure
 
-# Forget what the body can change: the locals it assigns, and the heap
-# if it can touch arrays.
+# Forget what `code` (a loop's body and condition) can change: the
+# locals it assigns, and the heap if it can touch arrays.
 pub fn havoc_loop(
     c: &state.Checker,
     x: &mut exec.Exec,
-    body: &state.TNode,
+    code: &[state.TNode],
     show: bool,
 ) ! proc:
-    var fx = walk.Effects(assigned: [], touched: [], allocates: false)
-    walk.effects(&c, &x.keeps, &body, &mut fx)
-    let roots = loop_roots(&c, &mut x, &fx)
+    var fx = walk.no_effects()
+    for part in code: walk.effects(&c, &x.keeps, &part, &mut fx)
+    let alloc = x.state.alloc
+    let roots = loop_roots(&c, &mut x, &fx, &fx.touched)
+    let resized = loop_roots(&c, &mut x, &fx, &fx.resized)
     # The heap first: a local's new value may be an array made by an
     # earlier pass, which exists only in the new heap.
     if fx.allocates or fx.touched.len > 0:
-        if roots.len == 1 and roots[0] == "?":
-            heap.havoc_arrays(&mut x, &[], false)
-        else: heap.havoc_arrays(&mut x, &roots, true)
+        heap.havoc_arrays(&mut x, &roots, &resized)
     for l in fx.assigned:
         if x.f >= 0:
             let local = c.bodies[x.f].locals[l]
+            let before = exec.local(&x, l)
             let v = calls.fresh_ty(&c, &mut x, local.ty, local.name)
+            if walk.keeps_own(&fx, l):
+                let own = heap.direct_refs(&c, before, local.ty)
+                let now = heap.direct_refs(&c, v, local.ty)
+                for i in 0..now.len:
+                    let r = now[i]
+                    if walk.lends(&fx, l):
+                        # One it had, or one made since.
+                        var same = Untrusted("")
+                        for o in own: same = "{same} (= {r} {o})"
+                        exec.assume(
+                            &mut x,
+                            "(or (not (select {alloc} {r})){same})",
+                        )
+                    else: exec.assume(&mut x, "(= {r} {own[i]})")
             let plain = sorts.resolve(&c, local.ty)
             if show and (plain == "i64" or plain == "i32" or plain == "bool"):
                 x.iter_names.push(local.name)
                 x.iter_terms.push(v)
             exec.set_local(&mut x, l, v)
 
-# The arrays a body can change, if they can be listed (else `["?"]`):
-# each touched expression is a local, or a field of one, that the loop
-# does not assign.
+# The arrays that `touched`, some of what a body can change, stands for,
+# if they can be listed (else `["?"]`): each expression is a local, or a
+# field of one, whose arrays the loop does not replace.
 fn loop_roots(
     c: &state.Checker,
     x: &mut exec.Exec,
     fx: &walk.Effects,
+    touched: &[state.TNode],
 ) -> [Untrusted[Str]]:
     let saved = x.goals_on
     x.goals_on = false
     var roots: [Untrusted[Str]] = []
     let unknown = [Untrusted("?")]
-    for e in fx.touched:
+    for e in touched:
         var place = e.clone()
         for place.kind == "Field":
             decreases place.end - place.start
             place = place.kids[0].clone()
-        var stable = place.kind == "Local"
-        for l in fx.assigned:
-            if place.kind == "Local" and l == place.local: stable = false
-        if not stable:
+        if place.kind != "Local" or not walk.keeps_own(&fx, place.local):
             x.goals_on = saved
             return unknown
         let v = exprs.run(&c, &mut x, &e)

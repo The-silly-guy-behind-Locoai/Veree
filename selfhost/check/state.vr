@@ -337,9 +337,11 @@ pub type Law:
     text_start: i64
     text_end: i64
 
-# A function made from a view's code: its parameters' types and modes,
-# and its span.
+# A function made from a view's code: the view's qualified name, its
+# file, its parameters' types and modes, and its span.
 pub type ViewFn:
+    of_view: Untrusted[Str]
+    home: i64
     params: [Untrusted[Str]]
     modes: [Str]
     start: i64
@@ -605,6 +607,23 @@ impl Checker:
         let f = self.fns[k].clone()
         if f.owner.len > 0: return "{f.owner}.{f.name}"
         f.name
+
+    # The index in `views` of the function of a view whose body is number
+    # `k`; -1 for any other body.
+    pub fn view_at(self, k: i64) -> i64:
+        examples: Checker.new().view_at(0) == -1
+        if k < 0 or k >= self.bodies.len or self.bodies[k].sig > -2: return -1
+        -2 - self.bodies[k].sig
+
+    # The file that function `k` is in, or the view whose code body `k` is;
+    # -1 if there is none.
+    pub fn home_of(self, k: i64) -> i64:
+        examples: Checker.new().home_of(0) == -1
+        let j = self.view_at(k)
+        if j >= 0: return self.views[j].home
+        if k < 0 or k >= self.fns.len or self.fns[k].home >= self.modules.len:
+            return -1
+        self.fns[k].home
 
     # Make module `m` the one being checked.
     pub fn enter(&mut self, m: i64):

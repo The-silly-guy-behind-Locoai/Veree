@@ -115,8 +115,12 @@ fn at_level_proved(prog: &veri_ast::tast::TProgram, function: &str) -> bool {
 fn proof_diagnostic(g: &Goal, replayed: Option<(String, &Replay)>) -> Option<Diagnostic> {
     match &g.status {
         Status::Proved => None,
+        Status::Impossible => {
+            let hint = "every check in it counts as proved, since none ever runs; change what it asks for until some call is possible";
+            Some(Diagnostic::new(codes::NEVER_CALLABLE, g.span, g.message.clone()).with_hint(hint))
+        }
         Status::Failed(example) => {
-            let msg = format!("in `{}`, could not prove that {}", g.function, g.message);
+            let msg = format!("in `{}`, could not prove that {}", g.shown, g.message);
             let show = |pairs: &[(String, String)]| {
                 let parts: Vec<String> = pairs.iter().map(|(n, v)| format!("{n} = {v}")).collect();
                 parts.join(", ")
@@ -146,13 +150,14 @@ fn proof_diagnostic(g: &Goal, replayed: Option<(String, &Replay)>) -> Option<Dia
                 }
                 Some((_, Replay::Stale)) | None => {}
             }
+            // The code of a view, which no call reaches.
+            if g.shown != g.function && !example.inputs.is_empty() {
+                hint += "; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters";
+            }
             Some(Diagnostic::new(codes::NOT_PROVED, g.span, msg).with_hint(hint))
         }
         Status::Unknown(why) => {
-            let msg = format!(
-                "in `{}`, could not decide whether {}",
-                g.function, g.message
-            );
+            let msg = format!("in `{}`, could not decide whether {}", g.shown, g.message);
             let hint = match why {
                 Some(why) => format!("{why}; the check stays in the program and runs at runtime"),
                 None => "the solver gave up; add a `requires`, an `assert` or a loop `invariant` that states what makes it hold".to_string(),

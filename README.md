@@ -7,7 +7,9 @@ Veri is a systems language with Python-style syntax, Rust-style safety and built
 - **contracts** (`requires`, `ensures`, `invariant`, `decreases`) as part of the language;
 - **errors as structured data**: stable codes, spans and hints, as text or JSON.
 
-This repository holds the phase 1 compiler, written in Rust. It has a lexer, parser, formatter, type checker, tree-walking interpreter and C backend. The interpreter and the compiled C produce byte-identical output, and a test enforces it. The full long-term design is in [docs/SPEC.md](docs/SPEC.md); what phase 1 covers is in [docs/PHASE1.md](docs/PHASE1.md).
+This repository holds the compiler, twice: written in Rust (`crates/`), and written in Veri itself (`selfhost/`), which compiles itself. Tests require both to give the same output. It checks, interprets, tests and proves programs, and builds them for C, WebAssembly, JavaScript, web pages, AArch64, x86-64 and LLVM. A program must behave the same in the interpreter and on every target, and tests enforce that too. The full design is in [docs/SPEC.md](docs/SPEC.md).
+
+**Status: experimental.** The language still changes. "Proved" means that the prover and Z3 found no way for a check to fail; both are programs, and mistakes in the prover have been found and fixed before ([docs/DECISIONS.md](docs/DECISIONS.md), decisions 326 and 331). It does not cover running out of memory or stack, or a contract that says something other than what you meant. Do not rely on it for anything that matters yet.
 
 ## A taste
 
@@ -82,7 +84,12 @@ runtime error at trap_requires.vr:9:11: requires of `clamp` failed: lo <= hi
 
 ## Build
 
-You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`). `veri prove` also needs the Z3 solver on the `PATH` (`brew install z3`, or set `$VERI_Z3`); nothing else does.
+You need Rust 1.85 or newer (for the 2024 edition) and a C compiler available as `cc` (or set `$CC`). Two more are optional:
+
+- **Z3**, for `veri prove` and code at `@level proved` (`brew install z3`, or set `$VERI_Z3`). Use a recent version: Z3 4.8, which some Linux systems still package, gives up on checks that a newer one proves; `pip install z3-solver` gets a new one there.
+- **Node.js** 20 or newer, to run programs built for JavaScript, WebAssembly or WASI.
+
+Veri is developed on macOS with an Apple processor. On Linux it builds with GCC or Clang, and has been tested on Arm64 (Debian 13); it has not been tested on an x86-64 Linux machine, nor on Windows.
 
 ```sh
 cargo build --release
@@ -165,7 +172,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Network | `exchange("example.com:80", data)` sends text over TCP and gives what comes back until the other side closes, `Result[Untrusted[Str], Str]` (effect `net`); `exchange_tls` does the same over TLS and checks the certificate; `std.http` has `get(url)` and `post(url, kind, body)` for `http://` and `https://`. A server is `http.Server.listen("127.0.0.1:8080")`, or `listen_tls(address, certificate, key)` for HTTPS, and `server.next()`; each request must be answered, or the program does not compile |
 | Random numbers, time | `random(1, 7)` draws from 1 up to 6; `now()` is milliseconds since 1970. A run is seeded by `VERI_SEED` (else the time) and `VERI_CLOCK` gives a fake clock; tests fix both, so every backend prints the same, and `veri run --record` keeps the seed and each clock reading for `veri replay` |
 
-Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in), `sieve` (the same program on every target, fully proved), `dice` (random numbers), `evaluate` (two modules that use each other), `macros` (macros, fully proved), `code_macros` (code that runs while compiling), `life` (Conway's Game of Life: a struct with methods), `rpn` (a calculator whose every mistake is a `Result` value), `roman` (a refinement type for years, with `examples:` and a `test` block), `search` (binary search, fully proved), `codebreaker` (Mastermind scored with loop invariants, and property-tested) `trip` (units: a time is a distance over a speed), `ranking` (function values), `columns` (a trait on built-in types), `notes_server` (a web server) and `collatz` (a loop-heavy program to compare targets).
+Literals default to `i64` and `f64`. There are no implicit conversions, so `i32 + i64` is an error. An ignored `Option` or `Result` is an error. The examples in [examples/](examples/) show each feature in a complete program: `clamp`, `max_of`, `fib`, `gcd`, `point` (structs), `shapes` (sum types, `match`, `Result`), `user_id` (distinct types), `primes` (growable arrays), `queue` (a generic type with `&mut self` methods), `report` (a program in two files), `ledger` (fully proved), `scores` (effects), `grades` and `thermostat` (refinement types), `shapes_trait` (traits with a law) `inventory` (ownership and borrows, fully proved) `fuel` (units of measure, fully proved) `sensor` (checked floats) `orders` (state types, fully proved), `transfer` (linear types, fully proved), `vault` (secret values, fully proved), `adler` (resource contracts, fully proved), `invoice` (a module at `@level proved`), `guestbook` (untrusted input; reads guestbook.in), `sieve` (the same program on every target, fully proved), `dice` (random numbers), `evaluate` (two modules that use each other), `macros` (macros, fully proved), `code_macros` (code that runs while compiling), `life` (Conway's Game of Life: a struct with methods), `rpn` (a calculator whose every mistake is a `Result` value), `roman` (a refinement type for years, with `examples:` and a `test` block), `search` (binary search, fully proved), `codebreaker` (Mastermind scored with loop invariants, and property-tested) `trip` (units: a time is a distance over a speed), `ranking` (function values), `columns` (a trait on built-in types), `notes_server` (a web server) and `collatz` (a loop-heavy program to compare targets).
 
 ### One way to write it
 
@@ -290,6 +297,25 @@ view App():
 
 Shared values go in one `theme:` block (`text: "#1a1a1a"`), which styles use as `theme.text`. The checker rejects text with too little contrast against its background (WCAG AA), images without `alt` text, text fields without a label (`input "Your name" bind: name`), links to views that do not exist, unknown style properties and handlers with effects. examples/todo.vr is a to-do list page whose functions also run with `veri run` and `veri test`.
 
+`veri prove` covers pages too. A view says what it needs of its parameters with `requires`, and what always holds of its states with `invariant`:
+
+```veri
+view Progress(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    requires 0 < whole <= 1000
+    text "{part * 100 / whole}%"
+
+view App():
+    state done = 0
+    invariant 0 <= done <= 5
+    column:
+        Progress(part: done, whole: 5)
+        if done < 5:
+            button "One more" on click: done += 1
+```
+
+The prover shows that no first value, click or typed text breaks an `invariant` or fails any other check on the page, and that each view is shown only with parameters its `requires` allow. Without the `if done < 5`, it reports the button: `could not prove that this click keeps the invariant: 0 <= done <= 5`, `it fails when done = 5`. Rules not proved are checked as the page runs. A page whose file says `@level proved` is built only when all of it is proved.
+
 Views and styles can live in modules: `pub view Stat(...)` and `pub style frame` in `ui/panels.vr`, used after `use ui.panels` as `panels.Stat(label: "Home", value: home)` and `style: panels.frame`. The theme stays in the main file, and every module's styles may use it. examples/scoreboard.vr builds its page from examples/ui/panels.vr.
 
 ### Self-hosting
@@ -408,6 +434,10 @@ cargo insta review                          # accept intended golden changes
 - **Formatter tests**: formatting twice equals formatting once, and every example is already formatted.
 - **Proof tests** (`tests/golden/prove/`): one program whose every check is proved, and one per kind of goal that fails, each with a single possible counterexample. A soundness test requires that no fully proved program in `tests/golden/run/` or `examples/` traps at runtime. They skip if Z3 is not installed.
 
+## Contributing
+
+[CONTRIBUTING.md](CONTRIBUTING.md) says how to set up, what a change needs, and what to do about a mistake in the prover; [SECURITY.md](SECURITY.md) what to report privately.
+
 ## Docs
 
 - [docs/SPEC.md](docs/SPEC.md): the full language specification
@@ -415,4 +445,4 @@ cargo insta review                          # accept intended golden changes
 - [docs/PLAN.md](docs/PLAN.md): milestones and the long-term plan
 - [docs/DECISIONS.md](docs/DECISIONS.md): every design decision and its reason
 - [docs/ITERATING.md](docs/ITERATING.md): checklist for adding or changing a language feature
-- [docs/REPORT.md](docs/REPORT.md): phase 1 report: what works, what doesn't, and next steps
+- [docs/REPORT.md](docs/REPORT.md): what works, how it is checked, and what does not work yet

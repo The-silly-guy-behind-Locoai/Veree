@@ -135,6 +135,78 @@ impl Checker<'_> {
         id
     }
 
+    /// The value of argument `a` of `fname`, passed as `mode`. What is
+    /// lent with `&mut` is the place itself, not what is read from it: a
+    /// refined place stays one, so the callee keeps its predicate.
+    pub(crate) fn argument_value(
+        &mut self,
+        a: ExprId,
+        mode: ParamMode,
+        want: Option<&Ty>,
+        fname: &str,
+    ) -> TExprId {
+        let arg = self.argument(a, mode, fname);
+        let v = self.expr(arg, want);
+        match mode {
+            ParamMode::Mut => self.refined_place(v),
+            _ => v,
+        }
+    }
+
+    /// The refined value that `v` reads as its base, or `v` itself.
+    pub(crate) fn refined_place(&self, v: TExprId) -> TExprId {
+        match self.prog.expr(v).kind {
+            TExprKind::Unwrap(p) if self.prog.refinement(self.ty_of(p)).is_some() => p,
+            _ => v,
+        }
+    }
+
+    /// A change of the array `t`, or of the place `t` inside one: the
+    /// predicate of a refined array is about all of it, so its parts do
+    /// not change where nothing would check it.
+    pub(crate) fn check_whole(&mut self, t: TExprId) {
+        let mut at = t;
+        loop {
+            at = match self.prog.expr(at).kind {
+                TExprKind::Index(base, _) | TExprKind::Field(base, _) => base,
+                TExprKind::Unwrap(_) => {
+                    let place = self.refined_place(at);
+                    if place != at {
+                        let ty = self.name(&self.ty_of(place).clone());
+                        let span = self.prog.expr(place).span;
+                        let text = self.text(span);
+                        let msg = format!(
+                            "cannot change part of `{text}`: `{ty}` says something about the whole array"
+                        );
+                        let hint = format!(
+                            "change a copy and assign it, which checks it: `var next = {text}.clone()`, the change, then `{text} = next`"
+                        );
+                        self.error_hint(codes::IMMUTABLE, span, msg, hint);
+                    }
+                    return;
+                }
+                _ => return,
+            };
+        }
+    }
+
+    /// `coerce` for an argument passed as `mode`: a place lent with `&mut`
+    /// has the parameter's type already, or the callee could leave a
+    /// value there that the place's own type rules out.
+    pub(crate) fn coerce_argument(
+        &mut self,
+        v: TExprId,
+        mode: ParamMode,
+        want: &Ty,
+        context: &str,
+    ) -> TExprId {
+        if mode != ParamMode::Mut {
+            return self.coerce(v, want, context);
+        }
+        self.require(v, want, context);
+        v
+    }
+
     /// `Percent(x)`: refinement types are not created by a call.
     pub(crate) fn refined_call(&mut self, name: &str, span: Span) -> TExprId {
         let msg = format!("`{name}` is a refinement type, so it is not created with a call");

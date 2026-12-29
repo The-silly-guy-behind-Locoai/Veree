@@ -8,10 +8,12 @@ module prove.after
 # as "if they hold, then so does it".
 
 use check.state
+use prove.counters
 use prove.exec
 use prove.exprs
 use prove.loops
 use prove.sorts
+use prove.walk
 
 # A fact about the loop, "" if there is none, and the checks that
 # evaluating it makes.
@@ -27,8 +29,10 @@ pub fn after_loop(
     h: &loops.Header,
     n: &state.TNode,
     invariants: &[state.TNode],
-    body: &state.TNode,
+    repeated: &[state.TNode],
     exits: &[loops.LoopExit],
+    counted: &[counters.Counter],
+    first: Untrusted[Str],
 ) -> Untrusted[Str] ! proc:
     let saved_scopes = x.scopes.clone()
     let saved_state = x.state.clone()
@@ -41,11 +45,12 @@ pub fn after_loop(
         found.push(kept(&c, &mut x, &h, &n, &invariants, f, &exits))
     x.scopes = saved_scopes
     x.state = saved_state
-    loops.havoc_loop(&c, &mut x, &body, false)
+    loops.havoc_loop(&c, &mut x, &repeated, false)
     let counter = exec.fresh(&mut x, Untrusted("Int"), Untrusted("count"))
     let st = exec.fresh(&mut x, Untrusted("Int"), Untrusted("steps"))
     exec.assume(&mut x, "(>= {st} {h.s0})")
     x.state.steps = st
+    counters_after(&mut x, &h, &counted, &repeated[0], counter, first)
     for f in 0..found.len:
         if found[f] != "no":
             let depth = x.scopes.len
@@ -59,6 +64,33 @@ pub fn after_loop(
                 exec.assume(&mut x, "(=> (and {needs}) (and {facts} {t.term}))")
     x.goals_on = saved_goals
     Untrusted("0")
+
+# Where the counters are after the loop, which stopped at `counter` and
+# whose measure was `first` when it started. A `break` leaves a pass half
+# done, which may have counted: no more passes start than there are.
+fn counters_after(
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    counted: &[counters.Counter],
+    body: &state.TNode,
+    counter: Untrusted[Str],
+    first: Untrusted[Str],
+):
+    if counted.len == 0: return
+    counters.assume_directions(&mut x, &counted)
+    if h.kind == "range" or h.kind == "each":
+        let last = "(ite (< {h.lo} {h.hi}) {h.hi} {h.lo})"
+        exec.assume(&mut x, "(and (<= {h.lo} {counter}) (<= {counter} {last}))")
+        var passes = "(- {counter} {h.lo})"
+        if counters.breaks(&body):
+            passes = "(ite (< {h.lo} {h.hi}) (- {h.hi} {h.lo}) 0)"
+        counters.assume_counters(&mut x, &counted, passes)
+    elif first.len > 0:
+        counters.assume_counters(
+            &mut x,
+            &counted,
+            "(ite (>= {first} 0) (+ {first} 1) 0)",
+        )
 
 # Whether candidate fact `f` holds at every way out: "safe" if it can also
 # be evaluated there, "partly" if it holds only where it can be, "no" if
@@ -119,7 +151,9 @@ fn fact_term(
         return exprs.spec_exec(&c, &mut x, &invariants[f].kids[0])
     let which = f - invariants.len
     let counted = h.kind == "range" or h.kind == "each"
+    # Asking again would say nothing if asking changes something.
     if which == 0 and h.kind == "while":
+        if walk.changes(&c, &x.keeps, &n.kids[0]): return Untrusted("")
         let v = exprs.run(&c, &mut x, &n.kids[0])
         if v.len == 0: return v
         return "(not {v})"

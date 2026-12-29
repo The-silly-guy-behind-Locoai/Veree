@@ -1,0 +1,15 @@
+---
+source: crates/veri-cli/tests/targets.rs
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/trap_shown.vr
+---
+--- start
+div class="v-column"
+  p "1 of 2"
+  button "More"
+--- click More
+div class="v-column"
+  p "2 of 2"
+  button "More" (focused)
+--- click More
+pre role="alert" "runtime error at trap_shown.vr:4:14: requires of `Share` failed: 0 <= part <= whole"

@@ -1,0 +1,350 @@
+module prove.views
+
+# The code of views, as crates/veri-prove/src/views.rs proves it: each
+# expression and click handler from what must be true for it to run at
+# all: the view's `requires` of its parameters and `invariant`s of its
+# states, and the `if`s and `for`s around it. In turn each of these is a
+# goal: the invariants where the view starts, after each click and after
+# typing in a field; the `requires` wherever another view shows this one.
+
+use check.state
+use check.ty
+use check.ui
+use prove.calls
+use prove.exec
+use prove.exprs
+use prove.heap
+use prove.obligations
+use prove.possible
+use prove.sorts
+
+# What is known where a piece of view code runs. Functions are numbers
+# in `Checker.views`; each takes the first names in scope there.
+#
+# - `true`, `false`: condition `f` gave this answer;
+# - `range`: the name after the parameters of `f` is in `f..hi`;
+# - `element`: the name after them is an element of the array `f` gives.
+type Fact:
+    kind: Str
+    f: i64
+    hi: i64
+
+# Where a function of view `at_view` (in `Checker.ui`) runs, and what must
+# hold after it, by `role`:
+#
+# - `value`: nothing: it gives a value the page shows, or a state its
+#   first one;
+# - `click`: a click handler: the invariants hold again;
+# - `field`: the label of a field for state `at`: they hold again after
+#   any text is typed there;
+# - `last`: the last argument of view `at`, after the arguments `first`:
+#   its `requires` hold;
+# - `requires`, `invariant`: rule number `at` of the view.
+#
+# `states` says whether the states are among the names in scope; the span
+# is that of the field's line or the view's call.
+pub type Place:
+    at_view: i64
+    facts: [Fact]
+    states: bool
+    role: Str
+    at: i64
+    first: [i64]
+    start: i64
+    end: i64
+
+# The body of each function in `Checker.views`.
+pub fn bodies_of(c: &state.Checker) -> [i64]:
+    examples: bodies_of(&state.Checker.new()).len == 0
+    var out: [i64] = []
+    for v in c.views: out.push(-1)
+    for k in 0..c.bodies.len:
+        let j = c.view_at(k)
+        if j >= 0: out[j] = k
+    out
+
+# Where each function in `Checker.views` runs.
+pub fn places(c: &state.Checker) -> [Place]:
+    examples: places(&state.Checker.new()).len == 0
+    var out: [Place] = []
+    for v in c.views: out.push(place(-1, "value"))
+    for i in 0..c.ui.len:
+        let v = c.ui[i].clone()
+        for k in 0..v.needs.len:
+            var p = place(i, "requires")
+            p.at = k
+            p.states = false
+            out[v.needs[k]] = p
+        for f in v.states:
+            var p = place(i, "value")
+            p.states = false
+            out[f] = p
+        for k in 0..v.keeps.len:
+            var p = place(i, "invariant")
+            p.at = k
+            out[v.keeps[k]] = p
+        nodes(&c, &v.body, &place(i, "value"), &mut out)
+    out
+
+fn place(i: i64, role: Str) -> Place:
+    Place(
+        at_view: i,
+        facts: [],
+        states: true,
+        role: role,
+        at: 0,
+        first: [],
+        start: 0,
+        end: 0,
+    )
+
+# Set the places of the functions of `list`, which run at `here`.
+fn nodes(c: &state.Checker, list: &[ui.Node], here: &Place, out: &mut [Place]):
+    for n in list:
+        for f in n.fns: out[f] = here.clone()
+        var inner = here.clone()
+        if n.kind == "button": out[n.fns[1]].role = "click"
+        elif n.kind == "input":
+            var p = here.clone()
+            p.role = "field"
+            p.at = n.state
+            p.start = n.start
+            p.end = n.end
+            out[n.fns[0]] = p
+        elif n.kind == "if":
+            for part in n.kids:
+                if part.kind == "branch":
+                    let cond = part.fns[0]
+                    out[cond] = inner.clone()
+                    var then = inner.clone()
+                    then.facts.push(Fact(kind: "true", f: cond, hi: -1))
+                    nodes(&c, &part.kids, &then, &mut out)
+                    inner.facts.push(Fact(kind: "false", f: cond, hi: -1))
+                else: nodes(&c, &part.kids, &inner, &mut out)
+        elif n.kind == "for":
+            if n.fns.len > 1:
+                inner.facts.push(Fact(kind: "range", f: n.fns[0], hi: n.fns[1]))
+            else: inner.facts.push(Fact(kind: "element", f: n.fns[0], hi: -1))
+            nodes(&c, &n.kids, &inner, &mut out)
+        elif n.kind == "use" and n.fns.len > 0:
+            var p = here.clone()
+            p.role = "last"
+            for i in 0..c.ui.len:
+                if c.ui[i].name == n.name: p.at = i
+            p.first = n.fns[0..n.fns.len - 1]
+            p.start = n.start
+            p.end = n.end
+            out[n.fns[n.fns.len - 1]] = p
+        else: nodes(&c, &n.kids, &here, &mut out)
+
+# The bodies run in place to prove a function that runs at `p`.
+pub fn run_with(c: &state.Checker, x: &exec.Exec, p: &Place) -> [state.TNode]:
+    examples: true
+    let v = c.ui[p.at_view].clone()
+    var fns = v.needs.clone()
+    for f in v.keeps: fns.push(f)
+    for f in p.facts:
+        fns.push(f.f)
+        if f.hi >= 0: fns.push(f.hi)
+    if p.role == "invariant":
+        for f in v.states: fns.push(f)
+    if p.role == "last":
+        for f in p.first: fns.push(f)
+        for f in c.ui[p.at].needs: fns.push(f)
+    var out: [state.TNode] = []
+    for f in fns: out.push(c.bodies[x.code[f]].body.clone())
+    out
+
+# Prove the function of a view that runs at `p`, whose parameters are
+# set to unknown values.
+pub fn prove_view_fn(c: &state.Checker, x: &mut exec.Exec, p: &Place) ! proc:
+    if p.at_view < 0: return
+    let v = c.ui[p.at_view].clone()
+    if p.role == "invariant": return invariant_at_start(&c, &mut x, &p)
+    if p.role == "click": x.clicked = p.at_view
+    var scope: [Untrusted[Str]] = []
+    for i in x.inputs: scope.push(i.term)
+    var count = v.needs.len
+    if p.role == "requires": count = p.at
+    for f in v.needs[0..count]: assume_rule(&c, &mut x, f, &scope)
+    if p.states:
+        for f in v.keeps:
+            assume_rule(&c, &mut x, f, &scope[v.params..scope.len])
+    for f in p.facts: assume_fact(&c, &mut x, &f, &scope)
+    x.initial = x.state.clone()
+    let value = exprs.run(&c, &mut x, &c.bodies[x.top].body)
+    if value.len == 0: return
+    if p.role == "requires" and p.at + 1 == v.needs.len:
+        exec.assume(&mut x, value)
+        let at = c.views[c.view_at(x.top)].clone()
+        let promise = possible.view_promise(&x, at.start, at.end)
+        possible.can_be_kept(&c, &mut x, &promise)
+    elif p.role == "click": kept_by_click(&c, &mut x)
+    elif p.role == "field":
+        let str = Untrusted("Str")
+        let typed = calls.fresh_ty(&c, &mut x, str, Untrusted("typed"))
+        x.inputs.push(exec.Input(
+            name: Untrusted("the text typed"),
+            term: typed,
+            ty: str,
+        ))
+        scope[v.params + p.at] = typed
+        keeps(&c, &mut x, p.at_view, &scope, p.start, p.end, "typing here")
+    elif p.role == "last":
+        var args: [Untrusted[Str]] = []
+        for f in p.first:
+            let a = in_place(&c, &mut x, f, &scope)
+            if a.len == 0: return
+            args.push(a)
+        args.push(value)
+        let shown = c.ui[p.at].clone()
+        for f in shown.needs:
+            let what = "`requires` of `{shown.name}` holds"
+            rule_goal(&c, &mut x, f, &args, p.start, p.end, what)
+
+# Goal: an invariant holds of the first values of its view's states,
+# whatever the parameters are.
+fn invariant_at_start(c: &state.Checker, x: &mut exec.Exec, p: &Place):
+    let v = c.ui[p.at_view].clone()
+    x.inputs = []
+    var args: [Untrusted[Str]] = []
+    # Functions of the parameters, for their types.
+    var of_params = v.states.clone()
+    for f in v.needs: of_params.push(f)
+    if of_params.len > 0:
+        let b = c.bodies[x.code[of_params[0]]].clone()
+        for l in b.locals[0..v.params]:
+            let a = calls.fresh_ty(&c, &mut x, l.ty, l.name)
+            x.inputs.push(exec.Input(name: l.name, term: a, ty: l.ty))
+            args.push(a)
+    for f in v.needs: assume_rule(&c, &mut x, f, &args)
+    x.initial = x.state.clone()
+    var states: [Untrusted[Str]] = []
+    for f in v.states:
+        let s = in_place(&c, &mut x, f, &args)
+        if s.len == 0: return
+        states.push(s)
+    for f in v.keeps[0..p.at]: assume_rule(&c, &mut x, f, &states)
+    let f = v.keeps[p.at]
+    let at = c.views[f].clone()
+    let what = Untrusted("the invariant holds when the view starts")
+    rule_goal(&c, &mut x, f, &states, at.start, at.end, what)
+
+# Goals: after the click handler being proved, its view's invariants
+# hold of the states again.
+pub fn kept_by_click(c: &state.Checker, x: &mut exec.Exec) ! proc:
+    examples: true
+    let j = c.view_at(x.top)
+    if x.clicked < 0 or j < 0: return
+    var scope: [Untrusted[Str]] = []
+    for i in 0..c.views[j].params.len: scope.push(exec.local(&x, i))
+    let at = c.views[j].clone()
+    keeps(&c, &mut x, x.clicked, &scope, at.start, at.end, "this click")
+
+fn keeps(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    i: i64,
+    scope: &[Untrusted[Str]],
+    start: i64,
+    end: i64,
+    cause: Str,
+):
+    let v = c.ui[i].clone()
+    let states = scope[v.params..v.params + v.states.len]
+    let what = Untrusted("{cause} keeps the invariant")
+    for f in v.keeps: rule_goal(&c, &mut x, f, &states, start, end, what)
+
+fn rule_goal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    f: i64,
+    args: &[Untrusted[Str]],
+    start: i64,
+    end: i64,
+    what: Untrusted[Str],
+):
+    x.spec += 1
+    let v = run_here(&c, &mut x, f, &args)
+    x.spec -= 1
+    if v.len == 0: return
+    let at = c.views[f].clone()
+    let message = "{what}: {exec.said(&x, at.start, at.end)}"
+    let check = "contract {at.start} {at.end} {x.code[f]}"
+    obligations.goal_on(&c, &mut x, check, v, start, end, message, message)
+
+fn assume_rule(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    f: i64,
+    args: &[Untrusted[Str]],
+):
+    x.spec += 1
+    let v = in_place(&c, &mut x, f, &args)
+    x.spec -= 1
+    if v.len > 0: exec.assume(&mut x, v)
+
+# Assume `fact`, which the page evaluated to get here, so that the
+# checks inside it held.
+fn assume_fact(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    fact: &Fact,
+    scope: &[Untrusted[Str]],
+):
+    let v = in_place(&c, &mut x, fact.f, &scope)
+    if fact.kind == "true":
+        if v.len > 0: exec.assume(&mut x, v)
+        return
+    if fact.kind == "false":
+        if v.len > 0: exec.assume(&mut x, "(not {v})")
+        return
+    let variable = scope[c.views[fact.f].params.len]
+    if fact.kind == "range":
+        if v.len > 0: exec.assume(&mut x, "(<= {v} {variable})")
+        let hi = in_place(&c, &mut x, fact.hi, &scope)
+        if hi.len > 0: exec.assume(&mut x, "(< {variable} {hi})")
+        return
+    let t = c.bodies[x.code[fact.f]].body.ty
+    if v.len == 0 or not ty.is_array(t): return
+    let k = exec.fresh(&mut x, Untrusted("Int"), Untrusted("at"))
+    let contents = heap.contents(&c, &x, ty.elem(t), v)
+    let len = heap.array_len(&x, v)
+    exec.assume(&mut x, "(and (<= 0 {k}) (< {k} {len}))")
+    # The page draws from copies. A copied array is another array, so only
+    # an element that holds none is the same value.
+    if not sorts.reaches_array(&c, ty.elem(t)):
+        exec.assume(&mut x, "(= {variable} (select {contents} {k}))")
+
+# The value function `f` gives for the first of `args`, with its own
+# checks taken to hold.
+fn in_place(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    f: i64,
+    args: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    let saved = x.goals_on
+    x.goals_on = false
+    let v = run_here(&c, &mut x, f, &args)
+    x.goals_on = saved
+    v
+
+# The value function `f` gives for the first of `args`; "" if no path
+# gets past it.
+fn run_here(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    f: i64,
+    args: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    let saved_f = x.f
+    let saved_locals = x.state.locals.clone()
+    x.f = x.code[f]
+    x.state.locals = []
+    for i in 0..c.views[f].params.len:
+        if i < args.len: exec.set_local(&mut x, i, args[i])
+    let v = exprs.run(&c, &mut x, &c.bodies[x.f].body)
+    x.f = saved_f
+    x.state.locals = saved_locals
+    v

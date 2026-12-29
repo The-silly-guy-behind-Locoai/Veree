@@ -87,7 +87,9 @@ pub fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         "{a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
     )
     g.close()
-    g.line("{a}->ptr[{a}->len++] = {v};")
+    # Two lines: `v` may read the length, as `xs.push(xs.len)` does.
+    g.line("{a}->ptr[{a}->len] = {v};")
+    g.line("{a}->len++;")
     counts.count(&mut g, elem, "{a}->ptr[{a}->len - 1]", "KEEP")
     Untrusted("0")
 

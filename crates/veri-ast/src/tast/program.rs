@@ -8,9 +8,18 @@ impl TProgram {
     pub fn is_test(&self, f: FnId) -> bool {
         self.examples.iter().any(|e| e.func == f)
             || self.tests.iter().any(|t| t.func == f)
-            || self.view_fns.contains(&f)
             || self.dropped.contains(&f)
             || self.dispatch.contains(&f)
+    }
+
+    /// The name of `f` in messages: for the code of a view (`App click`),
+    /// the view's.
+    pub fn shown_name(&self, f: FnId) -> String {
+        let name = &self.func(f).name;
+        match name.split_once(' ') {
+            Some((view, _)) if self.view_fns.contains(&f) => view.to_string(),
+            _ => name.clone(),
+        }
     }
 
     /// The functions a compiled program leaves out: laws (proved, never

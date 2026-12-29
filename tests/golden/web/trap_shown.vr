@@ -1,0 +1,11 @@
+# A view shown with a value its `requires` rules out.
+
+view Share(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    text "{part} of {whole}"
+
+view App():
+    state done = 1
+    column:
+        Share(part: done, whole: 2)
+        button "More" on click: done += 1

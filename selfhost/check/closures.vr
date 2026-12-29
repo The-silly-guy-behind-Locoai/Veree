@@ -199,7 +199,12 @@ fn numbered(c: &mut state.Checker) -> Untrusted[Str]:
     "{c.home}/fn{c.lambda_counts[at]}"
 
 # The names `e` uses that `bound` does not hold, each once, in order.
-fn free_names(e: &tree.Node, bound: [Untrusted[Str]], out: &mut [tree.Node]):
+pub fn free_names(
+    e: &tree.Node,
+    bound: [Untrusted[Str]],
+    out: &mut [tree.Node],
+):
+    examples: free_count(&tree.node("Name", Untrusted("x"))) == 1
     if e.kind == "Name" or e.kind == "Call":
         var seen = false
         for b in bound:
@@ -227,6 +232,11 @@ fn free_names(e: &tree.Node, bound: [Untrusted[Str]], out: &mut [tree.Node]):
         free_names(&e.kids[2], inner, &mut out)
         return
     for k in e.kids: free_names(&k, bound.clone(), &mut out)
+
+fn free_count(e: &tree.Node) -> i64:
+    var out: [tree.Node] = []
+    free_names(&e, [], &mut out)
+    out.len
 
 # Function `f`, named where a value is wanted: a `FnValue` node.
 pub fn fn_value(c: &mut state.Checker, e: &tree.Node, f: i64) -> state.TNode:

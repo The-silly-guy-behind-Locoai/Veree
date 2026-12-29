@@ -124,12 +124,14 @@ impl Checker<'_> {
     ) -> TExprId {
         match (name.text.as_str(), args) {
             ("push", [value]) => {
+                self.check_whole(arr);
                 self.check_mutable(recv, "push to");
                 let v = self.expr(*value, Some(elem));
                 let v = self.coerce(v, elem, "the pushed value");
                 self.add(TExprKind::Push(arr, v), Ty::Unit, span)
             }
             ("pop", []) => {
+                self.check_whole(arr);
                 self.check_mutable(recv, "pop from");
                 let ty = Ty::Option(Box::new(elem.clone()));
                 self.add(TExprKind::Pop(arr), ty, span)

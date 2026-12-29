@@ -199,13 +199,10 @@ impl Checker<'_> {
     }
 
     fn assign(&mut self, target: ExprId, op: AssignOp, value: ExprId, span: Span) -> TExprId {
-        let mut t = self.expr(target, None);
         // A place of a refinement type is assigned as itself, not read.
-        if let TExprKind::Unwrap(inner) = self.prog.expr(t).kind
-            && self.prog.refinement(self.ty_of(inner)).is_some()
-        {
-            t = inner;
-        }
+        let t = self.expr(target, None);
+        let t = self.refined_place(t);
+        self.check_whole(t);
         self.check_not_lent(t);
         let tty = self.ty_of(t).clone();
         // `p += 1` computes in the base type; the backends check the new

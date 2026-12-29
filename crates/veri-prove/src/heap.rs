@@ -226,8 +226,9 @@ impl Exec<'_> {
 
     /// Forget what can have changed in the arrays: those in `changed`
     /// (`None`: any array). Every other array in use keeps its length and
-    /// contents; references in use stay in use; new ones hold anything.
-    pub fn havoc_arrays(&mut self, changed: Option<&[String]>) {
+    /// contents, and every one that is not in `resized` its length;
+    /// references in use stay in use; new ones hold anything.
+    pub fn havoc_arrays(&mut self, changed: Option<&[String]>, resized: Option<&[String]>) {
         let old = self.state.clone();
         let names: Vec<String> = self.state.heap.keys().cloned().collect();
         for h in names {
@@ -243,8 +244,19 @@ impl Exec<'_> {
             old.alloc
         ));
         self.state.alloc = alloc;
+        let (l0, l1) = (old.lens.clone(), self.state.lens.clone());
+        if let Some(resized) = resized
+            && changed != Some(resized)
+        {
+            let mut kept = format!("(select {} r)", old.alloc);
+            for r in resized {
+                kept += &format!(" (not (= r {r}))");
+            }
+            self.assume(format!(
+                "(forall ((r Int)) (=> (and {kept}) (= (select {l0} r) (select {l1} r))))"
+            ));
+        }
         let Some(changed) = changed else { return };
-        let (l0, l1) = (&old.lens, &self.state.lens);
         let mut same = vec![format!("(= (select {l0} r) (select {l1} r))")];
         for (h, v) in &old.heap {
             same.push(format!(

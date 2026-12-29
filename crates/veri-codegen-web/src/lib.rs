@@ -20,10 +20,12 @@
 //! - `for`: `items`, `hi` (null over an array), `c`;
 //! - `use`: `view` (a name), `a` (a function per argument).
 //!
-//! Every function there takes one array: the names in scope.
+//! Every function there takes one array: the names in scope. `requires`
+//! (of the parameters) and `invariants` (of the states) are pairs of a
+//! condition and the message of the trap when it does not hold.
 
 use std::fmt::Write;
-use veri_ast::tast::view::{TNode, TView};
+use veri_ast::tast::view::{TNode, TRule, TView};
 use veri_ast::tast::*;
 use veri_codegen_js::{fn_name, js_string};
 use veri_diagnostics::{Diagnostic, Sources, Span, codes};
@@ -93,7 +95,7 @@ pub fn generate(prog: &TProgram, file: &Sources) -> Result<String, Diagnostic> {
     );
     out.push_str(&veri_codegen_js::library(prog, file).replace("</script", "<\\/script"));
     out.push_str("\n// ---- Views\n\n");
-    out.push_str(&table);
+    out.push_str(&table.replace("</script", "<\\/script"));
     out.push('\n');
     out.push_str(RUNTIME);
     out.push_str("</script>\n</body>\n</html>\n");
@@ -116,12 +118,37 @@ fn view_entry(prog: &TProgram, file: &Sources, v: &TView) -> String {
     let states: Vec<String> = v.states.iter().map(|(_, f)| func(prog, file, *f)).collect();
     let mut id = 0;
     format!(
-        "  {}: {{ params: {}, states: [{}], body: {} }},\n",
+        "  {}: {{ params: {}, requires: {}, states: [{}], invariants: {}, body: {} }},\n",
         js_string(&v.name),
         v.params.len(),
+        rules(
+            prog,
+            file,
+            &v.requires,
+            &format!("requires of `{}`", v.name)
+        ),
         states.join(", "),
+        rules(
+            prog,
+            file,
+            &v.invariants,
+            &format!("invariant of `{}`", v.name)
+        ),
         nodes(prog, file, &v.body, &mut id)
     )
+}
+
+/// The `requires` or `invariant` lines of a view.
+fn rules(prog: &TProgram, file: &Sources, list: &[TRule], what: &str) -> String {
+    let pairs: Vec<String> = list
+        .iter()
+        .map(|r| {
+            let at = file.location(prog.func(r.func).span.start);
+            let failed = format!("runtime error at {at}: {what} failed: {}", r.text);
+            format!("[{}, {}]", func(prog, file, r.func), js_string(&failed))
+        })
+        .collect();
+    format!("[{}]", pairs.join(", "))
 }
 
 /// A function of the names in scope, as JavaScript.
@@ -159,7 +186,7 @@ fn node(prog: &TProgram, file: &Sources, n: &TNode, id: &mut usize) -> String {
             style(prog, *s),
             f(*on_click)
         ),
-        TNode::Input { label, state } => {
+        TNode::Input { label, state, .. } => {
             format!("k: 'input', v: {}, state: {state}", f(*label))
         }
         TNode::Image { src, alt } => format!("k: 'image', src: {}, alt: {}", f(*src), f(*alt)),
@@ -205,7 +232,7 @@ fn node(prog: &TProgram, file: &Sources, n: &TNode, id: &mut usize) -> String {
             hi.map_or("null".into(), f),
             nodes(prog, file, body, id)
         ),
-        TNode::Use { view, args } => {
+        TNode::Use { view, args, .. } => {
             let a: Vec<String> = args.iter().map(|x| f(*x)).collect();
             format!(
                 "k: 'use', view: {}, a: [{}]",

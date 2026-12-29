@@ -12,6 +12,7 @@ use check.infer
 use check.methods
 use check.operators
 use check.patterns
+use check.places
 use check.resources
 use check.rules
 use check.state
@@ -44,6 +45,22 @@ pub fn expr_mode(
     var n = state.node("Unwrap", c.unrefined(v.ty), v.start, v.end)
     n.kids.push(v)
     n
+
+# The value of argument `a` of `fname`, passed as `mode`. What is lent
+# with `&mut` is the place itself, not what is read from it: a refined
+# place stays one, so the callee keeps its predicate.
+pub fn argument(
+    c: &mut state.Checker,
+    a: &tree.Node,
+    mode: Str,
+    want: Untrusted[Str],
+    fname: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    let written = places.argument(&mut c, &a, mode, fname)
+    let v = expr(&mut c, &written, want)
+    if mode == "mut": places.refined_place(&c, &v)
+    else: v
 
 fn expr_inner(
     c: &mut state.Checker,

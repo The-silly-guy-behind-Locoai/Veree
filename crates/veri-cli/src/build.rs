@@ -288,7 +288,6 @@ pub fn build_web(path: &str, file: &SourceFile) -> Outcome {
     built(&html_path, compile_web(file, &html_path).map(|()| None))
 }
 
-/// Check `file` and write its page to `html_path`.
 /// The page of `file` drawn and clicked through by the interpreter
 /// (`veri_interp::drive`), with `actions` as the web test driver reads
 /// them: what that driver would print.
@@ -309,10 +308,12 @@ pub fn drive_views(file: &SourceFile, actions: &str) -> Outcome {
     }
 }
 
+/// Check `file` and write its page to `html_path`.
 pub fn compile_web(file: &SourceFile, html_path: &Path) -> Result<(), Outcome> {
     let (mut prog, sources) =
         crate::frontend(file).map_err(|(s, d)| Outcome::errors(&d, &s, false))?;
-    crate::trust_std(&mut prog, &sources);
+    // A page keeps its checks; code at `@level proved` must still prove.
+    erasure(&mut prog, &sources, false)?;
     let html = veri_codegen_web::generate(&prog, &sources)
         .map_err(|d| Outcome::errors(&[d], &sources, false))?;
     write(html_path, html.as_bytes())

@@ -12,6 +12,7 @@ mod after;
 mod cache;
 mod calls;
 mod control;
+mod counters;
 mod digits;
 mod exec;
 mod exprs;
@@ -20,6 +21,7 @@ mod heap;
 mod joins;
 mod loops;
 pub mod model;
+mod possible;
 mod remainder;
 mod repeats;
 mod smt;
@@ -28,6 +30,7 @@ pub mod strength;
 mod tasks;
 mod text;
 mod values;
+mod views;
 mod walk;
 
 use exec::{Exec, State};
@@ -40,6 +43,8 @@ use veri_diagnostics::{Sources, Span};
 pub struct Goal {
     /// The function being proved.
     pub function: String,
+    /// Its name in messages: for the code of a view, the view's.
+    pub shown: String,
     /// What must hold, as a sentence: "`a + b` stays within i64".
     pub message: String,
     pub span: Span,
@@ -60,6 +65,8 @@ pub enum Status {
     /// Not decided: the solver gave up (`None`), or the goal is about
     /// something the prover does not model (why, as a sentence).
     Unknown(Option<String>),
+    /// Nothing can be proved about a function that can never run.
+    Impossible,
 }
 
 /// Values that make a goal fail, as `(name, value)` pairs.
@@ -150,6 +157,7 @@ fn prove_with(
     let keeps_arrays = walk::keeps_arrays(prog);
     let inlinable = walk::inlinable(prog);
     let reads_text = text::reads_text(prog);
+    let places = views::places(prog);
     for (i, f) in prog.fns.iter().enumerate() {
         // Examples and tests run; they are not proved.
         if !which(FnId(i as u32)) || prog.is_test(FnId(i as u32)) {
@@ -164,7 +172,9 @@ fn prove_with(
         }
         let mut counter = 0;
         let mut strings = BTreeMap::new();
-        let text_uses = text::uses(prog, f, &inlinable);
+        let place = places.get(&FnId(i as u32));
+        let around = place.map_or(Vec::new(), |p| p.bodies(prog));
+        let text_uses = text::uses(prog, f, &inlinable, around);
         let mut x = Exec {
             prog,
             sources,
@@ -203,14 +213,15 @@ fn prove_with(
             digits: digits::Digits::default(),
             reads_text: reads_text || text_uses.compares,
             text_uses,
+            clicked: place.and_then(|p| p.clicked()),
         };
-        x.prove_fn();
+        x.prove_fn(place);
     }
     Ok(dedupe(goals))
 }
 
 impl Exec<'_> {
-    fn prove_fn(&mut self) {
+    fn prove_fn(&mut self, place: Option<&views::Place>) {
         let f = self.top;
         for h in self.heap_sorts.keys().cloned().collect::<Vec<_>>() {
             let sort = self.heap_sort(&h);
@@ -266,6 +277,19 @@ impl Exec<'_> {
             }
         }
         self.goals_on = true;
+        if let Some(place) = place {
+            return self.prove_view_fn(place);
+        }
+        let promise = self.promise();
+        self.prove_body();
+        if let Some(p) = promise {
+            self.can_be_kept(p);
+        }
+    }
+
+    /// Goals of the body and the `ensures`, or of a law.
+    fn prove_body(&mut self) {
+        let f = self.top;
         for (local, e) in &f.olds {
             if let Some(v) = self.spec_exec(*e) {
                 self.set_local(*local, v);
@@ -363,13 +387,13 @@ fn dedupe(goals: Vec<Goal>) -> Vec<Goal> {
     for g in goals {
         match out
             .iter_mut()
-            .find(|o| o.span == g.span && o.message == g.message && o.function == g.function)
+            .find(|o| o.span == g.span && o.message == g.message && o.shown == g.shown)
         {
             Some(o) => {
                 let rank = |s: &Status| match s {
                     Status::Proved => 0,
                     Status::Unknown(_) => 1,
-                    Status::Failed(_) => 2,
+                    Status::Failed(_) | Status::Impossible => 2,
                 };
                 if rank(&g.status) > rank(&o.status) {
                     o.status = g.status;

@@ -8,7 +8,7 @@ use crate::eval::{Flow, Interp};
 use crate::value::Value;
 use std::collections::HashMap;
 use tree::{Act, Child, El, find};
-use veri_ast::tast::view::TNode;
+use veri_ast::tast::view::{TNode, TRule};
 use veri_ast::tast::{FnId, TProgram};
 use veri_diagnostics::Sources;
 
@@ -73,6 +73,8 @@ struct Page<'p> {
 
 /// Where the names in scope of a view's nodes come from.
 struct Ctx {
+    /// The view's number in the program.
+    decl: usize,
     key: String,
     base: usize,
     count: usize,
@@ -93,6 +95,7 @@ impl Page<'_> {
         match act {
             Act::Click {
                 handler,
+                decl,
                 scope,
                 view,
                 base,
@@ -110,12 +113,14 @@ impl Page<'_> {
                                     states[i - base] = v;
                                 }
                             }
+                            self.keep(decl, &view);
                         }
                         Err(message) => self.failure = Some(message),
                     }
                 }
             }
             Act::Field {
+                decl,
                 view,
                 state,
                 mut value,
@@ -125,10 +130,33 @@ impl Page<'_> {
                 let states = self.store.get_mut(&view).expect("a shown view");
                 states[state] = Value::Str(value.as_str().into());
                 self.focus = Some(key);
+                self.keep(decl, &view);
             }
             Act::Link(href) => return self.go(href),
         }
         self.render();
+    }
+
+    /// Check the invariants of view `decl`, shown at `key`, after a
+    /// change of its states.
+    fn keep(&mut self, decl: usize, key: &str) {
+        let prog = self.prog;
+        let rules = &prog.views[decl].invariants;
+        if let Err(message) = self.check(rules, &self.store[key], decl, "invariant") {
+            self.failure = Some(message);
+        }
+    }
+
+    fn check(&self, rules: &[TRule], args: &[Value], decl: usize, what: &str) -> Drawn {
+        for r in rules {
+            if !self.value(r.func, args)?.bool() {
+                let name = &self.prog.views[decl].name;
+                let said = format!("{what} of `{name}` failed: {}", r.text);
+                let span = self.prog.func(r.func).span;
+                return Err(crate::trap_message(self.file, span, &said));
+            }
+        }
+        Ok(())
     }
 
     fn render(&mut self) {
@@ -186,15 +214,18 @@ impl Page<'_> {
 
     fn view(&mut self, v: usize, args: Vec<Value>, key: String, out: &mut Vec<Child>) -> Drawn {
         let view = &self.prog.views[v];
+        self.check(&view.requires, &args, v, "requires")?;
         if !self.store.contains_key(&key) {
             let mut states = Vec::new();
             for (_, f) in &view.states {
                 states.push(self.value(*f, &args)?);
             }
+            self.check(&view.invariants, &states, v, "invariant")?;
             self.store.insert(key.clone(), states);
         }
         let states = self.store[&key].clone();
         let mut ctx = Ctx {
+            decl: v,
             key,
             base: args.len(),
             count: states.len(),
@@ -253,6 +284,7 @@ impl Page<'_> {
                 e.text = Some(self.text(*label, sc)?);
                 e.act = Some(Act::Click {
                     handler: *on_click,
+                    decl: ctx.decl,
                     scope: sc.to_vec(),
                     view: ctx.key.clone(),
                     base: ctx.base,
@@ -262,12 +294,13 @@ impl Page<'_> {
                 e.key = Some(at);
                 out.push(Child::El(Box::new(e)));
             }
-            TNode::Input { label, state } => {
+            TNode::Input { label, state, .. } => {
                 let mut e = El::new("label", Some("v-input".into()));
                 let mut field = El::new("input", None);
                 let value = self.store[&ctx.key][*state].display();
                 field.value = Some(value.clone());
                 field.act = Some(Act::Field {
+                    decl: ctx.decl,
                     view: ctx.key.clone(),
                     state: *state,
                     value,
@@ -347,7 +380,7 @@ impl Page<'_> {
                     drawn?;
                 }
             }
-            TNode::Use { view, args } => {
+            TNode::Use { view, args, .. } => {
                 let mut values = Vec::new();
                 for a in args {
                     values.push(self.value(*a, sc)?);

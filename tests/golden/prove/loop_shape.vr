@@ -1,0 +1,59 @@
+# What the shape of a loop says without an `invariant`: how far a counter
+# can get, and that arrays keep their length when only elements change.
+
+fn over(xs: &[i64], limit: i64) -> i64:
+    ensures 0 <= result <= xs.len
+    var n = 0
+    for x in xs:
+        if x > limit: n += 1
+    n
+
+fn halvings(n: i64) -> i64:
+    requires n >= 1
+    ensures 0 <= result
+    var x = n
+    var count = 0
+    for x > 1:
+        decreases x
+        x = x / 2
+        count += 1
+    count
+
+fn tally(rolls: &[i64]) -> [i64]:
+    ensures result.len == 6
+    var counts = [0, 0, 0, 0, 0, 0]
+    for r in rolls:
+        if 1 <= r <= 6: counts[r - 1] = r
+    counts
+
+fn first_over(xs: &[i64], limit: i64) -> i64:
+    ensures result <= xs.len
+    var seen = 0
+    for i in 0..xs.len:
+        seen += 1
+        if xs[i] > limit: break
+    seen
+
+fn row(n: i64) -> [i64]:
+    ensures result.len == 2
+    [n, n]
+
+fn grow(xs: &mut [i64], by_what: &[i64]):
+    ensures xs.len == old(xs.len) + 1
+    xs.push(by_what.len)
+
+# The second row and the lent one stay as they were.
+fn apart() -> i64:
+    let a = row(1)
+    var b = row(2)
+    for x in row(3):
+        if x > 0: grow(&mut b, &a)
+    assert a.len == 2
+    a[1]
+
+fn main():
+    print(over(&[1, 5, 9], 4))
+    print(halvings(100))
+    print(tally(&[1, 6]).len)
+    print(first_over(&[1, 5, 9], 4))
+    print(apart())

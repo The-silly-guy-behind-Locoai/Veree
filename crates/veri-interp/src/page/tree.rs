@@ -26,6 +26,7 @@ pub(super) enum Act {
     /// among them are (the view's key, their first index and count).
     Click {
         handler: FnId,
+        decl: usize,
         scope: Vec<Value>,
         view: String,
         base: usize,
@@ -35,6 +36,7 @@ pub(super) enum Act {
     Link(String),
     /// A text field for state `state` of the view at `view`.
     Field {
+        decl: usize,
         view: String,
         state: usize,
         value: String,

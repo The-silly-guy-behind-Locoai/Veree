@@ -59,6 +59,23 @@ pub fn explain(prog: &TProgram, sources: &Sources) -> String {
             x.sentence(f.body)
         ));
     }
+    for v in &prog.views {
+        let mut lines = Vec::new();
+        for (word, rules) in [("Needs", &v.requires), ("Keeps", &v.invariants)] {
+            for r in rules {
+                let f = prog.func(r.func);
+                let x = Explainer { prog, sources, f };
+                lines.push(format!("  {word}: {}.\n", x.sentence(f.body)));
+            }
+        }
+        if !lines.is_empty() {
+            if !out.is_empty() {
+                out.push('\n');
+            }
+            out.push_str(&format!("view {}({})\n", v.name, v.params.join(", ")));
+            out.push_str(&lines.concat());
+        }
+    }
     // Laws are explained above; examples and tests are not functions of
     // the program.
     let laws: Vec<usize> = prog.not_compiled();

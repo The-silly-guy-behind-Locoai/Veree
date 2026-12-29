@@ -145,7 +145,7 @@ fn unsafe_block(
     let unit = n.ty == "()" or n.ty == "!"
     var body = n.kids[0].clone()
     if not unit: body = n.kids[0].kids[0].clone()
-    loops.havoc_loop(&c, &mut x, &body, false)
+    loops.havoc_loop(&c, &mut x, &[body], false)
     let more = exec.fresh(&mut x, Untrusted("Int"), Untrusted("unsafe_steps"))
     exec.assume(&mut x, "(>= {more} 0)")
     x.state.steps = "(+ {x.state.steps} {more})"

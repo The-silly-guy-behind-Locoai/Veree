@@ -98,6 +98,7 @@ fn functions(file: &[tree.Node]) -> [Func]:
         elif k == "View":
             var w = walk.Walk.new()
             params(&mut w, &item)
+            # As they are written: `requires` lines read the parameters.
             for kid in item.kids: view_node(&mut w, &kid)
             out.push(root(&item.info[0], w))
         public = k == "Pub"

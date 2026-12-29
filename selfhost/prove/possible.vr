@@ -1,0 +1,80 @@
+module prove.possible
+
+# Whether a function can be called at all. When no arguments satisfy its
+# `requires`, or the refinement types of its parameters, everything in it
+# holds "whenever it runs", which is never: each check would count as
+# proved. That is a mistake in the promises, and it is reported as one.
+
+use check.state
+use prove.exec
+use prove.smt
+
+# What a function takes for granted, to ask about after its own goals: a
+# question changes which counterexamples Z3 finds for the next ones.
+pub type Promise:
+    # Holds when no arguments keep it, or empty for no promise.
+    never: Untrusted[Str]
+    start: i64
+    end: i64
+    # The reason that the function can then never be `done`.
+    why: Str
+    done: Str
+
+# What function `k` asks of its arguments, once they and its `requires`
+# are assumed.
+pub fn promise(c: &state.Checker, x: &exec.Exec, k: i64) -> Promise:
+    examples: asked() == 0
+    let b = c.bodies[k].clone()
+    var p = Promise(
+        never: Untrusted(""),
+        start: b.body.start,
+        end: b.body.end,
+        why: "no value has the type of one of its parameters",
+        done: "called",
+    )
+    for line in b.contracts:
+        if line.kind == "Requires":
+            p.start = line.start
+            p.end = line.end
+            p.why = no_arguments()
+            p.never = exec.wrap(&x, Untrusted("false"))
+            return p
+    for i in 0..c.fns[k].params.len:
+        if c.refined(b.locals[i].ty) >= 0:
+            p.never = exec.wrap(&x, Untrusted("false"))
+    p
+
+# The same for the view whose last `requires` line is being proved, once
+# all of them are assumed.
+pub fn view_promise(x: &exec.Exec, start: i64, end: i64) -> Promise:
+    examples: asked() == 0
+    Promise(
+        never: exec.wrap(&x, Untrusted("false")),
+        start: start,
+        end: end,
+        why: no_arguments(),
+        done: "shown",
+    )
+
+fn no_arguments() -> Str: "no arguments satisfy its `requires`"
+
+# Goal: some arguments keep the promise.
+pub fn can_be_kept(c: &state.Checker, x: &mut exec.Exec, p: &Promise) ! proc:
+    examples: asked() == 0
+    if p.never.len == 0: return
+    if x.smt.check("(not {p.never})") != "unsat": return
+    x.goals.push(exec.Goal(
+        function: x.top,
+        check: "contract {p.start} {p.end} {x.f}",
+        key: Untrusted("possible"),
+        start: p.start,
+        end: p.end,
+        status: "impossible",
+        why: "",
+        message: "`{exec.shown_name(&c, x.top)}` can never be {p.done}: {p.why}",
+        inputs: Untrusted(""),
+        iteration: Untrusted(""),
+        call: Untrusted(""),
+    ))
+
+fn asked() -> i64: exec.new_exec(smt.Session.new()).goals.len

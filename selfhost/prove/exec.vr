@@ -142,6 +142,11 @@ pub type Exec:
     # to know that a number can be read back from its text.
     measures_text: bool
     numbers_text: bool
+    # The bodies of the functions made from views' code, by their numbers
+    # in `Checker.views`, and the view (in `Checker.ui`) whose click
+    # handler is being proved, or -1 (prove/views.vr).
+    code: [i64]
+    clicked: i64
 
 pub fn new_state() -> State:
     examples: new_state().steps == "0"
@@ -194,6 +199,8 @@ pub fn new_exec(s: smt.Session) -> Exec:
         joins_text: false,
         measures_text: false,
         numbers_text: false,
+        code: [],
+        clicked: -1,
     )
 
 # The source text of a span.
@@ -331,10 +338,12 @@ fn truncated() -> i64:
     truncate(&mut x, 0)
     x.scopes.len
 
-# The name messages give function `k`: a method's with its type, and a
-# copy of a generic one with its type arguments.
+# The name messages give function `k`: a method's with its type, a copy
+# of a generic one with its type arguments, and the view's for its code.
 pub fn shown_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
     examples: shown_name(&state.Checker.new(), 0) == "?"
+    let j = c.view_at(k)
+    if j >= 0: return c.views[j].of_view
     if k < 0 or k >= c.fns.len: return Untrusted("?")
     let f = c.fns[k].clone()
     if f.owner.len > 0: return "{ty.stem(f.owner)}.{f.name}"

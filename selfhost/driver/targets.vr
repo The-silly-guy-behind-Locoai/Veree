@@ -27,8 +27,7 @@ pub fn build_js(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = ready(path, src)
-    needs_main(&k, "JavaScript")
+    var k = runnable(path, src)
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -41,11 +40,6 @@ pub fn build_js(
     save("{path[0..path.len - 3]}.mjs", &lines)
     print(building.built("{path[0..path.len - 3]}.mjs", &e))
 
-fn needs_main(k: &checking.Checked, target: Str):
-    for f in k.c.fns:
-        if f.owner.len == 0 and f.name == "main": return
-    commands.fail(Untrusted("a program built for {target} needs a `main`"))
-
 # `veri build --target wasm FILE`: the module FILE.wasm and its runner
 # FILE.wasm.mjs, run with `node FILE.wasm.mjs`. The module comes as hex
 # text, which `xxd -r -p` writes out as bytes.
@@ -54,7 +48,7 @@ pub fn build_wasm(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = ready(path, src)
+    var k = runnable(path, src)
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -96,8 +90,7 @@ pub fn build_wasi(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = ready(path, src)
-    needs_main(&k, "WASI")
+    var k = runnable(path, src)
     for i in 0..k.c.fns.len:
         let f = k.c.fns[i].clone()
         if f.owner.len == 0 and f.name == "main":
@@ -171,18 +164,10 @@ fn link_module(
     mac: bool,
     compiler: [Str],
 ):
-    var k = ready(path, src)
-    var has_main = false
-    for f in k.c.fns:
-        if f.owner.len == 0 and f.name == "main": has_main = true
+    var k = runnable(path, src)
     let stem = path[0..path.len - 3]
     var code_path = "{stem}.s"
-    var what = "native code"
-    if isa == step.Llvm:
-        code_path = "{stem}.ll"
-        what = "LLVM code"
-    if not has_main:
-        commands.fail(Untrusted("a program built for {what} needs a `main`"))
+    if isa == step.Llvm: code_path = "{stem}.ll"
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -256,7 +241,10 @@ pub fn build_web(
     path: Str,
     src: Untrusted[Str],
 ) ! clock, diverge, fs, io, net, proc, rand:
-    let k = checking.trusting(ready(path, src))
+    let whole = ready(path, src)
+    # A page keeps its checks; code at `@level proved` must still prove.
+    building.erasure(&whole, path, false)
+    let k = checking.trusting(whole)
     var g = emitter(&k)
     let name = k.files[0].file.file
     var start = 0
@@ -282,6 +270,15 @@ pub fn ready(
     if k.c.diags.len > 0: checking.report(&k)
     let more = covers.missing(&k.c)
     if more.len > 0: commands.fail("the compiler in Veri does not cover {more}")
+    k
+
+# The same for a target that starts at `main`.
+pub fn runnable(
+    path: Str,
+    src: Untrusted[Str],
+) -> checking.Checked ! clock, diverge, fs, io, net, proc, rand:
+    let k = ready(path, src)
+    checking.needs_main(&k)
     k
 
 # The emitter's state for the program's files.

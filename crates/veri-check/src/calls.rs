@@ -294,9 +294,8 @@ impl Checker<'_> {
         let modes = self.prog.func(fid).modes.clone();
         let mut values = Vec::new();
         for ((a, p), mode) in args.iter().zip(&params).zip(modes) {
-            let arg = self.argument(a.value, mode, &name);
-            let v = self.expr(arg, Some(p));
-            let v = self.coerce(v, p, &format!("an argument of `{name}`"));
+            let v = self.argument_value(a.value, mode, Some(p), &name);
+            let v = self.coerce_argument(v, mode, p, &format!("an argument of `{name}`"));
             values.push(v);
         }
         self.add(TExprKind::Call(fid, values), ret, span)

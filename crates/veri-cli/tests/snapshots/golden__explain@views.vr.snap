@@ -1,0 +1,10 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::explain(&load(path)))"
+input_file: tests/golden/explain/views.vr
+---
+view Share(part, whole)
+  Needs: part is between 0 and whole, inclusive.
+
+view App()
+  Keeps: done is between 0 and 2, inclusive.

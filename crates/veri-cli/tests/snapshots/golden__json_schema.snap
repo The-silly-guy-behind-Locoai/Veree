@@ -2441,12 +2441,24 @@ expression: "veri_grammar::json_schema()"
           },
           "type": "array"
         },
+        "invariants": {
+          "items": {
+            "$ref": "#/$defs/Expr"
+          },
+          "type": "array"
+        },
         "name": {
           "$ref": "#/$defs/Name"
         },
         "params": {
           "items": {
             "$ref": "#/$defs/Param"
+          },
+          "type": "array"
+        },
+        "requires": {
+          "items": {
+            "$ref": "#/$defs/Expr"
           },
           "type": "array"
         },

@@ -1,0 +1,33 @@
+# What a page can get wrong, each with one possible counterexample: a
+# click past the end, a first value and typed text that break an
+# `invariant`, a `requires` not met where a view is shown, and a check
+# in the wrong branch of an `if`.
+
+view Half(n: i64):
+    requires n > 0
+    text "{100 / (n - 1)}"
+
+view Moves():
+    state xs = [1, 2]
+    invariant xs.len == 2 and xs[0] == 0 and xs[1] == 2
+    for i in 0..xs.len:
+        button "Move {i}" on click: xs[i] = xs[i + 1]
+
+view Field():
+    state name = ""
+    invariant name.len == 0
+    input "Name" bind: name
+
+view App():
+    state at = 0
+    state left = 3
+    invariant 0 <= at < 2
+    invariant left <= 2 and left == at
+    column:
+        button "Next" on click: at += 1
+        if left == 0: text "{8 / left}"
+        elif left == 1: Half(n: left - 1)
+        Moves()
+        Field()
+
+fn main(): print("ok")

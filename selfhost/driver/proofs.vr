@@ -24,7 +24,9 @@ pub fn prove(
 ) ! clock, diverge, fs, io, net, proc, rand:
     let k = checking.checked_with(path, src, true)
     if k.failed.len > 0: commands.fail(k.failed)
-    if k.c.diags.len > 0: checking.report(&k)
+    if k.c.diags.len > 0:
+        if json: commands.report_json(&k)
+        checking.report(&k)
     var srcs: [Untrusted[Str]] = []
     var bases: [i64] = []
     for f in k.files:
@@ -45,7 +47,12 @@ pub fn prove(
                 hint: Untrusted(""),
                 warning: false,
             )
-            if g.status == "failed":
+            if g.status == "impossible":
+                item.code = "V0304"
+                item.kind = "never_callable"
+                item.message = g.message
+                item.hint = Untrusted(never_hint())
+            elif g.status == "failed":
                 var hint = Untrusted("it can fail")
                 if g.inputs.len > 0: hint = "it fails when {g.inputs}"
                 if g.iteration.len > 0:
@@ -68,7 +75,7 @@ pub fn prove(
                         hint = "{hint}; running `{call}` does not trap, so the proof needs a stronger contract or invariant to rule this state out"
                     elif r.kind == "long":
                         hint = "{hint}; running `{call}` did not finish"
-                item.hint = hint
+                item.hint = "{hint}{in_view(&k.c, &g)}"
             else:
                 item.code = "V0301"
                 item.kind = "proof_unknown"
@@ -111,10 +118,15 @@ pub fn require_proved(
                 "in `{name}`, could not prove that {g.message}",
                 Untrusted("it can fail"),
             )
-            if g.status == "failed":
+            if g.status == "impossible":
+                d.code = "V0304"
+                d.message = g.message
+                d.hint = Untrusted(never_hint())
+            elif g.status == "failed":
                 if g.inputs.len > 0: d.hint = "it fails when {g.inputs}"
                 if g.iteration.len > 0:
                     d.hint = "{d.hint}; at the start of an iteration, {g.iteration}"
+                d.hint = "{d.hint}{in_view(&k.c, &g)}"
             else:
                 d.code = "V0301"
                 d.message = "in `{name}`, could not decide whether {g.message}"
@@ -131,11 +143,19 @@ pub fn require_proved(
             wrong = true
     if wrong: exit(1)
 
+fn never_hint() -> Str:
+    "every check in it counts as proved, since none ever runs; change what it asks for until some call is possible"
+
+# What to do about a failed goal in the code of a view, which no call
+# reaches.
+fn in_view(c: &state.Checker, g: &exec.Goal) -> Str:
+    if c.view_at(g.function) < 0 or g.inputs.len == 0: return ""
+    "; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters"
+
 # The level of function `k`'s file.
 fn level_of(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    if k >= 0 and k < c.fns.len:
-        let m = c.fns[k].home
-        if m >= 0 and m < c.modules.len: return c.modules[m].level
+    let m = c.home_of(k)
+    if m >= 0 and m < c.modules.len: return c.modules[m].level
     Untrusted("proved")
 
 # A function's name with every character but letters and digits `_`.
@@ -153,7 +173,7 @@ fn file_word(name: Untrusted[Str]) -> Str:
 # The name a goal's function goes by in messages: a law's is its trait
 # and type, `Toggle for Light`.
 fn function_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
-    if k >= 0 and k < c.fns.len: return exec.shown_name(&c, k)
+    if k >= 0 and k < c.bodies.len: return exec.shown_name(&c, k)
     let i = -2 - k
     if i >= 0 and i < c.laws.len: return c.laws[i].owner
     Untrusted("?")

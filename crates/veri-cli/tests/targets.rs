@@ -312,7 +312,7 @@ fn js_numbers() {
         .collect();
     assert_eq!(
         on_numbers,
-        ["quotient", "sum_odd_below", "is_small", "sign"]
+        ["quotient", "digits", "sum_odd_below", "is_small", "sign"]
     );
 }
 

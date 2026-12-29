@@ -32,6 +32,8 @@ pub fn views(g: &mut gbnf.Grammar):
         r("expr"),
         nl.clone(),
     ])
+    let needs = gbnf.seq([canon.ind(1), l("requires "), r("expr"), nl.clone()])
+    let keeps = gbnf.seq([canon.ind(1), l("invariant "), r("expr"), nl.clone()])
     g.rule(
         "view-decl",
         gbnf.seq([
@@ -41,7 +43,9 @@ pub fn views(g: &mut gbnf.Grammar):
             r("params"),
             l(":"),
             nl.clone(),
+            gbnf.star(needs),
             gbnf.star(state),
+            gbnf.star(keeps),
             gbnf.plus(gbnf.seq([gbnf.star(nl), canon.ind(1), r("vnode-1")])),
         ]),
     )

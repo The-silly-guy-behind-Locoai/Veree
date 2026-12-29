@@ -63,6 +63,11 @@ impl Exec<'_> {
             }
             _ => {}
         }
+        let mut repeated = vec![body];
+        if let TLoop::While(cond) = kind {
+            repeated.push(*cond);
+        }
+        let counters = self.counters(&repeated, body);
         let start = self.state.clone();
         let depth = self.scopes.len();
         let mut exits: Vec<Exit> = Vec::new();
@@ -70,35 +75,44 @@ impl Exec<'_> {
         // 1. The first time round.
         let lo = h.lo.clone();
         let g = self.guard(&h, &lo)?;
+        // The condition itself can change things (`for next(&mut n) < 5:`).
+        let asked = (self.scopes.len(), self.state.clone());
         self.assume(g.clone());
         self.enter_iteration(&h, &lo);
         for c in invariants {
             let msg = format!("invariant holds when the loop starts: {}", c.text);
             self.check(c, msg);
         }
+        let mut first = None;
         if let Some(d) = decreases {
             let m = self.spec_exec(d.cond)?;
+            first = Some(m.clone());
             let msg = format!("`decreases` is not negative: {}", d.text);
             self.clause(Check::Contract(d.cond), &format!("(>= {m} 0)"), d.span, msg);
         }
+        self.scopes.truncate(asked.0);
+        self.state = asked.1;
+        exits.push(self.exit(&format!("(not {g})"), &lo));
         self.scopes.truncate(depth);
         self.state = start.clone();
-        exits.push(self.exit(depth, &format!("(not {g})"), &lo));
-        self.scopes.truncate(depth);
 
         // 2. Any later time round.
         let shown = self.iteration.len();
-        let changed = self.havoc_loop(body);
+        let before = self.state.clone();
+        let changed = self.havoc_loop(&repeated);
+        self.own_array(&h, &before);
         self.iteration.extend(changed);
         let k = self.fresh("Int", "iter");
-        let steps = self.loop_steps(&h, &k);
+        self.loop_steps(&h, &k);
         if let TLoop::Range { var, .. } = kind {
             let name = self.f.locals[var.0 as usize].name.clone();
             self.iteration.push((name, k.clone()));
         }
+        self.assume_directions(&counters);
         match kind {
             TLoop::Range { .. } | TLoop::Each { .. } => {
                 self.assume(format!("(and (<= {} {k}) (< {k} {}))", h.lo, h.hi));
+                self.assume_counters(&counters, &format!("(- {k} {})", h.lo));
             }
             TLoop::While(_) => {
                 let g = self.guard(&h, &k)?;
@@ -108,7 +122,9 @@ impl Exec<'_> {
         }
         self.enter_iteration(&h, &k);
         let measure = self.assume_facts(invariants, decreases);
-        let _ = steps;
+        if let (TLoop::While(_) | TLoop::Forever, Some(m0), Some(m)) = (kind, &first, &measure) {
+            self.assume_counters(&counters, &format!("(- {m0} {m})"));
+        }
         // The iteration starts: one step.
         self.state.steps = format!("(+ {} 1)", self.state.steps);
         let inner = self.scopes.len();
@@ -146,12 +162,12 @@ impl Exec<'_> {
                 self.clause(Check::Contract(d.cond), &goal, d.span, msg);
             }
             self.scopes.truncate(at_end);
-            exits.push(self.exit(at_end, &format!("(not {g})"), &k1));
+            exits.push(self.exit(&format!("(not {g})"), &k1));
         }
         for (cond, state) in ctx.breaks {
             self.scopes.truncate(inner);
             self.state = state;
-            exits.push(self.exit(inner, &cond, &k));
+            exits.push(self.exit(&cond, &k));
         }
 
         // 3. After the loop.
@@ -161,7 +177,9 @@ impl Exec<'_> {
         if exits.is_empty() {
             return None;
         }
-        self.after_loop(&h, invariants, body, exits)
+        self.after_loop(&h, invariants, &repeated, exits, |x, counter| {
+            x.counters_after(&h, &counters, body, counter, first.as_deref());
+        })
     }
 
     /// Whether the body runs with counter `k`.
@@ -214,23 +232,31 @@ impl Exec<'_> {
         measure
     }
 
-    /// Forget what the loop body can change: the locals it assigns, and
-    /// the heap if it can touch arrays. Returns the new values of the
+    /// Forget what `code` (a loop's body and condition) can change: the
+    /// locals it assigns, and the heap if it can touch arrays. Returns the new values of the
     /// integer and boolean locals, for counterexamples.
-    pub(crate) fn havoc_loop(&mut self, body: TExprId) -> Vec<(String, String)> {
+    pub(crate) fn havoc_loop(&mut self, code: &[TExprId]) -> Vec<(String, String)> {
         let mut fx = crate::walk::Effects::default();
-        crate::walk::effects(self.prog, self.keeps_arrays, body, &mut fx);
-        let roots = self.loop_roots(&fx);
+        for part in code {
+            crate::walk::effects(self.prog, self.keeps_arrays, *part, &mut fx);
+        }
+        let alloc = self.state.alloc.clone();
+        let roots = self.loop_roots(&fx, &fx.touched);
+        let resized = self.loop_roots(&fx, &fx.resized);
         // The heap first: a local's new value may be an array made by an
         // earlier iteration, which exists only in the new heap.
         if fx.allocates || !fx.touched.is_empty() {
-            self.havoc_arrays(roots.as_deref());
+            self.havoc_arrays(roots.as_deref(), resized.as_deref());
         }
         let mut shown = Vec::new();
-        for l in fx.assigned {
+        for l in fx.assigned.clone() {
             let ty = self.f.locals[l.0 as usize].ty.clone();
             let name = self.f.locals[l.0 as usize].name.clone();
+            let before = self.local(l);
             let v = self.fresh_ty(&ty, &name);
+            if fx.keeps_own(l) {
+                self.same_arrays(&ty, &before, &v, fx.lent.contains(&l).then_some(&*alloc));
+            }
             let plain = crate::sorts::resolve_distinct(self.prog, &ty);
             if matches!(plain, Ty::I32 | Ty::I64 | Ty::Bool) {
                 shown.push((name, v.clone()));
@@ -240,14 +266,34 @@ impl Exec<'_> {
         shown
     }
 
-    /// The arrays a loop body can change, if they can be listed: each
-    /// touched expression must be a local, or a field of one, that the
-    /// loop does not assign, so it names the same arrays every time.
-    fn loop_roots(&mut self, fx: &crate::walk::Effects) -> Option<Vec<String>> {
+    /// The arrays `now` holds are those that `before`, of the same type,
+    /// holds, or, given what was in use then, new ones.
+    fn same_arrays(&mut self, ty: &Ty, before: &str, now: &str, alloc: Option<&str>) {
+        let own = self.direct_refs(before, ty);
+        for (k, r) in self.direct_refs(now, ty).iter().enumerate() {
+            match alloc {
+                None => self.assume(format!("(= {r} {})", own[k])),
+                Some(alloc) => {
+                    let same: String = own.iter().map(|o| format!(" (= {r} {o})")).collect();
+                    self.assume(format!("(or (not (select {alloc} {r})){same})"));
+                }
+            }
+        }
+    }
+
+    /// The arrays that `touched`, some of what a loop body can change,
+    /// stands for, if they can be listed: each expression must be a
+    /// local, or a field of one, whose arrays the loop does not replace,
+    /// so it names the same arrays every time, or new ones.
+    fn loop_roots(
+        &mut self,
+        fx: &crate::walk::Effects,
+        touched: &[TExprId],
+    ) -> Option<Vec<String>> {
         let saved = self.goals_on;
         self.goals_on = false;
         let mut roots = Some(Vec::new());
-        for e in &fx.touched {
+        for e in touched {
             let mut place = *e;
             let root = loop {
                 match &self.prog.expr(place).kind {
@@ -256,7 +302,7 @@ impl Exec<'_> {
                     _ => break None,
                 }
             };
-            let stable = root.is_some_and(|l| !fx.assigned.contains(&l));
+            let stable = root.is_some_and(|l| fx.keeps_own(l));
             let more = if stable {
                 self.exec(*e).and_then(|v| self.roots_of(&v, self.ty(*e)))
             } else {
@@ -274,10 +320,8 @@ impl Exec<'_> {
         roots
     }
 
-    /// A way out of the loop where `cond` holds, with the scopes from
-    /// `depth` on.
-    fn exit(&mut self, depth: usize, cond: &str, counter: &str) -> Exit {
-        let _ = depth;
+    /// A way out of the loop where `cond` holds.
+    fn exit(&mut self, cond: &str, counter: &str) -> Exit {
         self.assume(cond.to_string());
         Exit {
             scopes: self.scopes.clone(),
@@ -288,14 +332,13 @@ impl Exec<'_> {
 
     /// `steps` at the start of any iteration with counter `k`: unknown
     /// but at least as when the loop started, and exact for a simple body.
-    fn loop_steps(&mut self, h: &Header, k: &str) -> String {
+    fn loop_steps(&mut self, h: &Header, k: &str) {
         let st = self.fresh("Int", "steps");
         self.assume(format!("(>= {st} {})", h.s0));
         if h.simple && matches!(h.kind, TLoop::Range { .. } | TLoop::Each { .. }) {
             self.assume(format!("(= {st} (+ {} (- {k} {})))", h.s0, h.lo));
         }
-        self.state.steps = st.clone();
-        st
+        self.state.steps = st;
     }
 }
 

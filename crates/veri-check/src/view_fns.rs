@@ -80,6 +80,7 @@ impl Checker<'_> {
         Some(TNode::Use {
             view: index,
             args: fns.into_iter().flatten().collect(),
+            span: self.ast.expr(e).span,
         })
     }
 
@@ -216,9 +217,9 @@ impl Checker<'_> {
         }
         let (v, span) = match body {
             Body::Expr(e, what) => {
-                let v = self.expr_mode(e, Mode::Value(want.clone()), true);
+                let mut v = self.expr_mode(e, Mode::Value(want.clone()), true);
                 if let Some(w) = &want {
-                    self.require(v, w, what);
+                    v = self.coerce(v, w, what);
                 }
                 // A value read from the view's names is copied out, since
                 // the function only borrows them.
@@ -230,6 +231,10 @@ impl Checker<'_> {
                     self.add(TExprKind::Clone(v), ty, span)
                 };
                 (v, span)
+            }
+            Body::Rule(e) => {
+                let span = self.ast.expr(e).span;
+                (self.contract(e, span, false).cond, span)
             }
             Body::Handler(b) => {
                 let block = self.ast.block(b);

@@ -6,7 +6,7 @@ fn total(n: i64) -> i64:
     for i in 0..n:
         invariant t == 0
         invariant 0 <= k <= 0
-        t += 1
+        t += n - 1
         k += 1
     t
 

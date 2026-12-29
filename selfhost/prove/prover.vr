@@ -13,9 +13,11 @@ use prove.exec
 use prove.exprs
 use prove.heap
 use prove.obligations
+use prove.possible
 use prove.smt
 use prove.sorts
 use prove.text
+use prove.views
 use prove.walk
 
 # The goals of every function, one per check and place (a check reached
@@ -83,12 +85,25 @@ fn some(
             use_text(&mut x, &does, reads)
             prove_fn(&c, &mut x, k)
     if only.len == 0 and one < 0:
+        x.code = views.bodies_of(&c)
+        let places = views.places(&c)
+        for j in 0..x.code.len:
+            let k = x.code[j]
+            restart(&mut x, &prelude)
+            let b = c.bodies[k].clone()
+            let around = views.run_with(&c, &x, &places[j])
+            let does = text.uses(&c, &x.inlinable, &b.body, &around)
+            use_text(&mut x, &does, reads)
+            let f = c.views[j].clone()
+            begin(&c, &mut x, k, &b.locals, f.params.len, &f.modes)
+            views.prove_view_fn(&c, &mut x, &places[j])
+            x.clicked = -1
         for i in 0..c.laws.len:
             restart(&mut x, &prelude)
             let does = text.uses(&c, &x.inlinable, &c.laws[i].body, &[])
             use_text(&mut x, &does, reads)
             prove_law(&c, &mut x, i)
-    dedupe(&x.goals)
+    dedupe(&c, &x.goals)
 
 # What a function's proof does with text decides which facts it gets.
 fn use_text(x: &mut exec.Exec, does: &text.Uses, reads: bool):
@@ -126,6 +141,7 @@ fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
             exec.assume(&mut x, v)
     x.goals_on = true
+    let promise = possible.promise(&c, &x, k)
     for line in b.contracts:
         if line.kind == "Old":
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
@@ -134,6 +150,7 @@ fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
     if v.len > 0:
         if f.ret == "()": v = Untrusted("0")
         calls.check_ensures(&c, &mut x, v)
+    possible.can_be_kept(&c, &mut x, &promise)
 
 # A law must hold whenever evaluating it does not trap: the checks
 # inside it belong to the functions it calls. Its goals count as those
@@ -229,6 +246,10 @@ fn used_types(c: &state.Checker) -> [Untrusted[Str]]:
             add_type(&c, c.fns[k].ret, &mut out)
             node_types(&c, &b.body, &mut out)
             for line in b.contracts: node_types(&c, &line, &mut out)
+    for b in c.bodies:
+        if b.sig <= -2:
+            for l in b.locals: add_type(&c, l.ty, &mut out)
+            node_types(&c, &b.body, &mut out)
     for rule in c.laws:
         for l in rule.locals: add_type(&c, l.ty, &mut out)
         node_types(&c, &rule.body, &mut out)
@@ -252,8 +273,8 @@ fn add_type(c: &state.Checker, t: Untrusted[Str], out: &mut [Untrusted[Str]]):
 
 # One goal per function, place and key, with its worst result; in source
 # order.
-fn dedupe(goals: &[exec.Goal]) -> [exec.Goal]:
-    examples: dedupe(&[]).len == 0
+fn dedupe(c: &state.Checker, goals: &[exec.Goal]) -> [exec.Goal]:
+    examples: dedupe(&state.Checker.new(), &[]).len == 0
     var out: [exec.Goal] = []
     for g in goals:
         var found = -1
@@ -263,12 +284,15 @@ fn dedupe(goals: &[exec.Goal]) -> [exec.Goal]:
                 o.start == g.start
                 and o.end == g.end
                 and o.key == g.key
-                and o.function == g.function
+                and same_name(&c, o.function, g.function)
             ): found = i
         if found < 0: out.push(g)
         elif rank(g.status) > rank(out[found].status):
             out[found].status = g.status
             out[found].why = g.why
+            out[found].inputs = g.inputs
+            out[found].iteration = g.iteration
+            out[found].call = g.call
     # Sort by span, keeping the order of equal ones.
     for i in 1..out.len:
         var j = i
@@ -279,6 +303,13 @@ fn dedupe(goals: &[exec.Goal]) -> [exec.Goal]:
             out[j] = t
             j -= 1
     out
+
+# Whether messages name both functions alike: the pieces of one view.
+fn same_name(c: &state.Checker, a: i64, b: i64) -> bool:
+    if a == b: return true
+    let i = c.view_at(a)
+    let j = c.view_at(b)
+    i >= 0 and j >= 0 and c.views[i].of_view == c.views[j].of_view
 
 fn later(a: &exec.Goal, b: &exec.Goal) -> bool:
     a.start > b.start or a.start == b.start and a.end > b.end

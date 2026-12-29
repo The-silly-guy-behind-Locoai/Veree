@@ -1,0 +1,43 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_refine_part.vr
+---
+--- stderr ---
+[V0105] Error: cannot change part of `low`: `Low` says something about the whole array
+    ╭─[ err_refine_part.vr:10:5 ]
+    │
+ 10 │     low[0] = 50
+    │     ─┬─  
+    │      ╰─── assign_to_immutable
+    │ 
+    │ Help: change a copy and assign it, which checks it: `var next = low.clone()`, the change, then `low = next`
+────╯
+[V0105] Error: cannot change part of `low`: `Low` says something about the whole array
+    ╭─[ err_refine_part.vr:11:5 ]
+    │
+ 11 │     low.push(50)
+    │     ─┬─  
+    │      ╰─── assign_to_immutable
+    │ 
+    │ Help: change a copy and assign it, which checks it: `var next = low.clone()`, the change, then `low = next`
+────╯
+[V0105] Error: cannot change part of `low`: `Low` says something about the whole array
+    ╭─[ err_refine_part.vr:12:11 ]
+    │
+ 12 │     print(low.pop() is Some)
+    │           ─┬─  
+    │            ╰─── assign_to_immutable
+    │ 
+    │ Help: change a copy and assign it, which checks it: `var next = low.clone()`, the change, then `low = next`
+────╯
+[V0105] Error: cannot change part of `b.low`: `Low` says something about the whole array
+    ╭─[ err_refine_part.vr:14:5 ]
+    │
+ 14 │     b.low[0] += 50
+    │     ──┬──  
+    │       ╰──── assign_to_immutable
+    │ 
+    │ Help: change a copy and assign it, which checks it: `var next = b.low.clone()`, the change, then `b.low = next`
+────╯
+--- exit code 1 ---

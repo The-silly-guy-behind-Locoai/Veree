@@ -1,0 +1,11 @@
+# A function that is lent a refined value cannot leave another in it.
+type Percent = i64 where 0 <= self <= 100
+
+fn change(p: &mut Percent, to: i64): p = to
+
+fn main():
+    var p: Percent = 10
+    change(&mut p, 50)
+    print(p)
+    change(&mut p, 500)
+    print(p)

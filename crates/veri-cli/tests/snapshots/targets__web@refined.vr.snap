@@ -1,0 +1,33 @@
+---
+source: crates/veri-cli/tests/targets.rs
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/refined.vr
+---
+--- start
+div class="v-column"
+  p "kitchen 99"
+  p "10 7 of 2"
+  p "32 1 of 1"
+  button "Warm"
+  button "More"
+--- click Warm
+div class="v-column"
+  p "kitchen 100"
+  p "9 7 of 2"
+  p "32 1 of 1"
+  button "Warm" (focused)
+  button "More"
+--- click Warm
+div class="v-column"
+  p "kitchen 100"
+  p "9 7 of 2"
+  p "32 1 of 1"
+  button "Warm" (focused)
+  button "More"
+--- click More
+div class="v-column"
+  p "kitchen 100"
+  p "9 7 of 2"
+  p "16 2 of 1"
+  button "Warm"
+  button "More" (focused)

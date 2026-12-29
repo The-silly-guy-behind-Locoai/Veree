@@ -1,10 +1,9 @@
 ---
 source: crates/veri-cli/tests/golden.rs
-assertion_line: 165
 expression: "show(&veri_cli::prove(&load(path), false))"
 input_file: tests/golden/prove/fail_invariant.vr
 ---
-proved 4 of 7 checks
+proved 5 of 8 checks
 --- stderr ---
 [V0300] Error: in `total`, could not prove that invariant holds when the loop starts: t == 0
    ╭─[ fail_invariant.vr:7:9 ]

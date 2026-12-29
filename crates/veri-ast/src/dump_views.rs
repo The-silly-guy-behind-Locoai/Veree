@@ -28,9 +28,17 @@ impl Dumper<'_> {
             })
             .collect();
         self.line(0, &format!("View {}({})", v.name.text, params.join(", ")));
+        for e in &v.requires {
+            self.line(1, "Requires");
+            self.expr(2, *e);
+        }
         for s in &v.states {
             self.line(1, &format!("State {}", s.name.text));
             self.expr(2, s.value);
+        }
+        for e in &v.invariants {
+            self.line(1, "Invariant");
+            self.expr(2, *e);
         }
         self.nodes(1, &v.body);
     }

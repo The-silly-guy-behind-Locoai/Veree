@@ -60,7 +60,8 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({elem}));",
         )
         g.line(Untrusted("\}"))
-        g.line("{a}->ptr[{a}->len++] = {values[1]};")
+        g.line("{a}->ptr[{a}->len] = {values[1]};")
+        g.line("{a}->len++;")
         counts.count(&mut g, e, "{a}->ptr[{a}->len - 1]", "KEEP")
         threads.guard(&mut g, false)
         return Untrusted("0")

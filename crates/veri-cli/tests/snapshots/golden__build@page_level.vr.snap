@@ -1,0 +1,6 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "built.map_or_else(|o| show(&o), |()| \"built the page\\n\".into())"
+input_file: tests/golden/build/page_level.vr
+---
+built the page

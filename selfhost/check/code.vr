@@ -257,10 +257,10 @@ fn return_stmt(c: &mut state.Checker, s: &tree.Node, tail: bool) -> state.TNode:
 
 fn assign(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     let target = s.kids[0].clone()
-    var t = exprs.expr(&mut c, &target, Untrusted(""))
     # A refined place is assigned as itself, not read as its base.
-    if t.kind == "Unwrap" and c.refined(t.kids[0].ty) >= 0:
-        t = t.kids[0].clone()
+    let read = exprs.expr(&mut c, &target, Untrusted(""))
+    let t = places.refined_place(&c, &read)
+    places.check_whole(&mut c, &t)
     places.check_not_lent(&mut c, &t)
     let k = t.kind
     if k != "Local" and k != "Field" and k != "Index" and k != "Error":

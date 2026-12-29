@@ -131,12 +131,15 @@ pub fn method_call(
                 return call_source(&mut c, &e, f, [], hint)
             if f < 0: exprs.check_args(&mut c, e.kids[1..e.kids.len])
             return fail
-    let r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+    var r = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
     let any = m == "clone" or m == "hash" and nargs == 0
     if traits.is_param(r.ty) and not any:
         return traits.trait_call(&mut c, r.ty[1..r.ty.len], &e, [r])
     if tasks.is_task_value(r.ty) and not any:
         return tasks.task_method(&mut c, &e, r)
+    # A refinement type's own methods come before those of its base.
+    let place = places.refined_place(&c, &r)
+    if c.find_method(c.stem_of(place.ty), m) >= 0: r = place.clone()
     let method = c.find_method(c.stem_of(r.ty), m)
     let owned = c.find_type(r.ty) >= 0 or traits.is_builtin(r.ty)
     if owned and method >= 0:
@@ -151,7 +154,9 @@ pub fn method_call(
             )
             return fail
         check_visible(&mut c, method, &at)
-        if c.fns[method].modes[0] == "mut": places.lend_mut(&mut c, &recv)
+        if c.fns[method].modes[0] == "mut":
+            places.lend_mut(&mut c, &recv)
+            r = place
         return call_source(&mut c, &e, method, [r], hint)
     if m == "ct_eq": return secrets.ct_eq(&mut c, &e, r)
     if m == "to_i64":
@@ -284,14 +289,20 @@ fn call_source(
     var values = pre
     for i in 0..args.len:
         let k = values.len
-        let a = places.argument(&mut c, &args[i], sig.modes[k], c.full_name(f))
-        values.push(exprs.expr(&mut c, &a, sig.params[k]))
+        values.push(exprs.argument(
+            &mut c,
+            &args[i],
+            sig.modes[k],
+            sig.params[k],
+            c.full_name(f),
+        ))
     var kids: [state.TNode] = []
     let context = "an argument of `{c.full_name(f)}`"
     for i in 0..values.len:
-        kids.push(rules.coerce(
+        kids.push(rules.coerce_argument(
             &mut c,
             values[i].clone(),
+            sig.modes[i],
             sig.params[i],
             context,
         ))
@@ -307,6 +318,7 @@ fn array_method(
     let m = e.info[0].text
     let elem = ty.elem(r.ty)
     if m == "push" and e.kids.len == 2:
+        places.check_whole(&mut c, &r)
         places.check_mutable(&mut c, &e.kids[0], "push to")
         let v = exprs.expr(&mut c, &e.kids[1], elem)
         return state.made(
@@ -316,6 +328,7 @@ fn array_method(
             [r, rules.coerce(&mut c, v, elem, Untrusted("the pushed value"))],
         )
     if m == "pop" and e.kids.len == 1:
+        places.check_whole(&mut c, &r)
         places.check_mutable(&mut c, &e.kids[0], "pop from")
         return state.made("Pop", "Option[{elem}]", &e, [r])
     var hint = Untrusted("array methods are `xs.push(value)` and `xs.pop()`")

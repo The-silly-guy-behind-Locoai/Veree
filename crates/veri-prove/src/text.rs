@@ -55,14 +55,15 @@ pub struct Uses {
 
 /// What proving `f` does with text: in its body or contracts, in the
 /// contracts of what it calls, in a body that runs in place, or in the
-/// predicate of a refinement type.
-pub fn uses(prog: &TProgram, f: &TFn, inlinable: &[bool]) -> Uses {
+/// predicate of a refinement type; `more` is run in place first.
+pub fn uses(prog: &TProgram, f: &TFn, inlinable: &[bool], more: Vec<TExprId>) -> Uses {
     let contracts = |f: &TFn| -> Vec<TExprId> {
         let lines = f.requires.iter().chain(&f.ensures).map(|c| c.cond);
         lines.chain(f.olds.iter().map(|o| o.1)).collect()
     };
     let mut stack = contracts(f);
     stack.push(f.body);
+    stack.extend(more);
     for t in &prog.types {
         if let TypeDef::Distinct {
             refine: Some(r), ..

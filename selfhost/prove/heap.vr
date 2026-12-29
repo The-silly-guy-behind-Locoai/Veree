@@ -280,13 +280,18 @@ pub fn pop(
     x.state.lens = "(ite (> {len} 0) (store {lens} {r} (- {len} 1)) {lens})"
     value
 
-# Forget what can have changed in the arrays: those in `changed`, or any
-# array when `listed` is false. Every other array in use keeps its
-# length and contents; references in use stay in use.
+fn any_array(roots: &[Untrusted[Str]]) -> bool:
+    examples: any_array(&[Untrusted("?")])
+    roots.len == 1 and roots[0] == "?"
+
+# Forget what can have changed in the arrays: those in `changed`
+# (`["?"]`: any array). Every other array in use keeps its length and
+# contents, and every one that is not in `resized` its length;
+# references in use stay in use.
 pub fn havoc_arrays(
     x: &mut exec.Exec,
     changed: &[Untrusted[Str]],
-    listed: bool,
+    resized: &[Untrusted[Str]],
 ):
     examples: true
     let old = x.state.clone()
@@ -309,7 +314,14 @@ pub fn havoc_arrays(
         "(forall ((r Int)) (=> (select {old.alloc} r) (select {alloc} r)))",
     )
     x.state.alloc = alloc
-    if not listed: return
+    if not any_array(&resized) and changed != resized:
+        var held = ["(select {old.alloc} r)"]
+        for r in resized: held.push("(not (= r {r}))")
+        exec.assume(
+            &mut x,
+            "(forall ((r Int)) (=> (and {Str.join(held, " ")}) (= (select {old.lens} r) (select {x.state.lens} r))))",
+        )
+    if any_array(&changed): return
     var same = ["(= (select {old.lens} r) (select {x.state.lens} r))"]
     for i in 0..old.heap.len:
         same.push("(= (select {old.heap[i]} r) (select {x.state.heap[i]} r))")

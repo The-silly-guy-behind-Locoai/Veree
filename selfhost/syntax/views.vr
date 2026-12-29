@@ -65,6 +65,7 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
     for q in params: n.info.push(q.clone())
     p.expect(":")
     open_lines(&mut p)
+    rule_lines(&mut p, "requires", "Requires", &mut n.kids)
     for p.at("Ident", "state") and p.kind(1) == "Ident":
         p.bump()
         let state = p.value_named("the state's name")
@@ -73,11 +74,12 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
         s.info = [state]
         n.kids.push(s)
         p.end_line()
+    rule_lines(&mut p, "invariant", "Invariant", &mut n.kids)
+    let first = n.kids.len
     view_lines(&mut p, &mut n.kids)
     var shows = false
-    for k in n.kids:
-        let note = k.kind == "Comment" or k.kind == "DocComment"
-        if k.kind != "State" and not note: shows = true
+    for k in n.kids[first..]:
+        if k.kind != "Comment" and k.kind != "DocComment": shows = true
     if not shows:
         p.say(
             "V0010",
@@ -87,6 +89,18 @@ pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
             Untrusted("add a line such as `text \"Hello\"`"),
         )
     n
+
+# Lines `requires cond` or `invariant cond` of a view, as nodes of
+# `kind`.
+fn rule_lines(
+    p: &mut parse.Parser,
+    word: Str,
+    kind: Str,
+    out: &mut [tree.Node],
+):
+    for p.eat("Keyword", word):
+        out.push(tree.one(kind, Untrusted(""), code.expr(&mut p)))
+        p.end_line()
 
 fn open_lines(p: &mut parse.Parser):
     if not p.eat("Newline", ""): p.fail("end of line")
@@ -207,18 +221,26 @@ fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         return
     let box = w == "column" or w == "row" or w == "button"
     let line = w == "text" or w == "image" or w == "input" or w == "link"
+    if p.at("Keyword", "requires") or p.at("Keyword", "invariant"):
+        p.fail_hint(
+            "a line of a view",
+            "a view starts with its `requires` lines, then its `state` lines, then its `invariant` lines",
+        )
+        return
     if p.kind(0) != "Ident" or not (box or line):
         p.fail_hint("a line of a view", lines_hint())
         return
+    let start = p.start()
     p.bump()
     if w == "column" or w == "row": out.push(stack(&mut p, w == "row"))
     elif w == "button": out.push(button(&mut p))
     else:
-        out.push(simple(&mut p, w))
+        out.push(simple(&mut p, w, start))
         p.end_line()
 
-# `text`, `image`, `input` and `link` lines, after their word.
-fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
+# `text`, `image`, `input` and `link` lines, after their word, which is
+# at `start`. An input's info is the state it changes and its whole line.
+fn simple(p: &mut parse.Parser, w: Untrusted[Str], start: i64) -> tree.Node:
     let value = code.expr(&mut p)
     if w == "text":
         var text = with_style("Text", style_ref(&mut p))
@@ -241,7 +263,10 @@ fn simple(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
         let bind = p.value_named("a state name")
         var input = tree.one("Input", "bind {bind.text}", value)
         input.parts = [bind.text]
-        input.info = [bind]
+        var whole = tree.bare("Line")
+        whole.start = start
+        whole.end = bind.end
+        input.info = [bind, whole]
         return input
     expect_word(
         &mut p,

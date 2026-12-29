@@ -45,6 +45,32 @@ pub fn check_mutable(c: &mut state.Checker, target: &tree.Node, what: Str):
             hint,
         )
 
+# The refined value that `v` reads as its base, or `v` itself.
+pub fn refined_place(c: &state.Checker, v: &state.TNode) -> state.TNode:
+    examples:
+        refined_place(&state.Checker.new(), &state.error_node(0, 1)).end == 1
+    if v.kind == "Unwrap" and c.refined(v.kids[0].ty) >= 0: v.kids[0].clone()
+    else: v.clone()
+
+# A change of the array `t`, or of the place `t` inside one: the
+# predicate of a refined array is about all of it, so its parts do not
+# change where nothing would check it.
+pub fn check_whole(c: &mut state.Checker, t: &state.TNode):
+    examples: unchanged() == 1
+    if t.kind == "Index" or t.kind == "Field":
+        check_whole(&mut c, &t.kids[0])
+        return
+    if t.kind != "Unwrap" or c.refined(t.kids[0].ty) < 0: return
+    let place = t.kids[0].clone()
+    let text = c.text(place.start, place.end)
+    c.say(
+        "V0105",
+        place.start,
+        place.end,
+        "cannot change part of `{text}`: `{ty.shown(place.ty)}` says something about the whole array",
+        "change a copy and assign it, which checks it: `var next = {text}.clone()`, the change, then `{text} = next`",
+    )
+
 # `&mut x` lends a variable or one of its fields, which must be `var`.
 pub fn lend_mut(c: &mut state.Checker, place: &tree.Node):
     examples: unchanged() == 1

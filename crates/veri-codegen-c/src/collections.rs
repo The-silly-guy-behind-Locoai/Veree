@@ -98,7 +98,9 @@ impl FnGen<'_> {
             "    {a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({ecty}));"
         ));
         self.line("}");
-        self.line(&format!("{a}->ptr[{a}->len++] = {v};"));
+        // Two statements: `v` may read the length, as `xs.push(xs.len)` does.
+        self.line(&format!("{a}->ptr[{a}->len] = {v};"));
+        self.line(&format!("{a}->len++;"));
         self.count(elem, &format!("{a}->ptr[{a}->len - 1]"), How::Keep);
         "0".into()
     }

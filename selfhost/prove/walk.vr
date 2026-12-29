@@ -7,13 +7,47 @@ module prove.walk
 use check.state
 use prove.sorts
 
-# The locals a body assigns (each assignment target's root), the
-# array-valued expressions whose arrays it can change, and whether it
+# The locals a body assigns (the root of each assignment target, and of
+# each place lent as `&mut`: the call writes it back); those of them that
+# it lends, and those whose arrays it can replace by others; whether it
+# can move an array it did not make into a call, which can leave it in
+# something lent; the array-valued expressions whose arrays it can change, and whether it
 # can make arrays.
 pub type Effects:
     assigned: [i64]
+    lent: [i64]
+    replaced: [i64]
+    moves: bool
     touched: [state.TNode]
+    # Those of them whose length it can change.
+    resized: [state.TNode]
     allocates: bool
+
+pub fn no_effects() -> Effects:
+    examples: no_effects().assigned.len == 0
+    Effects(
+        assigned: [],
+        lent: [],
+        replaced: [],
+        moves: false,
+        touched: [],
+        resized: [],
+        allocates: false,
+    )
+
+# Whether the arrays `l` holds are those it held before, or made by the
+# code since.
+pub fn keeps_own(fx: &Effects, l: i64) -> bool:
+    examples: keeps_own(&no_effects(), 0)
+    for r in fx.replaced:
+        if r == l: return false
+    not fx.moves or not lends(&fx, l)
+
+pub fn lends(fx: &Effects, l: i64) -> bool:
+    examples: not lends(&no_effects(), 0)
+    for r in fx.lent:
+        if r == l: return true
+    false
 
 pub fn effects(
     c: &state.Checker,
@@ -24,27 +58,62 @@ pub fn effects(
     examples: effects_of(&state.error_node(0, 0)) == 0
     let k = n.kind
     if k == "Assign":
-        var place = n.kids[0].clone()
-        for place.kind == "Field":
-            decreases place.end - place.start
-            place = place.kids[0].clone()
-        if place.kind == "Local":
-            var known = false
-            for l in fx.assigned:
-                if l == place.local: known = true
-            if not known: fx.assigned.push(place.local)
-        elif place.kind == "Index": fx.touched.push(place.kids[0].clone())
-    elif k == "Push" or k == "Pop": fx.touched.push(n.kids[0].clone())
+        let l = assigned(&n.kids[0], &mut fx)
+        if l >= 0 and sorts.reaches_array(&c, n.kids[0].ty): fx.replaced.push(l)
+    elif k == "Push" or k == "Pop":
+        fx.touched.push(n.kids[0].clone())
+        fx.resized.push(n.kids[0].clone())
     elif k == "Array" or k == "Slice": fx.allocates = true
     elif k == "Call":
         fx.allocates = true
+        let f = c.fns[n.local].clone()
+        for i in 0..n.kids.len:
+            let a = n.kids[i].clone()
+            let mode = f.modes[i]
+            # An array changes in the heap, and stays the same array.
+            let is_array = f.params[i].len > 0 and f.params[i].byte(0) == 91
+            if mode == "mut" and not is_array:
+                let l = assigned(&a, &mut fx)
+                if l >= 0: fx.lent.push(l)
+            let made = (
+                a.kind == "Array"
+                or a.kind == "Slice"
+                or a.kind == "Clone"
+                or a.kind == "Call"
+            )
+            if mode == "owned" and not made and sorts.reaches_array(&c, a.ty):
+                fx.moves = true
         if n.local >= keeps.len or not keeps[n.local]:
-            for a in n.kids:
-                if sorts.reaches_array(&c, a.ty): fx.touched.push(a.clone())
+            # None changes what it is only shown (`&T`).
+            for i in 0..n.kids.len:
+                let a = n.kids[i].clone()
+                if f.modes[i] != "shared" and sorts.reaches_array(&c, a.ty):
+                    fx.touched.push(a.clone())
+                    fx.resized.push(a)
     for kid in n.kids: effects(&c, &keeps, &kid, &mut fx)
 
+# Code that changes `place` changes the local it is in, which this
+# gives, or the array (-1).
+fn assigned(place: &state.TNode, fx: &mut Effects) -> i64:
+    if place.kind == "Local":
+        for l in fx.assigned:
+            if l == place.local: return l
+        fx.assigned.push(place.local)
+        return place.local
+    if place.kind == "Field" or place.kind == "Unwrap":
+        return assigned(&place.kids[0], &mut fx)
+    if place.kind == "Index": fx.touched.push(place.kids[0].clone())
+    -1
+
+# Whether running `n` can change a local or an array.
+pub fn changes(c: &state.Checker, keeps: &[bool], n: &state.TNode) -> bool:
+    examples: not changes(&state.Checker.new(), &[], &state.error_node(0, 0))
+    var fx = no_effects()
+    effects(&c, &keeps, &n, &mut fx)
+    fx.assigned.len > 0 or fx.touched.len > 0
+
 fn effects_of(n: &state.TNode) -> i64:
-    var fx = Effects(assigned: [], touched: [], allocates: false)
+    var fx = no_effects()
     effects(&state.Checker.new(), &[], &n, &mut fx)
     fx.assigned.len
 

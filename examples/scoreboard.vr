@@ -1,5 +1,6 @@
 # A scoreboard for two teams, built from the views of module ui.panels.
-# `veri build --target web scoreboard.vr` writes the page;
+# `veri build --target web scoreboard.vr` writes the page, and
+# `veri prove scoreboard.vr` shows that no click can break it;
 # `veri run scoreboard.vr` prints the leader of a sample game.
 
 use ui.panels
@@ -8,6 +9,7 @@ theme:
     line: "#b0b0b0"
 
 pub fn leader(home: i64, away: i64) -> Str:
+    requires home >= 0 and away >= 0
     examples:
         leader(3, 1) == "Home leads by 2"
         leader(2, 2) == "Level"
@@ -18,13 +20,17 @@ pub fn leader(home: i64, away: i64) -> Str:
 view App():
     state home = 0
     state away = 0
+    invariant 0 <= home <= 999
+    invariant 0 <= away <= 999
     column(gap: 12):
         row(gap: 12):
             panels.Stat(label: "Home", value: home)
             panels.Stat(label: "Away", value: away)
         text leader(home, away)
         row(gap: 8, style: panels.frame):
-            button "Home scores" on click: home += 1
-            button "Away scores" on click: away += 1
+            button "Home scores" on click:
+                if home < 999: home += 1
+            button "Away scores" on click:
+                if away < 999: away += 1
 
 fn main(): print(leader(3, 1))

@@ -1,0 +1,18 @@
+@level proved
+
+# A page at level `proved` is written only when no click, typed text or
+# first value can fail a check.
+
+view Share(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    requires 0 < whole <= 1000
+    text "{part * 100 / whole}%"
+
+view App():
+    state done = 0
+    invariant 0 <= done <= 5
+    column:
+        Share(part: done, whole: 5)
+        if done < 5:
+            button "One more" on click: done += 1
+        button "Start again" on click: done = 0

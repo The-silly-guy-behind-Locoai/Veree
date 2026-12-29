@@ -34,6 +34,7 @@ pub fn views(g: &mut Grammar) {
             plus(prop),
         ]),
     );
+    let rule = |word: &str| seq(vec![ind(1), lit(word), r("expr"), nl()]);
     let state = seq(vec![
         ind(1),
         lit("state "),
@@ -51,7 +52,9 @@ pub fn views(g: &mut Grammar) {
             r("params"),
             lit(":"),
             nl(),
+            star(rule("requires ")),
             star(state),
+            star(rule("invariant ")),
             plus(seq(vec![star(nl()), ind(1), r("vnode-1")])),
         ]),
     );

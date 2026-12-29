@@ -68,13 +68,15 @@ impl Parser {
         Ok(lines)
     }
 
-    /// `view Name(params):`, its `state` lines, then the nodes it shows.
+    /// `view Name(params):`, its `requires`, `state` and `invariant` lines,
+    /// then the nodes it shows.
     pub(crate) fn view_decl(&mut self) -> PResult<ItemKind> {
         let start = self.bump().span;
         let name = self.type_name("a view name")?;
         let params = self.params(false)?;
         self.expect(&TokenKind::Colon)?;
         self.open_lines()?;
+        let requires = self.view_rules(Keyword::Requires)?;
         let mut states = Vec::new();
         while matches!(self.peek(), TokenKind::Ident(w) if w == "state")
             && matches!(self.peek_at(1), TokenKind::Ident(_))
@@ -86,6 +88,7 @@ impl Parser {
             self.line_done()?;
             states.push(ViewState { name, value });
         }
+        let invariants = self.view_rules(Keyword::Invariant)?;
         let body = self.view_lines()?;
         if !body
             .iter()
@@ -98,9 +101,21 @@ impl Parser {
         Ok(ItemKind::View(ViewDecl {
             name,
             params,
+            requires,
             states,
+            invariants,
             body,
         }))
+    }
+
+    /// Lines `requires cond` or `invariant cond` of a view.
+    fn view_rules(&mut self, word: Keyword) -> PResult<Vec<ExprId>> {
+        let mut rules = Vec::new();
+        while self.eat_kw(word) {
+            rules.push(self.expr()?);
+            self.line_done()?;
+        }
+        Ok(rules)
     }
 
     /// The end of a header line, then the indent of its block.
@@ -356,6 +371,11 @@ impl Parser {
                 }
                 self.line_done()?;
                 ViewNodeKind::Use(e)
+            }
+            TokenKind::Keyword(Keyword::Requires | Keyword::Invariant) => {
+                return Err(self.unexpected("a line of a view").with_hint(
+                    "a view starts with its `requires` lines, then its `state` lines, then its `invariant` lines",
+                ));
             }
             _ => {
                 return Err(self

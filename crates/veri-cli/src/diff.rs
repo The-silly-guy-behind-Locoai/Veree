@@ -70,7 +70,7 @@ fn ask_all(new: &SourceFile, questions: &[Question]) -> Option<Vec<Answer>> {
             Some(veri_prove::Status::Unknown(why)) => {
                 Answer::Unknown(why.clone().unwrap_or_else(|| "the solver gave up".into()))
             }
-            None => Answer::Unknown("no proof goal".into()),
+            Some(veri_prove::Status::Impossible) | None => Answer::Unknown("no proof goal".into()),
         }
     });
     Some(answers.collect())

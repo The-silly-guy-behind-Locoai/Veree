@@ -1,0 +1,6 @@
+# A first value that breaks an `invariant`.
+
+view App():
+    state left = 3
+    invariant left < 3
+    text "{left} left"

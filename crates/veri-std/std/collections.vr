@@ -25,6 +25,7 @@ pub fn filled[T](value: T, n: i64) -> [T]:
 
 # How many places the table for `n` keys has.
 fn places(n: i64) -> i64:
+    ensures 0 <= result <= 2147483647
     examples:
         places(8) == 0
         places(9) == 32
@@ -32,8 +33,8 @@ fn places(n: i64) -> i64:
     if n <= 8: return 0
     var size = 32
     for size / 2 < n and size < 1073741824:
-        invariant 32 <= size <= 1073741824
-        decreases 1073741824 - size
+        invariant 32 <= size <= 2147483647
+        decreases 2147483647 - size
         size *= 2
     size
 
@@ -107,7 +108,7 @@ impl Map[K, V]:
 
     ## How many keys the map has.
     pub fn len(self) -> i64:
-        ensures result >= 0
+        ensures result == self.keys.len
         self.keys.len
 
     ## Whether the map has `key`.
@@ -181,7 +182,7 @@ impl Set[T]:
 
     ## How many values the set has.
     pub fn len(self) -> i64:
-        ensures result >= 0
+        ensures result == self.items.len
         self.items.len
 
     ## Whether the set has `value`.

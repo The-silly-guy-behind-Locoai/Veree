@@ -90,7 +90,7 @@ pub fn view_fn(
     examples: shown() == "i64"
     start(&mut c, &scope, false)
     var v = exprs.expr(&mut c, &e, want)
-    if want.len > 0: rules.require(&mut c, &v, want, Untrusted(what))
+    if want.len > 0: v = rules.coerce(&mut c, v, want, Untrusted(what))
     # A value read from the view's names is copied out, since the
     # function only borrows them.
     if not c.is_copy(v.ty) and not ty.is_bottom(v.ty):
@@ -99,6 +99,19 @@ pub fn view_fn(
     if t.len == 0: t = v.ty
     finish(&mut c, &scope, false, v, t, e.start, e.end)
     t
+
+# A `requires` or `invariant` line of a view: a condition on the names
+# in `scope`.
+pub fn rule(c: &mut state.Checker, scope: &[Named], e: &tree.Node):
+    examples: rules_made() == 1
+    start(&mut c, &scope, false)
+    let v = code.contract(&mut c, &e, false)
+    finish(&mut c, &scope, false, v, Untrusted("bool"), e.start, e.end)
+
+fn rules_made() -> i64:
+    var c = state.Checker.new()
+    rule(&mut c, &[], &tree.node("Bool", Untrusted("true")))
+    c.views.len
 
 # A click handler: the states are `&mut`.
 pub fn handler(c: &mut state.Checker, scope: &[Named], block: &tree.Node):
@@ -128,7 +141,14 @@ fn finish(
 ):
     c.pop_scope()
     c.result = c.hidden(Untrusted("result"), t, false)
-    var f = state.ViewFn(params: [], modes: [], start: start, end: end)
+    var f = state.ViewFn(
+        of_view: Untrusted(""),
+        home: c.current,
+        params: [],
+        modes: [],
+        start: start,
+        end: end,
+    )
     for n in scope:
         f.params.push(n.ty)
         if handles and n.state: f.modes.push("mut")

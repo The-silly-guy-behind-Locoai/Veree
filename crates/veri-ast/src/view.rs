@@ -18,14 +18,21 @@ pub enum StyleLine {
     Comment(Comment),
 }
 
-/// `view Name(params):` with its `state` lines and the nodes it shows.
+/// `view Name(params):` with its `requires`, `state` and `invariant`
+/// lines and the nodes it shows.
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct ViewDecl {
     pub name: Name,
     #[serde(default)]
     pub params: Vec<Param>,
+    /// What must hold of the parameters.
+    #[serde(default)]
+    pub requires: Vec<ExprId>,
     #[serde(default)]
     pub states: Vec<ViewState>,
+    /// What holds of the states from the start and after every change.
+    #[serde(default)]
+    pub invariants: Vec<ExprId>,
     #[serde(default)]
     pub body: Vec<ViewNode>,
 }

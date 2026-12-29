@@ -26,8 +26,9 @@ pub fn left(tasks: &[Task]) -> i64:
         left(&[]) == 0
         left(&[Task(title: "a", done: true), Task(title: "b", done: false)]) == 1
     var n = 0
-    for t in tasks:
-        if not t.done: n += 1
+    for i in 0..tasks.len:
+        invariant 0 <= n <= i
+        if not tasks[i].done: n += 1
     n
 
 pub fn summary(tasks: &[Task]) -> Str:
@@ -38,6 +39,7 @@ pub fn summary(tasks: &[Task]) -> Str:
     else: "{left(&tasks)} of {tasks.len} left."
 
 fn sample() -> [Task]:
+    ensures result.len == 3
     [
         Task(title: "Buy milk", done: true),
         Task(title: "Write the report", done: false),

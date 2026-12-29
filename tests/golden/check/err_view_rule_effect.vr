@@ -1,0 +1,4 @@
+view App():
+    state count = 0
+    invariant random(0, 1) == count
+    text "{count}"

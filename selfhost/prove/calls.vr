@@ -15,6 +15,7 @@ use prove.obligations
 use prove.repeats
 use prove.sorts
 use prove.text
+use prove.views
 
 # How deeply callee contracts that call other functions are read.
 fn max_depth() -> i64:
@@ -54,7 +55,7 @@ pub fn typed(
 # The hidden local of function `k` that holds its result.
 pub fn result_local(c: &state.Checker, k: i64) -> i64:
     examples: result_local(&state.Checker.new(), -1) == -1
-    if k < 0: return -1
+    if k < 0 or c.view_at(k) >= 0: return -1
     let b = c.bodies[k].clone()
     for i in c.fns[k].params.len..b.locals.len:
         if b.locals[i].name == "result": return i
@@ -72,15 +73,18 @@ pub fn call(
         let v = exprs.run(&c, &mut x, &a)
         if v.len == 0: return v
         values.push(v)
-    # The callee can change the arrays its arguments reach, and no others.
+    # The callee can change the arrays its arguments reach, except those it
+    # is only shown (`&T`), and no others.
     var roots: [Untrusted[Str]] = []
     var listed = true
     if not x.keeps[k]:
         for i in 0..n.kids.len:
+            if f.modes[i] == "shared": continue
             let more = heap.roots_of(&c, values[i], n.kids[i].ty)
             if more.len == 1 and more[0] == "?": listed = false
             else:
                 for r in more: roots.push(r)
+    if not listed: roots = [Untrusted("?")]
     # Arrays the callee may leave in a `&mut` parameter: its own, and
     # those moved into the call; any other is new.
     var kept: [[Untrusted[Str]]] = []
@@ -143,14 +147,30 @@ pub fn call(
         elif v.len > 0: result = v
         else: result = fresh_ty(&c, &mut x, f.ret, f.name)
     else:
-        if listed: heap.havoc_arrays(&mut x, &roots, true)
-        else: heap.havoc_arrays(&mut x, &roots, false)
+        heap.havoc_arrays(&mut x, &roots, &roots)
         let s = exec.fresh(&mut x, Untrusted("Int"), "{f.name}_steps")
         exec.assume(&mut x, "(>= {s} 0)")
         x.state.steps = "(+ {start} {s})"
         result = fresh_ty(&c, &mut x, f.ret, "{f.name}_result")
         exec.set_local(&mut x, result_local(&c, k), result)
         repeats.repeated(&c, &mut x, k, &values, result)
+        # The arrays it gives are new, or came with what it was given to
+        # keep or to change.
+        var all_listed = true
+        var own: [Untrusted[Str]] = []
+        for i in 0..n.kids.len:
+            if f.modes[i] != "shared":
+                let more = heap.roots_of(&c, values[i], n.kids[i].ty)
+                if more.len == 1 and more[0] == "?": all_listed = false
+                for o in kept[i]: own.push(o)
+        if all_listed:
+            for r in heap.direct_refs(&c, result, f.ret):
+                var same = Untrusted("")
+                for o in own: same = "{same} (= {r} {o})"
+                exec.assume(
+                    &mut x,
+                    "(or (not (select {alloc_before} {r})){same})",
+                )
         for i in lent:
             let t = b.locals[i].ty
             let v = fresh_ty(&c, &mut x, t, b.locals[i].name)
@@ -241,13 +261,17 @@ pub fn refine_goal(
         )
 
 # Goals: every `ensures` of the function being proved holds when it
-# returns `v`.
+# returns `v`; for a click handler, that its view's invariants hold
+# again.
 pub fn check_ensures(
     c: &state.Checker,
     x: &mut exec.Exec,
     v: Untrusted[Str],
 ) ! proc:
     let top = x.top
+    if x.clicked >= 0:
+        views.kept_by_click(&c, &mut x)
+        return
     exec.set_local(&mut x, result_local(&c, top), v)
     for line in c.bodies[top].contracts:
         if line.kind == "Ensures":

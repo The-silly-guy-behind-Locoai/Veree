@@ -1,0 +1,53 @@
+# The code of views: each expression and click handler is proved from what
+# holds where it runs, the `if`s and `for`s around it, the view's
+# `requires` and its `invariant`s; and those are proved in turn.
+
+type Task:
+    title: Str
+    done: bool
+
+fn sample() -> [Task]:
+    ensures result.len == 2
+    [Task(title: "a", done: true), Task(title: "b", done: false)]
+
+view Share(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    requires 0 < whole < 1000000
+    text "{part * 100 / whole}%"
+
+view Marks(marks: [i64]):
+    requires marks.len > 0
+    text "first {marks[0]}"
+
+view App():
+    state tasks = sample()
+    state shown = 0
+    state name = ""
+    state marks = [7]
+    invariant 0 <= shown < tasks.len
+    invariant tasks.len < 1000
+    invariant forall i in 0..marks.len: marks[i] > 0
+    column(gap: 8):
+        text "{tasks[shown].title} {100 / tasks.len}"
+        input "Name" bind: name
+        button "Next" on click:
+            if shown + 1 < tasks.len: shown += 1
+        button "Back" on click:
+            if shown == 0: return
+            shown -= 1
+        button "Clear" on click:
+            tasks = sample()
+            shown = 0
+        if tasks.len < 999:
+            button "Add" on click: tasks.push(Task(title: name, done: false))
+        Share(part: shown, whole: tasks.len)
+        for i in 0..tasks.len:
+            if tasks[i].done: text tasks[i].title
+            else:
+                button "Finish" on click: tasks[i].done = true
+        for k in [1, 2, 3]: text "{6 / k} {k + 1}"
+        if marks.len == 0: text "none"
+        elif marks[0] > 5: Marks(marks: marks)
+        else: text "{10 / (marks[0] - 6)}"
+
+fn main(): print("ok")

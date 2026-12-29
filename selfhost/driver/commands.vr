@@ -205,21 +205,7 @@ pub fn ready(
     let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
     if k.c.diags.len > 0: checking.report(&k)
-    var has_main = false
-    for f in k.c.fns:
-        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0:
-            has_main = true
-    if not has_main:
-        # V0120, as Rust's `program` gives it.
-        let none = state.worded(
-            "V0120",
-            0,
-            0,
-            Untrusted("the program has no `main` function"),
-            Untrusted("add `fn main():` to say where the program starts"),
-        )
-        drawing.show(&k.files, &none, false)
-        exit(1)
+    checking.needs_main(&k)
     checking.trusting(k)
 
 # `veri expand FILE`: the file with its macro calls expanded, in
@@ -366,6 +352,10 @@ fn check(path: Str, src: Untrusted[Str]):
 fn check_as_json(path: Str, src: Untrusted[Str]):
     let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
+    report_json(&k)
+
+# The program's diagnostics as JSON; errors end the command.
+pub fn report_json(k: &checking.Checked) ! io:
     var diags = k.c.diags.clone()
     # Warnings are shown only when there is no error.
     let warned = diags.len == 0

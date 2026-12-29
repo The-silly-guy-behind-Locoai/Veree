@@ -1,0 +1,62 @@
+# A loop changes what its body or its condition lends as `&mut`, so
+# nothing known about it before the loop holds after. Each `assert` here
+# fails when it runs.
+
+type Meter:
+    hits: i64
+    log: [i64]
+
+impl Meter:
+    fn hit(&mut self):
+        self.hits = 7
+        self.log.push(1)
+
+fn set(n: &mut i64): n = 100
+
+fn step(n: &mut i64) -> bool:
+    if n < 100: n += 1
+    n < 3
+
+fn body():
+    var n = 0
+    for i in 0..3: set(&mut n)
+    assert n == 0
+
+fn method():
+    var m = Meter(hits: 0, log: [])
+    for i in 0..3: m.hit()
+    assert m.hits == 0
+
+fn field():
+    var m = Meter(hits: 0, log: [])
+    for i in 0..3: set(&mut m.hits)
+    assert m.hits == 0
+
+fn condition():
+    var n = 0
+    for step(&mut n):
+        decreases 3 - n
+        print("{n}")
+    assert n == 4
+
+fn no_pass():
+    var n = 9
+    for step(&mut n):
+        decreases 3 - n
+        print("{n}")
+    assert n == 9
+
+fn block():
+    var n = 0
+    unsafe:
+        trusted ensures true
+        set(&mut n)
+    assert n == 0
+
+fn main():
+    body()
+    method()
+    field()
+    condition()
+    no_pass()
+    block()

@@ -28,13 +28,16 @@ pub fn view_decl(pr: &mut out.Printer, n: &tree.Node):
         formatted("view A():\n    text \"hi\"\n") == "view A():\n    text \"hi\"\n"
     pr.add("view {n.text}:\n")
     pr.indent += 1
-    var states = 0
+    var first = 0
     for kid in n.kids:
-        if kid.kind == "State":
+        if tree.leads_view(kid.kind):
             pr.pad()
-            pr.add("state {kid.text} = {exprs.expr(&kid.kids[0])}\n")
-            states += 1
-    nodes(&mut pr, &n, states, states == 0)
+            let e = exprs.expr(&kid.kids[0])
+            if kid.kind == "State": pr.add("state {kid.text} = {e}\n")
+            elif kid.kind == "Requires": pr.add("requires {e}\n")
+            else: pr.add("invariant {e}\n")
+            first += 1
+    nodes(&mut pr, &n, first, first == 0)
     pr.indent -= 1
 
 # The lines of a view from child `from` on.

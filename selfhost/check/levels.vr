@@ -38,20 +38,31 @@ pub fn read_level(c: &mut state.Checker, file: &[tree.Node]):
 # Code calls only code at its own level or higher.
 pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: endless() == "V0141"
-    for k in 0..c.fns.len:
+    for k in 0..c.bodies.len:
+        # The bodies of functions and of views' code; not of examples and
+        # tests.
+        let in_view = c.view_at(k) >= 0
+        if not in_view and c.bodies[k].sig != k: continue
         let b = c.bodies[k].clone()
         for line in b.contracts:
             if line.kind == "Requires" or line.kind == "Ensures":
                 lower_calls(&mut c, &line, k)
         lower_calls(&mut c, &b.body, k)
-        c.enter(c.fns[k].home)
+        let home = c.home_of(k)
+        if home >= 0: c.enter(home)
         if rank(&c, k) < 2: continue
         let body = c.bodies[k].body.clone()
         if diverges(&c, k) and not calls_diverging(&c, &body):
-            let f = c.fns[k].clone()
-            var start = f.start
-            var end = f.end
-            if f.member < 0:
+            var start = b.body.start
+            var end = b.body.end
+            if in_view:
+                let f = c.views[c.view_at(k)].clone()
+                start = f.start
+                end = f.end
+            elif c.fns[k].member >= 0:
+                start = c.fns[k].start
+                end = c.fns[k].end
+            else:
                 let item = state.fn_node(&c, &files, k)
                 start = item.start
                 end = item.end
@@ -59,7 +70,7 @@ pub fn check_levels(c: &mut state.Checker, files: &[[tree.Node]]):
                 "V0141",
                 start,
                 end,
-                "`{c.full_name(k)}` is at level `{c.level}`, so it must finish, but it may run forever",
+                "`{name_of(&c, k)}` is at level `{c.level}`, so it must finish, but it may run forever",
                 Untrusted(
                     "give each `for:` and `for cond:` loop a `decreases`, or lower the module to `@level checked`",
                 ),
@@ -74,8 +85,8 @@ fn diverges(c: &state.Checker, k: i64) -> bool:
 # for `proved`, 3 for `certified`.
 fn rank(c: &state.Checker, k: i64) -> i64:
     var level = c.level
-    let home = c.fns[k].home
-    if home < c.modules.len: level = c.modules[home].level
+    let home = c.home_of(k)
+    if home >= 0 and home < c.modules.len: level = c.modules[home].level
     if level == "sketch": return 0
     if level == "proved": return 2
     if level == "certified": return 3
@@ -91,7 +102,7 @@ fn lower_calls(c: &mut state.Checker, n: &state.TNode, k: i64):
             "V0141",
             n.start,
             n.end,
-            "`{c.full_name(k)}` is at level `{level}`, so it cannot call `{g}`, which is only `{level_name(rank(&c, n.local))}`",
+            "`{name_of(&c, k)}` is at level `{level}`, so it cannot call `{g}`, which is only `{level_name(rank(&c, n.local))}`",
             "code calls only code at its own level or higher; raise `{g}`'s module to `@level {level}`",
         )
     for kid in n.kids: lower_calls(&mut c, &kid, k)
@@ -102,7 +113,13 @@ fn level_name(rank: i64) -> Str:
     elif rank == 3: "certified"
     else: "checked"
 
-# A function's name as messages give it: `Type.method` for a method.
+# A function's name as messages give it: `Type.method` for a method, the
+# view's for its code.
+fn name_of(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    let j = c.view_at(k)
+    if j >= 0: return c.views[j].of_view
+    c.full_name(k)
+
 fn calls_diverging(c: &state.Checker, n: &state.TNode) -> bool:
     if n.kind == "Call" and rank(&c, n.local) >= 2 and diverges(&c, n.local):
         return true

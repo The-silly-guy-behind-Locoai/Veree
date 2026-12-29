@@ -352,9 +352,9 @@ impl Checker<'_> {
         }
         for (i, (a, p)) in args.iter().zip(&sig.params[skip..]).enumerate() {
             let want = self.subst(p, &b);
-            let arg = self.argument(*a, sig.modes[skip + i], &sig.name);
-            let v = self.expr(arg, Some(&want));
-            self.require(v, &want, &format!("an argument of `{}`", sig.name));
+            let mode = sig.modes[skip + i];
+            let v = self.argument_value(*a, mode, Some(&want), &sig.name);
+            self.coerce_argument(v, mode, &want, &format!("an argument of `{}`", sig.name));
         }
         let ret = self.subst(&sig.ret, &b);
         // Only the type matters here: generic bodies are not compiled.

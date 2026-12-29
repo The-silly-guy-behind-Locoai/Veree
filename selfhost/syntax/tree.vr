@@ -101,3 +101,9 @@ pub fn print_tree(n: &Node, pad: Str, spans: bool) ! io:
     if spans and n.start >= 0: line = "{line} @{n.start}..{n.end}"
     print(line)
     for k in n.kids: print_tree(&k, "{pad}  ", spans)
+
+# Whether a line of a view of this kind comes before what the view
+# shows.
+pub fn leads_view(kind: Str) -> bool:
+    examples: leads_view("State") and not leads_view("Text")
+    kind == "State" or kind == "Requires" or kind == "Invariant"

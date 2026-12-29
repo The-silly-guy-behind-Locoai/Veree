@@ -204,7 +204,8 @@ impl Exec<'_> {
         let f = self.top;
         let in_main_file = self.sources.file_of(f.span.start).base == 0;
         let generic = f.locals.iter().any(|l| mentions_param(&l.ty));
-        if !self.exact || !in_main_file || generic || f.name == "main" {
+        let in_view = self.prog.view_fns.contains(&self.top_id());
+        if !self.exact || !in_main_file || generic || f.name == "main" || in_view {
             return None;
         }
         let name = f.name.split('[').next().unwrap_or(&f.name);

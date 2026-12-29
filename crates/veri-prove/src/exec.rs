@@ -14,6 +14,7 @@ use crate::smt::{Answer, Session};
 use crate::sorts;
 use crate::text;
 use std::collections::BTreeMap;
+use veri_ast::tast::view::TView;
 use veri_ast::tast::*;
 use veri_diagnostics::{Sources, Span, one_line};
 
@@ -115,6 +116,8 @@ pub struct Exec<'a> {
     pub reads_text: bool,
     /// What its proof does with text.
     pub text_uses: text::Uses,
+    /// The view whose click handler is being proved.
+    pub clicked: Option<&'a TView>,
 }
 
 /// The largest integer a JavaScript number holds exactly with every
@@ -291,6 +294,7 @@ impl<'a> Exec<'a> {
         };
         self.goals.push(Goal {
             function: self.top.name.clone(),
+            shown: self.prog.shown_name(self.top_id()),
             message,
             span,
             status,
@@ -326,6 +330,7 @@ impl<'a> Exec<'a> {
             };
             self.goals.push(Goal {
                 function: self.top.name.clone(),
+                shown: self.prog.shown_name(self.top_id()),
                 message,
                 span,
                 status,
@@ -355,6 +360,7 @@ impl<'a> Exec<'a> {
         if self.goals_on {
             self.goals.push(Goal {
                 function: self.top.name.clone(),
+                shown: self.prog.shown_name(self.top_id()),
                 message,
                 span,
                 status: crate::Status::Unknown(Some(why.to_string())),
@@ -397,6 +403,13 @@ impl<'a> Exec<'a> {
             .iter()
             .map(|(name, term, ty)| (name.clone(), self.show_value(term, ty, 0)))
             .collect()
+    }
+
+    /// The function being proved.
+    pub fn top_id(&self) -> FnId {
+        let mut fns = self.prog.fns.iter();
+        let at = fns.position(|f| std::ptr::eq(f, self.top));
+        FnId(at.expect("a function of the program") as u32)
     }
 
     /// Source text of a span, whitespace collapsed.

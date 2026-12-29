@@ -3,7 +3,7 @@
 //! `node`; natively, only on macOS and Linux; x86-64 also on an arm64 Mac, under
 //! Rosetta; LLVM only with `clang`).
 
-use super::{copy_tree, driver, load, repo_root, run, run_with, work};
+use super::{copy_tree, driver, load, repo_root, run, run_all, run_with, work};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -207,7 +207,7 @@ fn driver_builds_pages_like_rust() {
     let dir = work("pages");
     let page_driver = dir.join("driver.mjs");
     let mut pages = Vec::new();
-    for folder in ["tests/golden/web", "examples"] {
+    for folder in ["tests/golden/web", "tests/golden/build", "examples"] {
         let copy = dir.join(folder);
         copy_tree(&repo_root().join(folder), &copy);
         for e in std::fs::read_dir(&copy)
@@ -225,14 +225,17 @@ fn driver_builds_pages_like_rust() {
     pages.sort();
     let mut wrong = Vec::new();
     for path in &pages {
-        let said = run(exe, &["build", "--target", "web", path.to_str().unwrap()]);
+        let (out, err, _) = run_all(exe, &["build", "--target", "web", path.to_str().unwrap()]);
+        let said = out + &err;
         let html = path.with_extension("html");
         let ours = std::fs::read_to_string(&html).unwrap_or_default();
         let theirs_path = path.with_extension("rust.html");
         let theirs = match veri_cli::compile_web(&load(path), &theirs_path) {
             Ok(()) => std::fs::read_to_string(&theirs_path).expect("Rust's page"),
             Err(o) => {
-                if !said.contains("V0153") || !o.stderr.contains("V0153") {
+                // No page to draw, or a check not proved at `@level proved`.
+                let both = |code: &str| said.contains(code) && o.stderr.contains(code);
+                if !both("V0153") && !both("V0300") {
                     wrong.push(format!("{}: {said} / {}", path.display(), o.stderr));
                 }
                 continue;

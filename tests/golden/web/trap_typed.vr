@@ -1,0 +1,8 @@
+# Typed text that breaks an `invariant` replaces the page with the
+# message.
+
+view App():
+    state name = "a"
+    invariant name.len < 3
+    input "Name" bind: name
+    text "Hello, {name}"

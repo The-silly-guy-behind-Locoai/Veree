@@ -227,7 +227,12 @@ impl Checker<'_> {
 }
 
 /// The names `e` uses that `bound` does not hold, each once, in order.
-fn free_names(ast: &Ast, e: ExprId, bound: &mut Vec<String>, out: &mut Vec<(String, Span)>) {
+pub(crate) fn free_names(
+    ast: &Ast,
+    e: ExprId,
+    bound: &mut Vec<String>,
+    out: &mut Vec<(String, Span)>,
+) {
     let mut note = |name: &str, span: Span, bound: &[String]| {
         if !bound.iter().any(|b| b == name) && !out.iter().any(|(n, _)| n == name) {
             out.push((name.to_string(), span));

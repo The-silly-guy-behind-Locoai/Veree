@@ -6,7 +6,8 @@
 //! target, and must be pure.
 
 use crate::Checker;
-use veri_ast::tast::view::{TNode, TView};
+use crate::closures::free_names;
+use veri_ast::tast::view::{TNode, TRule, TView};
 use veri_ast::tast::*;
 use veri_ast::{BlockId, ExprId, ItemKind, Name, ViewDecl, ViewNode, ViewNodeKind};
 use veri_diagnostics::{Span, codes};
@@ -25,6 +26,8 @@ pub(crate) struct Named {
 
 pub(crate) enum Body {
     Expr(ExprId, &'static str),
+    /// A `requires` or `invariant` line.
+    Rule(ExprId),
     Handler(BlockId),
 }
 
@@ -135,6 +138,18 @@ impl Checker<'_> {
             })
             .collect();
         let params_only = scope.clone();
+        let key = self.key(&v.name.text);
+        let requires = self.view_rules(&key, &v.requires, &params_only, "requires");
+        if params.is_empty()
+            && let Some(e) = v.requires.first()
+        {
+            self.error_hint(
+                codes::BAD_VIEW,
+                self.ast.expr(*e).span,
+                "a view without parameters needs nothing from where it is shown",
+                "state what holds of its states with `invariant`, after the `state` lines",
+            );
+        }
         let mut states = Vec::new();
         for s in &v.states {
             let label = format!("{} state {}", self.key(&v.name.text), s.name.text);
@@ -150,14 +165,57 @@ impl Checker<'_> {
             );
             states.push((s.name.text.clone(), f));
         }
-        let key = self.key(&v.name.text);
+        let invariants = self.invariants(&key, &v.invariants, &scope);
         let body = self.nodes(&key, &v.body, &mut scope, sigs);
         TView {
             name: key,
             params: params.iter().map(|(n, _)| n.clone()).collect(),
+            requires,
             states,
+            invariants,
             body,
         }
+    }
+
+    /// The function of the names in `scope` for each rule of view `key`.
+    fn view_rules(
+        &mut self,
+        key: &str,
+        rules: &[ExprId],
+        scope: &[Named],
+        word: &str,
+    ) -> Vec<TRule> {
+        let mut out = Vec::new();
+        for e in rules {
+            let label = format!("{key} {word}");
+            let (func, _) = self.view_fn(&label, scope, Body::Rule(*e), Some(Ty::Bool));
+            let text = self.text(self.ast.expr(*e).span);
+            out.push(TRule { func, text });
+        }
+        out
+    }
+
+    /// A view's `invariant` lines, which read its states only: they are
+    /// checked when a state changes, and a parameter can change without
+    /// that.
+    fn invariants(&mut self, key: &str, rules: &[ExprId], scope: &[Named]) -> Vec<TRule> {
+        let mut good = Vec::new();
+        for e in rules {
+            let mut names = Vec::new();
+            free_names(self.ast, *e, &mut Vec::new(), &mut names);
+            let is_param = |n: &str| scope.iter().any(|s| s.name == n && !s.state);
+            match names.iter().find(|(n, _)| is_param(n)) {
+                Some((name, span)) => self.error_hint(
+                    codes::BAD_VIEW,
+                    *span,
+                    format!("an `invariant` of a view reads its states only, and `{name}` is a parameter"),
+                    "a parameter can change while the states stay; say what must hold of it with `requires`",
+                ),
+                None => good.push(*e),
+            }
+        }
+        let states: Vec<Named> = scope.iter().filter(|n| n.state).cloned().collect();
+        self.view_rules(key, &good, &states, "invariant")
     }
 
     /// Add `n` to the scope unless the name is taken.
@@ -249,6 +307,7 @@ impl Checker<'_> {
                 TNode::Input {
                     label,
                     state: self.bound_state(bind, scope)?,
+                    span: n.span,
                 }
             }
             ViewNodeKind::Link {

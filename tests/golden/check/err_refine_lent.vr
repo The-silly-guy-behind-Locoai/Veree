@@ -1,0 +1,22 @@
+# What a function is lent with `&mut` has exactly the parameter's type:
+# `set` could leave 500 in a `Percent`, and `half` read a number that is
+# not one.
+type Percent = i64 where 0 <= self <= 100
+
+trait Bump:
+    fn bump(&mut self)
+
+impl Bump for i64:
+    fn bump(&mut self): self = 500
+
+fn set(n: &mut i64): n = 500
+
+fn half(p: &mut Percent): p = 50
+
+fn main():
+    var p: Percent = 10
+    set(&mut p)
+    p.bump()
+    var n = 10
+    half(&mut n)
+    print(p + n)

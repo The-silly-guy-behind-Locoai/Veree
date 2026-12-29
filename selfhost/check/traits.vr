@@ -12,7 +12,6 @@ use check.code
 use check.decls
 use check.exprs
 use check.generics
-use check.places
 use check.rules
 use check.state
 use check.ty
@@ -310,9 +309,9 @@ pub fn trait_call(
     let context = "an argument of `{sig.name}`"
     for i in 0..args.len:
         let want = selfed(&mut c, sig.params[skip + i], open)
-        let a = places.argument(&mut c, &args[i], sig.modes[skip + i], sig.name)
-        let v = exprs.expr(&mut c, &a, want)
-        rules.require(&mut c, &v, want, context)
+        let mode = sig.modes[skip + i]
+        let v = exprs.argument(&mut c, &args[i], mode, want, sig.name)
+        rules.coerce_argument(&mut c, v, mode, want, context)
     state.node("Open", selfed(&mut c, sig.ret, open), e.start, e.end)
 
 # Before a call makes a copy of generic function `f` with `values` for

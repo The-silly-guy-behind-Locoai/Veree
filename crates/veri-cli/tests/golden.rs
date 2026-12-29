@@ -189,6 +189,9 @@ fn prove_json() {
     insta::assert_snapshot!(show(&veri_cli::prove(&load(&path), true)));
 }
 
+/// The exit code of a failed runtime check.
+const TRAP: i32 = 101;
+
 /// Soundness: a program whose every check is proved never traps, and every
 /// program that traps has a check that is not proved.
 #[test]
@@ -209,7 +212,8 @@ fn proved_programs_do_not_trap() {
     for path in files {
         let file = load(&path);
         let proved = veri_cli::prove(&file, false).code == 0;
-        let traps = veri_cli::run_input(&file, &input_of(&path)).code != 0;
+        // Not `exit(3)`, which a program may do on purpose.
+        let traps = veri_cli::run_input(&file, &input_of(&path)).code == TRAP;
         assert!(
             !(proved && traps),
             "{} is proved but traps at runtime",
@@ -231,7 +235,16 @@ fn build() {
         let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("prog");
         let c = work.join(format!("{stem}.c"));
         let exe = work.join(stem);
-        let shown = match veri_cli::compile_c(&load(path), &c, &exe, false) {
+        let program = load(path);
+        // A program with views is a page.
+        if program.text.contains("\nview App") {
+            let built = veri_cli::compile_web(&program, &work.join(format!("{stem}.html")));
+            insta::assert_snapshot!(
+                built.map_or_else(|o| show(&o), |()| "built the page\n".into())
+            );
+            return;
+        }
+        let shown = match veri_cli::compile_c(&program, &c, &exe, false) {
             Ok(Some((left_out, total))) => {
                 format!("built, left out {left_out} of {total} runtime checks\n")
             }

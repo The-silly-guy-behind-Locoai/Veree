@@ -178,6 +178,21 @@ pub fn coerce(
     require(&mut c, &v, want, context)
     v
 
+# `coerce` for an argument passed as `mode`: a place lent with `&mut` has
+# the parameter's type already, or the callee could leave a value there
+# that the place's own type rules out.
+pub fn coerce_argument(
+    c: &mut state.Checker,
+    v: state.TNode,
+    mode: Str,
+    want: Untrusted[Str],
+    context: Untrusted[Str],
+) -> state.TNode:
+    examples: coerced() == 0
+    if mode != "mut": return coerce(&mut c, v, want, context)
+    require(&mut c, &v, want, context)
+    v
+
 # Whether `v` reads a local that is i64 only because a literal started it.
 pub fn literal_hint(c: &state.Checker, v: &state.TNode) -> bool:
     examples:

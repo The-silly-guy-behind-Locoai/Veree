@@ -1,0 +1,9 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_refine_lent.vr
+---
+50
+--- stderr ---
+runtime error at trap_refine_lent.vr:4:42: refinement of `Percent` failed: 0 <= self <= 100
+--- exit code 101 ---

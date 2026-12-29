@@ -1,6 +1,51 @@
 //! Random functions over integers, arrays, a struct and an `Option`, with
 //! guessed contracts. Every program passes the checker.
 
+/// The type the functions share, and functions that change a number they
+/// are lent (one the prover runs in place, one it knows by its contract),
+/// make an array, give back the one they get, and change one, or a refined
+/// number, inside a struct.
+const HEAD: &str = "@level sketch
+
+type Digit = i64 where 0 <= self <= 9
+
+type P:
+    x: i64
+    ys: [i64]
+    z: Digit
+
+fn nudge(n: &mut i64, more: i64) -> i64:
+    if -99 <= more <= 99 and -999 <= n <= 999: n += more
+    n
+
+fn put(n: &mut i64, to: i64) -> i64:
+    ensures n == to
+    ensures result == to
+    n = to
+    to
+
+fn fill(n: i64) -> [i64]:
+    ensures result.len == 2
+    [n, n + 1]
+
+fn pass(xs: [i64]) -> [i64]:
+    ensures result.len == xs.len
+    if xs.len > 2: return xs
+    xs
+
+fn grow(p: &mut P) -> i64:
+    ensures p.ys.len == old(p.ys.len) + 1
+    p.x = 7
+    p.ys.push(p.x)
+    p.ys.len
+
+fn turn(d: &mut Digit, to: i64) -> i64:
+    ensures 0 <= to <= 9 implies d == to
+    if 0 <= to <= 9: d = to
+    d
+
+";
+
 /// The program made from `seed`: always the same one.
 pub fn program(seed: u64) -> String {
     let mut g = Guesser {
@@ -8,14 +53,14 @@ pub fn program(seed: u64) -> String {
         names: 0,
         helper: None,
     };
-    let mut out = String::from("@level sketch\n\ntype P:\n    x: i64\n    ys: [i64]\n\n");
+    let mut out = String::from(HEAD);
     out += &g.function("helper");
     out += &g.function("last");
     out + "fn main(): print(\"ok\")\n"
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+pub(super) enum Kind {
     Int,
     /// `&[i64]`, `&mut [i64]` and a local array.
     Shared,
@@ -26,44 +71,44 @@ enum Kind {
 }
 
 #[derive(Clone)]
-struct Name {
-    name: String,
-    kind: Kind,
+pub(super) struct Name {
+    pub(super) name: String,
+    pub(super) kind: Kind,
     /// A local that can be assigned.
-    var: bool,
+    pub(super) var: bool,
 }
 
-struct Guesser {
+pub(super) struct Guesser {
     state: u64,
     names: usize,
     /// The parameters of the function before this one.
-    helper: Option<Vec<Kind>>,
+    pub(super) helper: Option<Vec<Kind>>,
 }
 
 /// Whether a contract speaks about the end of the function.
 #[derive(Clone, Copy, PartialEq)]
-enum At {
+pub(super) enum At {
     Inside,
     End,
 }
 
 impl Guesser {
-    fn below(&mut self, n: usize) -> usize {
+    pub(super) fn below(&mut self, n: usize) -> usize {
         self.state ^= self.state << 13;
         self.state ^= self.state >> 7;
         self.state ^= self.state << 17;
         ((self.state >> 11) % n as u64) as usize
     }
 
-    fn chance(&mut self, percent: usize) -> bool {
+    pub(super) fn chance(&mut self, percent: usize) -> bool {
         self.below(100) < percent
     }
 
-    fn pick<'t>(&mut self, from: &[&'t str]) -> &'t str {
+    pub(super) fn pick<'t>(&mut self, from: &[&'t str]) -> &'t str {
         from[self.below(from.len())]
     }
 
-    fn name(&mut self, letter: char) -> String {
+    pub(super) fn name(&mut self, letter: char) -> String {
         self.names += 1;
         format!("{letter}{}", self.names)
     }
@@ -134,7 +179,7 @@ impl Guesser {
             let parts: &[&str] = match kind {
                 Kind::Int => &[""],
                 Kind::Shared | Kind::Lent | Kind::Own => &[".len"],
-                Kind::Struct => &[".x", ".ys.len"],
+                Kind::Struct => &[".x", ".ys.len", ".z"],
                 Kind::Maybe => &[],
             };
             for part in parts {
@@ -150,7 +195,7 @@ impl Guesser {
         out
     }
 
-    fn arrays(&self, scope: &[Name], changed: bool) -> Vec<String> {
+    pub(super) fn arrays(&self, scope: &[Name], changed: bool) -> Vec<String> {
         let mut out = Vec::new();
         for n in scope {
             match n.kind {
@@ -163,11 +208,11 @@ impl Guesser {
         out
     }
 
-    fn one_of(&mut self, from: &[String]) -> Option<String> {
+    pub(super) fn one_of(&mut self, from: &[String]) -> Option<String> {
         (!from.is_empty()).then(|| from[self.below(from.len())].clone())
     }
 
-    fn atom(&mut self, scope: &[Name], at: At) -> String {
+    pub(super) fn atom(&mut self, scope: &[Name], at: At) -> String {
         let from = self.integers(scope, at);
         match self.one_of(&from) {
             Some(a) if self.chance(75) => a,
@@ -184,14 +229,14 @@ impl Guesser {
         format!("{a} {op} {}", self.atom(scope, at))
     }
 
-    fn condition(&mut self, scope: &[Name]) -> String {
+    pub(super) fn condition(&mut self, scope: &[Name]) -> String {
         let op = self.pick(&["<", ">", "<=", ">=", "==", "!="]);
         let (a, b) = (self.term(scope, At::Inside), self.atom(scope, At::Inside));
         format!("{a} {op} {b}")
     }
 
     /// Something that may hold, or not.
-    fn claim(&mut self, scope: &[Name], at: At) -> String {
+    pub(super) fn claim(&mut self, scope: &[Name], at: At) -> String {
         let op = self.pick(&["==", "<=", ">=", "<", ">", "!=", "<=", ">="]);
         let (a, b) = (self.term(scope, at), self.atom(scope, at));
         let arrays = self.arrays(scope, false);
@@ -233,7 +278,13 @@ impl Guesser {
     }
 
     /// Statements at `depth`, holding at most `more` levels of blocks.
-    fn block(&mut self, outer: &mut Vec<Name>, more: usize, depth: usize, looped: bool) -> String {
+    pub(super) fn block(
+        &mut self,
+        outer: &mut Vec<Name>,
+        more: usize,
+        depth: usize,
+        looped: bool,
+    ) -> String {
         let mut own = outer.clone();
         let mut out = String::new();
         for _ in 0..2 + self.below(2) {
@@ -259,14 +310,9 @@ impl Guesser {
         let value = self.term(scope, At::Inside);
         let arrays = self.arrays(scope, true);
         let changed = self.one_of(&arrays);
-        match (self.below(12), changed) {
+        match (self.below(14), changed) {
             (0 | 1, _) => {
-                let vars: Vec<String> = scope
-                    .iter()
-                    .filter(|n| n.var && n.kind == Kind::Int)
-                    .map(|n| n.name.clone())
-                    .chain(self.structs(scope))
-                    .collect();
+                let vars = self.changeable(scope);
                 let Some(v) = self.one_of(&vars) else {
                     return self.local(scope, &pad, value);
                 };
@@ -302,13 +348,34 @@ impl Guesser {
                 let call = self.call(scope).unwrap_or(value);
                 self.local(scope, &pad, call)
             }
+            (13, _) => {
+                let lent = scope.iter().find(|n| n.kind == Kind::Struct);
+                let call = match lent.map(|p| &p.name) {
+                    Some(p) if self.chance(50) => format!("grow(&mut {p})"),
+                    Some(p) => format!("turn(&mut {p}.z, {})", self.atom(scope, At::Inside)),
+                    None => value,
+                };
+                self.local(scope, &pad, call)
+            }
+            (12, _) => {
+                let vars = self.changeable(scope);
+                let call = match self.one_of(&vars) {
+                    Some(v) => self.lend(&v),
+                    None => value,
+                };
+                self.local(scope, &pad, call)
+            }
             _ => self.local(scope, &pad, value),
         }
     }
 
-    fn structs(&self, scope: &[Name]) -> Vec<String> {
+    /// The integers that can be assigned.
+    fn changeable(&self, scope: &[Name]) -> Vec<String> {
+        let vars = scope.iter().filter(|n| n.var && n.kind == Kind::Int);
         let structs = scope.iter().filter(|n| n.kind == Kind::Struct);
-        structs.map(|n| format!("{}.x", n.name)).collect()
+        vars.map(|n| n.name.clone())
+            .chain(structs.map(|n| format!("{}.x", n.name)))
+            .collect()
     }
 
     fn local(&mut self, scope: &mut Vec<Name>, pad: &str, value: String) -> String {
@@ -316,7 +383,9 @@ impl Guesser {
         let arrays = self.arrays(scope, false);
         let (kind, text) = match self.one_of(&arrays) {
             Some(xs) if self.chance(20) => (Kind::Own, format!("{xs}.clone()")),
+            Some(xs) if self.chance(10) => (Kind::Own, format!("pass({xs}.clone())")),
             _ if self.chance(15) => (Kind::Own, format!("[{value}, 1]")),
+            _ if self.chance(15) => (Kind::Own, format!("fill({})", self.pick(&["0", "1", "4"]))),
             _ => (Kind::Int, value),
         };
         let ty = if kind == Kind::Own { "[i64]" } else { "i64" };
@@ -326,65 +395,5 @@ impl Guesser {
             var: true,
         });
         format!("{pad}var {name}: {ty} = {text}\n")
-    }
-
-    /// A loop with guessed invariants.
-    fn repeat(&mut self, scope: &[Name], more: usize, depth: usize) -> String {
-        let pad = "    ".repeat(depth);
-        let name = self.name('i');
-        let mut inner = scope.to_vec();
-        inner.push(Name {
-            name: name.clone(),
-            kind: Kind::Int,
-            var: false,
-        });
-        let arrays = self.arrays(scope, false);
-        let xs = self.one_of(&arrays);
-        let (head, last) = match (self.below(4), xs) {
-            (0 | 3, Some(xs)) => (format!("{pad}for {name} in {xs}:\n"), String::new()),
-            (1, Some(xs)) => (format!("{pad}for {name} in 0..{xs}.len:\n"), String::new()),
-            (1, None) => (format!("{pad}for {name} in 0..4:\n"), String::new()),
-            _ => (
-                format!(
-                    "{pad}var {name} = {}\n{pad}for {name} > 0:\n",
-                    self.below(6)
-                ),
-                format!("{pad}    decreases {name}\n{pad}    {name} -= 1\n"),
-            ),
-        };
-        let mut out = head;
-        for _ in 0..self.below(4) {
-            out += &format!("{pad}    invariant {}\n", self.claim(&inner, At::Inside));
-        }
-        out += &last;
-        out + &self.block(&mut inner, more - 1, depth + 1, true)
-    }
-
-    /// A call of the function before, if there is something to give it.
-    fn call(&mut self, scope: &[Name]) -> Option<String> {
-        let mut args: Vec<String> = Vec::new();
-        for kind in self.helper.clone()? {
-            let same = |n: &&Name| match kind {
-                Kind::Lent => n.kind == Kind::Lent,
-                Kind::Shared => matches!(n.kind, Kind::Shared | Kind::Lent),
-                _ => n.kind == kind,
-            };
-            let arg = match kind {
-                Kind::Int => self.atom(scope, At::Inside),
-                _ => scope.iter().find(same)?.name.clone(),
-            };
-            args.push(match kind {
-                Kind::Lent | Kind::Struct => format!("&mut {arg}"),
-                Kind::Shared => format!("&{arg}"),
-                _ => arg,
-            });
-        }
-        // What is lent to be changed can be named once.
-        let lent: Vec<&str> = args
-            .iter()
-            .filter_map(|a| a.strip_prefix("&mut "))
-            .collect();
-        let named = |l: &str| args.iter().filter(|a| a.contains(l)).count();
-        (!lent.iter().any(|l| named(l) > 1)).then(|| format!("helper({})", args.join(", ")))
     }
 }

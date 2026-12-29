@@ -251,6 +251,20 @@ pub fn trusting(k: Checked) -> Checked:
             out.c.bodies[i].body = no_invariants(out.c.bodies[i].body.clone())
     out
 
+# Stop with V0120, as Rust's `program` gives it, when there is no `main`.
+pub fn needs_main(k: &Checked) ! io:
+    for f in k.c.fns:
+        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0: return
+    let none = state.worded(
+        "V0120",
+        0,
+        0,
+        Untrusted("the program has no `main` function"),
+        Untrusted("add `fn main():` to say where the program starts"),
+    )
+    drawing.show(&k.files, &none, false)
+    exit(1)
+
 # Whether module `m` is one of the standard library.
 pub fn in_std(c: &state.Checker, m: i64) -> bool:
     examples: not in_std(&state.Checker.new(), 0)

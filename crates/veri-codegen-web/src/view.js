@@ -2,7 +2,9 @@
 // the functions giving its states' first values, and its nodes (see
 // veri-codegen-web src/lib.rs for their shapes). Every function takes the
 // names in scope as one array: the view's arguments, its states, then the
-// variables of the `for` nodes around it. After each click the whole page
+// variables of the `for` nodes around it. A view's `requires` hold of its
+// arguments each time it is drawn, and its `invariants` of its states from
+// the start and after each change; one that does not is a trap. After each click the whole page
 // is drawn again; the states live in `store`, keyed by where each view is
 // shown, so they survive the redraw.
 
@@ -13,14 +15,22 @@ let caret = null;
 
 function view(name, args, key, out, keys) {
   const v = VIEWS[name];
+  check(v.requires, args);
   let st = store.get(key);
   if (!st) {
     st = [];
     for (const f of v.states) st.push(f(args));
+    check(v.invariants, st);
     store.set(key, st);
   }
-  const ctx = { key, base: args.length, st, keys, iters: [] };
+  const ctx = { key, base: args.length, st, keep: v.invariants, keys, iters: [] };
   nodes(v.body, [...args, ...st], ctx, out);
+}
+
+function check(rules, args) {
+  for (const [holds, failed] of rules) {
+    if (!holds(args)) throw new VeriTrap(failed);
+  }
 }
 
 function nodes(list, sc, ctx, out) {
@@ -53,7 +63,10 @@ function node(n, sc, ctx, out) {
       });
       e.addEventListener('click', () => {
         focusKey = at;
-        guard(() => n.on(args));
+        guard(() => {
+          n.on(args);
+          check(ctx.keep, ctx.st);
+        });
         render();
       });
       ctx.keys.set(at, e);
@@ -68,6 +81,7 @@ function node(n, sc, ctx, out) {
       field.value = dec.decode(ctx.st[n.state]);
       field.addEventListener('input', () => {
         ctx.st[n.state] = enc.encode(field.value);
+        guard(() => check(ctx.keep, ctx.st));
         focusKey = at;
         caret = [field.selectionStart, field.selectionEnd];
         render();

@@ -27,13 +27,20 @@ pub type Node:
     gap: i64
     state: i64
     kids: [Node]
+    # The span of an input's line, or of a `use`'s call.
+    start: i64
+    end: i64
 
 # A view: its qualified name, its parameter count, the functions giving
-# its states' first values, and its nodes.
+# its states' first values, and its nodes. `needs` and `keeps` are
+# the functions of its `requires` and `invariant` lines: of the parameters, and of the states
+# alone, since a parameter can change while they stay.
 pub type View:
     name: Untrusted[Str]
     params: i64
+    needs: [i64]
     states: [i64]
+    keeps: [i64]
     body: [Node]
 
 # The qualified name of a style or view written `name` or `alias.name`;
@@ -92,4 +99,6 @@ pub fn node(kind: Str) -> Node:
         gap: -1,
         state: -1,
         kids: [],
+        start: 0,
+        end: 0,
     )

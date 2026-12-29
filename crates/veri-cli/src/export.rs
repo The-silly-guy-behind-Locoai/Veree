@@ -250,7 +250,8 @@ pub fn require_certified(
         // A function with effects has no Lean meaning; it is proved as at
         // `proved`.
         let pure = f.effects.is_empty();
-        if f.level == Level::Certified && pure && !in_std(f.span.start) && !prog.is_test(*id) {
+        let left_out = prog.is_test(*id) || prog.view_fns.contains(id);
+        if f.level == Level::Certified && pure && !in_std(f.span.start) && !left_out {
             diags.push(
                 Diagnostic::new(
                     codes::NOT_CERTIFIED,
