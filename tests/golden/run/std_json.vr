@@ -1,0 +1,211 @@
+# The standard library's JSON module: reading text from outside, exact
+# integers, escapes, and a message with the place for every kind of
+# malformed text.
+
+use std.json
+
+fn show(j: &json.Json) -> Untrusted[Str]:
+    match json.write(&j):
+        Ok(text): text
+        Err(why): Untrusted("cannot write: {why}")
+
+fn read(text: Str):
+    match json.parse(Untrusted(text)):
+        Ok(j): print("ok   {show(&j)}")
+        Err(why): print("fail {why}")
+
+fn number(text: Str):
+    match json.parse(Untrusted(text)):
+        Ok(j):
+            match json.as_i64(&j):
+                Some(n): print("whole {n}")
+                None:
+                    match json.as_f64(&j):
+                        Some(x): print("real {x}")
+                        None: print("not a number")
+        Err(why): print("fail {why}")
+
+fn nest(levels: i64, inner: Str) -> Str:
+    var open = ""
+    var close = ""
+    for i in 0..levels:
+        open = "{open}["
+        close = "{close}]"
+    "{open}{inner}{close}"
+
+fn main():
+    print("-- values")
+    read("null")
+    read("  true ")
+    read("false")
+    read("\"plain\"")
+    read("[1, 2.5, -3e2, \"x\", [], \{\}]")
+    read("\{\"a\": 1, \"b\": [true, null], \"c\": \{\"d\": \"e\"\}\}")
+    read("\{ \"k\" : 1 , \"k\" : 2 \}")
+    print("-- numbers")
+    number("0")
+    number("-0")
+    number("7")
+    number("9223372036854775807")
+    number("-9223372036854775808")
+    number("9223372036854775808")
+    number("12345678901234567890")
+    number("1.5")
+    number("-0.25")
+    number("1e3")
+    number("1E-3")
+    number("2.5e+2")
+    number("0.1")
+    number("123456789.123456789")
+    number("1e22")
+    number("1e23")
+    number("1e308")
+    number("1e309")
+    number("1e-320")
+    number("1e-400")
+    number("0e999999999999")
+    number("1e99999999999999999999")
+    number("-1.7976931348623157e308")
+    number("2.2250738585072014e-308")
+    number("4.9e-324")
+    number("2.4703282292062327e-324")
+    number("0.30000000000000004")
+    number("3.141592653589793238462643")
+    number("123e-20")
+    number("0.000001")
+    number("1000000000000000000000000000000")
+    number("8.5e-1")
+    number("1.797693134862315807937289714053e308")
+    number("1.7976931348623158079372897140531e308")
+    number("1.79769313486253157e+308")
+    number("2.4703282292062328e-324")
+    number("2.225073858507201e-308")
+    number("1.9244771751008e-308")
+    print("-- escapes")
+    read("\"a\\nb\\tc\\r\\\\ \\\" \\/ \\b \\f\"")
+    read("\"\\u0041\\u00e9\\u00DF\\u0001\\u001f\\u007f\"")
+    read("\"café 中文 😀\"")
+    read("\"\\u00e9\"")
+    print("-- writing")
+    let tricky = json.Text(s: Untrusted("say \"hi\"\\ \n\t\r café 中"))
+    print(show(&tricky))
+    let built = json.Object(
+        keys: [Untrusted("n"), Untrusted("l")],
+        vals: [
+            json.Whole(n: -5),
+            json.List(
+                items: [json.Flag(on: true), json.Null, json.Real(x: 0.5)],
+            ),
+        ],
+    )
+    print(show(&built))
+    print(show(&json.Real(x: 1.0e22)))
+    print(show(&json.Real(x: -0.0)))
+    print(show(&json.Real(x: 5.0e-324)))
+    print(show(&json.Real(x: 1.0e300 * 1.0e300)))
+    print(show(&json.Whole(n: -9223372036854775807 - 1)))
+    print("-- round trip")
+    let source = "\{\"name\": \"Zoë\", \"tags\": [\"a\\u0062\", \"\\\"q\\\"\"], \"n\": 12345678901234567, \"x\": 0.1, \"ok\": true, \"none\": null\}"
+    match json.parse(Untrusted(source)):
+        Ok(j):
+            let once = show(&j)
+            print(once)
+            match json.parse(once):
+                Ok(k): print(show(&k) == once)
+                Err(why): print(why)
+        Err(why): print(why)
+    print("-- reading parts")
+    match json.parse(Untrusted(source)):
+        Ok(j):
+            print(json.count(&j))
+            match json.get(&j, "name"):
+                Some(v): print(show(&v))
+                None: print("no name")
+            match json.get(&j, "n"):
+                Some(v): print(json.as_i64(&v) == Some(12345678901234567))
+                None: print("no n")
+            match json.get(&j, "tags"):
+                Some(v):
+                    print(json.count(&v))
+                    match json.at(&v, 1):
+                        Some(t): print(show(&t))
+                        None: print("no element")
+                    print(json.at(&v, 2) is None)
+                    print(json.at(&v, -1) is None)
+                None: print("no tags")
+            print(json.get(&j, "missing") is None)
+            match json.get(&j, "ok"):
+                Some(v): print(json.as_bool(&v) == Some(true))
+                None: print("no ok")
+            match json.get(&j, "x"):
+                Some(v): print(json.as_i64(&v) is None)
+                None: print("no x")
+        Err(why): print(why)
+    print("-- malformed")
+    read("")
+    read("   ")
+    read("[")
+    read("[1,")
+    read("[1 2]")
+    read("[1,]")
+    read("[,1]")
+    read("\{\"a\"\}")
+    read("\{\"a\": 1,\}")
+    read("\{a: 1\}")
+    read("\{\"a\": 1")
+    read("\{1: 2\}")
+    read("\"open")
+    read("\"bad \\q escape\"")
+    read("\"cut \\")
+    read("\"cut \\u12")
+    read("\"\\u12g4\"")
+    read("\"raw\ttab\"")
+    read("\"raw\nline\"")
+    read("tru")
+    read("nul")
+    read("True")
+    read("01")
+    read("-")
+    read("-a")
+    read("1.")
+    read("1.e5")
+    read(".5")
+    read("1e")
+    read("1e+")
+    read("+1")
+    read("0x10")
+    read("NaN")
+    read("1 2")
+    read("[1] x")
+    read("\{\} \{\}")
+    read("'single'")
+    read("﻿[1]")
+    read("[1,\n 2,\n x]")
+    read("\{\"café\": tru\}")
+    read("[\"中文\", ?]")
+    print("-- limits")
+    read(nest(100, "1"))
+    read(nest(101, "1"))
+    read(nest(2000, ""))
+    print("-- escapes beyond ASCII")
+    read("\"\\u4e2d\"")
+    read("\"\\ud83d\\ude00\"")
+    read("\"\\ud83d\"")
+    read("\"\\ud83dx\"")
+    read("\"\\ude00\"")
+    read("\"\\u0000\"")
+    print("-- writing too deep")
+    var deep = json.Null
+    for i in 0..101: deep = json.List(items: [deep])
+    print(show(&deep))
+    var deepest = json.Null
+    for i in 0..100: deepest = json.List(items: [deepest])
+    print(json.write(&deepest) is Ok)
+    var flat = json.List(items: [])
+    for i in 0..99: flat = json.List(items: [flat])
+    match json.write(&flat):
+        Ok(text):
+            print("100 levels written, and read back: {json.parse(text) is Ok}")
+        Err(why): print(why)
+    flat = json.List(items: [flat])
+    print(json.write(&flat) is Err)

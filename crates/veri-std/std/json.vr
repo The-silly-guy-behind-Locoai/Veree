@@ -1,0 +1,314 @@
+@level proved
+module std.json
+
+use std.json_number
+use std.json_text
+
+# JSON: `json.parse` reads text into a `Json` value and `json.write` writes
+# one back. Text from outside (a file, the network, standard input) is
+# `Untrusted[Str]`, so the parser reads that, and text inside a value is
+# untrusted too; a program that has a `Str` wraps it, `Untrusted(s)`.
+#
+# A whole number is exact (`Whole`, an i64); a number with a fraction or an
+# exponent, or too big for an i64, is a `Real` (an f64). Nothing here traps:
+# bad text gives `Err` with the place, and a value nested deeper than
+# `max_depth()` is refused when read and when written.
+
+pub type Json = Null or Flag(on: bool) or Whole(n: i64) or Real(x: f64) or Text(s: Untrusted[Str]) or List(items: [Json]) or Object(keys: [Untrusted[Str]], vals: [Json])
+
+## How deep arrays and objects may nest. Reading and writing recurse once
+## per level, so the limit keeps the stack safe on every target.
+pub fn max_depth() -> i64:
+    ensures result == 100
+    examples: max_depth() == 100
+    100
+
+## `text` read as JSON, or why it is not, with the line and column.
+pub fn parse(text: Untrusted[Str]) -> Result[Json, Str]:
+    examples:
+        parse(Untrusted("[1, true]")) is Ok
+        parse(Untrusted("[1,")) is Err
+    let r = value(text, 0, 0)
+    if r.why.len > 0: return Err("{r.why} at {place(text, r.at)}")
+    let end = skip(text, r.at)
+    if end < text.len:
+        return Err("unexpected text after the value at {place(text, end)}")
+    Ok(r.value.clone())
+
+## `j` as JSON text without spaces; `Err` if it nests deeper than
+## `max_depth()`. A `Real` that is not finite is written `null`, as
+## JavaScript does.
+pub fn write(j: &Json) -> Result[Untrusted[Str], Str]:
+    examples: write(&List(items: [Whole(n: 1), Null])) is Ok
+    match emit(&j, 0):
+        Some(text): Ok(text)
+        None: Err("the value nests deeper than {max_depth()} levels")
+
+## The field `key` of an object (the last, if it is there twice).
+pub fn get(j: &Json, key: Str) -> Option[Json]:
+    examples:
+        get(&Object(keys: [Untrusted("a")], vals: [Null]), "a") is Some
+        get(&Null, "a") is None
+    match j:
+        Object(keys, vals):
+            var found = -1
+            for i in 0..keys.len:
+                invariant -1 <= found < i and found < vals.len
+                if i < vals.len and keys[i] == key: found = i
+            if found < 0: None
+            else: Some(vals[found].clone())
+        Null: None
+        Flag: None
+        Whole: None
+        Real: None
+        Text: None
+        List: None
+
+## The element `i` of an array.
+pub fn at(j: &Json, i: i64) -> Option[Json]:
+    examples:
+        at(&List(items: [Null]), 0) is Some
+        at(&List(items: [Null]), 1) is None
+        at(&Null, 0) is None
+    match j:
+        List(items):
+            if 0 <= i and i < items.len: Some(items[i].clone())
+            else: None
+        Null: None
+        Flag: None
+        Whole: None
+        Real: None
+        Text: None
+        Object: None
+
+## How many elements an array has, or fields an object has; 0 for the rest.
+pub fn count(j: &Json) -> i64:
+    ensures result >= 0
+    examples:
+        count(&List(items: [Null, Null])) == 2
+        count(&Whole(n: 5)) == 0
+    match j:
+        List(items): items.len
+        Object(keys): keys.len
+        Null: 0
+        Flag: 0
+        Whole: 0
+        Real: 0
+        Text: 0
+
+## The text of a string value, still untrusted.
+pub fn as_text(j: &Json) -> Option[Untrusted[Str]]:
+    examples:
+        as_text(&Text(s: Untrusted("hi"))) is Some
+        as_text(&Null) is None
+    match j:
+        Text(s): Some(s)
+        Null: None
+        Flag: None
+        Whole: None
+        Real: None
+        List: None
+        Object: None
+
+## The i64 of a `Whole` (a `Real` is not one, even if it has no fraction).
+pub fn as_i64(j: &Json) -> Option[i64]:
+    examples:
+        as_i64(&Whole(n: 7)) == Some(7)
+        as_i64(&Real(x: 7.0)) is None
+    match j:
+        Whole(n): Some(n)
+        Null: None
+        Flag: None
+        Real: None
+        Text: None
+        List: None
+        Object: None
+
+## The number of a `Whole` or a `Real` as an f64 (a `Whole` beyond 2^53
+## is rounded to the nearest f64).
+pub fn as_f64(j: &Json) -> Option[f64]:
+    examples:
+        as_f64(&Whole(n: 3)) is Some
+        as_f64(&Text(s: Untrusted("3"))) is None
+    match j:
+        Whole(n): Some(json_number.float_of(n))
+        Real(x): Some(x)
+        Null: None
+        Flag: None
+        Text: None
+        List: None
+        Object: None
+
+## The bool of a `Flag`.
+pub fn as_bool(j: &Json) -> Option[bool]:
+    examples:
+        as_bool(&Flag(on: false)) == Some(false)
+        as_bool(&Null) is None
+    match j:
+        Flag(on): Some(on)
+        Null: None
+        Whole: None
+        Real: None
+        Text: None
+        List: None
+        Object: None
+
+# What a reading step gives: the value, the place after it, and `why` (not
+# empty) when the text is wrong at `at`.
+type Read:
+    value: Json
+    at: i64
+    why: Str
+
+fn done(value: Json, at: i64) -> Read: Read(value: value, at: at, why: "")
+
+fn failed(at: i64, why: Str) -> Read:
+    requires why.len > 0
+    ensures result.why.len > 0 and result.at == at
+    Read(value: Null, at: at, why: why)
+
+fn is_space(b: i64) -> bool: b == 32 or b == 9 or b == 10 or b == 13
+
+## The first place from `at` on that is not white space.
+fn skip(s: Untrusted[Str], at: i64) -> i64:
+    requires 0 <= at <= s.len
+    ensures at <= result <= s.len
+    var i = at
+    for i < s.len and is_space(s.byte(i)):
+        invariant at <= i <= s.len
+        decreases s.len - i
+        i += 1
+    i
+
+## "line 3, column 9": the place `at`, counting characters in the line.
+fn place(s: Untrusted[Str], at: i64) -> Str:
+    requires 0 <= at <= s.len
+    var line = 1
+    var column = 1
+    for i in 0..at:
+        invariant 1 <= line <= i + 1 and 1 <= column <= i + 1
+        let b = s.byte(i)
+        if b == 10:
+            line += 1
+            column = 1
+        elif b < 128 or b >= 192: column += 1
+    "line {line}, column {column}"
+
+## The value that starts at or after `at`, `depth` levels down. Arrays and
+## objects are read here, in one loop, so that this is the only function
+## that calls itself, and the prover can follow its depth.
+fn value(s: Untrusted[Str], at: i64, depth: i64) -> Read:
+    requires 0 <= at <= s.len
+    requires 0 <= depth <= max_depth()
+    ensures 0 <= result.at <= s.len
+    decreases max_depth() - depth
+    let i = skip(s, at)
+    if i >= s.len:
+        return failed(i, "expected a value, found the end of the text")
+    let b = s.byte(i)
+    if b == 34:
+        let p = json_text.read_string(s, i)
+        return Read(value: Text(s: p.text), at: p.at, why: p.why)
+    if b == 45 or 48 <= b <= 57:
+        let num = json_number.read_number(s, i)
+        if num.why.len > 0: return failed(num.at, num.why)
+        if num.whole: return done(Whole(n: num.n), num.at)
+        return done(Real(x: num.x), num.at)
+    if b == 116: return word(s, i, "true", Flag(on: true))
+    if b == 102: return word(s, i, "false", Flag(on: false))
+    if b == 110: return word(s, i, "null", Null)
+    if b != 91 and b != 123: return failed(i, "expected a value")
+    if depth >= max_depth():
+        return failed(i, "nested deeper than {max_depth()} levels")
+    let is_object = b == 123
+    var close = 93
+    var closer = "]"
+    if is_object:
+        close = 125
+        closer = "\}"
+    var items: [Json] = []
+    var keys: [Untrusted[Str]] = []
+    var j = skip(s, i + 1)
+    if j < s.len and s.byte(j) == close:
+        return done(container(is_object, keys, items), j + 1)
+    for n in 0..s.len + 1:
+        invariant 0 <= j <= s.len
+        if is_object:
+            if j >= s.len or s.byte(j) != 34:
+                return failed(j, "expected a field name in quotes")
+            let name = json_text.read_string(s, j)
+            if name.why.len > 0:
+                return Read(value: Null, at: name.at, why: name.why)
+            keys.push(name.text)
+            j = skip(s, name.at)
+            if j >= s.len or s.byte(j) != 58:
+                return failed(j, "expected `:` after the field name")
+            j = skip(s, j + 1)
+        let item = value(s, j, depth + 1)
+        if item.why.len > 0: return item
+        items.push(item.value.clone())
+        j = skip(s, item.at)
+        if j >= s.len:
+            return failed(
+                j,
+                "expected `,` or `{closer}`, found the end of the text",
+            )
+        if s.byte(j) == close:
+            return done(container(is_object, keys, items), j + 1)
+        if s.byte(j) != 44: return failed(j, "expected `,` or `{closer}`")
+        j = skip(s, j + 1)
+    failed(s.len, "the text has no end")
+
+fn container(is_object: bool, keys: [Untrusted[Str]], items: [Json]) -> Json:
+    if is_object: Object(keys: keys, vals: items)
+    else: List(items: items)
+
+## The word `w` at `at`, as the value `v`.
+fn word(s: Untrusted[Str], at: i64, w: Str, v: Json) -> Read:
+    requires 0 <= at <= s.len and w.len > 0
+    ensures 0 <= result.at <= s.len
+    if at + w.len > s.len: return failed(at, "expected a value")
+    for k in 0..w.len:
+        if s.byte(at + k) != w.byte(k): return failed(at, "expected a value")
+    done(v, at + w.len)
+
+## `j` written, or `None` if it nests deeper than `max_depth()`. Each level
+## returns its text instead of pushing to a shared array: the prover cannot
+## tell that a `&mut` array is not the array being walked.
+fn emit(j: &Json, depth: i64) -> Option[Untrusted[Str]]:
+    requires 0 <= depth <= max_depth()
+    decreases max_depth() - depth
+    match j:
+        Null: Some(Untrusted("null"))
+        Flag(on):
+            if on: Some(Untrusted("true"))
+            else: Some(Untrusted("false"))
+        Whole(n): Some(Untrusted("{n}"))
+        Real(x):
+            if json_number.finite(x): Some(Untrusted("{x}"))
+            else: Some(Untrusted("null"))
+        Text(s): Some(json_text.quote(s))
+        List(items):
+            if depth >= max_depth(): return None
+            var parts: [Untrusted[Str]] = [Untrusted("[")]
+            for i in 0..items.len:
+                if i > 0: parts.push(Untrusted(","))
+                match emit(&items[i], depth + 1):
+                    Some(t): parts.push(t)
+                    None: return None
+            parts.push(Untrusted("]"))
+            Some(Str.join(parts, ""))
+        Object(keys, vals):
+            if depth >= max_depth(): return None
+            var parts: [Untrusted[Str]] = [Untrusted("\{")]
+            for i in 0..keys.len:
+                if i > 0: parts.push(Untrusted(","))
+                parts.push(json_text.quote(keys[i]))
+                parts.push(Untrusted(":"))
+                if i < vals.len:
+                    match emit(&vals[i], depth + 1):
+                        Some(t): parts.push(t)
+                        None: return None
+                else: parts.push(Untrusted("null"))
+            parts.push(Untrusted("\}"))
+            Some(Str.join(parts, ""))
