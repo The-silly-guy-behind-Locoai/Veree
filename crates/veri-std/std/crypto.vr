@@ -1,0 +1,220 @@
+@level proved
+module std.crypto
+
+# Cryptography: SHA-256 (std.crypto_sha256), HMAC-SHA-256, HKDF and PBKDF2
+# (this module), ChaCha20-Poly1305 (std.crypto_aead, with std.crypto_chacha
+# and std.crypto_poly1305), Base64 and hex (std.crypto_encoding). Bytes are
+# `[i64]` arrays of numbers 0 to 255.
+#
+# NOT AUDITED. Use a vetted library where lives or money depend on it.
+#
+# Constant time only as far as this: the hash, cipher and MAC loops run for
+# a count that depends on lengths alone, and take no branch and read no table
+# by the value of a byte (bit operations are built from `/` and `%` by
+# constants, since Veri has no bitwise operators). That holds when the C
+# compiler turns division by a constant into a multiplication, which is
+# usual and not promised. It does not hold for JavaScript (BigInt) and is not
+# known for WebAssembly engines. Hex and Base64 are not constant time. The
+# types of Veri cannot help: a `Secret` allows only `+`, `-`, `*` and
+# `ct_eq`, so no key can be a `Secret` here; keys are plain arrays and a
+# program must keep them out of output itself. Tags are compared with
+# `ct_equal`, which uses `Secret`, so a C build wipes freed memory.
+# There is no source of random bytes (`random` is a seeded generator): keys
+# and nonces must come from outside. A nonce may never repeat under one key.
+
+use std.crypto_bits
+use std.crypto_sha256
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+# A prepared key holds two states of 8 words.
+macro ready(k) = k.inner.len == 8 and k.outer.len == 8 and (forall i in 0..8: 0 <= k.inner[i] <= 4294967295) and (forall i in 0..8: 0 <= k.outer[i] <= 4294967295)
+
+## A key prepared for HMAC-SHA-256: the hashes after its two padded blocks, so
+## that each message costs two fewer blocks (this is what makes PBKDF2 usable).
+pub type Keyed:
+    inner: [i64]
+    outer: [i64]
+
+# `key` as one block of 64 bytes: hashed if it is longer, then padded with zeros.
+fn key_block(key: &[i64]) -> [i64]:
+    requires bytes!(key)
+    requires key.len <= 1000000000000
+    ensures result.len == 64
+    ensures bytes!(result)
+    var out: [i64] = []
+    if key.len > 64: out = crypto_sha256.sha256(&key)
+    else: out = key.clone()
+    for out.len < 64:
+        invariant bytes!(out)
+        invariant out.len <= 64
+        decreases 64 - out.len
+        out.push(0)
+    out
+
+# The hash state after the block `key` xor `pad` (0x36 inside, 0x5c outside).
+fn padded_state(key: &[i64], pad: i64) -> [i64]:
+    requires key.len == 64
+    requires bytes!(key)
+    requires pad == 54 or pad == 92
+    ensures result.len == 8
+    ensures forall i in 0..8: 0 <= result[i] <= 4294967295
+    var block: [i64] = []
+    for i in 0..64:
+        invariant block.len == i
+        invariant bytes!(block)
+        block.push(crypto_bits.xor8(key[i], pad))
+    crypto_sha256.compress(&crypto_sha256.initial(), &block)
+
+## Prepare `key` (any length) for `mac`.
+pub fn keyed(key: &[i64]) -> Keyed:
+    requires bytes!(key)
+    requires key.len <= 1000000000000
+    ensures ready!(result)
+    let block = key_block(&key)
+    Keyed(inner: padded_state(&block, 54), outer: padded_state(&block, 92))
+
+## HMAC-SHA-256 (RFC 2104) of `msg` under a prepared key: 32 bytes.
+pub fn mac(k: &Keyed, msg: &[i64]) -> [i64]:
+    requires ready!(k)
+    requires bytes!(msg)
+    requires msg.len <= 1000000000000
+    ensures result.len == 32
+    ensures bytes!(result)
+    let inner = crypto_sha256.finish(&k.inner, &msg, 64)
+    crypto_sha256.finish(&k.outer, &inner, 64)
+
+## HMAC-SHA-256 (RFC 2104) of `msg` under `key` of any length: 32 bytes.
+pub fn hmac_sha256(key: &[i64], msg: &[i64]) -> [i64]:
+    requires bytes!(key)
+    requires key.len <= 1000000000000
+    requires bytes!(msg)
+    requires msg.len <= 1000000000000
+    ensures result.len == 32
+    ensures bytes!(result)
+    mac(&keyed(&key), &msg)
+
+## Whether `a` and `b` are the same bytes, in a time that depends only on their
+## length (the one comparison to use for tags and other secrets).
+pub fn ct_equal(a: &[i64], b: &[i64]) -> bool:
+    requires bytes!(a)
+    requires bytes!(b)
+    ensures result implies a.len == b.len
+    Secret(a.clone()).ct_eq(b.clone())
+
+## Whether `tag` is the HMAC-SHA-256 of `msg` under `key`, compared in
+## constant time.
+pub fn hmac_verify(key: &[i64], msg: &[i64], tag: &[i64]) -> bool:
+    requires bytes!(key)
+    requires key.len <= 1000000000000
+    requires bytes!(msg)
+    requires msg.len <= 1000000000000
+    requires bytes!(tag)
+    ensures result implies tag.len == 32
+    ct_equal(&hmac_sha256(&key, &msg), &tag)
+
+## HKDF-Extract (RFC 5869) with SHA-256: a pseudorandom key of 32 bytes from
+## input key material `ikm`; an empty `salt` stands for 32 zero bytes.
+pub fn hkdf_extract(salt: &[i64], ikm: &[i64]) -> [i64]:
+    requires bytes!(salt)
+    requires salt.len <= 1000000000000
+    requires bytes!(ikm)
+    requires ikm.len <= 1000000000000
+    ensures result.len == 32
+    ensures bytes!(result)
+    hmac_sha256(&salt, &ikm)
+
+## HKDF-Expand (RFC 5869) with SHA-256: `length` bytes (at most 255 * 32) from
+## the pseudorandom key `prk` (at least 32 bytes) and the context `info`.
+pub fn hkdf_expand(prk: &[i64], info: &[i64], length: i64) -> [i64]:
+    requires bytes!(prk)
+    requires 32 <= prk.len <= 1000000000000
+    requires bytes!(info)
+    requires info.len <= 100000000000
+    requires 0 <= length <= 8160
+    ensures result.len == length
+    ensures bytes!(result)
+    let k = keyed(&prk)
+    let n = (length + 31) / 32
+    var okm: [i64] = []
+    var t: [i64] = []
+    for c in 0..n:
+        invariant ready!(k)
+        invariant bytes!(info)
+        invariant okm.len == 32 * c
+        invariant bytes!(okm)
+        invariant bytes!(t)
+        invariant t.len <= 32
+        let msg = joined(&joined(&t, &info), &[c + 1])
+        t = mac(&k, &msg)
+        for i in 0..t.len:
+            invariant bytes!(okm)
+            invariant okm.len == 32 * c + i
+            okm.push(t[i])
+    okm[0..length].clone()
+
+## `a` followed by `b`.
+pub fn joined(a: &[i64], b: &[i64]) -> [i64]:
+    requires bytes!(a)
+    requires bytes!(b)
+    ensures result.len == a.len + b.len
+    ensures bytes!(result)
+    var out = a.clone()
+    for i in 0..b.len:
+        invariant bytes!(out)
+        invariant out.len == a.len + i
+        out.push(b[i])
+    out
+
+# `n` as 4 bytes, most significant first.
+fn be32(n: i64) -> [i64]:
+    requires 0 <= n <= 4294967295
+    ensures result.len == 4
+    ensures bytes!(result)
+    [n / 16777216, n / 65536 % 256, n / 256 % 256, n % 256]
+
+## PBKDF2 (RFC 8018) with HMAC-SHA-256: `length` bytes derived from `password`
+## and `salt` by `iterations` rounds. Slow on purpose; each round is two
+## compressions of SHA-256.
+pub fn pbkdf2_sha256(
+    password: &[i64],
+    salt: &[i64],
+    iterations: i64,
+    length: i64,
+) -> [i64]:
+    requires bytes!(password)
+    requires password.len <= 1000000000000
+    requires bytes!(salt)
+    requires salt.len <= 100000000000
+    requires 1 <= iterations <= 2147483647
+    requires 0 <= length <= 1000000
+    ensures result.len == length
+    ensures bytes!(result)
+    let k = keyed(&password)
+    let n = (length + 31) / 32
+    var out: [i64] = []
+    for b in 0..n:
+        invariant ready!(k)
+        invariant bytes!(salt)
+        invariant out.len == 32 * b
+        invariant bytes!(out)
+        let msg = joined(&salt, &be32(b + 1))
+        var u = mac(&k, &msg)
+        var t = u.clone()
+        for r in 1..iterations:
+            invariant ready!(k)
+            invariant u.len == 32
+            invariant t.len == 32
+            invariant bytes!(u)
+            invariant bytes!(t)
+            u = mac(&k, &u)
+            for i in 0..32:
+                invariant t.len == 32
+                invariant bytes!(t)
+                t[i] = crypto_bits.xor8(t[i], u[i])
+        for i in 0..32:
+            invariant bytes!(out)
+            invariant out.len == 32 * b + i
+            out.push(t[i])
+    out[0..length].clone()

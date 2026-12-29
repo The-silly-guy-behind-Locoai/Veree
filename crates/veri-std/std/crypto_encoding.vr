@@ -1,0 +1,144 @@
+@level proved
+module std.crypto_encoding
+
+# Hex and Base64 (RFC 4648), strict decoding; not constant time (not audited).
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+## The bytes of the text `s`, as numbers 0 to 255.
+pub fn bytes_of(s: Str) -> [i64]:
+    ensures result.len == s.len
+    ensures bytes!(result)
+    var out: [i64] = []
+    for i in 0..s.len:
+        invariant out.len == i
+        invariant bytes!(out)
+        out.push(s.byte(i))
+    out
+
+## `xs` as lowercase hexadecimal: two letters for each byte.
+pub fn hex(xs: &[i64]) -> Str:
+    requires bytes!(xs)
+    examples:
+        hex(&[0, 1, 255]) == "0001ff"
+        hex(&[]) == ""
+    let digits = "0123456789abcdef"
+    var parts: [Str] = []
+    for i in 0..xs.len:
+        invariant parts.len == i
+        parts.push(
+            "{digits[xs[i] / 16..xs[i] / 16 + 1]}{digits[xs[i] % 16..xs[i] % 16 + 1]}",
+        )
+    Str.join(parts, "")
+
+# The value of the hexadecimal digit `c`, or -1.
+fn hex_value(c: i64) -> i64:
+    ensures -1 <= result <= 15
+    if 48 <= c and c <= 57: return c - 48
+    if 97 <= c and c <= 102: return c - 87
+    if 65 <= c and c <= 70: return c - 55
+    -1
+
+## The bytes that hexadecimal text `s` stands for. An odd length or any letter
+## that is not a hexadecimal digit (also a space or a prefix such as `0x`) is
+## an error.
+pub fn from_hex(s: Untrusted[Str]) -> Result[[i64], Str]:
+    examples:
+        from_hex(Untrusted("00Ff")) == Ok([0, 255])
+        from_hex(Untrusted("abc")) is Err
+        from_hex(Untrusted("0g")) is Err
+    if s.len % 2 != 0: return Err("hex text has an odd length")
+    var out: [i64] = []
+    for i in 0..s.len / 2:
+        invariant out.len == i
+        invariant bytes!(out)
+        let hi = hex_value(s.byte(2 * i))
+        let lo = hex_value(s.byte(2 * i + 1))
+        if hi < 0 or lo < 0:
+            return Err("hex text has a letter that is not a hexadecimal digit")
+        out.push(hi * 16 + lo)
+    Ok(out)
+
+# The Base64 letter for the number `i`.
+fn letter(i: i64) -> Str:
+    requires 0 <= i < 64
+    let a = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    a[i..i + 1]
+
+## `xs` as Base64 (RFC 4648, with `=` padding).
+pub fn base64(xs: &[i64]) -> Str:
+    requires bytes!(xs)
+    examples:
+        base64(&[102, 111, 111, 98, 97, 114]) == "Zm9vYmFy"
+        base64(&[102, 111]) == "Zm8="
+        base64(&[102]) == "Zg=="
+        base64(&[]) == ""
+    var parts: [Str] = []
+    for g in 0..(xs.len + 2) / 3:
+        invariant parts.len == g
+        let i = 3 * g
+        let b0 = xs[i]
+        var b1 = 0
+        var b2 = 0
+        if i + 1 < xs.len: b1 = xs[i + 1]
+        if i + 2 < xs.len: b2 = xs[i + 2]
+        let n = b0 * 65536 + b1 * 256 + b2
+        let c0 = n / 262144
+        let c1 = n / 4096 % 64
+        let c2 = n / 64 % 64
+        let c3 = n % 64
+        var third = "="
+        var fourth = "="
+        if i + 1 < xs.len: third = letter(c2)
+        if i + 2 < xs.len: fourth = letter(c3)
+        parts.push("{letter(c0)}{letter(c1)}{third}{fourth}")
+    Str.join(parts, "")
+
+# The value of the Base64 letter `c`, 64 for `=`, or -1.
+fn base64_value(c: i64) -> i64:
+    ensures -1 <= result <= 64
+    if 65 <= c and c <= 90: return c - 65
+    if 97 <= c and c <= 122: return c - 71
+    if 48 <= c and c <= 57: return c + 4
+    if c == 43: return 62
+    if c == 47: return 63
+    if c == 61: return 64
+    -1
+
+## The bytes that Base64 text `s` stands for. The text must be what `base64`
+## writes: a multiple of 4 letters, `=` only at the end (one or two), no other
+## letters, and no stray bits in the last letter. Anything else is an error.
+pub fn from_base64(s: Untrusted[Str]) -> Result[[i64], Str]:
+    examples:
+        from_base64(Untrusted("Zm9vYg==")) == Ok([102, 111, 111, 98])
+        from_base64(Untrusted("Zm9vYg=")) is Err
+        from_base64(Untrusted("Zh==")) is Err
+    if s.len % 4 != 0:
+        return Err("base64 text must have a multiple of 4 letters")
+    var out: [i64] = []
+    for g in 0..s.len / 4:
+        invariant bytes!(out)
+        let v0 = base64_value(s.byte(4 * g))
+        let v1 = base64_value(s.byte(4 * g + 1))
+        let v2 = base64_value(s.byte(4 * g + 2))
+        let v3 = base64_value(s.byte(4 * g + 3))
+        if v0 < 0 or v0 > 63 or v1 < 0 or v1 > 63 or v2 < 0 or v3 < 0:
+            return Err(
+                "base64 text has `=` in the wrong place or a letter that is not in the alphabet",
+            )
+        if v2 == 64 and v3 != 64:
+            return Err("base64 text has a letter after `=`")
+        let padded = v3 == 64
+        if padded and g != s.len / 4 - 1:
+            return Err("base64 text has `=` before its end")
+        let n = v0 * 262144 + v1 * 4096 + v2 % 64 * 64 + v3 % 64
+        # The letters that stand for no byte must hold no bits.
+        if v2 == 64 and v1 % 16 != 0:
+            return Err("base64 text has stray bits before `==`")
+        if v2 != 64 and v3 == 64 and v2 % 4 != 0:
+            return Err("base64 text has stray bits before `=`")
+        out.push(n / 65536)
+        if v2 != 64: out.push(n / 256 % 256)
+        if v3 != 64: out.push(n % 256)
+    Ok(out)

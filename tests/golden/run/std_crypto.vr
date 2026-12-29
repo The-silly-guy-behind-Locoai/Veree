@@ -1,0 +1,119 @@
+use std.crypto
+use std.crypto_aead
+use std.crypto_encoding
+use std.crypto_sha256
+
+fn show(label: Str, xs: [i64]): print("{label}: {crypto_encoding.hex(&xs)}")
+
+fn must(label: Str, r: Result[[i64], Str]) -> [i64]:
+    match r:
+        Ok(b): b
+        Err(e):
+            print("{label}: {e}")
+            []
+
+fn main():
+    # FIPS 180-4 examples.
+    show("sha256 abc", crypto_sha256.sha256(&crypto_encoding.bytes_of("abc")))
+    show("sha256 empty", crypto_sha256.sha256(&[]))
+    show(
+        "sha256 448 bits",
+        crypto_sha256.sha256(
+            &crypto_encoding.bytes_of("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"),
+        ),
+    )
+    # RFC 4231, test cases 1 and 2.
+    let key1 = must(
+        "key1",
+        crypto_encoding.from_hex(Untrusted(
+            "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        )),
+    )
+    show(
+        "hmac 1",
+        crypto.hmac_sha256(&key1, &crypto_encoding.bytes_of("Hi There")),
+    )
+    show(
+        "hmac 2",
+        crypto.hmac_sha256(
+            &crypto_encoding.bytes_of("Jefe"),
+            &crypto_encoding.bytes_of("what do ya want for nothing?"),
+        ),
+    )
+    let tag = crypto.hmac_sha256(&key1, &crypto_encoding.bytes_of("Hi There"))
+    print(
+        "verify good: {crypto.hmac_verify(&key1, &crypto_encoding.bytes_of("Hi There"), &tag)}",
+    )
+    print(
+        "verify bad: {crypto.hmac_verify(&key1, &crypto_encoding.bytes_of("Hi There!"), &tag)}",
+    )
+    # RFC 5869, test case 1.
+    let ikm = must(
+        "ikm",
+        crypto_encoding.from_hex(Untrusted(
+            "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+        )),
+    )
+    let salt = must(
+        "salt",
+        crypto_encoding.from_hex(Untrusted("000102030405060708090a0b0c")),
+    )
+    let info = must(
+        "info",
+        crypto_encoding.from_hex(Untrusted("f0f1f2f3f4f5f6f7f8f9")),
+    )
+    let prk = crypto.hkdf_extract(&salt, &ikm)
+    show("hkdf prk", prk.clone())
+    show("hkdf okm", crypto.hkdf_expand(&prk, &info, 42))
+    # RFC 7914, section 11: PBKDF2-HMAC-SHA-256.
+    show(
+        "pbkdf2 c=1",
+        crypto.pbkdf2_sha256(
+            &crypto_encoding.bytes_of("passwd"),
+            &crypto_encoding.bytes_of("salt"),
+            1,
+            64,
+        ),
+    )
+    # RFC 8439, section 2.8.2.
+    let k = must(
+        "k",
+        crypto_encoding.from_hex(Untrusted(
+            "808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f",
+        )),
+    )
+    let n = must(
+        "n",
+        crypto_encoding.from_hex(Untrusted("070000004041424344454647")),
+    )
+    let aad = must(
+        "aad",
+        crypto_encoding.from_hex(Untrusted("50515253c0c1c2c3c4c5c6c7")),
+    )
+    let text = crypto_encoding.bytes_of(
+        "Ladies and Gentlemen of the class of '99: If I could offer you only one tip for the future, sunscreen would be it.",
+    )
+    let sealed = crypto_aead.seal(&k, &n, &aad, &text)
+    show("aead tag", sealed[sealed.len - 16..sealed.len].clone())
+    print(
+        "aead back: {crypto_aead.open(&k, &n, &aad, &sealed) == Some(text.clone())}",
+    )
+    var broken = sealed.clone()
+    broken[3] = (broken[3] + 1) % 256
+    print("aead changed: {crypto_aead.open(&k, &n, &aad, &broken) == None}")
+    print("aead other aad: {crypto_aead.open(&k, &n, &[], &sealed) == None}")
+    print("aead short: {crypto_aead.open(&k, &n, &aad, &[1, 2, 3]) == None}")
+    # RFC 4648, section 10.
+    for s in ["", "f", "fo", "foo", "foob", "fooba", "foobar"]:
+        let b = crypto_encoding.bytes_of(s)
+        let e = crypto_encoding.base64(&b)
+        let back = must("back", crypto_encoding.from_base64(Untrusted(e)))
+        print("base64 '{s}': {e} {back == b}")
+    for bad in ["Zg=", "Zg==Zg==", "Zh==", "Z===", "Zm9 ", "Zm9v\n", "Zm-v", "=Zg="]:
+        match crypto_encoding.from_base64(Untrusted(bad)):
+            Ok(b): print("accepted {bad}: {crypto_encoding.hex(&b)}")
+            Err(e): print("refused: {e}")
+    for bad in ["abc", "0g", "0x00", " 00", "00 "]:
+        match crypto_encoding.from_hex(Untrusted(bad)):
+            Ok(b): print("accepted {bad}: {crypto_encoding.hex(&b)}")
+            Err(e): print("refused: {e}")
