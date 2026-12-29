@@ -1,0 +1,207 @@
+@level proved
+module std.sql
+
+use std.sql_read
+use std.sql_write
+
+# SQLite databases, through the `sqlite3` program. A statement is the
+# program's own text (`Sql`) with `?` where each value goes; the values are
+# written out here, so no value can change what the statement does. Text
+# read from a database is `Untrusted[Str]`, like all text from outside.
+#
+# Each call starts `sqlite3` once: there are no lasting connections, and so
+# no way to speak the network protocols of PostgreSQL or MySQL.
+
+## A value in a database. Text must have no zero byte (use `Blob`), and the
+## bytes of a `Blob` are 0 to 255. A NaN is stored as `Null`.
+pub type Value = Null or Integer(value: i64) or Real(value: f64) or Text(value: Untrusted[Str]) or Blob(bytes: [i64])
+
+## `text` is one statement; `values` go where its `?`s are, in order.
+pub type Statement:
+    text: Sql
+    values: [Value]
+
+## What a query found. With no rows, `sqlite3` does not say the names, and
+## `names` is empty too.
+pub type Rows:
+    names: [Untrusted[Str]]
+    cells: [[Value]]
+
+impl Rows:
+    ## How many rows there are.
+    pub fn len(self) -> i64:
+        ensures result == self.cells.len
+        self.cells.len
+
+    ## The value in row `row` of the first column named `column`.
+    pub fn get(self, row: i64, column: Str) -> Option[Value]:
+        ensures result is Some implies 0 <= row < self.cells.len
+        if not 0 <= row < self.cells.len: return None
+        for i in 0..self.names.len:
+            if self.names[i] == column and i < self.cells[row].len:
+                return Some(self.cells[row][i].clone())
+        None
+
+## The line that would be sent for `statement`, or why it cannot be.
+pub fn render(statement: &Statement) -> Result[Untrusted[Str], Str]:
+    examples:
+        render(&sample("SELECT ?, ? -- ?", [Integer(value: -1), Null])) == Ok(Untrusted("SELECT  (-1) ,  NULL "))
+        render(&sample("SELECT 1; SELECT 2", [])) is Err
+    match sql_write.line(statement.text.raw, &statement.values):
+        Err(why): Err(why)
+        Ok(bytes):
+            match Str.from_bytes(bytes):
+                None: Err("the statement is not UTF-8")
+                Some(line): Ok(line)
+
+fn sample(text: Str, values: [Value]) -> Statement:
+    Statement(text: Sql(text), values: values)
+
+## Run one statement on the database in the file `path`, made if it is not
+## there, and give the rows.
+pub fn query(
+    path: Str,
+    statement: &Statement,
+) -> Result[Rows, Untrusted[Str]] ! proc:
+    match render(&statement):
+        Err(why): Err(Untrusted(why))
+        Ok(line):
+            match run(path, ";{line};\n"):
+                Err(why): Err(why)
+                Ok(out): read(out)
+
+## Run the statements in order, all of them or, if one fails, none. They
+## cannot begin or end transactions themselves.
+pub fn transaction(
+    path: Str,
+    statements: &[Statement],
+) -> Result[(), Untrusted[Str]] ! proc:
+    var parts = [Untrusted(";BEGIN IMMEDIATE;")]
+    for i in 0..statements.len:
+        match render(&statements[i]):
+            Err(why): return Err(Untrusted("statement {i}: {why}"))
+            Ok(line):
+                if controls_transaction(line):
+                    return Err(Untrusted(
+                        "statement {i} begins or ends a transaction",
+                    ))
+                parts.push(line)
+                parts.push(Untrusted(";"))
+    parts.push(Untrusted("COMMIT;\n"))
+    match run(path, Str.join(parts, "")):
+        Err(why): Err(why)
+        Ok: Ok(())
+
+# Whether the statement starts with a word that begins or ends one.
+fn controls_transaction(line: Untrusted[Str]) -> bool:
+    examples:
+        controls_transaction(Untrusted("commit"))
+        controls_transaction(Untrusted("End Transaction"))
+        not controls_transaction(Untrusted("SELECT 'COMMIT'"))
+    var word: [i64] = []
+    for i in 0..line.len:
+        let b = line.byte(i)
+        if 97 <= b <= 122: word.push(b - 32)
+        elif 65 <= b <= 90: word.push(b)
+        else: break
+    match Str.from_bytes(word):
+        None: true
+        Some(w):
+            (
+                w == "BEGIN"
+                or w == "COMMIT"
+                or w == "END"
+                or w == "ROLLBACK"
+                or w == "SAVEPOINT"
+                or w == "RELEASE"
+            )
+
+# A path that does not start at the root is given from `./`, so that it is
+# no option, no `:memory:` and no URI.
+fn file_of(path: Str) -> Str:
+    ensures result.len > 0
+    examples:
+        file_of("-cmd") == "./-cmd"
+        file_of("/tmp/a.db") == "/tmp/a.db"
+    if path.len > 0 and path.byte(0) == 47: path
+    else: "./{path}"
+
+# `insert` mode with `-escape off` is exact from 3.50 on. Older versions
+# refuse the option, before they run anything; their `quote` mode is exact.
+fn run(
+    path: Str,
+    input: Untrusted[Str],
+) -> Result[Untrusted[Str], Untrusted[Str]]:
+    if path.len == 0: return Err(Untrusted("no path for the database"))
+    let newer = ["-cmd", ".mode insert t", "-escape", "off"]
+    match call(&newer, path, input):
+        Err(why): Err(Untrusted(why))
+        Ok(first):
+            if (
+                first.code != 0
+                and mentions(first.err, "unknown option: -escape")
+            ):
+                match call(&["-quote"], path, input):
+                    Err(why): Err(Untrusted(why))
+                    Ok(second): answer(&second)
+            else: answer(&first)
+
+fn call(mode: &[Str], path: Str, input: Untrusted[Str]) -> Result[Exit, Str]:
+    var words = [
+        "-batch",
+        "-bail",
+        "-safe",
+        "-header",
+        "-init",
+        "/dev/null",
+        "-cmd",
+        ".timeout 5000",
+    ]
+    for i in 0..mode.len: words.push(mode[i])
+    words.push(file_of(path))
+    run_program("sqlite3", words, input)
+
+fn answer(exit: &Exit) -> Result[Untrusted[Str], Untrusted[Str]]:
+    if exit.code != 0: Err(exit.err)
+    else: Ok(exit.out)
+
+fn mentions(text: Untrusted[Str], word: Str) -> bool:
+    examples: mentions(Untrusted("a: unknown b"), "unknown")
+    if word.len > text.len: return false
+    for start in 0..text.len - word.len + 1:
+        var k = 0
+        for k < word.len and text.byte(start + k) == word.byte(k):
+            invariant 0 <= k <= word.len
+            decreases word.len - k
+            k += 1
+        if k == word.len: return true
+    false
+
+fn read(out: Untrusted[Str]) -> Result[Rows, Untrusted[Str]]:
+    match sql_read.rows(out):
+        Err(why): Err(Untrusted("cannot read the answer of sqlite3: {why}"))
+        Ok(all): table(&all)
+
+fn no_names() -> Result[Rows, Untrusted[Str]]:
+    Err(Untrusted("sqlite3 printed no line of names"))
+
+fn table(all: &[[Value]]) -> Result[Rows, Untrusted[Str]]:
+    var names: [Untrusted[Str]] = []
+    var cells: [[Value]] = []
+    if all.len > 0:
+        for i in 0..all[0].len:
+            match all[0][i].clone():
+                Text(value: name): names.push(name)
+                Null: return no_names()
+                Integer: return no_names()
+                Real: return no_names()
+                Blob: return no_names()
+        var r = 1
+        for r < all.len:
+            invariant 1 <= r <= all.len
+            decreases all.len - r
+            if all[r].len != names.len:
+                return Err(Untrusted("a row of another length"))
+            cells.push(all[r].clone())
+            r += 1
+    Ok(Rows(names: names, cells: cells))

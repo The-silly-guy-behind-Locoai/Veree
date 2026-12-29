@@ -1,0 +1,198 @@
+@level proved
+module std.sql_write
+
+use std.sql
+use std.sql_float
+
+# The statement that is sent: the program's text on one line, its comments
+# gone, each `?` replaced by a value written out. A line of `sqlite3`'s
+# input that starts with `.` is a command of `sqlite3`, so no line but the
+# one that starts the input may exist.
+
+## The bytes of `text` with `values` in place of its `?`s: one statement,
+## without its `;`, with no line break and no zero byte.
+pub fn line(text: Str, values: &[sql.Value]) -> Result[[i64], Str]:
+    examples:
+        line("a", &[]) == Ok([97])
+        line("--x", &[]) is Err
+    var out: [i64] = []
+    var used = 0
+    var ended = false
+    var gap = false
+    var i = 0
+    for i < text.len:
+        invariant 0 <= i <= text.len and 0 <= used <= values.len
+        decreases text.len - i
+        let b = text.byte(i)
+        if space(b):
+            gap = true
+            i += 1
+        elif b == 45 and next_is(text, i, 45):
+            gap = true
+            for i < text.len and text.byte(i) != 10:
+                invariant 0 <= i <= text.len
+                decreases text.len - i
+                i += 1
+        elif b == 47 and next_is(text, i, 42):
+            gap = true
+            match comment_end(text, i + 2):
+                None: return Err("a comment is not closed")
+                Some(end):
+                    if end <= i: return Err("a comment is not closed")
+                    i = end
+        elif b == 59:
+            ended = true
+            i += 1
+        else:
+            if ended: return Err("more than one statement")
+            if gap and out.len > 0: out.push(32)
+            gap = false
+            if b == 39 or b == 34 or b == 96 or b == 91:
+                match quoted(&mut out, text, i):
+                    Err(why): return Err(why)
+                    Ok(end):
+                        if end <= i: return Err("quoted text is not closed")
+                        i = end
+            elif b == 63:
+                if digit_at(text, i + 1):
+                    return Err("write `?` alone, not `?1`")
+                if used >= values.len: return Err("fewer values than `?`s")
+                let value = values[used].clone()
+                match write(&mut out, &value):
+                    Err(why): return Err(why)
+                    Ok: ()
+                used += 1
+                i += 1
+            elif b == 58 or b == 64 or b == 36:
+                return Err("write parameters as `?`")
+            elif b < 32: return Err("a control character in the statement")
+            else:
+                out.push(b)
+                i += 1
+    if used < values.len: return Err("more values than `?`s")
+    if out.len == 0: return Err("an empty statement")
+    if not one_line(&out):
+        return Err("a line break or zero byte in the statement")
+    assert forall k in 0..out.len: out[k] != 0 and out[k] != 10 and out[k] != 13
+    Ok(out)
+
+fn one_line(out: &[i64]) -> bool:
+    ensures (
+        result
+        implies forall i in 0..out.len: out[i] != 0 and out[i] != 10 and out[i] != 13
+    )
+    for i in 0..out.len:
+        invariant forall j in 0..i: out[j] != 0 and out[j] != 10 and out[j] != 13
+        if out[i] == 0 or out[i] == 10 or out[i] == 13: return false
+    true
+
+fn space(b: i64) -> bool: b == 32 or b == 9 or b == 10 or b == 12 or b == 13
+
+fn next_is(text: Str, i: i64, b: i64) -> bool:
+    requires 0 <= i < text.len
+    i + 1 < text.len and text.byte(i + 1) == b
+
+fn digit_at(text: Str, i: i64) -> bool:
+    requires 0 <= i <= text.len
+    i < text.len and 48 <= text.byte(i) <= 57
+
+# Where the comment that opens before `from` ends, past its `*/`.
+fn comment_end(text: Str, from: i64) -> Option[i64]:
+    requires 0 <= from <= text.len
+    for i in from..text.len:
+        if text.byte(i) == 42 and next_is(text, i, 47): return Some(i + 2)
+    None
+
+# Copy the quoted text or name that starts at `start`; where it ends. A
+# quote is doubled inside, except in `[...]`. A string that holds a line
+# break is written as bytes, which keeps it on the line.
+fn quoted(out: &mut [i64], text: Str, start: i64) -> Result[i64, Str]:
+    requires 0 <= start < text.len
+    let open = text.byte(start)
+    let close = if open == 91: 93
+    else: open
+    var inner: [i64] = []
+    var plain = true
+    var i = start + 1
+    for i < text.len:
+        invariant start < i <= text.len
+        decreases text.len - i
+        let b = text.byte(i)
+        if b == close:
+            if open != 91 and next_is(text, i, close):
+                inner.push(b)
+                i += 2
+                continue
+            if open == 39: put_text(&mut out, &inner, plain)
+            else:
+                if not plain: return Err("a line break in a quoted name")
+                out.push(open)
+                for k in 0..inner.len:
+                    if inner[k] == close: out.push(close)
+                    out.push(inner[k])
+                out.push(close)
+            return Ok(i + 1)
+        if b == 0: return Err("a zero byte in the statement")
+        if b < 32: plain = false
+        inner.push(b)
+        i += 1
+    Err("quoted text is not closed")
+
+# Text as a literal. Text with control characters goes as its bytes.
+fn put_text(out: &mut [i64], bytes: &[i64], plain: bool):
+    if plain:
+        out.push(39)
+        for i in 0..bytes.len:
+            if bytes[i] == 39: out.push(39)
+            out.push(bytes[i])
+        out.push(39)
+    else:
+        put(&mut out, "CAST(")
+        put_hex(&mut out, &bytes)
+        put(&mut out, " AS TEXT)")
+
+fn put(out: &mut [i64], s: Str):
+    for i in 0..s.len: out.push(s.byte(i))
+
+fn put_hex(out: &mut [i64], bytes: &[i64]):
+    put(&mut out, "X'")
+    for i in 0..bytes.len:
+        let b = bytes[i]
+        if 0 <= b <= 255:
+            out.push(hex_digit(b / 16))
+            out.push(hex_digit(b % 16))
+    out.push(39)
+
+fn hex_digit(d: i64) -> i64:
+    requires 0 <= d < 16
+    ensures 48 <= result <= 57 or 65 <= result <= 70
+    if d < 10: 48 + d
+    else: 55 + d
+
+# A value as an expression, set off by spaces so that it cannot join what
+# is around it.
+fn write(out: &mut [i64], value: &sql.Value) -> Result[(), Str]:
+    out.push(32)
+    match value:
+        Null: put(&mut out, "NULL")
+        Integer(value: n):
+            if n < 0: put(&mut out, "({n})")
+            else: put(&mut out, "{n}")
+        Real(value: x): put(&mut out, sql_float.literal(x))
+        Text(value: t):
+            var bytes: [i64] = []
+            var plain = true
+            for i in 0..t.len:
+                let b = t.byte(i)
+                if b == 0:
+                    return Err("text with a zero byte: store it as a Blob")
+                if b < 32: plain = false
+                bytes.push(b)
+            put_text(&mut out, &bytes, plain)
+        Blob(bytes: data):
+            for i in 0..data.len:
+                if not 0 <= data[i] <= 255:
+                    return Err("a byte of a Blob is not in 0..256")
+            put_hex(&mut out, &data)
+    out.push(32)
+    Ok(())

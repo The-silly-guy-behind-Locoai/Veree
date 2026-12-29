@@ -1,0 +1,62 @@
+# A shopping list in a SQLite database, through the `sqlite3` program:
+#
+#     veri run examples/shopping.vr list.db oat milk
+#     veri run examples/shopping.vr list.db
+#
+# The words come from the command line and go into the statements as
+# values, never as text of them, so no word can change what they do.
+
+use std.sql
+
+fn create() -> sql.Statement:
+    sql.Statement(
+        text: Sql("CREATE TABLE IF NOT EXISTS list(item TEXT)"),
+        values: [],
+    )
+
+fn add(item: Str) -> sql.Statement:
+    ensures result.values.len == 1
+    sql.Statement(
+        text: Sql("INSERT INTO list VALUES (?)"),
+        values: [sql.Text(value: Untrusted(item))],
+    )
+
+fn show(rows: &sql.Rows):
+    for i in 0..rows.len():
+        match rows.get(i, "item"):
+            None: print("?")
+            Some(value):
+                match value:
+                    Text(value: item): print("- {item}")
+                    Null: print("- (nothing)")
+                    Integer(value: n): print("- {n}")
+                    Real(value: x): print("- {x}")
+                    Blob(bytes: b): print("- ({b.len} bytes)")
+
+fn main():
+    let args = program_args()
+    if args.len == 0:
+        print("usage: shopping.vr FILE [ITEM...]")
+        # What adding an item sends, whatever the item holds.
+        let statement = add("x'); DROP TABLE list; --")
+        match sql.render(&statement):
+            Ok(line): print(line)
+            Err(why): print(why)
+        return
+    let path = args[0]
+    var changes = [create()]
+    for word in args[1..]: changes.push(add(word))
+    match sql.transaction(path, &changes):
+        Ok: ()
+        Err(why):
+            eprint(why)
+            exit(1)
+    let all = sql.Statement(
+        text: Sql("SELECT item FROM list ORDER BY item"),
+        values: [],
+    )
+    match sql.query(path, &all):
+        Ok(rows): show(&rows)
+        Err(why):
+            eprint(why)
+            exit(1)

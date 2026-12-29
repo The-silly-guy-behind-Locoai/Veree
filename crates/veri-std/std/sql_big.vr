@@ -1,0 +1,136 @@
+@level proved
+module std.sql_big
+
+# Decimal text to the nearest real, exactly: numbers of 64 limbs of 24
+# bits, lowest first, hold 10^400 and more. A limb is reduced where it is
+# read, so that its size needs no proof.
+
+## The real nearest to `digits` (0 to 9, at most 40) times 10^`scale`,
+## ties to even. Far too large is infinity, far too small is 0.
+pub fn nearest(digits: &[i64], scale: i64) -> f64:
+    requires forall i in 0..digits.len: 0 <= digits[i] <= 9
+    examples:
+        nearest(&[1, 5], -1) >= 1.5
+        nearest(&[1, 5], -1) <= 1.5
+    var first = 0
+    for first < digits.len and digits[first] == 0:
+        invariant 0 <= first <= digits.len
+        decreases digits.len - first
+        first += 1
+    let count = digits.len - first
+    if count == 0 or count > 40 or scale < -400: return 0.0
+    if scale > 310 or count + scale > 310: return 1.0e308 * 10.0
+    if count + scale < -325: return 0.0
+    var top = number()
+    for i in first..digits.len:
+        invariant top.len == 64
+        times(&mut top, 10, digits[i])
+    var bottom = number()
+    times(&mut bottom, 1, 1)
+    for round in 0..400:
+        invariant top.len == 64 and bottom.len == 64
+        if round < scale: times(&mut top, 10, 0)
+        if round < -scale: times(&mut bottom, 10, 0)
+    ratio(&mut top, &mut bottom)
+
+fn number() -> [i64]:
+    ensures result.len == 64
+    var a: [i64] = []
+    for i in 0..64:
+        invariant a.len == i
+        a.push(0)
+    a
+
+# a = a * k + more. What would leave the top limb is dropped: the sizes
+# above keep everything inside.
+fn times(a: &mut [i64], k: i64, more: i64):
+    requires a.len == 64
+    requires 0 <= k <= 16 and 0 <= more <= 16
+    ensures a.len == 64
+    var carry = more
+    for i in 0..a.len:
+        invariant a.len == 64
+        invariant -16 <= carry <= 16
+        let v = a[i] % 16777216 * k + carry
+        a[i] = v % 16777216
+        carry = v / 16777216
+
+fn less(a: &[i64], b: &[i64]) -> bool:
+    requires a.len == 64 and b.len == 64
+    for i in 0..a.len:
+        let j = a.len - 1 - i
+        if a[j] != b[j]: return a[j] < b[j]
+    false
+
+# Only for b no greater than a, so no borrow is left over.
+fn subtract(a: &mut [i64], b: &[i64]):
+    requires a.len == 64 and b.len == 64
+    ensures a.len == 64
+    var borrow = 0
+    for i in 0..a.len:
+        invariant a.len == 64
+        invariant 0 <= borrow <= 1
+        let v = a[i] % 16777216 - b[i] % 16777216 - borrow
+        if v < 0:
+            a[i] = v + 16777216
+            borrow = 1
+        else:
+            a[i] = v
+            borrow = 0
+
+# top / bottom as a real: scaled by 2^e into [2^52, 2^53) (or as far as
+# the smallest exponent lets it), then 53 bits and the rounding.
+fn ratio(top: &mut [i64], bottom: &mut [i64]) -> f64:
+    requires top.len == 64 and bottom.len == 64
+    var unit = bottom.clone()
+    for round in 0..52:
+        invariant unit.len == 64
+        times(&mut unit, 2, 0)
+    var twice = unit.clone()
+    times(&mut twice, 2, 0)
+    var e = 0
+    for round in 0..1100:
+        invariant top.len == 64 and unit.len == 64 and twice.len == 64
+        invariant 0 <= e <= 1100
+        if e >= 1100 or less(&top, &twice): break
+        times(&mut unit, 2, 0)
+        times(&mut twice, 2, 0)
+        e += 1
+    for round in 0..1100:
+        invariant top.len == 64 and unit.len == 64
+        invariant -1100 <= e <= 1100
+        if e <= -1074 or not less(&top, &unit): break
+        times(&mut top, 2, 0)
+        e -= 1
+    var m = 0
+    var bit = 4503599627370496
+    for round in 0..53:
+        invariant top.len == 64 and unit.len == 64
+        invariant 0 <= bit <= 4503599627370496
+        invariant 0 <= m
+        invariant m + 2 * bit <= 9007199254740992
+        if not less(&top, &unit):
+            subtract(&mut top, &unit)
+            m += bit
+        bit = bit / 2
+        times(&mut top, 2, 0)
+    if less(&unit, &top) or not less(&top, &unit) and m % 2 == 1:
+        if m < 9007199254740992: m += 1
+    power(real(m), e)
+
+# `m` as a real, exactly: in two halves an i32 holds.
+fn real(m: i64) -> f64:
+    requires 0 <= m <= 9007199254740992
+    match (m / 67108864).try_into[i32]():
+        None: 0.0
+        Some(high):
+            match (m % 67108864).try_into[i32]():
+                None: 0.0
+                Some(low): f64(high) * 67108864.0 + f64(low)
+
+fn power(x: f64, e: i64) -> f64:
+    requires -1100 <= e <= 1100
+    var y = x
+    for i in 0..e: y *= 2.0
+    for i in 0..-e: y *= 0.5
+    y

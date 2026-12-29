@@ -1,0 +1,62 @@
+use std.sql
+use std.sql_big
+use std.sql_read
+
+fn show(statement: &sql.Statement):
+    match sql.render(&statement):
+        Ok(line): print(line)
+        Err(why): print("error: {why}")
+
+fn with(text: Str, value: sql.Value) -> sql.Statement:
+    sql.Statement(text: Sql(text), values: [value])
+
+fn value(v: sql.Value):
+    match v:
+        Null: print("null")
+        Integer(value: n): print("integer {n}")
+        Real(value: x): print("real {x}")
+        Text(value: t): print("text {t.len} [{t}]")
+        Blob(bytes: b): print("blob of {b.len}")
+
+fn read(out: Str):
+    match sql_read.rows(Untrusted(out)):
+        Err(why): print("error: {why}")
+        Ok(rows):
+            print("{rows.len} rows")
+            for i in 0..rows.len:
+                for k in 0..rows[i].len: value(rows[i][k].clone())
+
+fn main():
+    let hostile = [
+        "x' OR '1'='1",
+        "'; DROP TABLE t; --",
+        "a\n.shell echo no",
+        "\r\t/* é€ */",
+        "",
+    ]
+    for i in 0..hostile.len:
+        show(
+            &with("SELECT * FROM t WHERE a = ?", sql.Text(value: Untrusted(hostile[i]))),
+        )
+    show(&with("INSERT INTO t VALUES (x-?)", sql.Integer(value: -5)))
+    show(&with("SELECT ?", sql.Integer(value: -9223372036854775807 - 1)))
+    let zero = 0.0
+    let reals = [0.1, -2.5, 5.0, 1.0e300, 4.9e-324, 1.0 / zero, zero / zero]
+    for i in 0..reals.len: show(&with("SELECT ?", sql.Real(value: reals[i])))
+    show(&with("SELECT ?", sql.Blob(bytes: [0, 255, 39])))
+    show(&with("SELECT ?", sql.Blob(bytes: [256])))
+    show(&with("SELECT '?', \"a?\", [b?] -- ?\n , /* ? */ ?", sql.Null))
+    let name = Sql.quote(Untrusted("a\n.quit"))
+    show(&sql.Statement(text: Sql("SELECT {name.raw}"), values: []))
+    for bad in ["SELECT ?1", "SELECT :a", "SELECT $a", "SELECT 'open", "SELECT 1; DELETE FROM t", ""]:
+        show(&sql.Statement(text: Sql(bad), values: []))
+    show(&sql.Statement(text: Sql("SELECT ?"), values: []))
+    read(
+        "INSERT INTO t(a,\"b,\"\")\") VALUES(NULL,-7);\nINSERT INTO t(a,\"b,\"\")\") VALUES('it''s\r'',\n',X'00fF');\n",
+    )
+    read("'a','b','c'\n1.5,-Inf,9.99999999999999956e+299\n'NULL','',0\n")
+    read("unistr('\\u000d')\n")
+    read("'a'\n'open\n")
+    print(sql_big.nearest(&[4, 9, 4, 0, 6, 5, 6, 4, 5, 8], -333))
+    print(sql_big.nearest(&[1, 7, 9, 7, 6, 9, 3, 1, 3, 4, 8, 6], 297))
+    print(sql_big.nearest(&[9, 0, 0, 7, 1, 9, 9, 2, 5, 4, 7, 4, 0, 9, 9, 3], 0))
