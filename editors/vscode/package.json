@@ -1,0 +1,72 @@
+{
+  "name": "veri",
+  "displayName": "Veri",
+  "description": "Syntax colouring, diagnostics, proofs and formatting for the Veri language (.vr files).",
+  "version": "0.1.0",
+  "publisher": "veri-lang",
+  "license": "MIT OR Apache-2.0",
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Linters", "Formatters"],
+  "keywords": ["veri", "vr", "contracts", "proofs"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:veri"],
+  "scripts": { "test": "node --test" },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Colouring and language settings work everywhere. Checking, proving, formatting and completion run the veri program on the file, which can run code from macros and the prover, so they are off until the workspace is trusted.",
+      "restrictedConfigurations": ["veri.path"]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "veri",
+        "aliases": ["Veri", "veri"],
+        "extensions": [".vr"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "veri", "scopeName": "source.veri", "path": "./syntaxes/veri.tmLanguage.json" }
+    ],
+    "commands": [
+      { "command": "veri.prove", "title": "Veri: Prove this file" },
+      { "command": "veri.check", "title": "Veri: Check this file" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "veri.prove", "when": "editorLangId == veri" },
+        { "command": "veri.check", "when": "editorLangId == veri" }
+      ]
+    },
+    "configurationDefaults": {
+      "[veri]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.detectIndentation": false
+      }
+    },
+    "configuration": {
+      "title": "Veri",
+      "properties": {
+        "veri.path": {
+          "type": "string",
+          "default": "veri",
+          "scope": "machine",
+          "markdownDescription": "The `veri` program to run: a name looked up on `PATH`, or an absolute path. A `veri` inside the opened folder is never run unless its absolute path is set here. This setting is machine-scoped: a workspace file cannot change it."
+        },
+        "veri.check.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `veri check` when a Veri file is opened or saved."
+        },
+        "veri.completion.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer the local names in scope (from `veri names`) as completions. Works only where the file parses."
+        }
+      }
+    }
+  }
+}
