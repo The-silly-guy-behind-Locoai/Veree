@@ -1,0 +1,59 @@
+@level proved
+module std.regex_scan
+
+# Searching a whole text: where the matches cut it.
+
+use std.regex_code
+use std.regex_vm
+
+## Whether `cuts` are pairs of places, in order, on characters of the text.
+fn ordered(cuts: &[i64], text: Untrusted[Str]) -> bool:
+    ensures result implies cuts.len % 2 == 0
+    ensures result implies (forall i in 0..cuts.len: 0 <= cuts[i] <= text.len)
+    ensures (
+        result
+        implies forall i in 0..cuts.len: cuts[i] == text.len or text.byte(cuts[i]) < 128 or text.byte(cuts[i]) >= 192
+    )
+    ensures result implies (forall i in 0..cuts.len - 1: cuts[i] <= cuts[i + 1])
+    if cuts.len % 2 != 0: return false
+    for i in 0..cuts.len:
+        invariant forall j in 0..i: 0 <= cuts[j] <= text.len
+        invariant forall j in 0..i: cuts[j] == text.len or text.byte(cuts[j]) < 128 or text.byte(cuts[j]) >= 192
+        invariant forall j in 0..i - 1: cuts[j] <= cuts[j + 1]
+        let c = cuts[i]
+        if c < 0 or c > text.len: return false
+        if not regex_vm.at_boundary(text, c): return false
+        if i > 0 and cuts[i - 1] > c: return false
+    true
+
+## The start and end of every match, in turn, as one array: all places in
+## the text, on character boundaries, in order.
+pub fn cut_points(code: &regex_code.Code, text: Untrusted[Str]) -> [i64]:
+    ensures result.len % 2 == 0
+    ensures forall i in 0..result.len: 0 <= result[i] <= text.len
+    ensures forall i in 0..result.len: result[i] == text.len or text.byte(result[i]) < 128 or text.byte(result[i]) >= 192
+    ensures forall i in 0..result.len - 1: result[i] <= result[i + 1]
+    var w = regex_vm.machine(&code)
+    var cuts: [i64] = []
+    var from = regex_vm.first_place(text)
+    var skip = 0
+    var more = true
+    for more:
+        invariant 0 <= from <= text.len
+        invariant skip == 0 or skip == 1
+        invariant (
+            from == text.len
+            or text.byte(from) < 128
+            or text.byte(from) >= 192
+        )
+        decreases 2 * (text.len - from) + 1 - skip
+        let found = regex_vm.search(&code, text, from, skip == 1, &mut w)
+        if found.len == 0: more = false
+        else:
+            cuts.push(found[0])
+            cuts.push(found[1])
+            from = found[1]
+            if found[0] == found[1]: skip = 1
+            else: skip = 0
+    if ordered(&cuts, text): cuts
+    else: []

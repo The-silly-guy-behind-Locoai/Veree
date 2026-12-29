@@ -1,0 +1,337 @@
+@level proved
+module std.regex
+
+# Regular expressions that cannot blow up. A pattern is compiled into a
+# small program and run by a machine that follows every way of matching at
+# once (regex_vm.vr), so a search takes time in proportion to the length of
+# the pattern times the length of the text, whatever the pattern and text
+# are; there are no back-references or look-around, which need more.
+#
+# The syntax is that of Python's `re`, without what needs more:
+#   a  .  [a-z]  [^a-z]       a character, any but a line feed, a class
+#   \d \w \s  \D \W \S        digits, word characters, white space (ASCII only)
+#   \n \t \r \f \v \xHH       characters; `\.`, `\\`, ... are the character itself
+#   ^  $  \b  \B              start, end (or before a last line feed), word edges
+#   x|y  (x)  (?:x)           choice, capture group, group without capture
+#   x* x+ x? x{n} x{n,} x{n,m}  x{,m}  repeats; add `?` for the shortest match
+# Classes are ASCII only: `\d` is 0-9, `\w` is [A-Za-z0-9_], `\s` is the six
+# ASCII white-space characters (as `re.ASCII` in Python); every other
+# character is a literal one, and `.` and `[^...]` take a whole character
+# of any size. Not supported, and refused with a message: back-references,
+# look-around, named groups, flags, atomic groups and possessive repeats.
+#
+# Places are bytes, as everywhere in Veri, and always at the start or end of
+# a character, so a slice with them is always legal.
+
+use std.regex_code
+use std.regex_parse
+use std.regex_scan
+use std.regex_vm
+
+## A compiled pattern.
+pub type Regex:
+    code: regex_code.Code
+
+## One match: `spans` holds the start and the end of the whole match, then
+## of each group in turn; -1 and -1 for a group that took no part.
+pub type Match:
+    spans: [i64]
+
+impl Match:
+    ## Where group `n` (0 is the whole match) starts, or -1.
+    pub fn start(self, n: i64) -> i64:
+        ensures result >= -1
+        examples:
+            Match(spans: [2, 5, -1, -1]).start(0) == 2
+            Match(spans: [2, 5, -1, -1]).start(1) == -1
+            Match(spans: [2, 5]).start(7) == -1
+        if n < 0 or n >= self.spans.len / 2: return -1
+        let s = self.spans[2 * n]
+        if s < -1: -1
+        else: s
+
+    ## Where group `n` ends, or -1.
+    pub fn end(self, n: i64) -> i64:
+        ensures result >= -1
+        examples:
+            Match(spans: [2, 5, -1, -1]).end(0) == 5
+            Match(spans: [2, 5]).end(1) == -1
+        if n < 0 or n >= self.spans.len / 2: return -1
+        let e = self.spans[2 * n + 1]
+        if e < -1: -1
+        else: e
+
+    ## The text of group `n` in `text` (the text that was searched), if it
+    ## took part. A place that is not on a character, which a match of this
+    ## text never gives, gives `None` rather than stopping the program.
+    pub fn group(self, text: Str, n: i64) -> Option[Str]:
+        examples:
+            Match(spans: [1, 3, 1, 2]).group("aéb", 0) == Some("é")
+            Match(spans: [1, 3, -1, -1]).group("aéb", 1) == None
+            Match(spans: [2, 3]).group("aéb", 0) == None
+        let s = self.start(n)
+        let e = self.end(n)
+        if s < 0 or e < s or e > text.len: return None
+        if not (s == text.len or text.byte(s) < 128 or text.byte(s) >= 192):
+            return None
+        if not (e == text.len or text.byte(e) < 128 or text.byte(e) >= 192):
+            return None
+        Some(text[s..e])
+
+impl Regex:
+    ## Compile `pattern`, or say what is wrong with it and where (a byte
+    ## place). A pattern that needs more than 10000 instructions after its
+    ## counted repeats are written out, more than 99 groups or more than 100
+    ## levels of them is refused, so compiling and running are bounded.
+    pub fn compile(pattern: Str) -> Result[Regex, Str]:
+        examples:
+            Regex.compile("a+b") is Ok
+            Regex.compile("a(") is Err
+            Regex.compile("(a)\\1") is Err
+        Regex.compile_untrusted(Untrusted(pattern))
+
+    ## Like `compile`, for a pattern from outside: any text is safe.
+    pub fn compile_untrusted(pattern: Untrusted[Str]) -> Result[Regex, Str]:
+        examples: Regex.compile_untrusted(Untrusted("[a-")) is Err
+        match regex_parse.compile(pattern):
+            Ok(code): Ok(Regex(code: code))
+            Err(why): Err(why)
+
+    ## How many capture groups the pattern has (not counting the whole match).
+    pub fn groups(self) -> i64:
+        ensures 0 <= result <= 99
+        examples: group_count("(a)(b)") == 2
+        let g = regex_code.small(self.code.groups)
+        if g < 0: 0
+        elif g > 99: 99
+        else: g
+
+    ## Whether `text` has a match anywhere.
+    pub fn is_match(self, text: Str) -> bool:
+        examples:
+            is_in("b+", "abbc", false)
+            not is_in("b+", "ac", false)
+        self.is_match_untrusted(Untrusted(text))
+
+    ## Whether text from outside has a match anywhere.
+    pub fn is_match_untrusted(self, text: Untrusted[Str]) -> bool:
+        examples:
+            is_in("é+", "caféé", true)
+            not is_in("é+", "cafe", true)
+        var w = regex_vm.machine(&self.code)
+        regex_vm.search(&self.code, text, regex_vm.first_place(text), false, &mut w).len > 0
+
+    ## The first match in `text`: the leftmost one, and of those the one a
+    ## backtracking matcher (Perl, Python) would take: greedy repeats take as
+    ## much as they can, lazy ones as little.
+    pub fn find(self, text: Str) -> Option[Match]:
+        examples:
+            spans_of("(a)(b)?", "xab", false) == [1, 3, 1, 2, 2, 3]
+            spans_of("(a)(b)?", "xa", false) == [1, 2, 1, 2, -1, -1]
+            spans_of("a|ab", "ab", false) == [0, 1]
+            spans_of("a+?", "aaa", false) == [0, 1]
+            spans_of("é.", "caféàb", false) == [3, 7]
+        self.find_untrusted(Untrusted(text))
+
+    ## The first match in text from outside.
+    pub fn find_untrusted(self, text: Untrusted[Str]) -> Option[Match]:
+        examples: spans_of("b(c)", "abc", true) == [1, 3, 2, 3]
+        var w = regex_vm.machine(&self.code)
+        let found = regex_vm.search(
+            &self.code,
+            text,
+            regex_vm.first_place(text),
+            false,
+            &mut w,
+        )
+        if found.len > 0: Some(Match(spans: found))
+        else: None
+
+    ## Every match in `text`, from left to right, none overlapping. After a
+    ## match that is empty the search goes on from the same place but may
+    ## not find an empty match there, and after one that is not, an empty
+    ## match is found at once, as in Python: `x*` in `axb` matches nothing
+    ## at 0, `x` from 1 to 2, nothing at 2 and nothing at 3. A search takes
+    ## about as long as the text times the pattern; each match makes a
+    ## search, so a text with very many matches that each need reading far
+    ## ahead takes longer.
+    pub fn find_all(self, text: Str) -> [Match]:
+        ensures forall i in 0..result.len: result[i].spans.len >= 2
+        ensures forall i in 0..result.len: 0 <= result[i].spans[0] <= result[i].spans[1] <= text.len
+        examples:
+            starts_of("a", "banana", false) == [1, 3, 5]
+            starts_of("x*", "axb", false) == [0, 1, 2, 3]
+            starts_of("", "é", false) == [0, 2]
+        all_matches(&self.code, Untrusted(text))
+
+    ## Every match in text from outside.
+    pub fn find_all_untrusted(self, text: Untrusted[Str]) -> [Match]:
+        ensures forall i in 0..result.len: result[i].spans.len >= 2
+        ensures forall i in 0..result.len: 0 <= result[i].spans[0] <= result[i].spans[1] <= text.len
+        examples: starts_of("é", "éaé", true) == [0, 3]
+        all_matches(&self.code, text)
+
+    ## The parts of `text` between the matches, whatever groups there are:
+    ## the text before the first, between two, after the last. Empty matches
+    ## split too, so "é!" has parts "", "é", "!" and "" for the pattern ``.
+    ## A text with no match is one part.
+    pub fn split(self, text: Str) -> [Str]:
+        ensures result.len >= 1
+        examples:
+            parts_of(",\\s*", "a, b,c,  d") == ["a", "b", "c", "d"]
+            parts_of("x", "axbxx") == ["a", "b", "", ""]
+            parts_of("", "é!") == ["", "é", "!", ""]
+        let cuts = regex_scan.cut_points(&self.code, Untrusted(text))
+        var parts: [Str] = []
+        var last = 0
+        for i in 0..cuts.len / 2:
+            invariant last == 0 or last == cuts[2 * i - 1]
+            invariant parts.len == i
+            invariant 0 <= last <= text.len
+            invariant (
+                last == text.len
+                or text.byte(last) < 128
+                or text.byte(last) >= 192
+            )
+            parts.push(text[last..cuts[2 * i]])
+            last = cuts[2 * i + 1]
+        parts.push(text[last..])
+        parts
+
+    ## The parts of text from outside between the matches.
+    pub fn split_untrusted(self, text: Untrusted[Str]) -> [Untrusted[Str]]:
+        ensures result.len >= 1
+        examples:
+            parts_from_outside("-", "a-é") == [Untrusted("a"), Untrusted("é")]
+        let cuts = regex_scan.cut_points(&self.code, text)
+        var parts: [Untrusted[Str]] = []
+        var last = 0
+        for i in 0..cuts.len / 2:
+            invariant last == 0 or last == cuts[2 * i - 1]
+            invariant parts.len == i
+            invariant 0 <= last <= text.len
+            invariant (
+                last == text.len
+                or text.byte(last) < 128
+                or text.byte(last) >= 192
+            )
+            parts.push(text[last..cuts[2 * i]])
+            last = cuts[2 * i + 1]
+        parts.push(text[last..])
+        parts
+
+    ## `text` with each match replaced by `with`, as it is: `\\1` is not a
+    ## group. For a replacement made of groups, use `find_all` and
+    ## `Match.group`.
+    pub fn replace(self, text: Str, with: Str) -> Str:
+        examples:
+            replaced("a+", "caaandy aa", "-") == "c-ndy -"
+            replaced("x*", "abxd", "-") == "-a-b--d-"
+        Str.join(self.split(text), with)
+
+    ## Text from outside with each match replaced by `with`.
+    pub fn replace_untrusted(
+        self,
+        text: Untrusted[Str],
+        with: Str,
+    ) -> Untrusted[Str]:
+        examples: replaced_from_outside("b", "abc", "é") == Untrusted("aéc")
+        Str.join(self.split_untrusted(text), with)
+
+# Whether every match has at least a start and an end, in the text, the
+## start not after the end, both on characters.
+fn all_in(found: &[Match], text: Untrusted[Str]) -> bool:
+    ensures result implies (forall i in 0..found.len: found[i].spans.len >= 2)
+    ensures (
+        result
+        implies forall i in 0..found.len: 0 <= found[i].spans[0] <= found[i].spans[1] <= text.len
+    )
+    for i in 0..found.len:
+        invariant forall j in 0..i: found[j].spans.len >= 2
+        invariant forall j in 0..i: 0 <= found[j].spans[0] <= found[j].spans[1] <= text.len
+        if found[i].spans.len < 2: return false
+        if not 0 <= found[i].spans[0] <= found[i].spans[1] <= text.len:
+            return false
+    true
+
+# Every match of `code` in `text`, with its groups.
+fn all_matches(code: &regex_code.Code, text: Untrusted[Str]) -> [Match]:
+    ensures forall i in 0..result.len: result[i].spans.len >= 2
+    ensures forall i in 0..result.len: 0 <= result[i].spans[0] <= result[i].spans[1] <= text.len
+    var w = regex_vm.machine(&code)
+    var out: [Match] = []
+    var from = regex_vm.first_place(text)
+    var skip = 0
+    var more = true
+    for more:
+        invariant 0 <= from <= text.len
+        invariant skip == 0 or skip == 1
+        invariant (
+            from == text.len
+            or text.byte(from) < 128
+            or text.byte(from) >= 192
+        )
+        decreases 2 * (text.len - from) + 1 - skip
+        let found = regex_vm.search(&code, text, from, skip == 1, &mut w)
+        if found.len == 0: more = false
+        else:
+            out.push(Match(spans: found.clone()))
+            from = found[1]
+            if found[0] == found[1]: skip = 1
+            else: skip = 0
+    if all_in(&out, text): out
+    else: []
+
+# What the examples need: the groups of a pattern, and what it finds in a
+# text, given as text or as text from outside.
+fn group_count(pattern: Str) -> i64:
+    match Regex.compile(pattern):
+        Err: -1
+        Ok(re): re.groups()
+
+fn is_in(pattern: Str, text: Str, outside: bool) -> bool:
+    match Regex.compile(pattern):
+        Err: false
+        Ok(re):
+            if outside: re.is_match_untrusted(Untrusted(text))
+            else: re.is_match(text)
+
+fn spans_of(pattern: Str, text: Str, outside: bool) -> [i64]:
+    match Regex.compile(pattern):
+        Err: []
+        Ok(re):
+            var found = re.find(text)
+            if outside: found = re.find_untrusted(Untrusted(text))
+            match found:
+                Some(m): m.spans.clone()
+                None: []
+
+fn starts_of(pattern: Str, text: Str, outside: bool) -> [i64]:
+    var out: [i64] = []
+    match Regex.compile(pattern):
+        Err: out
+        Ok(re):
+            var all = re.find_all(text)
+            if outside: all = re.find_all_untrusted(Untrusted(text))
+            for m in all: out.push(m.spans[0])
+            out
+
+fn parts_of(pattern: Str, text: Str) -> [Str]:
+    match Regex.compile(pattern):
+        Err: []
+        Ok(re): re.split(text)
+
+fn parts_from_outside(pattern: Str, text: Str) -> [Untrusted[Str]]:
+    match Regex.compile(pattern):
+        Err: []
+        Ok(re): re.split_untrusted(Untrusted(text))
+
+fn replaced(pattern: Str, text: Str, with: Str) -> Str:
+    match Regex.compile(pattern):
+        Err: ""
+        Ok(re): re.replace(text, with)
+
+fn replaced_from_outside(pattern: Str, text: Str, with: Str) -> Untrusted[Str]:
+    match Regex.compile(pattern):
+        Err: Untrusted("")
+        Ok(re): re.replace_untrusted(Untrusted(text), with)

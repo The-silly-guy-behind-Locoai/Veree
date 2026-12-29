@@ -1,0 +1,179 @@
+@level proved
+module std.regex_class
+
+# Characters, escapes and classes of a pattern.
+
+use std.regex_code
+use std.regex_state
+
+# The shorthand classes: `d`, `w` and `s` (and capitals, which are the
+# rest). They are ASCII only, like Python's with `re.ASCII`.
+fn add_range(p: &mut regex_state.P, lo: i64, hi: i64):
+    ensures p.err.len >= old(p.err.len)
+    if p.ranges.len >= 2 * regex_state.max_ranges():
+        regex_state.fail(&mut p, "a character class has too many ranges")
+        return
+    p.ranges.push(lo)
+    p.ranges.push(hi)
+
+# `kind` is 2 for `\d`, 4 for `\w`, 6 for `\s`; one more is the complement.
+pub fn add_set(p: &mut regex_state.P, kind: i64):
+    ensures p.err.len >= old(p.err.len)
+    let top = 1114111
+    if kind == 2: add_range(&mut p, 48, 57)
+    elif kind == 3:
+        add_range(&mut p, 0, 47)
+        add_range(&mut p, 58, top)
+    elif kind == 4:
+        add_range(&mut p, 48, 57)
+        add_range(&mut p, 65, 90)
+        add_range(&mut p, 95, 95)
+        add_range(&mut p, 97, 122)
+    elif kind == 5:
+        add_range(&mut p, 0, 47)
+        add_range(&mut p, 58, 64)
+        add_range(&mut p, 91, 94)
+        add_range(&mut p, 96, 96)
+        add_range(&mut p, 123, top)
+    elif kind == 6:
+        add_range(&mut p, 9, 13)
+        add_range(&mut p, 32, 32)
+    else:
+        add_range(&mut p, 0, 8)
+        add_range(&mut p, 14, 31)
+        add_range(&mut p, 33, top)
+
+# A class of the ranges added since `first`.
+pub fn emit_class(p: &mut regex_state.P, first: i64, negated: bool):
+    requires -1073741824 <= first <= 1073741824
+    ensures p.err.len >= old(p.err.len)
+    let k = p.classes.len / 3
+    p.classes.push(first)
+    p.classes.push(regex_state.index(p.ranges.len / 2) - first)
+    if negated: p.classes.push(1)
+    else: p.classes.push(0)
+    regex_state.emit(&mut p, 2, k, 0)
+
+# The one-letter text of an ASCII letter, for messages.
+fn letter(b: i64) -> Str:
+    let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if 97 <= b <= 122: letters[b - 97..b - 96]
+    elif 65 <= b <= 90: letters[b - 39..b - 38]
+    else: "?"
+
+fn hex_digit(b: i64) -> i64:
+    ensures -1 <= result <= 15
+    if 48 <= b <= 57: b - 48
+    elif 97 <= b <= 102: b - 87
+    elif 65 <= b <= 70: b - 55
+    else: -1
+
+# The escape at the backslash: a character (its code point), or -2 to -7
+# for `\d \D \w \W \s \S`, -8 for `\b` and -9 for `\B` outside a class.
+# Leaves the position after it; -1 and an error for what is not allowed.
+pub fn escape(p: &mut regex_state.P, inside: bool) -> i64:
+    ensures result >= -9
+    ensures p.err.len >= old(p.err.len)
+    let e = regex_state.byte_at(&p, regex_state.cur(&p) + 1)
+    if e < 0:
+        regex_state.fail(&mut p, "the pattern ends with a backslash")
+        return -1
+    if e >= 128:
+        let ch = regex_code.char_at(p.src, regex_state.cur(&p) + 1)
+        p.pos = ch.end
+        return ch.cp
+    p.pos = regex_state.cur(&p) + 2
+    if e == 100: return -2
+    elif e == 68: return -3
+    elif e == 119: return -4
+    elif e == 87: return -5
+    elif e == 115: return -6
+    elif e == 83: return -7
+    elif e == 98:
+        if inside: return 8
+        return -8
+    elif e == 66 and not inside: return -9
+    elif e == 110: return 10
+    elif e == 116: return 9
+    elif e == 114: return 13
+    elif e == 102: return 12
+    elif e == 118: return 11
+    elif e == 120:
+        let h = hex_digit(regex_state.byte_at(&p, regex_state.cur(&p)))
+        let l = hex_digit(regex_state.byte_at(&p, regex_state.cur(&p) + 1))
+        if h < 0 or l < 0:
+            regex_state.fail(&mut p, "an escape `\\x` needs two hex digits")
+            return -1
+        p.pos = regex_state.cur(&p) + 2
+        return h * 16 + l
+    elif 49 <= e <= 57:
+        regex_state.fail(
+            &mut p,
+            "back-references such as `\\{e - 48}` are not supported",
+        )
+        return -1
+    elif 65 <= e <= 90 or 97 <= e <= 122:
+        regex_state.fail(&mut p, "unknown escape `\\{letter(e)}`")
+        return -1
+    elif e == 48:
+        regex_state.fail(&mut p, "unknown escape `\\0`")
+        return -1
+    e
+
+# One character of a class, or a shorthand (negative, as `escape`); its
+# ranges are added if it is a shorthand.
+fn class_item(p: &mut regex_state.P) -> i64:
+    ensures result >= -9
+    ensures p.err.len >= old(p.err.len)
+    let b = regex_state.byte_at(&p, regex_state.cur(&p))
+    if b == 92:
+        let c = escape(&mut p, true)
+        if -7 <= c <= -2: add_set(&mut p, 0 - c)
+        return c
+    if b < 0: return -1
+    let ch = regex_code.char_at(p.src, regex_state.cur(&p))
+    p.pos = ch.end
+    ch.cp
+
+# A class `[...]` at the bracket.
+pub fn class(p: &mut regex_state.P):
+    ensures p.err.len >= old(p.err.len)
+    p.pos = regex_state.cur(&p) + 1
+    var negated = false
+    if regex_state.byte_at(&p, regex_state.cur(&p)) == 94:
+        negated = true
+        p.pos = regex_state.cur(&p) + 1
+    let first = regex_state.index(p.ranges.len / 2)
+    var closed = false
+    let before = p.err.len
+    for k in 0..p.src.len + 1:
+        invariant p.err.len >= before
+        let b = regex_state.byte_at(&p, regex_state.cur(&p))
+        if b < 0 or p.err.len > 0: break
+        if b == 93 and k > 0:
+            p.pos = regex_state.cur(&p) + 1
+            closed = true
+            break
+        let lo = class_item(&mut p)
+        if p.err.len > 0: break
+        if lo < 0:
+            if lo < -7:
+                regex_state.fail(&mut p, "bad escape in a character class")
+            continue
+        if (
+            regex_state.byte_at(&p, regex_state.cur(&p)) == 45
+            and regex_state.byte_at(&p, regex_state.cur(&p) + 1) >= 0
+            and regex_state.byte_at(&p, regex_state.cur(&p) + 1) != 93
+        ):
+            p.pos = regex_state.cur(&p) + 1
+            let hi = class_item(&mut p)
+            if p.err.len > 0: break
+            if hi < lo:
+                regex_state.fail(&mut p, "bad range in a character class")
+            else: add_range(&mut p, lo, hi)
+        else: add_range(&mut p, lo, lo)
+    if p.err.len > 0: return
+    if not closed:
+        regex_state.fail(&mut p, "a character class is not closed")
+        return
+    emit_class(&mut p, first, negated)

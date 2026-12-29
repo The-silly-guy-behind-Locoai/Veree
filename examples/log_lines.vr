@@ -1,0 +1,30 @@
+# Pick the parts out of log lines with a regular expression: `veri run
+# examples/log_lines.vr`. A pattern cannot make the match slow, however
+# the text is written, so lines from outside are safe to read this way.
+
+use std.regex
+
+# The text of group `n` of a match in `line`, or `?`.
+fn part(m: &regex.Match, line: Str, n: i64) -> Str:
+    match m.group(line, n):
+        Some(s): s
+        None: "?"
+
+fn main():
+    let pattern = "^(\\d+)-(\\d+)-(\\d+) (ERROR|WARN)\\b: (.*)$"
+    match regex.Regex.compile(pattern):
+        Err(why): print("bad pattern: {why}")
+        Ok(re):
+            let lines = [
+                "2026-12-18 WARN: disk at 91%",
+                "2026-12-19 INFO: all well",
+                "2026-12-20 ERROR: no space left",
+                "2026-12-21 WARNING: x",
+            ]
+            for line in lines:
+                match re.find(line):
+                    None: print("skipped: {line}")
+                    Some(m):
+                        print(
+                            "{part(&m, line, 4)} on day {part(&m, line, 3)}: {part(&m, line, 5)}",
+                        )

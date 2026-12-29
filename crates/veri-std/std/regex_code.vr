@@ -1,0 +1,153 @@
+@level proved
+module std.regex_code
+
+# The compiled form of a regular expression: a small program for a machine
+# that follows all paths at once (see regex.vr). One instruction is three
+# numbers in `prog`: an operation and two operands.
+#
+#   0 CHAR x      one character, the code point x
+#   1 ANY         one character other than a line feed
+#   2 CLASS x     one character in class x (or outside it, if it is negated)
+#   3 SPLIT x y   go on at this place plus x, and if that fails, plus y
+#   4 JMP x       go on at this place plus x
+#   5 SAVE x      remember the place in slot x (group g has slots 2g, 2g + 1)
+#   6 ASSERT x    the place is 0: the start, 1: the end, 2: at a word's edge,
+#                 3: not at a word's edge
+#   7 MATCH       done
+#   8 MARK h      remember the place in hidden slot h (see `slots`)
+#   9 LOOP x h    at the end of a pass over a loop body that can match nothing:
+#                 go on at the next instruction if the body took a character
+#                 since the MARK of slot h, else at this place plus x
+
+## A compiled expression. Class `k` is `classes[3k..3k + 3]`: where its
+## ranges start in `ranges` (counted in pairs), how many, and 1 if negated.
+## A thread keeps `2 * (groups + 1) + loops` places: where each group begins
+## and ends, then the hidden slots of the loops.
+pub type Code:
+    prog: [i64]
+    ranges: [i64]
+    classes: [i64]
+    groups: i64
+    loops: i64
+
+## The most instructions a program may have; a longer one is refused.
+pub fn max_program() -> i64:
+    ensures result == 10000
+    10000
+
+## The most hidden slots (loops over parts that can match nothing).
+pub fn max_loops() -> i64:
+    ensures result == 50
+    50
+
+## The most capture groups a pattern may have.
+pub fn max_groups() -> i64:
+    ensures result == 99
+    99
+
+## The element at `i`, or -1 where there is none; a number past a billion
+## is held to a billion, so that sums of what is read cannot overflow.
+pub fn slot(a: &[i64], i: i64) -> i64:
+    ensures -1073741824 <= result <= 1073741824
+    ensures (
+        0 <= i < a.len and -1073741824 <= a[i] <= 1073741824
+        implies result == a[i]
+    )
+    ensures not 0 <= i < a.len implies result == -1
+    if i < 0 or i >= a.len: return -1
+    small(a[i])
+
+## `x`, held between minus and plus a billion, so that sums of such
+## numbers cannot overflow.
+pub fn small(x: i64) -> i64:
+    ensures -1073741824 <= result <= 1073741824
+    ensures -1073741824 <= x <= 1073741824 implies result == x
+    ensures x >= 0 implies result >= 0
+    if x > 1073741824: 1073741824
+    elif x < -1073741824: -1073741824
+    else: x
+
+## Set the element at `i`; nothing happens where there is none.
+pub fn put(a: &mut [i64], i: i64, v: i64):
+    ensures a.len == old(a.len)
+    if 0 <= i < a.len: a[i] = v
+
+## Where the character starting at `i` ends: at the next byte that does not
+## continue a character.
+pub fn next_boundary(s: Untrusted[Str], i: i64) -> i64:
+    requires 0 <= i < s.len
+    ensures i < result <= s.len
+    ensures result == s.len or s.byte(result) < 128 or s.byte(result) >= 192
+    examples:
+        next_boundary(Untrusted("aé"), 0) == 1
+        next_boundary(Untrusted("aé"), 1) == 3
+    var j = i + 1
+    for j < s.len and 128 <= s.byte(j) < 192:
+        invariant i < j <= s.len
+        decreases s.len - j
+        j += 1
+    j
+
+## A character of a text: its code point and where it ends.
+pub type Ch:
+    cp: i64
+    end: i64
+
+## The character starting at byte `i`, which is where a character starts;
+## where there is none (`i` is outside the text), code point -1 and `end` is `i`.
+pub fn char_at(s: Untrusted[Str], i: i64) -> Ch:
+    ensures result.end >= i
+    ensures result.cp >= -1
+    ensures 0 <= i < s.len implies i < result.end <= s.len and result.cp >= 0
+    ensures (
+        0 <= i < s.len
+        implies (
+            result.end == s.len
+            or s.byte(result.end) < 128
+            or s.byte(result.end) >= 192
+        )
+    )
+    examples:
+        char_at(Untrusted("aé"), 1) == Ch(cp: 233, end: 3)
+        char_at(Untrusted("a"), 1) == Ch(cp: -1, end: 1)
+    if i < 0 or i >= s.len: return Ch(cp: -1, end: i)
+    let end = next_boundary(s, i)
+    Ch(cp: code_point(s, i, end), end: end)
+
+## The code point of the character in bytes `i` to `end`.
+pub fn code_point(s: Untrusted[Str], i: i64, end: i64) -> i64:
+    requires 0 <= i < end <= s.len
+    ensures 0 <= result < 2097152
+    examples:
+        code_point(Untrusted("é"), 0, 2) == 233
+        code_point(Untrusted("a"), 0, 1) == 97
+    let b0 = s.byte(i)
+    if end - i == 1: return b0
+    elif end - i == 2: return b0 % 32 * 64 + s.byte(i + 1) % 64
+    elif end - i == 3:
+        return b0 % 16 * 4096 + s.byte(i + 1) % 64 * 64 + s.byte(i + 2) % 64
+    b0 % 8 * 262144 + s.byte(i + 1) % 64 * 4096 + s.byte(i + 2) % 64 * 64 + s.byte(i + 3) % 64
+
+## Whether code point `c` is in class `k`.
+pub fn in_class(code: &Code, k: i64, c: i64) -> bool:
+    requires 0 <= k <= 1073741824
+    examples:
+        not in_class(&Code(prog: [], ranges: [97, 99], classes: [0, 1, 0], groups: 0, loops: 0), 0, 100)
+    let first = slot(&code.classes, 3 * k)
+    let count = slot(&code.classes, 3 * k + 1)
+    let negated = slot(&code.classes, 3 * k + 2)
+    var inside = false
+    for r in 0..count:
+        if (
+            slot(&code.ranges, 2 * (first + r)) <= c
+            and c <= slot(&code.ranges, 2 * (first + r) + 1)
+        ): inside = true
+    inside != (negated == 1)
+
+## Whether byte `b` is a letter, digit or underscore of ASCII.
+pub fn is_word(b: i64) -> bool:
+    examples:
+        is_word(97)
+        not is_word(45)
+        not is_word(233)
+    48 <= b <= 57 or 65 <= b <= 90 or b == 95 or 97 <= b <= 122

@@ -1,0 +1,282 @@
+@level proved
+module std.regex_parse
+
+# Reading a pattern into a program (see regex_code.vr), in one pass and
+# without recursion: groups are kept on a stack of frames, so a pattern that
+# nests parentheses a thousand deep costs a stack, not the machine's.
+#
+# Every `|` and repeat is written into the program as the pattern is read:
+# jumps are relative, so a repeated part is copied by copying instructions.
+
+use std.regex_class
+use std.regex_code
+use std.regex_repeat
+use std.regex_state
+
+fn open_frame(p: &mut regex_state.P, cap: i64):
+    requires -1 <= cap <= 100
+    let start = regex_state.count(&p)
+    if cap >= 0: regex_state.emit(&mut p, 5, 2 * cap, 0)
+    p.frames.push(cap)
+    p.frames.push(start)
+    p.frames.push(regex_state.count(&p))
+    p.frames.push(p.jumps.len)
+    p.frames.push(1)
+    p.frames.push(0)
+
+# At `|`: the branch read so far gets a split in front and a jump to the end
+# of the group after it.
+fn alternate(p: &mut regex_state.P):
+    let at = regex_state.frame(&p, 2)
+    regex_state.insert_at(&mut p, at, 3, 1, 0)
+    regex_state.emit(&mut p, 4, 0, 0)
+    if p.err.len > 0: return
+    p.jumps.push(regex_state.count(&p) - 1)
+    regex_code.put(&mut p.prog, 3 * at + 2, regex_state.count(&p) - at)
+    regex_state.set_frame(&mut p, 2, regex_state.count(&p))
+    if regex_state.frame(&p, 4) == 1: regex_state.set_frame(&mut p, 5, 1)
+    regex_state.set_frame(&mut p, 4, 1)
+    p.pos = regex_state.cur(&p) + 1
+
+# At `)` or the end: the jumps of the branches go to here. Leaves where the
+# group began in `start` and whether it can match nothing in `nullable`.
+fn close_frame(p: &mut regex_state.P):
+    let jbase = regex_state.frame(&p, 3)
+    p.start = regex_state.index(regex_state.frame(&p, 1))
+    p.nullable = regex_state.frame(&p, 4) == 1 or regex_state.frame(&p, 5) == 1
+    let cap = regex_state.frame(&p, 0)
+    for k in 0..p.jumps.len - jbase:
+        let j = regex_code.slot(&p.jumps, jbase + k)
+        regex_code.put(&mut p.prog, 3 * j + 1, regex_state.count(&p) - j)
+    if 0 <= jbase <= p.jumps.len: p.jumps = p.jumps[..jbase]
+    if cap >= 0: regex_state.emit(&mut p, 5, 2 * cap + 1, 0)
+    if p.frames.len >= 6: p.frames = p.frames[..p.frames.len - 6]
+
+# A number made of the digits from `i`.
+fn number(p: &regex_state.P, i: i64) -> regex_state.Num:
+    requires 0 <= i <= 1073741823
+    ensures result.end >= i
+    ensures 0 <= result.value <= 100000000
+    var value = 0
+    var at = i
+    for k in 0..p.src.len + 1:
+        invariant at >= i
+        invariant 0 <= value <= 100000000
+        let b = regex_state.byte_at(&p, at)
+        if b < 48 or b > 57: break
+        if value < 10000000: value = value * 10 + (b - 48)
+        else: value = 100000000
+        at += 1
+    regex_state.Num(value: value, end: at, digits: at - i)
+
+# Whether a `{` at `i` begins a repeat such as `{2}`, `{2,}`, `{,3}` or
+# `{2,3}`; if so, `lo`, `hi` (-1 for no limit) and `end` (after the `}`) say
+# which. Anything else is just a brace.
+fn braces(p: &mut regex_state.P, i: i64) -> bool:
+    requires 0 <= i <= 1073741823
+    let first = number(&p, regex_state.index(i + 1))
+    var at = first.end
+    var lo = first.value
+    var hi = first.value
+    if regex_state.byte_at(&p, at) == 44:
+        let second = number(&p, regex_state.index(at + 1))
+        at = second.end
+        if second.digits == 0: hi = -1
+        else: hi = second.value
+    elif first.digits == 0: return false
+    if regex_state.byte_at(&p, at) != 125: return false
+    p.lo = lo
+    p.hi = hi
+    p.end = at + 1
+    true
+
+# Whether a repeat follows (used to refuse a second one).
+fn repeat_follows(p: &mut regex_state.P) -> bool:
+    let b = regex_state.byte_at(&p, regex_state.cur(&p))
+    if b == 42 or b == 43 or b == 63: return true
+    b == 123 and braces(&mut p, regex_state.cur(&p))
+
+# After an atom that began at instruction `start`: read a repeat if one
+# follows and apply it. `plain` is false for an anchor, which cannot repeat.
+fn piece(p: &mut regex_state.P, start: i64, nullable: bool, plain: bool):
+    requires 0 <= start <= 1073741823
+    let b = regex_state.byte_at(&p, regex_state.cur(&p))
+    var lo = 1
+    var hi = 1
+    var found = true
+    if b == 42:
+        lo = 0
+        hi = -1
+        p.pos = regex_state.cur(&p) + 1
+    elif b == 43:
+        hi = -1
+        p.pos = regex_state.cur(&p) + 1
+    elif b == 63:
+        lo = 0
+        p.pos = regex_state.cur(&p) + 1
+    elif b == 123 and braces(&mut p, regex_state.cur(&p)):
+        lo = regex_code.small(p.lo)
+        hi = regex_code.small(p.hi)
+        p.pos = regex_code.small(p.end)
+    else: found = false
+    if not found:
+        if not nullable: regex_state.set_frame(&mut p, 4, 0)
+        return
+    if not plain:
+        regex_state.fail(&mut p, "nothing to repeat")
+        return
+    if (
+        lo < 0
+        or hi < -1
+        or lo > regex_state.max_repeat()
+        or hi > regex_state.max_repeat()
+    ):
+        regex_state.fail(&mut p, "a repeat count is larger than 100000")
+        return
+    if hi >= 0 and lo > hi:
+        regex_state.fail(&mut p, "the least repeat is more than the most")
+        return
+    var lazy = false
+    if regex_state.byte_at(&p, regex_state.cur(&p)) == 63:
+        lazy = true
+        p.pos = regex_state.cur(&p) + 1
+    elif regex_state.byte_at(&p, regex_state.cur(&p)) == 43:
+        regex_state.fail(&mut p, "possessive repeats are not supported")
+        return
+    if repeat_follows(&mut p):
+        regex_state.fail(&mut p, "a repeat of a repeat")
+        return
+    regex_repeat.repeat(&mut p, start, lo, hi, lazy, nullable)
+    if not nullable and lo > 0: regex_state.set_frame(&mut p, 4, 0)
+
+# The group at `(`: what follows `(?` is not supported unless it is `:`.
+fn open_group(p: &mut regex_state.P):
+    if p.frames.len / 6 >= regex_state.max_depth():
+        regex_state.fail(&mut p, "groups are nested more than 100 deep")
+        return
+    p.pos = regex_state.cur(&p) + 1
+    if regex_state.byte_at(&p, regex_state.cur(&p)) != 63:
+        if p.groups < 0 or p.groups >= regex_code.max_groups():
+            regex_state.fail(&mut p, "more than 99 capture groups")
+            return
+        let g = p.groups + 1
+        p.groups = g
+        open_frame(&mut p, g)
+        return
+    let a = regex_state.byte_at(&p, regex_state.cur(&p) + 1)
+    let b = regex_state.byte_at(&p, regex_state.cur(&p) + 2)
+    if a == 58:
+        p.pos = regex_state.cur(&p) + 2
+        open_frame(&mut p, -1)
+    elif a == 61 or a == 33:
+        regex_state.fail(&mut p, "look-ahead is not supported")
+    elif a == 60 and (b == 61 or b == 33):
+        regex_state.fail(&mut p, "look-behind is not supported")
+    elif a == 60 or a == 80 and b == 60:
+        regex_state.fail(&mut p, "named groups are not supported")
+    elif a == 80 and b == 61:
+        regex_state.fail(&mut p, "back-references are not supported")
+    elif a == 62: regex_state.fail(&mut p, "atomic groups are not supported")
+    elif a == 35:
+        regex_state.fail(&mut p, "comments in patterns are not supported")
+    else:
+        regex_state.fail(&mut p, "flags and group extensions are not supported")
+
+# One step of reading: a `|`, a group's start or end, or an atom and its repeat.
+fn step(p: &mut regex_state.P):
+    let b = regex_state.byte_at(&p, regex_state.cur(&p))
+    if b < 0: return
+    if b == 124: alternate(&mut p)
+    elif b == 40: open_group(&mut p)
+    elif b == 41:
+        if p.frames.len <= 6:
+            regex_state.fail(&mut p, "unbalanced parenthesis")
+            return
+        p.pos = regex_state.cur(&p) + 1
+        close_frame(&mut p)
+        piece(&mut p, regex_state.index(p.start), p.nullable, true)
+    elif b == 42 or b == 43 or b == 63:
+        regex_state.fail(&mut p, "nothing to repeat")
+    elif b == 123 and braces(&mut p, regex_state.cur(&p)):
+        regex_state.fail(&mut p, "nothing to repeat")
+    else: atom(&mut p)
+
+# A single character, `.`, an anchor, an escape or a class, with its repeat.
+fn atom(p: &mut regex_state.P):
+    let b = regex_state.byte_at(&p, regex_state.cur(&p))
+    let start = regex_state.count(&p)
+    if b == 46:
+        p.pos = regex_state.cur(&p) + 1
+        regex_state.emit(&mut p, 1, 0, 0)
+        piece(&mut p, start, false, true)
+    elif b == 94 or b == 36:
+        p.pos = regex_state.cur(&p) + 1
+        if b == 94: regex_state.emit(&mut p, 6, 0, 0)
+        else: regex_state.emit(&mut p, 6, 1, 0)
+        piece(&mut p, start, true, false)
+    elif b == 91:
+        regex_class.class(&mut p)
+        piece(&mut p, start, false, true)
+    elif b == 92:
+        let first = regex_state.index(p.ranges.len / 2)
+        let c = regex_class.escape(&mut p, false)
+        if p.err.len > 0: return
+        if -7 <= c <= -2:
+            regex_class.add_set(&mut p, 0 - c)
+            regex_class.emit_class(&mut p, first, false)
+            piece(&mut p, start, false, true)
+        elif c == -8 or c == -9:
+            regex_state.emit(&mut p, 6, 0 - c - 6, 0)
+            piece(&mut p, start, true, false)
+        else:
+            regex_state.emit(&mut p, 0, c, 0)
+            piece(&mut p, start, false, true)
+    else:
+        let ch = regex_code.char_at(p.src, regex_state.cur(&p))
+        p.pos = ch.end
+        regex_state.emit(&mut p, 0, ch.cp, 0)
+        piece(&mut p, start, false, true)
+
+## Compile a pattern: the program, or what is wrong and where. Any text is
+## fine, from outside too: a pattern needing more than 10000 instructions
+## (counted repeats such as `(a{100}){100}` are written out), 99 groups or
+## 100 levels of groups is refused.
+pub fn compile(src: Untrusted[Str]) -> Result[regex_code.Code, Str]:
+    examples:
+        compile(Untrusted("a(b|c)*")) is Ok
+        compile(Untrusted("(a")) is Err
+        compile(Untrusted("(?:a\{1000\})\{1000\}")) is Err
+    var p = regex_state.P(
+        src: src,
+        pos: 0,
+        err: "",
+        prog: [],
+        ranges: [],
+        classes: [],
+        groups: 0,
+        loops: 0,
+        frames: [],
+        jumps: [],
+        nullable: false,
+        start: 0,
+        lo: 0,
+        hi: 0,
+        end: 0,
+    )
+    open_frame(&mut p, 0)
+    for k in 0..src.len + 1:
+        if p.err.len > 0 or regex_state.cur(&p) >= src.len: break
+        step(&mut p)
+    if p.err.len == 0 and p.frames.len > 6:
+        regex_state.fail(&mut p, "a parenthesis is not closed")
+    if p.err.len == 0:
+        close_frame(&mut p)
+        regex_state.emit(&mut p, 7, 0, 0)
+    if p.err.len > 0: return Err(p.err)
+    Ok(regex_code.Code(
+        prog: p.prog.clone(),
+        ranges: p.ranges.clone(),
+        classes: p.classes.clone(),
+        groups: p.groups,
+        loops: p.loops,
+    ))

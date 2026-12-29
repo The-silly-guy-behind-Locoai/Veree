@@ -1,0 +1,69 @@
+# The standard library's regular expressions, built into the compiler and
+# written in Veri: `use std.regex`. Places are bytes, on characters.
+
+use std.regex
+
+fn numbers(spans: &[i64]) -> Str:
+    var out: [Str] = []
+    for s in spans: out.push("{s}")
+    Str.join(out, ",")
+
+fn said(found: Option[Str]) -> Str:
+    match found:
+        Some(s): s
+        None: "?"
+
+fn show(pattern: Str, text: Str):
+    match regex.Regex.compile(pattern):
+        Err(why): print("{pattern}: {why}")
+        Ok(re):
+            match re.find(text):
+                None: print("{pattern} in {text}: no match")
+                Some(m): print("{pattern} in {text}: {numbers(&m.spans)}")
+
+fn main():
+    show("(a+)(b)?", "xaaab")
+    show("(a+)(b)?", "xaa")
+    show("a|ab", "ab")
+    show("a+?", "aaa")
+    show("é.", "café!")
+    show("^\\d+$", "2026")
+    show("\\bis\\b", "this is it")
+    show("(a*)*b", "aab")
+    show("[^a-c]+", "abxyzc")
+    show("x\{2,3\}", "xxxx")
+    show("(a", "a")
+    show("(a)\\1", "aa")
+    show("(?=a)a", "a")
+    show("a**", "a")
+    show("(?:a\{1000\})\{1000\}", "a")
+    match regex.Regex.compile("o+"):
+        Err(why): print(why)
+        Ok(re):
+            let text = "foo boo zoo"
+            print(re.is_match(text))
+            for m in re.find_all(text):
+                print("[{said(m.group(text, 0))}] {m.start(0)}..{m.end(0)}")
+            print(Str.join(re.split(text), "|"))
+            print(re.replace(text, "0"))
+    match regex.Regex.compile("(\\w+)@(\\w+)"):
+        Err(why): print(why)
+        Ok(re):
+            let text = "mail ann@home and bo@work"
+            for m in re.find_all(text):
+                print("{said(m.group(text, 1))} at {said(m.group(text, 2))}")
+            print(re.groups())
+    match regex.Regex.compile("x*"):
+        Err(why): print(why)
+        Ok(re):
+            var places: [Str] = []
+            for m in re.find_all("axb"): places.push("{m.start(0)}-{m.end(0)}")
+            print(Str.join(places, " "))
+            print(re.replace("axb", "-"))
+    # Backtracking would take 2^3000 steps here.
+    match regex.Regex.compile("(a+)+b"):
+        Err(why): print(why)
+        Ok(re):
+            var many: [Str] = []
+            for i in 0..3000: many.push("a")
+            print(re.is_match(Str.join(many, "")))
