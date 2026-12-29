@@ -222,10 +222,10 @@ pub fn same_text(
 # The constant for a string literal, declared on first use with its
 # length, its first bytes, and that it differs from the others.
 pub fn literal(x: &mut exec.Exec, s: Untrusted[Str]) -> Untrusted[Str]:
-    examples: literal_name() == "strlit_0"
+    examples: literal_name() == "strlit!0"
     for i in 0..x.strings.len:
         if x.strings[i] == s: return x.string_names[i]
-    let name = Untrusted("strlit_{x.strings.len}")
+    let name = Untrusted("strlit!{x.strings.len}")
     x.smt.send("(declare-const {name} Str)")
     x.smt.send("(assert (= (str_len {name}) {s.len}))")
     var n = s.len

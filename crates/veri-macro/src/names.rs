@@ -1,85 +1,57 @@
 //! The names a macro body declares, which each expansion renames.
 
+use veri_ast::parts::{Part, block_parts, expr_parts};
 use veri_ast::*;
 
-/// The names a macro body declares: `let` and `var`, loop variables,
-/// quantified variables and the locals of `match` arms.
+/// The names a macro body declares, however deep: `let` and `var`, loop
+/// variables, quantified variables, the parameters of lambdas and the
+/// locals of `match` arms.
 pub(crate) fn declared(ast: &Ast, body: &MacroBody, out: &mut Vec<String>) {
-    match body {
-        MacroBody::Expr(e) => expr_names(ast, *e, out),
-        MacroBody::Block(b) | MacroBody::Code(FnDecl { body: b, .. }) => block_names(ast, *b, out),
-    }
-}
-
-fn block_names(ast: &Ast, b: BlockId, out: &mut Vec<String>) {
-    for s in &ast.block(b).stmts {
-        match &s.kind {
-            StmtKind::Let { name, value, .. } => {
-                out.push(name.text.clone());
-                expr_names(ast, *value, out);
-            }
-            StmtKind::Assign { target, value, .. } => {
-                expr_names(ast, *target, out);
-                expr_names(ast, *value, out);
-            }
-            StmtKind::Expr(e) | StmtKind::Assert(e) | StmtKind::Contract(_, e) => {
-                expr_names(ast, *e, out)
-            }
-            StmtKind::Return(Some(e)) => expr_names(ast, *e, out),
-            StmtKind::Examples(b) | StmtKind::Scope(b) | StmtKind::Spawn(b) => {
-                block_names(ast, *b, out)
-            }
-            _ => {}
-        }
-    }
-}
-
-fn expr_names(ast: &Ast, e: ExprId, out: &mut Vec<String>) {
-    match &ast.expr(e).kind {
-        ExprKind::For { kind, body } => {
-            match kind {
-                ForKind::Each { var, .. } | ForKind::Range { var, .. } => {
-                    out.push(var.text.clone())
+    let mut todo = vec![match body {
+        MacroBody::Expr(e) => Part::Expr(*e),
+        MacroBody::Block(b) | MacroBody::Code(FnDecl { body: b, .. }) => Part::Block(*b),
+    }];
+    while let Some(part) = todo.pop() {
+        match part {
+            Part::Block(b) => {
+                for s in &ast.block(b).stmts {
+                    if let StmtKind::Let { name, .. } = &s.kind {
+                        out.push(name.text.clone());
+                    }
                 }
-                _ => {}
+                todo.extend(block_parts(ast, b));
             }
-            block_names(ast, *body, out);
+            Part::Expr(e) => {
+                expr_names(&ast.expr(e).kind, out);
+                todo.extend(expr_parts(ast, e));
+            }
         }
-        ExprKind::Quantified { var, body, .. } => {
-            out.push(var.text.clone());
-            expr_names(ast, *body, out);
+    }
+}
+
+/// The names expression `e` itself declares for its parts.
+fn expr_names(e: &ExprKind, out: &mut Vec<String>) {
+    match e {
+        ExprKind::For {
+            kind: ForKind::Each { var, .. } | ForKind::Range { var, .. },
+            ..
         }
-        ExprKind::Lambda { params, body, .. } => {
+        | ExprKind::Quantified { var, .. } => out.push(var.text.clone()),
+        ExprKind::Lambda { params, .. } => {
             out.extend(params.iter().map(|p| p.name.text.clone()));
-            expr_names(ast, *body, out);
-        }
-        ExprKind::If {
-            branches,
-            else_block,
-        } => {
-            for (_, b) in branches {
-                block_names(ast, *b, out);
-            }
-            if let Some(b) = else_block {
-                block_names(ast, *b, out);
-            }
         }
         ExprKind::Match { arms, .. } => {
             for m in arms {
-                if let Member::Item { item, .. } = m {
-                    if let Pattern::Variant {
+                if let Member::Item { item, .. } = m
+                    && let Pattern::Variant {
                         bindings: Some(bs), ..
                     } = &item.pattern
-                    {
-                        for b in bs {
-                            out.push(b.rename.as_ref().unwrap_or(&b.field).text.clone());
-                        }
-                    }
-                    block_names(ast, item.body, out);
+                {
+                    let local = |b: &Binding| b.rename.as_ref().unwrap_or(&b.field).text.clone();
+                    out.extend(bs.iter().map(local));
                 }
             }
         }
-        ExprKind::Unsafe(b) => block_names(ast, *b, out),
         _ => {}
     }
 }

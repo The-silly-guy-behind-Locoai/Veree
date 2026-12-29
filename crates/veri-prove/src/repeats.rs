@@ -1,7 +1,7 @@
 //! A function without effects gives the same result for the same arguments.
 //! Its calls are proved one by one, each with a result of its own; from
 //! the second call on, the solver is told that each result is what one
-//! function of the solver, `call_K`, gives for the arguments.
+//! function of the solver, `call!K`, gives for the arguments.
 
 use crate::exec::Exec;
 use crate::sorts;
@@ -11,7 +11,7 @@ use veri_ast::tast::*;
 pub enum Made {
     /// One call, with these arguments and this result: nothing yet.
     Once(Vec<String>, String),
-    /// `call_K` is declared, and each call so far is stated with it.
+    /// `call!K` is declared, and each call so far is stated with it.
     Stated,
 }
 
@@ -53,7 +53,7 @@ impl Exec<'_> {
             self.made.insert(fid.0, once);
             return;
         }
-        let name = format!("call_{}", fid.0);
+        let name = format!("call!{}", fid.0);
         let fact = |args: &[String], r: &str| format!("(= {r} ({name} {}))", args.join(" "));
         let before = self.made.insert(fid.0, Made::Stated);
         if !matches!(before, Some(Made::Stated)) {

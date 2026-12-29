@@ -223,7 +223,7 @@ impl Exec<'_> {
         if let Some(name) = self.strings.get(s) {
             return name.clone();
         }
-        let name = format!("strlit_{}", self.strings.len());
+        let name = format!("strlit!{}", self.strings.len());
         self.smt.tell(&format!("(declare-const {name} Str)"));
         self.smt
             .tell(&format!("(assert (= (str_len {name}) {}))", s.len()));

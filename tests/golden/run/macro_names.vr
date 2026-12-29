@@ -1,0 +1,22 @@
+# A macro's own names stay apart from the caller's wherever they are
+# declared: in a part of a condition, in an argument, in a `match`.
+macro below(xs, top) = xs.len > 0 and (forall i in 0..xs.len: xs[i] < top)
+
+macro applied(n) = twice(fn(i: i64) -> i64: i + n)
+
+fn twice(f: fn(i64) -> i64) -> i64: f(f(0))
+
+fn largest(xs: [i64], i: i64) -> i64:
+    requires below!(xs, i)
+    ensures result < i
+
+    var most = xs[0]
+    for x in xs:
+        invariant most < i
+        if x > most: most = x
+    most
+
+fn main():
+    let i = 100
+    print(largest([5, 60, 7], i))
+    print(applied!(i) + twice(fn(n: i64) -> i64: n + 1))

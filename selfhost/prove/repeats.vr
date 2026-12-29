@@ -4,7 +4,7 @@ module prove.repeats
 # arguments, as in crates/veri-prove/src/repeats.rs. Its calls are proved
 # one by one, each with a result of its own; from the second call on, the
 # solver is told that each result is what one function of the solver,
-# `call_K`, gives for the arguments.
+# `call!K`, gives for the arguments.
 
 use check.state
 use prove.exec
@@ -13,7 +13,7 @@ use prove.sorts
 
 # What the solver knows of the calls of function `callee`: one call,
 # with these arguments and this result, of which nothing is said yet, or
-# each call so far, `stated` with `call_K`.
+# each call so far, `stated` with `call!K`.
 pub type Made:
     callee: i64
     args: [Untrusted[Str]]
@@ -80,11 +80,11 @@ fn declare(c: &state.Checker, x: &mut exec.Exec, k: i64):
     var all: [Untrusted[Str]] = []
     for t in c.fns[k].params: all.push(sorts.sort(&c, t))
     x.smt.send(
-        "(declare-fun call_{k} ({Str.join(all, " ")}) {sorts.sort(&c, c.fns[k].ret)})",
+        "(declare-fun call!{k} ({Str.join(all, " ")}) {sorts.sort(&c, c.fns[k].ret)})",
     )
 
 fn fact(
     k: i64,
     args: &[Untrusted[Str]],
     result: Untrusted[Str],
-) -> Untrusted[Str]: "(= {result} (call_{k} {Str.join(args.clone(), " ")}))"
+) -> Untrusted[Str]: "(= {result} (call!{k} {Str.join(args.clone(), " ")}))"
