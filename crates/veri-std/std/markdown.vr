@@ -1,0 +1,319 @@
+@level proved
+module std.markdown
+
+# Markdown to safe HTML. `to_html` takes text from outside and gives `Html`:
+# every piece of the document goes through `Html.escape`, the tags are the
+# ones written in this file, and addresses are checked (`safe_url`).
+#
+# Modules: std.markdown_text (bytes, characters, entities), std.markdown_links
+# (link tails, autolinks), std.markdown_inline (emphasis, code, links:
+# `parse_inline`), std.markdown_lines (what a line can start),
+# std.markdown_blocks (the tree of blocks: `parse`), and this one.
+#
+# Follows CommonMark for what it supports; it does not claim conformance.
+# Supported blocks: ATX and setext headings, paragraphs, thematic breaks,
+# block quotes (with lazy lines), bullet and numbered lists (nested, tight
+# and loose, start numbers), indented code, fenced code (backticks or
+# tildes, the first word of the info string as `language-x` when it has only
+# letters, digits and `-_+.#`). Supported inline parts: emphasis and strong
+# (`*` and `_`, flanking and the rule of 3), code spans, inline links and
+# images with titles, `<url>` and `<name@host>` autolinks, hard breaks
+# (two spaces or a backslash), backslash escapes, numeric entities
+# (`&#8364;`, `&#x20AC;`) and `&amp; &lt; &gt; &quot; &apos;` and, where the
+# build can make non-ASCII text (`markdown_text.character`), `&nbsp; &copy;
+# &reg; &euro; &hellip; &mdash; &ndash;`.
+# Not supported (the text stays text, escaped): tables, raw HTML and HTML
+# blocks, link reference definitions and reference links, bare URLs,
+# non-ASCII spaces and punctuation in emphasis rules (all
+# non-ASCII characters count as letters), tabs other than leading ones
+# (leading tabs become spaces to the next multiple of four, also inside
+# code), the NUL character (passed on, escaped like any text).
+# Limits: input over a billion bytes is one paragraph; containers (quotes,
+# lists) nest 16 deep, then their marks are text; emphasis nests 24 deep,
+# deeper pairs are text; a link's address and title must fit in 2000 bytes
+# after the `(`; a link's address needs no scheme or one of http, https,
+# mailto (any other, or a control character, leaves the text without a link;
+# `<>` addresses may hold spaces, written `%20`); links inside links are not
+# written as links; an image with such an address gives its alt text.
+# Time is linear in the text, apart from copies per nesting level (at most
+# 16 of them); no input makes it trap.
+
+use std.markdown_blocks
+use std.markdown_inline
+use std.markdown_text
+
+fn lower(b: i64) -> i64:
+    if 65 <= b and b <= 90: b + 32
+    else: b
+
+# Whether the `n` bytes of `u` from 0 are the lower-case word `w`.
+fn scheme_is(u: Untrusted[Str], n: i64, w: Str) -> bool:
+    if n != w.len or n > u.len: return false
+    for k in 0..n:
+        if lower(u.byte(k)) != w.byte(k): return false
+    true
+
+## Whether a link or image may point at `u`: no control characters, and
+## either no scheme or one of http, https and mailto. A `:` before any
+## `/`, `?` or `#` counts as ending a scheme.
+pub fn safe_url(u: Untrusted[Str]) -> bool:
+    examples:
+        safe_url(Untrusted("https://a.b/c?d=1"))
+        safe_url(Untrusted("/relative/path"))
+        safe_url(Untrusted("mailto:a@b.c"))
+        not safe_url(Untrusted("javascript:alert(1)"))
+        not safe_url(Untrusted("JaVaScRiPt:alert(1)"))
+        not safe_url(Untrusted("data:text/html,x"))
+        not safe_url(Untrusted(" javascript:alert(1)"))
+        safe_url(Untrusted(
+            "&#106;avascript:alert(1)",
+        ))  # no scheme: it starts a fragment
+    var colon = -1
+    var stop = false
+    for k in 0..u.len:
+        invariant -1 <= colon and colon < k
+        let b = u.byte(k)
+        if b < 32 or b == 127: return false
+        if not stop:
+            if b == 58:
+                colon = k
+                stop = true
+            elif b == 47 or b == 63 or b == 35: stop = true
+    if colon < 0: return true
+    (
+        scheme_is(u, colon, "http")
+        or scheme_is(u, colon, "https")
+        or scheme_is(u, colon, "mailto")
+    )
+
+fn hex() -> Str: "0123456789ABCDEF"
+
+fn plain_url_byte(b: i64) -> bool:
+    (
+        48 <= b and b <= 57
+        or 65 <= b and b <= 90
+        or 97 <= b and b <= 122
+        or b == 45
+        or b == 46
+        or b == 95
+        or b == 126
+        or b == 58
+        or b == 47
+        or b == 63
+        or b == 35
+        or b == 64
+        or b == 33
+        or b == 36
+        or b == 38
+        or b == 39
+        or b == 40
+        or b == 41
+        or b == 42
+        or b == 43
+        or b == 44
+        or b == 59
+        or b == 61
+        or b == 37
+    )
+
+## `u` as the inside of a double-quoted attribute: bytes outside the
+## usual address characters become `%XX`, the rest is HTML-escaped.
+pub fn url_attr(u: Untrusted[Str]) -> Str:
+    examples:
+        url_attr(Untrusted("a b\"c")) == "a%20b%22c"
+        url_attr(Untrusted("x&y")) == "x&amp;y"
+    var parts: [Str] = []
+    var start = 0
+    for k in 0..u.len:
+        invariant 0 <= start and start <= k
+        let b = u.byte(k)
+        if not plain_url_byte(b):
+            parts.push(Html.escape(markdown_text.piece(u, start, k)).raw)
+            let h = hex()
+            parts.push(
+                "%{h[b / 16 % 16..b / 16 % 16 + 1]}{h[b % 16..b % 16 + 1]}",
+            )
+            start = k + 1
+    parts.push(Html.escape(markdown_text.piece(u, start, u.len)).raw)
+    Str.join(parts, "")
+
+fn esc(t: Untrusted[Str]) -> Str: Html.escape(t).raw
+
+# The plain text of parts `from` up to the close that matches an image
+# open at `from - 1`: what goes in `alt`. Gives the index of that close.
+fn alt_text(
+    parts: &[markdown_inline.Inline],
+    from: i64,
+    out: &mut [Str],
+) -> i64:
+    requires 0 <= from and from <= parts.len
+    ensures result >= from and result <= parts.len
+    var depth = 1
+    var k = from
+    for k < parts.len:
+        invariant from <= k and k <= parts.len
+        invariant depth >= 1
+        decreases parts.len - k
+        match parts[k]:
+            Text(text): out.push(esc(text))
+            Code(text): out.push(esc(text))
+            Soft: out.push(" ")
+            Hard: out.push(" ")
+            ImageOpen: depth += 1
+            ImageClose:
+                depth -= 1
+                if depth == 0: return k
+            LinkOpen: ()
+            LinkClose: ()
+            EmphOpen: ()
+            EmphClose: ()
+            StrongOpen: ()
+            StrongClose: ()
+        k += 1
+    k
+
+fn title_attr(title: Untrusted[Str]) -> Str:
+    if title.len == 0: ""
+    else: " title=\"{esc(title)}\""
+
+## Write the HTML of `parts` to `out`.
+fn inlines(parts: &[markdown_inline.Inline], out: &mut [Str]):
+    var open_links: [bool] = []
+    var in_link = false
+    var k = 0
+    for k < parts.len:
+        invariant 0 <= k and k <= parts.len
+        decreases parts.len - k
+        match parts[k]:
+            Text(text): out.push(esc(text))
+            Code(text): out.push("<code>{esc(text)}</code>")
+            Soft: out.push("\n")
+            Hard: out.push("<br />\n")
+            EmphOpen: out.push("<em>")
+            EmphClose: out.push("</em>")
+            StrongOpen: out.push("<strong>")
+            StrongClose: out.push("</strong>")
+            LinkOpen(url, title):
+                let tag = safe_url(url) and not in_link
+                if tag:
+                    out.push("<a href=\"{url_attr(url)}\"{title_attr(title)}>")
+                    in_link = true
+                open_links.push(tag)
+            LinkClose:
+                match open_links.pop():
+                    Some(tag):
+                        if tag:
+                            out.push("</a>")
+                            in_link = false
+                    None: ()
+            ImageOpen(url, title):
+                var alt: [Str] = []
+                let close = alt_text(&parts, k + 1, &mut alt)
+                let text = Str.join(alt, "")
+                if safe_url(url):
+                    out.push(
+                        "<img src=\"{url_attr(url)}\" alt=\"{text}\"{title_attr(title)} />",
+                    )
+                else: out.push(text)
+                k = close
+            ImageClose: ()
+        k += 1
+
+fn tags(level: i64) -> Str:
+    if level == 1: "h1"
+    elif level == 2: "h2"
+    elif level == 3: "h3"
+    elif level == 4: "h4"
+    elif level == 5: "h5"
+    else: "h6"
+
+# The parser nests far less than this; only a tree built by hand is deeper.
+fn max_depth() -> i64: 64
+
+# Blocks, `flat` meaning that paragraphs lose their `<p>`.
+fn blocks(
+    bs: &[markdown_blocks.Block],
+    flat: bool,
+    depth: i64,
+    out: &mut [Str],
+):
+    requires 0 <= depth and depth <= max_depth()
+    if depth == max_depth(): return
+    for k in 0..bs.len:
+        match bs[k]:
+            Heading(level, kids):
+                out.push("<{tags(level)}>")
+                inlines(&kids, &mut out)
+                out.push("</{tags(level)}>\n")
+            Paragraph(kids):
+                if flat:
+                    inlines(&kids, &mut out)
+                    if k + 1 < bs.len: out.push("\n")
+                else:
+                    out.push("<p>")
+                    inlines(&kids, &mut out)
+                    out.push("</p>\n")
+            Quote(kids):
+                out.push("<blockquote>\n")
+                blocks(&kids, false, depth + 1, &mut out)
+                out.push("</blockquote>\n")
+            Bullets(tight, kids):
+                out.push("<ul>\n")
+                blocks(&kids, tight, depth + 1, &mut out)
+                out.push("</ul>\n")
+            Numbered(start, tight, kids):
+                if start == 1: out.push("<ol>\n")
+                else: out.push("<ol start=\"{start}\">\n")
+                blocks(&kids, tight, depth + 1, &mut out)
+                out.push("</ol>\n")
+            Item(kids):
+                out.push("<li>")
+                if not flat or kids.len > 0 and not is_paragraph(&kids, 0):
+                    out.push("\n")
+                blocks(&kids, flat, depth + 1, &mut out)
+                out.push("</li>\n")
+            CodeBlock(info, text):
+                out.push(code_open(info))
+                out.push(esc(text))
+                out.push("</code></pre>\n")
+            Rule: out.push("<hr />\n")
+
+fn is_paragraph(bs: &[markdown_blocks.Block], k: i64) -> bool:
+    if 0 <= k and k < bs.len:
+        match bs[k]:
+            Paragraph: true
+            Heading: false
+            Quote: false
+            Bullets: false
+            Numbered: false
+            Item: false
+            CodeBlock: false
+            Rule: false
+    else: false
+
+# `info` as a class: letters, digits and a few marks only.
+fn code_open(info: Untrusted[Str]) -> Str:
+    if info.len == 0: return "<pre><code>"
+    for k in 0..info.len:
+        let b = info.byte(k)
+        if not (markdown_text.is_alnum(b) or b == 45 or b == 95 or b == 43 or b == 46 or b == 35):
+            return "<pre><code>"
+    "<pre><code class=\"language-{esc(info)}\">"
+
+## The HTML of parsed blocks. Blocks nested more than 64 deep, which `parse`
+## never makes, are left out. A tree built by hand is written as it is: an
+## open part without its close stays open.
+pub fn render(bs: &[markdown_blocks.Block]) -> Html:
+    examples:
+        render(&markdown_blocks.parse(Untrusted("*a*"))).raw == "<p><em>a</em></p>\n"
+    var out: [Str] = []
+    blocks(&bs, false, 0, &mut out)
+    Html(Str.join(out, ""))
+
+## The HTML of the Markdown text `t`. Any text is accepted.
+pub fn to_html(t: Untrusted[Str]) -> Html:
+    examples:
+        to_html(Untrusted("# a")).raw == "<h1>a</h1>\n"
+        to_html(Untrusted("[x](javascript:y)")).raw == "<p>x</p>\n"
+        to_html(Untrusted("<b>")).raw == "<p>&lt;b&gt;</p>\n"
+    render(&markdown_blocks.parse(t))

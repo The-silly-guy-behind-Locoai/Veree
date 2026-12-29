@@ -1,0 +1,382 @@
+@level proved
+module std.markdown_blocks
+
+# Blocks of Markdown: the tree of headings, paragraphs, quotes, lists and
+# code that `parse` makes from lines. Containers nest at most `max_nest`
+# deep; past that their marks are text. See std.markdown for what is
+# supported.
+use std.markdown_inline
+use std.markdown_lines
+use std.markdown_text
+use std.text
+
+## A block. `Bullets` and `Numbered` hold `Item`s, an `Item` holds blocks.
+pub type Block = Heading(level: i64, kids: [markdown_inline.Inline]) or Paragraph(kids: [markdown_inline.Inline]) or Quote(kids: [Block]) or Bullets(tight: bool, kids: [Block]) or Numbered(start: i64, tight: bool, kids: [Block]) or Item(kids: [Block]) or CodeBlock(info: Untrusted[Str], text: Untrusted[Str]) or Rule
+
+## Blocks and whether a blank line separated two of them.
+pub type Parsed:
+    blocks: [Block]
+    gap: bool
+
+type Collected:
+    lines: [Untrusted[Str]]
+    next: i64
+
+type Listed:
+    block: Block
+    next: i64
+
+type Flow:
+    ch: i64
+    n: i64
+
+fn max_nest() -> i64: 16
+
+# The fence state after one more line of code or text: `ch` is the open
+# fence's character, 0 for none.
+fn track(f: Flow, l: Untrusted[Str]) -> Flow:
+    let x = markdown_lines.fence(l)
+    if f.ch != 0:
+        if x.ok and x.ch == f.ch and x.n >= f.n and x.closing: Flow(ch: 0, n: 0)
+        else: f
+    elif x.ok: Flow(ch: x.ch, n: x.n)
+    else: f
+
+# Whether a line that is not a block start continues the paragraph that `prev` ends.
+fn open_paragraph(prev: Untrusted[Str], f: Flow) -> bool:
+    (
+        f.ch == 0
+        and not markdown_lines.is_blank(prev)
+        and markdown_lines.indent(prev) < 4
+        and markdown_lines.atx(prev) == 0
+        and not markdown_lines.is_rule(prev)
+        and not markdown_lines.fence(prev).ok
+    )
+
+# Whether the line begins a block of its own where a paragraph could continue.
+fn starts_block(l: Untrusted[Str]) -> bool:
+    (
+        markdown_lines.atx(l) > 0
+        or markdown_lines.fence(l).ok
+        or markdown_lines.is_rule(l)
+        or markdown_lines.quote_start(l) >= 0
+        or markdown_lines.marker(l).ok
+    )
+
+# What can end a paragraph without a blank line.
+fn interrupts(l: Untrusted[Str], depth: i64) -> bool:
+    if (
+        markdown_lines.atx(l) > 0
+        or markdown_lines.fence(l).ok
+        or markdown_lines.is_rule(l)
+    ): return true
+    if depth >= max_nest(): return false
+    let m = markdown_lines.marker(l)
+    (
+        markdown_lines.quote_start(l) >= 0
+        or m.ok and not m.empty and (not m.ordered or m.num == 1)
+    )
+
+# The lines `from` to `to`, each without its indentation, as one text.
+fn paragraph_text(
+    lines: &[Untrusted[Str]],
+    from: i64,
+    to: i64,
+) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for k in from..to:
+        if 0 <= k and k < lines.len:
+            let l = lines[k]
+            if l.len <= 1000000000:
+                var e = l.len
+                if k == to - 1:
+                    for e > 0 and (l.byte(e - 1) == 32 or l.byte(e - 1) == 9):
+                        invariant 0 <= e and e <= l.len
+                        decreases e
+                        e -= 1
+                parts.push(markdown_text.piece(l, markdown_lines.indent(l), e))
+    Str.join(parts, "\n")
+
+fn collect_code(lines: &[Untrusted[Str]], from: i64) -> Collected:
+    requires 0 <= from and from < lines.len
+    ensures result.next > from and result.next <= lines.len
+    var out: [Untrusted[Str]] = []
+    var end = from + 1
+    var k = from
+    for k < lines.len:
+        invariant from <= k and k <= lines.len
+        invariant from < end and end <= k + 1 and end <= lines.len
+        decreases lines.len - k
+        let l = lines[k]
+        if l.len > 1000000000: break
+        if markdown_lines.is_blank(l): k += 1
+        elif markdown_lines.indent(l) >= 4:
+            end = k + 1
+            k += 1
+        else: break
+    for q in from..end:
+        invariant out.len == q - from
+        if lines[q].len <= 1000000000:
+            out.push(markdown_text.piece(lines[q], 4, lines[q].len))
+        else: out.push(Untrusted(""))
+    Collected(lines: out, next: end)
+
+# A fenced block that starts at line `from`: its lines up to the closing
+# fence (or the end), each without up to the fence's indentation.
+fn collect_fence(
+    lines: &[Untrusted[Str]],
+    from: i64,
+    f: markdown_lines.Fence,
+) -> Collected:
+    requires 0 <= from and from < lines.len
+    ensures result.next > from and result.next <= lines.len
+    var out: [Untrusted[Str]] = []
+    var k = from + 1
+    var done = false
+    for k < lines.len and not done:
+        invariant from < k and k <= lines.len
+        decreases lines.len - k
+        let l = lines[k]
+        let x = markdown_lines.fence(l)
+        if x.ok and x.ch == f.ch and x.n >= f.n and x.closing: done = true
+        else:
+            var cut = markdown_lines.indent(l)
+            if cut > f.ind: cut = f.ind
+            out.push(markdown_text.piece(l, cut, l.len))
+        k += 1
+    Collected(lines: out, next: k)
+
+# A block quote from line `from`: the text after each `>`, and lazy lines.
+fn collect_quote(lines: &[Untrusted[Str]], from: i64) -> Collected:
+    requires 0 <= from and from < lines.len
+    ensures result.next > from and result.next <= lines.len
+    var out: [Untrusted[Str]] = []
+    var f = Flow(ch: 0, n: 0)
+    var prev = Untrusted("")
+    var k = from
+    for k < lines.len:
+        invariant from <= k and k <= lines.len
+        decreases lines.len - k
+        let l = lines[k]
+        let q = markdown_lines.quote_start(l)
+        if q >= 0:
+            prev = markdown_text.piece(l, q, l.len)
+            f = track(f, prev)
+            out.push(prev)
+        elif (
+            k > from
+            and not markdown_lines.is_blank(l)
+            and open_paragraph(prev, f)
+            and not starts_block(l)
+        ):
+            prev = markdown_text.piece(l, markdown_lines.indent(l), l.len)
+            out.push(prev)
+        else: break
+        k += 1
+    if k == from: k = from + 1
+    Collected(lines: out, next: k)
+
+# One list item from line `from`, with marker `m`: its lines without the
+# indentation of its text, and the line after its last line with text.
+fn collect_item(
+    lines: &[Untrusted[Str]],
+    from: i64,
+    m: markdown_lines.Marker,
+) -> Collected:
+    requires 0 <= from and from < lines.len
+    ensures result.next > from and result.next <= lines.len
+    var out: [Untrusted[Str]] = []
+    let first = markdown_text.piece(lines[from], m.width, lines[from].len)
+    out.push(first)
+    var f = track(Flow(ch: 0, n: 0), first)
+    var prev = first
+    var last = from + 1
+    var k = from + 1
+    for k < lines.len:
+        invariant from < k and k <= lines.len
+        invariant from < last and last <= k
+        decreases lines.len - k
+        let l = lines[k]
+        if markdown_lines.is_blank(l):
+            if markdown_lines.is_blank(first) and k == from + 1: break
+            out.push(Untrusted(""))
+            prev = Untrusted("")
+        elif markdown_lines.indent(l) >= m.width:
+            prev = markdown_text.piece(l, m.width, l.len)
+            f = track(f, prev)
+            out.push(prev)
+            last = k + 1
+        elif open_paragraph(prev, f) and not starts_block(l):
+            prev = markdown_text.piece(l, markdown_lines.indent(l), l.len)
+            out.push(prev)
+            last = k + 1
+        else: break
+        k += 1
+    # blank lines after the last line with text belong to no item
+    var keep = out.len
+    for keep > last - from:
+        invariant keep <= out.len
+        decreases keep
+        keep -= 1
+    var kept: [Untrusted[Str]] = []
+    for q in 0..keep:
+        invariant kept.len == q
+        if q < out.len: kept.push(out[q])
+        else: kept.push(Untrusted(""))
+    Collected(lines: kept, next: last)
+
+fn same_list(a: markdown_lines.Marker, b: markdown_lines.Marker) -> bool:
+    a.ordered == b.ordered and a.ch == b.ch
+
+# The list that starts at line `from`: its items, whether it is loose, and
+# where it ends.
+fn parse_list(lines: &[Untrusted[Str]], from: i64, depth: i64) -> Listed:
+    requires (
+        0 <= from
+        and from < lines.len
+        and 0 <= depth
+        and depth < max_nest()
+    )
+    decreases max_nest() - depth
+    var m = markdown_lines.marker(lines[from])
+    let start = m.num
+    let ordered = m.ordered
+    var items: [Block] = []
+    var loose = false
+    var k = from
+    for step in 0..lines.len:
+        invariant from <= k and k < lines.len
+        if not m.ok or m.width > lines[k].len + 1: break
+        let c = collect_item(&lines, k, m)
+        let p = parse_blocks(&c.lines, depth + 1)
+        items.push(Item(kids: p.blocks.clone()))
+        if p.gap: loose = true
+        var b = c.next
+        for b < lines.len and markdown_lines.is_blank(lines[b]):
+            invariant c.next <= b and b <= lines.len
+            decreases lines.len - b
+            b += 1
+        if b >= lines.len:
+            k = c.next
+            break
+        let m2 = markdown_lines.marker(lines[b])
+        if m2.ok and same_list(m, m2) and not markdown_lines.is_rule(lines[b]):
+            if b > c.next: loose = true
+            k = b
+            m = m2
+        else:
+            k = c.next
+            break
+    if k <= from: k = from + 1
+    if ordered:
+        Listed(
+            block: Numbered(start: start, tight: not loose, kids: items),
+            next: k,
+        )
+    else: Listed(block: Bullets(tight: not loose, kids: items), next: k)
+
+## The blocks of `lines`, in containers `depth` deep.
+pub fn parse_blocks(lines: &[Untrusted[Str]], depth: i64) -> Parsed:
+    requires 0 <= depth and depth <= max_nest()
+    decreases max_nest() - depth + 1
+    examples: parse_blocks(&[Untrusted("a")], 0).blocks.len == 1
+    var out: [Block] = []
+    var gap = false
+    var seen_blank = false
+    var i = 0
+    for i < lines.len:
+        invariant 0 <= i and i <= lines.len
+        decreases lines.len - i
+        let l = lines[i]
+        var next = i + 1
+        if markdown_lines.is_blank(l): seen_blank = true
+        else:
+            if seen_blank and out.len > 0: gap = true
+            seen_blank = false
+            let fx = markdown_lines.fence(l)
+            let m = markdown_lines.marker(l)
+            if markdown_lines.indent(l) >= 4:
+                let c = collect_code(&lines, i)
+                out.push(CodeBlock(
+                    info: Untrusted(""),
+                    text: code_text(&c.lines),
+                ))
+                next = c.next
+            elif fx.ok:
+                let c = collect_fence(&lines, i, fx)
+                out.push(CodeBlock(
+                    info: first_word(fx.info),
+                    text: code_text(&c.lines),
+                ))
+                next = c.next
+            elif markdown_lines.atx(l) > 0:
+                out.push(Heading(
+                    level: markdown_lines.atx(l),
+                    kids: markdown_inline.parse_inline(markdown_lines.atx_text(
+                        l,
+                    )),
+                ))
+            elif markdown_lines.is_rule(l): out.push(Rule)
+            elif markdown_lines.quote_start(l) >= 0 and depth < max_nest():
+                let c = collect_quote(&lines, i)
+                out.push(Quote(
+                    kids: parse_blocks(&c.lines, depth + 1).blocks.clone(),
+                ))
+                next = c.next
+            elif m.ok and depth < max_nest():
+                let r = parse_list(&lines, i, depth)
+                out.push(r.block.clone())
+                next = r.next
+            else:
+                var j = i + 1
+                var level = 0
+                for j < lines.len:
+                    invariant i < j and j <= lines.len
+                    decreases lines.len - j
+                    let x = lines[j]
+                    if markdown_lines.is_blank(x): break
+                    let u = markdown_lines.setext(x)
+                    if u > 0:
+                        level = u
+                        break
+                    if interrupts(x, depth): break
+                    j += 1
+                let kids = markdown_inline.parse_inline(paragraph_text(
+                    &lines,
+                    i,
+                    j,
+                ))
+                if level > 0 and j < lines.len:
+                    out.push(Heading(level: level, kids: kids))
+                    next = j + 1
+                else:
+                    out.push(Paragraph(kids: kids))
+                    next = j
+        if next <= i: next = i + 1
+        i = next
+    Parsed(blocks: out, gap: gap)
+
+# The text of code lines: each ends in a line feed.
+fn code_text(lines: &[Untrusted[Str]]) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for l in lines:
+        parts.push(l)
+        parts.push(Untrusted("\n"))
+    Str.join(parts, "")
+
+# The first word of an info string.
+fn first_word(info: Untrusted[Str]) -> Untrusted[Str]:
+    var e = 0
+    for e < info.len and info.byte(e) != 32 and info.byte(e) != 9:
+        invariant 0 <= e and e <= info.len
+        decreases info.len - e
+        e += 1
+    markdown_text.piece(info, 0, e)
+
+## The blocks of the Markdown text `t`. Any text is accepted; text over a
+## billion bytes is one paragraph.
+pub fn parse(t: Untrusted[Str]) -> [Block]:
+    examples: parse(Untrusted("")).len == 0
+    if t.len > 1000000000:
+        return [Paragraph(kids: [markdown_inline.Text(text: t)])]
+    parse_blocks(&markdown_lines.split_lines(t), 0).blocks.clone()

@@ -1,0 +1,50 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_markdown.vr
+---
+<h1>Notes</h1>
+<p>Some <em>emphasis</em>, <strong>strong</strong> text and <code>code</code>.
+A second line.</p>
+
+--
+<ul>
+<li>one</li>
+<li>two
+<ul>
+<li>nested</li>
+</ul>
+</li>
+</ul>
+<ol>
+<li>first</li>
+<li>second</li>
+</ol>
+
+--
+<blockquote>
+<p>quoted
+continued</p>
+</blockquote>
+<pre><code class="language-rust">let x = 1
+</code></pre>
+<hr />
+
+--
+<p><a href="https://example.com/a?b=1&amp;c=2" title="The docs">docs</a> and <img src="/logo.png" alt="logo" /></p>
+
+--
+<p>&lt;script&gt;alert(1)&lt;/script&gt; &amp; &lt;b&gt;bold&lt;/b&gt;</p>
+
+--
+<p>bad worse data</p>
+
+--
+<p><a href="/x%22onmouseover=%22alert(1)">quote</a> entity</p>
+
+--
+<p>café <em>crème</em> *literal*</p>
+
+--
+2 blocks
+cut: 1728 bytes
