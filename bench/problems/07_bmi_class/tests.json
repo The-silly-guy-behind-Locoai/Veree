@@ -1,0 +1,25 @@
+{
+  "tier": 1,
+  "functions": [
+    "bmi_class"
+  ],
+  "cases": [
+    "bmi_class(50.0, 1.8) == \"underweight\"",
+    "bmi_class(70.0, 1.75) == \"normal\"",
+    "bmi_class(100.0, 1.8) == \"obese\"",
+    "bmi_class(85.0, 1.7) == \"overweight\"",
+    "bmi_class(45.0, 1.5) == \"normal\"",
+    "bmi_class(56.25, 1.5) == \"overweight\"",
+    "bmi_class(40.0, 1.0) == \"obese\"",
+    "bmi_class(67.5, 1.5) == \"obese\"",
+    "bmi_class(30.0, 1.0) == \"obese\"",
+    "bmi_class(25.0, 1.0) == \"overweight\"",
+    "bmi_class(18.5, 1.0) == \"normal\"",
+    "bmi_class(90.0, 2.0) == \"normal\"",
+    "bmi_class(0.5, 0.1) == \"obese\""
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

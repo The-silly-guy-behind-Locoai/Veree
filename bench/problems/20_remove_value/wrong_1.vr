@@ -1,0 +1,14 @@
+pub fn remove_value(xs: &[i64], v: i64) -> [i64]:
+    ensures result.len <= xs.len
+    ensures forall i in 0..result.len: result[i] != v
+    var out: [i64] = []
+    for i in 0..xs.len:
+        invariant out.len <= i
+        invariant forall j in 0..out.len: out[j] != v
+        if xs[i] != v: out.push(xs[i])
+    var rev: [i64] = []
+    for i in 0..out.len:
+        invariant rev.len == i
+        invariant forall j in 0..rev.len: rev[j] != v
+        rev.push(out[out.len - 1 - i])
+    rev

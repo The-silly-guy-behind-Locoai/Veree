@@ -1,0 +1,4 @@
+fn median3(a: i64, b: i64, c: i64) -> i64:
+    if a <= b and b <= c: b
+    elif b <= a and a <= c: a
+    else: c

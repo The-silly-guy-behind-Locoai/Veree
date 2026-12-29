@@ -1,0 +1,21 @@
+{
+  "tier": 1,
+  "functions": [
+    "count_vowels"
+  ],
+  "cases": [
+    "count_vowels(\"\") == 0",
+    "count_vowels(\"sky\") == 0",
+    "count_vowels(\"Veri\") == 2",
+    "count_vowels(\"AEIOU\") == 5",
+    "count_vowels(\"rhythm\") == 0",
+    "count_vowels(\"Programming Language\") == 7",
+    "count_vowels(\"h\u00e9llo w\u00f6rld\") == 1",
+    "count_vowels(\"aaa bbb eee\") == 6",
+    "count_vowels(\"The quick brown fox jumps over the lazy dog\") == 11"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

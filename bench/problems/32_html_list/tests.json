@@ -1,0 +1,30 @@
+{
+  "tier": 4,
+  "kind": "program",
+  "cases": [
+    {
+      "stdin": "a <b> & \"c\" 'd'\n\nplain\n",
+      "stdout": "<ul>\n<li>a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;</li>\n<li>plain</li>\n</ul>\n2 items\n"
+    },
+    {
+      "stdin": "",
+      "stdout": "<ul>\n</ul>\n0 items\n"
+    },
+    {
+      "stdin": "one\n",
+      "stdout": "<ul>\n<li>one</li>\n</ul>\n1 items\n"
+    },
+    {
+      "stdin": "<script>alert(1)</script>\n\n\nx&y\n",
+      "stdout": "<ul>\n<li>&lt;script&gt;alert(1)&lt;/script&gt;</li>\n<li>x&amp;y</li>\n</ul>\n2 items\n"
+    },
+    {
+      "stdin": "no newline at end",
+      "stdout": "<ul>\n<li>no newline at end</li>\n</ul>\n1 items\n"
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

@@ -1,0 +1,24 @@
+{
+  "tier": 2,
+  "functions": [
+    "area",
+    "name",
+    "scale"
+  ],
+  "cases": [
+    "area(Rect(width: 2.0, height: 3.0)).near(6.0, 0.000001)",
+    "area(Circle(radius: 2.0)).near(12.56636, 0.000001)",
+    "area(Triangle(base: 3.0, height: 5.0)).near(7.5, 0.000001)",
+    "name(Circle(radius: 1.0)) == \"circle\"",
+    "name(Rect(width: 1.0, height: 2.0)) == \"rect\"",
+    "name(Triangle(base: 1.0, height: 1.0)) == \"triangle\"",
+    "area(scale(Circle(radius: 2.0), 0.5)).near(3.14159, 0.000001)",
+    "area(scale(Rect(width: 2.0, height: 3.0), 3.0)).near(54.0, 0.000001)",
+    "area(scale(Triangle(base: 4.0, height: 2.0), 2.0)).near(16.0, 0.000001)",
+    "name(scale(Rect(width: 1.0, height: 1.0), 2.0)) == \"rect\""
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

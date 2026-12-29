@@ -1,0 +1,12 @@
+fn main():
+    print("<ul>")
+    var n = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                if line.len == 0: continue
+                print("<li>{Html.escape(line).raw}</li>")
+                n += 1
+    print("</ul>")
+    print("{n} item")

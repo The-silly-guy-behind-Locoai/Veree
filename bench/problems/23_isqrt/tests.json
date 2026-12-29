@@ -1,0 +1,29 @@
+{
+  "tier": 3,
+  "functions": [
+    "isqrt"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    "isqrt(0) == 0",
+    "isqrt(1) == 1",
+    "isqrt(2) == 1",
+    "isqrt(3) == 1",
+    "isqrt(4) == 2",
+    "isqrt(8) == 2",
+    "isqrt(9) == 3",
+    "isqrt(15) == 3",
+    "isqrt(16) == 4",
+    "isqrt(99) == 9",
+    "isqrt(100) == 10",
+    "isqrt(999999) == 999",
+    "isqrt(1000000) == 1000",
+    "isqrt(65535) == 255",
+    "isqrt(65536) == 256"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "not proved"
+  }
+}

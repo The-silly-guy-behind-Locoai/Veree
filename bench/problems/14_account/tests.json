@@ -1,0 +1,25 @@
+{
+  "tier": 2,
+  "functions": [
+    "open",
+    "deposit",
+    "withdraw"
+  ],
+  "prelude": "\nfn bench_withdraw_all() -> Result[Account, Str]:\n    Account(owner: \"cy\", balance: 25).withdraw(25)\n\nfn bench_withdraw_more() -> Result[Account, Str]:\n    Account(owner: \"cy\", balance: 25).withdraw(26)\n\nfn bench_original_unchanged() -> i64:\n    let a = Account(owner: \"ed\", balance: 10)\n    match a.deposit(5):\n        Ok(b): a.balance + b.balance - 15\n        Err(m): 0 - m.len\n\nfn bench_chain() -> Result[Account, Str]:\n    match Account.open(\"di\").deposit(100):\n        Ok(a): a.withdraw(30)\n        Err(m): Err(m)\n",
+  "cases": [
+    "Account.open(\"ann\") == Account(owner: \"ann\", balance: 0)",
+    "Account.open(\"ann\").deposit(50) == Ok(Account(owner: \"ann\", balance: 50))",
+    "Account.open(\"bo\").deposit(0) == Err(\"amount must be positive\")",
+    "Account.open(\"bo\").deposit(-5) == Err(\"amount must be positive\")",
+    "Account.open(\"ann\").withdraw(1) == Err(\"insufficient funds\")",
+    "Account.open(\"ann\").withdraw(0) == Err(\"amount must be positive\")",
+    "bench_withdraw_all() == Ok(Account(owner: \"cy\", balance: 0))",
+    "bench_withdraw_more() == Err(\"insufficient funds\")",
+    "bench_original_unchanged() == 10",
+    "bench_chain() == Ok(Account(owner: \"di\", balance: 70))"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

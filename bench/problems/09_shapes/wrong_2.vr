@@ -1,0 +1,19 @@
+type Shape = Circle(radius: f64) or Rect(width: f64, height: f64) or Triangle(base: f64, height: f64)
+
+fn area(s: Shape) -> f64:
+    match s:
+        Circle(radius): 3.14159 * radius * radius
+        Rect(width, height): width * height
+        Triangle(base, height): base * height / 2.0
+
+fn name(s: Shape) -> Str:
+    match s:
+        Circle: "circle"
+        Rect: "rectangle"
+        Triangle: "triangle"
+
+fn scale(s: Shape, k: f64) -> Shape:
+    match s:
+        Circle(radius): Circle(radius: radius * k)
+        Rect(width, height): Rect(width: width * k, height: height)
+        Triangle(base, height): Triangle(base: base * k, height: height * k)

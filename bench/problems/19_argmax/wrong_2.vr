@@ -1,0 +1,8 @@
+pub fn argmax(xs: &[i64]) -> i64:
+    requires xs.len > 0
+    ensures 0 <= result < xs.len
+    ensures forall j in 0..xs.len: xs[j] <= xs[result]
+    var best = 0
+    for i in 1..xs.len:
+        if xs[i] > xs[best]: best = i
+    best

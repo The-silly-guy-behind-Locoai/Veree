@@ -1,0 +1,26 @@
+use std.collections
+
+fn first_duplicate(xs: &[i64]) -> Option[i64]:
+    var seen: collections.Set[i64] = collections.Set.new()
+    for x in xs:
+        if seen.has(x): return Some(x)
+        seen.add(x)
+    None
+
+fn count_distinct(xs: &[i64]) -> i64:
+    var seen: collections.Set[i64] = collections.Set.new()
+    for x in xs: seen.add(x)
+    seen.len()
+
+fn most_common(words: &[Str]) -> Option[Str]:
+    var counts: collections.Map[Str, i64] = collections.Map.new()
+    for w in words:
+        counts.set(w, counts.get_or(w, 0) + 1)
+    var best: Option[Str] = None
+    var best_count = 0
+    for w in words:
+        let n = counts.get_or(w, 0)
+        if n > best_count:
+            best = Some(w)
+            best_count = n
+    best

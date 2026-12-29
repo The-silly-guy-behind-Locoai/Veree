@@ -1,0 +1,24 @@
+{
+  "tier": 5,
+  "functions": [
+    "new",
+    "push",
+    "pop",
+    "len",
+    "drain"
+  ],
+  "prelude": "\nfn bench_basic() -> bool:\n    var q: Queue[i64] = Queue.new(2)\n    let a = q.push(1)\n    let b = q.push(2)\n    let c = q.push(3)\n    a and b and not c and q.pop() == Some(1) and q.len() == 1\n\nfn bench_full() -> bool:\n    var q: Queue[i64] = Queue.new(1)\n    let a = q.push(7)\n    let b = q.push(8)\n    a and not b and q.len() == 1 and q.pop() == Some(7) and q.pop() == None\n\nfn bench_order() -> bool:\n    var q: Queue[i64] = Queue.new(5)\n    for i in 0..4:\n        let ok = q.push(i * 10)\n        if not ok: return false\n    let first = q.pop()\n    let second = q.pop()\n    let ok = q.push(99)\n    first == Some(0) and second == Some(10) and ok and q.len() == 3\n\nfn bench_drain() -> bool:\n    var q: Queue[i64] = Queue.new(3)\n    let a = q.push(5)\n    let b = q.push(6)\n    let all = q.drain()\n    a and b and all == [5, 6] and q.len() == 0 and q.pop() == None and q.drain() == []\n\nfn bench_zero() -> bool:\n    var q: Queue[i64] = Queue.new(0)\n    let ok = q.push(1)\n    not ok and q.len() == 0\n\nfn bench_text() -> bool:\n    var q: Queue[Str] = Queue.new(2)\n    let a = q.push(\"x\")\n    let b = q.push(\"y\")\n    a and b and q.pop() == Some(\"x\") and q.drain() == [\"y\"]\n\nfn bench_refill() -> bool:\n    var q: Queue[i64] = Queue.new(2)\n    let a = q.push(1)\n    let b = q.push(2)\n    let c = q.pop()\n    let d = q.push(3)\n    a and b and c == Some(1) and d and q.drain() == [2, 3]\n",
+  "cases": [
+    "bench_basic() == true",
+    "bench_full() == true",
+    "bench_order() == true",
+    "bench_drain() == true",
+    "bench_zero() == true",
+    "bench_text() == true",
+    "bench_refill() == true"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

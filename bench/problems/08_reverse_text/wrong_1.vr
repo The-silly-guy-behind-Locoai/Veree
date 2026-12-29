@@ -1,0 +1,2 @@
+fn reverse(s: Str) -> Str:
+    s

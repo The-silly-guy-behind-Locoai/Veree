@@ -1,0 +1,24 @@
+{
+  "tier": 1,
+  "functions": [
+    "collatz_steps"
+  ],
+  "cases": [
+    "collatz_steps(1) == 0",
+    "collatz_steps(2) == 1",
+    "collatz_steps(3) == 7",
+    "collatz_steps(6) == 8",
+    "collatz_steps(7) == 16",
+    "collatz_steps(27) == 111",
+    "collatz_steps(97) == 118",
+    "collatz_steps(871) == 178",
+    "collatz_steps(6171) == 261",
+    "collatz_steps(77031) == 350",
+    "collatz_steps(837799) == 524",
+    "collatz_steps(999999) == 258"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

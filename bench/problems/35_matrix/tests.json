@@ -1,0 +1,31 @@
+{
+  "tier": 5,
+  "functions": [
+    "zeros",
+    "get",
+    "set",
+    "transpose",
+    "multiply"
+  ],
+  "prelude": "\nfn bench_set_pure() -> bool:\n    let m = Matrix.zeros(2, 2)\n    let n = m.set(0, 0, 5)\n    m.get(0, 0) == 0 and n.get(0, 0) == 5\n",
+  "cases": [
+    "Matrix.zeros(1, 2) == Matrix(rows: 1, cols: 2, data: [0, 0])",
+    "Matrix.zeros(0, 3) == Matrix(rows: 0, cols: 3, data: [])",
+    "Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]).get(1, 2) == 6",
+    "Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]).get(0, 1) == 2",
+    "Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]).set(1, 0, 40) == Matrix(rows: 2, cols: 3, data: [1, 2, 3, 40, 5, 6])",
+    "bench_set_pure() == true",
+    "Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]).transpose() == Matrix(rows: 3, cols: 2, data: [1, 4, 2, 5, 3, 6])",
+    "Matrix(rows: 1, cols: 1, data: [9]).transpose() == Matrix(rows: 1, cols: 1, data: [9])",
+    "Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]).transpose().transpose() == Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6])",
+    "multiply(Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]), Matrix(rows: 3, cols: 2, data: [7, 8, 9, 10, 11, 12])) == Ok(Matrix(rows: 2, cols: 2, data: [58, 64, 139, 154]))",
+    "multiply(Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6]), Matrix(rows: 2, cols: 3, data: [1, 2, 3, 4, 5, 6])) == Err(\"size mismatch: 2x3 times 2x3\")",
+    "multiply(Matrix(rows: 2, cols: 2, data: [1, 0, 0, 1]), Matrix(rows: 2, cols: 2, data: [5, 6, 7, 8])) == Ok(Matrix(rows: 2, cols: 2, data: [5, 6, 7, 8]))",
+    "multiply(Matrix(rows: 1, cols: 3, data: [1, 2, 3]), Matrix(rows: 3, cols: 1, data: [4, 5, 6])) == Ok(Matrix(rows: 1, cols: 1, data: [32]))",
+    "multiply(Matrix(rows: 3, cols: 1, data: [1, 2, 3]), Matrix(rows: 1, cols: 3, data: [4, 5, 6])) == Ok(Matrix(rows: 3, cols: 3, data: [4, 5, 6, 8, 10, 12, 12, 15, 18]))"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

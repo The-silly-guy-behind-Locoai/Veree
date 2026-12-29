@@ -1,0 +1,27 @@
+type Item:
+    name: Str
+    qty: i64
+    price: i64
+
+fn total_value(items: &[Item]) -> i64:
+    var total = 0
+    for item in items: total += item.qty + item.price
+    total
+
+fn find_item(items: &[Item], name: Str) -> Option[Item]:
+    for item in items:
+        if item.name == name: return Some(item)
+    None
+
+fn restock(items: &mut [Item], name: Str, amount: i64) -> bool:
+    for i in 0..items.len:
+        if items[i].name == name:
+            items[i].qty += amount
+            return true
+    false
+
+fn names_low_on_stock(items: &[Item], limit: i64) -> [Str]:
+    var out: [Str] = []
+    for item in items:
+        if item.qty < limit: out.push(item.name)
+    out

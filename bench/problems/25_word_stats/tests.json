@@ -1,0 +1,44 @@
+{
+  "tier": 4,
+  "functions": [
+    "count_words",
+    "longest_word",
+    "word_lengths"
+  ],
+  "cases": [
+    "count_words(\"\") == 0",
+    "count_words(\"one\") == 1",
+    "count_words(\"  two   words \") == 2",
+    "count_words(\"a b\\nc\") == 3",
+    "count_words(\"\\n\\n\") == 0",
+    "count_words(\"the quick  brown fox\") == 4",
+    "count_words(\"x  \") == 1",
+    "count_words(\"  longest short longer\") == 3",
+    "count_words(\"ab cd ef\") == 3",
+    "count_words(\"one two three four five six seven\") == 7",
+    "longest_word(\"\") == \"\"",
+    "longest_word(\"one\") == \"one\"",
+    "longest_word(\"  two   words \") == \"words\"",
+    "longest_word(\"a b\\nc\") == \"a\"",
+    "longest_word(\"\\n\\n\") == \"\"",
+    "longest_word(\"the quick  brown fox\") == \"quick\"",
+    "longest_word(\"x  \") == \"x\"",
+    "longest_word(\"  longest short longer\") == \"longest\"",
+    "longest_word(\"ab cd ef\") == \"ab\"",
+    "longest_word(\"one two three four five six seven\") == \"three\"",
+    "word_lengths(\"\") == []",
+    "word_lengths(\"one\") == [3]",
+    "word_lengths(\"  two   words \") == [3, 5]",
+    "word_lengths(\"a b\\nc\") == [1, 1, 1]",
+    "word_lengths(\"\\n\\n\") == []",
+    "word_lengths(\"the quick  brown fox\") == [3, 5, 5, 3]",
+    "word_lengths(\"x  \") == [1]",
+    "word_lengths(\"  longest short longer\") == [7, 5, 6]",
+    "word_lengths(\"ab cd ef\") == [2, 2, 2]",
+    "word_lengths(\"one two three four five six seven\") == [3, 3, 5, 4, 4, 3, 5]"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

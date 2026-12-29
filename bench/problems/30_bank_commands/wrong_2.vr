@@ -1,0 +1,22 @@
+fn main():
+    var balance = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                if line == "balance": print("balance {balance}")
+                elif line.len > 8 and line[0..8] == "deposit ":
+                    match line[8..].to_i64():
+                        Some(n):
+                            balance += n
+                            print("ok")
+                        None: print("error: bad amount")
+                elif line.len > 9 and line[0..9] == "withdraw ":
+                    match line[9..].to_i64():
+                        Some(n):
+                            if n >= balance: print("error: insufficient funds")
+                            else:
+                                balance -= n
+                                print("ok")
+                        None: print("error: bad amount")
+                else: print("error: unknown command")

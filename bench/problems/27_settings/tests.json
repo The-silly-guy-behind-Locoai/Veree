@@ -1,0 +1,27 @@
+{
+  "tier": 4,
+  "functions": [
+    "parse_setting",
+    "parse_settings"
+  ],
+  "cases": [
+    "parse_setting(\"port = 8080\") == Ok(Setting(key: \"port\", value: \"8080\"))",
+    "parse_setting(\"a = b = c\") == Ok(Setting(key: \"a\", value: \"b = c\"))",
+    "parse_setting(\"x y = 1\") == Err(\"bad key: x y\")",
+    "parse_setting(\"novalue\") == Err(\"missing =\")",
+    "parse_setting(\"  = 3\") == Err(\"empty key\")",
+    "parse_setting(\"  name\\t=\\tveri lang  \") == Ok(Setting(key: \"name\", value: \"veri lang\"))",
+    "parse_setting(\"k=\") == Ok(Setting(key: \"k\", value: \"\"))",
+    "parse_setting(\"a-b = 1\") == Err(\"bad key: a-b\")",
+    "parse_setting(\"_ok9 = 1\") == Ok(Setting(key: \"_ok9\", value: \"1\"))",
+    "parse_settings(\"# c\\n\\nname = veri\\nbad\") == Err(\"line 4: missing =\")",
+    "parse_settings(\"\") == Ok([])",
+    "parse_settings(\"a = 1\\n  # note\\n   \\nb = 2\") == Ok([Setting(key: \"a\", value: \"1\"), Setting(key: \"b\", value: \"2\")])",
+    "parse_settings(\"a = 1\\n= 2\") == Err(\"line 2: empty key\")",
+    "parse_settings(\"x y = 1\\nz\") == Err(\"line 1: bad key: x y\")"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

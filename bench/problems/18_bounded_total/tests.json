@@ -1,0 +1,20 @@
+{
+  "tier": 3,
+  "functions": [
+    "bounded_total"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    "bounded_total(&[1, 2, 3]) == 6",
+    "bounded_total(&[]) == 0",
+    "bounded_total(&[1000, 1000]) == 2000",
+    "bounded_total(&[7]) == 7",
+    "bounded_total(&[0, 0, 5, 0]) == 5",
+    "bounded_total(&[10, 20, 30, 40, 50]) == 150"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "not proved"
+  }
+}

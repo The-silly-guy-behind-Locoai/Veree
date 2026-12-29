@@ -1,0 +1,17 @@
+view Progress(part: i64, whole: i64):
+    requires 0 <= part <= whole
+    requires 0 < whole <= 1000
+    text "{part * 100 / whole}%"
+
+view App():
+    state step = 1
+    invariant 1 <= step <= 3
+    column(gap: 12):
+        text "Step {step} of 3"
+        Progress(part: step, whole: 3)
+        row(gap: 8):
+            button "Back" on click:
+                if step > 1: step -= 1
+            if step < 3:
+                button "Next" on click: step += 1
+        if step == 3: text "Finished"

@@ -1,0 +1,16 @@
+use std.text
+
+fn count_words(s: Str) -> i64:
+    text.split(s, " ").len
+
+fn longest_word(s: Str) -> Str:
+    var best = ""
+    for w in text.split(s, " "):
+        if w.len > best.len: best = w
+    best
+
+fn word_lengths(s: Str) -> [i64]:
+    var out: [i64] = []
+    for w in text.split(s, " "):
+        out.push(w.len)
+    out

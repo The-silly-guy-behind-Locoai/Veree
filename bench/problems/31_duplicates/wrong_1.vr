@@ -1,0 +1,26 @@
+fn first_duplicate(xs: &[i64]) -> Option[i64]:
+    for i in 0..xs.len:
+        for j in i + 1..xs.len:
+            if xs[i] == xs[j]: return Some(xs[i])
+    None
+
+fn count_distinct(xs: &[i64]) -> i64:
+    var n = 0
+    for i in 0..xs.len:
+        var fresh = true
+        for j in 0..i:
+            if xs[j] == xs[i]: fresh = false
+        if fresh: n += 1
+    n
+
+fn most_common(words: &[Str]) -> Option[Str]:
+    var best: Option[Str] = None
+    var best_count = 0
+    for w in words:
+        var n = 0
+        for v in words:
+            if v == w: n += 1
+        if n > best_count:
+            best = Some(w)
+            best_count = n
+    best

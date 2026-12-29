@@ -1,0 +1,7 @@
+fn digit_sum(n: i64) -> i64:
+    var rest = n
+    var total = 0
+    for rest > 9:
+        total += rest % 10
+        rest = rest / 10
+    total

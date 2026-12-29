@@ -1,0 +1,22 @@
+type Light = Red or Green or Yellow
+
+fn next(l: Light) -> Light:
+    match l:
+        Red: Green
+        Green: Yellow
+        Yellow: Red
+
+fn seconds(l: Light) -> i64:
+    match l:
+        Red: 30
+        Green: 25
+        Yellow: 5
+
+fn after(l: Light, steps: i64) -> Light:
+    var light = l
+    for i in 0..steps:
+        light = next(light)
+    light
+
+fn cycle_seconds() -> i64:
+    seconds(Red) + seconds(Green) + seconds(Yellow)

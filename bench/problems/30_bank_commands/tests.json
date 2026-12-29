@@ -1,0 +1,38 @@
+{
+  "tier": 4,
+  "kind": "program",
+  "cases": [
+    {
+      "stdin": "deposit 50\nwithdraw 70\nwithdraw 20\nbalance\n",
+      "stdout": "ok\nerror: insufficient funds\nok\nbalance 30\n"
+    },
+    {
+      "stdin": "balance\n",
+      "stdout": "balance 0\n"
+    },
+    {
+      "stdin": "",
+      "stdout": ""
+    },
+    {
+      "stdin": "deposit 0\ndeposit -5\ndeposit x\nwithdraw\nbalance\n",
+      "stdout": "error: bad amount\nerror: bad amount\nerror: bad amount\nerror: unknown command\nbalance 0\n"
+    },
+    {
+      "stdin": "steal 5\n\nbalance extra\ndeposit  5\n",
+      "stdout": "error: unknown command\nerror: unknown command\nerror: unknown command\nerror: bad amount\n"
+    },
+    {
+      "stdin": "deposit 100\nwithdraw 100\nwithdraw 1\nbalance",
+      "stdout": "ok\nok\nerror: insufficient funds\nbalance 0\n"
+    },
+    {
+      "stdin": "deposit 1\ndeposit 2\ndeposit 3\nbalance\nwithdraw 6\nbalance\n",
+      "stdout": "ok\nok\nok\nbalance 6\nok\nbalance 0\n"
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

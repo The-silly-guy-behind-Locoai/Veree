@@ -1,0 +1,28 @@
+{
+  "tier": 5,
+  "functions": [
+    "apply_all"
+  ],
+  "prelude": "\nfn bench_untouched() -> bool:\n    let start = [Entry(name: \"ann\", balance: 100)]\n    match apply_all(start.clone(), &[Debit(name: \"ann\", amount: 500)]):\n        Ok(rows): rows.len < 0\n        Err(m): start[0].balance == 100 and m == \"insufficient funds: ann\"\n",
+  "cases": [
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"ann\", to: \"bo\", amount: 30)]) == Ok([Entry(name: \"ann\", balance: 70), Entry(name: \"bo\", balance: 50)])",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Debit(name: \"bo\", amount: 25)]) == Err(\"insufficient funds: bo\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[]) == Ok([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)])",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Credit(name: \"bo\", amount: 5), Debit(name: \"ann\", amount: 100)]) == Ok([Entry(name: \"ann\", balance: 0), Entry(name: \"bo\", balance: 25)])",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Credit(name: \"cy\", amount: 5)]) == Err(\"unknown account: cy\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Credit(name: \"ann\", amount: 0)]) == Err(\"amount must be positive\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Credit(name: \"zed\", amount: -1)]) == Err(\"amount must be positive\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"x\", to: \"y\", amount: 5)]) == Err(\"unknown account: x\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"ann\", to: \"y\", amount: 5)]) == Err(\"unknown account: y\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"y\", to: \"ann\", amount: 500)]) == Err(\"unknown account: y\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"bo\", to: \"ann\", amount: 21)]) == Err(\"insufficient funds: bo\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"ann\", to: \"ann\", amount: 40)]) == Ok([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)])",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Credit(name: \"ann\", amount: 1), Debit(name: \"bo\", amount: 99), Credit(name: \"bo\", amount: 1)]) == Err(\"insufficient funds: bo\")",
+    "apply_all([Entry(name: \"ann\", balance: 100), Entry(name: \"bo\", balance: 20)], &[Transfer(from: \"ann\", to: \"bo\", amount: 50), Transfer(from: \"bo\", to: \"ann\", amount: 70)]) == Ok([Entry(name: \"ann\", balance: 120), Entry(name: \"bo\", balance: 0)])",
+    "bench_untouched() == true"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

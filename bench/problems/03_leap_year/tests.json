@@ -1,0 +1,24 @@
+{
+  "tier": 1,
+  "functions": [
+    "is_leap"
+  ],
+  "cases": [
+    "is_leap(1) == false",
+    "is_leap(4) == true",
+    "is_leap(100) == false",
+    "is_leap(400) == true",
+    "is_leap(1700) == false",
+    "is_leap(1900) == false",
+    "is_leap(1996) == true",
+    "is_leap(2000) == true",
+    "is_leap(2023) == false",
+    "is_leap(2024) == true",
+    "is_leap(2100) == false",
+    "is_leap(2400) == true"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

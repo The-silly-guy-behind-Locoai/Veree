@@ -1,0 +1,35 @@
+type Matrix:
+    rows: i64
+    cols: i64
+    data: [i64]
+
+impl Matrix:
+    fn zeros(rows: i64, cols: i64) -> Matrix:
+        var data: [i64] = []
+        for i in 0..rows * cols: data.push(0)
+        Matrix(rows: rows, cols: cols, data: data)
+
+    fn get(self, r: i64, c: i64) -> i64:
+        self.data[r * self.cols + c]
+
+    fn set(self, r: i64, c: i64, v: i64) -> Matrix:
+        var data = self.data.clone()
+        data[r * self.cols + c] = v
+        Matrix(rows: self.rows, cols: self.cols, data: data)
+
+    fn transpose(self) -> Matrix:
+        var out = Matrix.zeros(self.cols, self.rows)
+        for r in 0..self.rows:
+            for c in 0..self.cols:
+                out = out.set(c, r, self.get(r, c))
+        out
+
+fn multiply(a: Matrix, b: Matrix) -> Result[Matrix, Str]:
+    if a.cols != b.rows: return Err("size mismatch: {a.rows}x{a.cols} times {b.rows}x{b.cols}")
+    var out = Matrix.zeros(a.rows, b.cols)
+    for r in 0..a.rows:
+        for c in 0..b.cols:
+            var sum = 0
+            for k in 0..a.cols: sum += a.get(r, k) * b.get(k, c)
+            out = out.set(r, c, sum)
+    Ok(out)

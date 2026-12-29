@@ -1,0 +1,16 @@
+fn checked_add(a: i64, b: i64) -> Option[i64]:
+    if b > 0 and a > 9223372036854775807 - b: None
+    elif b < 0 and a < -9223372036854775807 - 1 - b: None
+    else: Some(a + b)
+
+fn checked_div(a: i64, b: i64) -> Result[i64, Str]:
+    if b == 0: Err("division by zero")
+    else: Ok(a / b)
+
+fn checked_sum(xs: &[i64]) -> Option[i64]:
+    var total = 0
+    for x in xs:
+        match checked_add(total, x):
+            Some(t): total = t
+            None: return None
+    Some(total)

@@ -1,0 +1,8 @@
+pub fn bounded_total(xs: &[i64]) -> i64:
+    requires xs.len <= 1000
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 1000
+    ensures 0 <= result <= 1000 * xs.len
+    var total = 0
+    for x in xs:
+        total += x
+    total

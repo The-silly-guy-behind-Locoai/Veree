@@ -1,0 +1,15 @@
+fn item(line: Untrusted[Str]) -> Html:
+    Html("<li>{Html.escape(line).raw}</li>")
+
+fn main():
+    print("<ul>")
+    var n = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                if line.len == 0: continue
+                print(item(line).raw)
+                n += 1
+    print("</ul>")
+    print("{n} items")

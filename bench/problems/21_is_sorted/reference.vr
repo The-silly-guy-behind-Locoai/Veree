@@ -1,0 +1,7 @@
+pub fn is_sorted(xs: &[i64]) -> bool:
+    ensures result implies forall i in 0..xs.len - 1: xs[i] <= xs[i + 1]
+    ensures not result implies exists i in 0..xs.len - 1: xs[i] > xs[i + 1]
+    for i in 0..xs.len - 1:
+        invariant forall j in 0..i: xs[j] <= xs[j + 1]
+        if xs[i] > xs[i + 1]: return false
+    true

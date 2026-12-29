@@ -1,0 +1,10 @@
+fn main():
+    var total = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                match line.to_i64():
+                    Some(n): total += n
+                    None: print("skipped: {line}")
+    print("total: {total}")

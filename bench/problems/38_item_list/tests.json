@@ -1,0 +1,275 @@
+{
+  "tier": 5,
+  "kind": "page",
+  "functions": [
+    "App"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    {
+      "actions": [],
+      "expect": [
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "type New item: milk",
+        "click Add",
+        "type New item: eggs",
+        "click Add",
+        "click Add",
+        "click Clear"
+      ],
+      "expect": [
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: milk]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 1",
+          "New item",
+          "[input: ]",
+          "Add",
+          "milk",
+          "Clear"
+        ],
+        [
+          "Items: 1",
+          "New item",
+          "[input: eggs]",
+          "Add",
+          "milk",
+          "Clear"
+        ],
+        [
+          "Items: 2",
+          "New item",
+          "[input: ]",
+          "Add",
+          "milk",
+          "eggs",
+          "Clear"
+        ],
+        [
+          "Items: 2",
+          "New item",
+          "[input: ]",
+          "Add",
+          "milk",
+          "eggs",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "type New item: a",
+        "click Add",
+        "type New item: a",
+        "click Add",
+        "type New item: a",
+        "click Add",
+        "type New item: a",
+        "click Add",
+        "type New item: a",
+        "click Add",
+        "type New item: a",
+        "click Add"
+      ],
+      "expect": [
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: a]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 1",
+          "New item",
+          "[input: ]",
+          "Add",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 1",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 2",
+          "New item",
+          "[input: ]",
+          "Add",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 2",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 3",
+          "New item",
+          "[input: ]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 3",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 4",
+          "New item",
+          "[input: ]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 4",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 5",
+          "New item",
+          "[input: ]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 5",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ],
+        [
+          "Items: 5",
+          "New item",
+          "[input: a]",
+          "Add",
+          "a",
+          "a",
+          "a",
+          "a",
+          "a",
+          "Clear"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Add",
+        "type New item: x",
+        "click Clear"
+      ],
+      "expect": [
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: ]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: x]",
+          "Add",
+          "Clear"
+        ],
+        [
+          "Items: 0",
+          "New item",
+          "[input: x]",
+          "Add",
+          "Clear"
+        ]
+      ]
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

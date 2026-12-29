@@ -1,0 +1,26 @@
+{
+  "tier": 4,
+  "functions": [
+    "sum_fields"
+  ],
+  "cases": [
+    "sum_fields(\"4, 8,15\") == Ok(27)",
+    "sum_fields(\"7\") == Ok(7)",
+    "sum_fields(\"\") == Err(\"bad number: \")",
+    "sum_fields(\"1,,2\") == Err(\"bad number: \")",
+    "sum_fields(\"1, x2 ,3\") == Err(\"bad number: x2\")",
+    "sum_fields(\"-5,5,-10\") == Ok(-10)",
+    "sum_fields(\" 1 ,\t2\t\") == Ok(3)",
+    "sum_fields(\"1.5\") == Err(\"bad number: 1.5\")",
+    "sum_fields(\"12,abc,def\") == Err(\"bad number: abc\")",
+    "sum_fields(\"3,\") == Err(\"bad number: \")",
+    "sum_fields(\"  ,3\") == Err(\"bad number: \")",
+    "sum_fields(\"0,0,0\") == Ok(0)",
+    "sum_fields(\"-,1\") == Err(\"bad number: -\")",
+    "sum_fields(\"1000000,2000000\") == Ok(3000000)"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}
