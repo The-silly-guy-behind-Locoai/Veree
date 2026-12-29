@@ -5,6 +5,7 @@ module driver.json
 # level), and read back.
 
 use driver.trace
+use std.json_text
 
 pub type Json = Null(none: bool) or Flag(b: bool) or Number(text: Untrusted[Str]) or Text(s: Untrusted[Str]) or List(items: [Json]) or Object(keys: [Untrusted[Str]], vals: [Json])
 
@@ -274,39 +275,10 @@ impl Reader:
         null()
 
     fn string(&mut self) -> Untrusted[Str]:
-        var out = Untrusted("")
-        self.at += 1
-        var from = self.at
-        for self.bad.len == 0:
-            let b = self.peek()
-            if b < 0:
-                self.fail("a string does not end")
-                return out
-            if b == 34:
-                out = "{out}{self.s[from..self.at]}"
-                self.at += 1
-                return out
-            if b == 92:
-                out = "{out}{self.s[from..self.at]}{self.escape()}"
-                from = self.at
-            else: self.at += 1
-        out
-
-    # The escape at `\`, as text; moves past it.
-    fn escape(&mut self) -> Str:
-        if self.at + 1 >= self.s.len:
-            self.fail("a string does not end")
-            return ""
-        let e = self.s.byte(self.at + 1)
-        self.at += 2
-        if e == 110: return "\n"
-        if e == 116: return "\t"
-        if e == 114: return "\r"
-        if e == 34: return "\""
-        if e == 92: return "\\"
-        if e == 47: return "/"
-        self.fail("an escape the driver does not read at byte {self.at}")
-        ""
+        let piece = json_text.read_string(self.s, self.at)
+        if piece.why.len > 0: self.fail("{piece.why} at byte {piece.at}")
+        self.at = piece.at
+        piece.text
 
 fn is_space(b: i64) -> bool: b == 32 or b == 10 or b == 13 or b == 9
 

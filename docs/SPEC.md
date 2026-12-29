@@ -284,6 +284,8 @@ fn close(c: Conn[Open]) -> Conn[Closed] ! net
 
 Data from `io`, `net` and `fs` arrives as `Untrusted[T]`. SQL, HTML, shell commands and file paths take safe types (`Sql`, `Html`, `ShellArg`, `SafePath`), and the only way to build one from untrusted data is through an escaping or validating function. Injection bugs become type errors. Text built from untrusted text, by interpolation or `Str.join`, is untrusted too, and so is what `Str.from_bytes` makes of bytes. The `view` layer escapes text automatically.
 
+Two ways around this are open today. `.raw` of a safe type is trusted text again, so text quoted for one place can be written into another: `Html("{Sql.quote(x).raw}")` is accepted, and `x` is not escaped for HTML there. And a quoting function cannot see where its result goes: `Sql.quote(x)` between quotes, `'{Sql.quote(x).raw}'`, is not safe. Write each piece where its own kind goes, and prefer `?` in `std.sql`. The words of `program_args()` count as the program's own text (decision 223). P9.26 in docs/PLAN.md is to close the first.
+
 ### Secret values
 
 A `Secret[T]` cannot be used in a branch condition, an index, a loop bound, `print`, or a log. Comparison uses `a.ct_eq(b)`, which runs in constant time. Its memory is wiped when it is dropped.

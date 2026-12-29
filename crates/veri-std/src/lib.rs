@@ -6,8 +6,55 @@
 /// Every module, by path, with its source.
 pub const MODULES: &[(&str, &str)] = &[
     ("std.collections", include_str!("../std/collections.vr")),
+    ("std.crypto", include_str!("../std/crypto.vr")),
+    ("std.crypto_aead", include_str!("../std/crypto_aead.vr")),
+    ("std.crypto_bits", include_str!("../std/crypto_bits.vr")),
+    ("std.crypto_chacha", include_str!("../std/crypto_chacha.vr")),
+    (
+        "std.crypto_encoding",
+        include_str!("../std/crypto_encoding.vr"),
+    ),
+    (
+        "std.crypto_poly1305",
+        include_str!("../std/crypto_poly1305.vr"),
+    ),
+    ("std.crypto_sha256", include_str!("../std/crypto_sha256.vr")),
     ("std.http", include_str!("../std/http.vr")),
+    ("std.json", include_str!("../std/json.vr")),
+    ("std.json_number", include_str!("../std/json_number.vr")),
+    ("std.json_text", include_str!("../std/json_text.vr")),
+    ("std.markdown", include_str!("../std/markdown.vr")),
+    (
+        "std.markdown_blocks",
+        include_str!("../std/markdown_blocks.vr"),
+    ),
+    (
+        "std.markdown_inline",
+        include_str!("../std/markdown_inline.vr"),
+    ),
+    (
+        "std.markdown_lines",
+        include_str!("../std/markdown_lines.vr"),
+    ),
+    (
+        "std.markdown_links",
+        include_str!("../std/markdown_links.vr"),
+    ),
+    ("std.markdown_text", include_str!("../std/markdown_text.vr")),
     ("std.math", include_str!("../std/math.vr")),
+    ("std.regex", include_str!("../std/regex.vr")),
+    ("std.regex_class", include_str!("../std/regex_class.vr")),
+    ("std.regex_code", include_str!("../std/regex_code.vr")),
+    ("std.regex_parse", include_str!("../std/regex_parse.vr")),
+    ("std.regex_repeat", include_str!("../std/regex_repeat.vr")),
+    ("std.regex_scan", include_str!("../std/regex_scan.vr")),
+    ("std.regex_state", include_str!("../std/regex_state.vr")),
+    ("std.regex_vm", include_str!("../std/regex_vm.vr")),
+    ("std.sql", include_str!("../std/sql.vr")),
+    ("std.sql_big", include_str!("../std/sql_big.vr")),
+    ("std.sql_float", include_str!("../std/sql_float.vr")),
+    ("std.sql_read", include_str!("../std/sql_read.vr")),
+    ("std.sql_write", include_str!("../std/sql_write.vr")),
     ("std.text", include_str!("../std/text.vr")),
 ];
 

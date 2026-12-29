@@ -348,8 +348,13 @@ The standard library is written in Veri and built into the compiler; `use std.te
 | Module | Functions |
 | --- | --- |
 | `std.collections` | `filled(value, n)` (`n` copies), `Map[K, V]`, hashed, keys in the order they were first set (`new`, `len`, `has`, `get`, `get_or`, `set`, `remove`, `keys`), `Set[T]` (`new`, `len`, `has`, `add`, `remove`, `items`) |
+| `std.crypto` | `hmac_sha256`, `hmac_verify`, `hkdf_extract`, `hkdf_expand`, `pbkdf2_sha256`, `ct_equal`; `std.crypto_sha256`: `sha256`; `std.crypto_aead`: `seal` and `open` (ChaCha20-Poly1305); `std.crypto_encoding`: `hex`, `base64` and back. Bytes are `[i64]`. **Not audited**, and its first comment says how far it runs in constant time |
 | `std.http` | `get(url)`, `post(url, kind, body)` (a `Reply` with `status`, `head`, `body`), `header(&reply, name)`, `parse(text)`; `Server.listen(address)`, `Server.listen_tls(address, certificate, key)`, `server.next()` (a `Request` with `verb`, `path`, `head`, `body`, `header(name)`), answered with `Request.page(r, status, html)`, `Request.text` or `Request.json` |
+| `std.json` | `parse(text)` (a `Json` value, or what is wrong with the line and column), `write(&j)`, `get(&j, key)`, `at(&j, i)`, `count(&j)`, `as_text`, `as_i64`, `as_f64`, `as_bool`; whole numbers stay exact, and text from a document stays `Untrusted` |
+| `std.markdown` | `to_html(text)`: the HTML of a Markdown text from anywhere, as `Html`; nothing in the text can become a tag, an attribute or a link that runs code. No tables, raw HTML or reference links |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
+| `std.regex` | `Regex.compile(pattern)`, then `is_match`, `find`, `find_all`, `split`, `replace`, each also for text from outside (`_untrusted`); a match takes time in proportion to the text whatever the pattern, so there are no back-references or look-around |
+| `std.sql` | SQLite databases through the `sqlite3` program: `query(path, &statement)` (`Rows` with `len` and `get(row, column)`), `transaction(path, &statements)` (all or none), `render`; a `Statement` is the program's own `Sql` with `?` where each `Value` goes, so no value can change what it does |
 | `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat`, `character(code)` (the character with this number in Unicode, if there is one) |
 
 ```veri
