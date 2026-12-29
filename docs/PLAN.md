@@ -125,5 +125,5 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
   - [x] **P9.24, the prover again:** operands that never end stop only their own paths (decision 351); long terms have names, so proofs no longer fill the memory (352).
   - [x] **P9.25, libraries:** JSON (decision 353), cryptography (355), regular expressions (356), Markdown (357) and SQLite (359).
   - [x] **P9.26, safe text without a way around:** text with a value of a safe type in it is of that type, kinds do not mix, `Str.join` keeps the kind, and `.raw` gives `Untrusted[Str]` (decision 360).
-  - [ ] **P9.27, small things found on the way:** a function that only a macro calls is reported as unused (V0142); `veri explain` names a module's refinement type with its module in Rust and without it in Veri; the prover does not know that pushing a struct with an array in it leaves a borrowed array alone.
+  - [ ] **P9.27, small things found on the way:** `veri explain` names a module's refinement type with its module in Rust and without it in Veri; the prover does not know that pushing a struct with an array in it leaves a borrowed array alone.
   - [ ] **P9.23, installers:** a pip wheel, a Homebrew formula and a release workflow are written (docs/INSTALL.md, docs/RELEASING.md), and the wheel is tested on macOS with an Apple processor. The first release is open.

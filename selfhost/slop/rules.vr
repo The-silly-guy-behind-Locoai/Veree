@@ -95,6 +95,16 @@ fn functions(file: &[tree.Node]) -> [Func]:
             var w = walk.Walk.new()
             for kid in item.kids: w.node(&kid)
             out.push(root(&item, w))
+        elif k == "Macro":
+            # What a macro's code calls, the program calls where the macro
+            # is used. Its own names are not judged.
+            var w = walk.Walk.new()
+            w.quoted = true
+            for kid in item.kids: w.node(&kid)
+            w.locals = []
+            w.todo_starts = []
+            w.todo_ends = []
+            out.push(root(&item, w))
         elif k == "View":
             var w = walk.Walk.new()
             params(&mut w, &item)

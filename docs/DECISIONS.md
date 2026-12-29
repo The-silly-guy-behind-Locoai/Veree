@@ -1150,3 +1150,6 @@ Each entry: the decision, then the reason. Newest entries go at the bottom.
     Reason: `.raw` gave trusted text, so `Html("{Sql.quote(x).raw}")` put outside text into a page unescaped, and building a page needed `.raw` everywhere, so the unsafe form looked like the usual one. Now the short form is the safe one. The types do not know where in a page the text stands; SPEC.md says what that leaves open.
     Only the checker changed: a safe value inside text is read as `Str` (`Unwrap`), and `erase_units` makes an array of a safe type an array of `Str`, so no backend sees either. The driver in Veri rebuilds the paths the loader needs from its own characters (`chars.own`), so `veri publish` and `veri replay` in Veri take only ASCII file names.
     Test: run/safe_text.vr, check/err_safe_mixed.vr, err_safe_raw.vr; examples/guestbook.vr.
+361. **A call in a macro's body counts as a use of the function (V0142, V0156), also inside a `quote:` of a `macro fn`.** The macro counts as reached, whether or not the program uses it. A call that a `macro fn` writes as text is not seen.
+    Reason: the rules read a file as written, before macros are expanded, so a private function that only a macro calls was an error, and the program could not be written.
+    Test: run/macro_calls.vr, check/err_macro_unused.vr.

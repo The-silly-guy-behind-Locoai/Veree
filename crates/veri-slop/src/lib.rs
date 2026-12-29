@@ -144,6 +144,24 @@ fn functions(ast: &Ast) -> Vec<Func> {
                 };
                 out.push(root(&name, w.found));
             }
+            // What a macro's code calls, the program calls where the macro
+            // is used. Its own names are not judged.
+            ItemKind::Macro(m) => {
+                let mut w = Walk::new(ast);
+                w.quoted = true;
+                match &m.body {
+                    MacroBody::Expr(e) => w.expr(*e),
+                    MacroBody::Block(b) => w.block(*b),
+                    MacroBody::Code(d) => w.block(d.body),
+                }
+                let found = Found {
+                    calls: w.found.calls,
+                    methods: w.found.methods,
+                    call_count: w.found.call_count,
+                    ..Found::default()
+                };
+                out.push(root(&m.name, found));
+            }
             ItemKind::View(v) => {
                 let mut w = Walk::new(ast);
                 views::view(&mut w, v);

@@ -1,0 +1,17 @@
+# A private function that only a macro calls is used, and what a macro
+# never reaches is not (check/err_macro_unused.vr).
+
+fn twice(n: i64) -> i64: n * 2
+
+fn thrice(n: i64) -> i64:
+    let m = n * 3
+    m
+
+macro log(x): print(thrice(x))
+
+macro fn code(x: Syntax) -> Syntax:
+    quote: twice({x})
+
+fn main():
+    log!(2)
+    print(code!(4))

@@ -1,0 +1,16 @@
+---
+source: crates/veri-cli/tests/golden.rs
+expression: "show(&veri_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_macro_unused.vr
+---
+--- stderr ---
+[V0142] Error: private function `unused` is never called
+   ╭─[ err_macro_unused.vr:4:4 ]
+   │
+ 4 │ fn unused(n: i64) -> i64: n + 2
+   │    ───┬──  
+   │       ╰──── unused
+   │ 
+   │ Help: remove it, or call it; a function other files use must be `pub`
+───╯
+--- exit code 1 ---

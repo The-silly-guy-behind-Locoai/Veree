@@ -32,6 +32,8 @@ pub type Walk:
     methods: [Untrusted[Str]]
     todo_starts: [i64]
     todo_ends: [i64]
+    # Whether the code a `quote:` writes is walked too, as in a macro.
+    quoted: bool
 
 impl Walk:
     pub fn new() -> Walk:
@@ -44,6 +46,7 @@ impl Walk:
             methods: [],
             todo_starts: [],
             todo_ends: [],
+            quoted: false,
         )
 
     # Declare the local a `Name` node names.
@@ -143,6 +146,7 @@ impl Walk:
         if k == "Quote":
             # The code a `quote:` writes is not this function's: only what
             # it splices in is.
+            if self.quoted: return self.node(&n.kids[0])
             for e in splices(&n.kids[0]): self.node(&e)
             return
         for kid in n.kids: self.node(&kid)

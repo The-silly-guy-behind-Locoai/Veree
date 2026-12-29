@@ -50,6 +50,8 @@ pub struct Walk<'a> {
     ast: &'a Ast,
     scopes: Vec<Vec<usize>>,
     pub found: Found,
+    /// Whether the code a `quote:` writes is walked too, as in a macro.
+    pub quoted: bool,
 }
 
 impl<'a> Walk<'a> {
@@ -58,6 +60,7 @@ impl<'a> Walk<'a> {
             ast,
             scopes: vec![Vec::new()],
             found: Found::default(),
+            quoted: false,
         }
     }
 
@@ -238,6 +241,7 @@ impl<'a> Walk<'a> {
             ExprKind::Unsafe(body) => self.block(*body),
             // The code a `quote:` writes is not code of this function:
             // only what it splices in is.
+            ExprKind::Quote(body) if self.quoted => self.block(*body),
             ExprKind::Quote(body) => {
                 for e in veri_ast::parts::splices(self.ast, *body) {
                     self.expr(e);
