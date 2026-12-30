@@ -1,0 +1,240 @@
+module run.arith
+
+# Numbers in the interpreter in Veree: literals, arithmetic that traps on
+# overflow and division by zero with the messages of veree-interp,
+# comparisons and conversions. A trap prints `runtime error at FILE:LINE:
+# COLUMN: MESSAGE` on the error output and ends the run with code 101.
+
+use run.value
+use wasm.decimal
+
+# The largest and smallest i64.
+fn max() -> i64: 9223372036854775807
+
+fn min() -> i64: -9223372036854775808
+
+# Stop the run with a runtime error at a place of the program.
+pub fn trap(
+    w: &value.World,
+    m: &mut value.Machine,
+    at: i64,
+    msg: Untrusted[Str],
+) ! io:
+    let loc = w.g.loc(at)
+    if m.catching:
+        if m.flow != 4: m.place = loc[1..loc.len - 1]
+        m.halt(1, msg, 0)
+        return
+    eprint("runtime error at {loc[1..loc.len - 1]}: {msg}")
+    exit(101)
+
+# An integer literal: its digits, negated when `negative`.
+pub fn int_literal(digits: Untrusted[Str], negative: bool) -> i64:
+    examples:
+        int_literal(Untrusted("1_000"), true) == -1000
+        int_literal(Untrusted("9223372036854775808"), true) < 0
+    if negative and digits == "9223372036854775808": return min()
+    var n = 0
+    for i in 0..digits.len:
+        let b = digits.byte(i)
+        if b >= 48 and b <= 57: n = n * 10 + (b - 48)
+    if negative: return -n
+    n
+
+# The value of a float literal.
+pub fn float_literal(text: Untrusted[Str]) -> f64:
+    examples:
+        float_literal(Untrusted("2.5")).near(2.5, 0.0)
+        float_literal(Untrusted("0.1")).near(0.1, 0.0)
+        float_literal(Untrusted("5.0e-324")) > 0.0
+        float_literal(Untrusted("1.7976931348623157e308")).near(
+            1.7976931348623157e308,
+            0.0,
+        )
+    match short_literal(text):
+        Some(x): x
+        None: exact(text)
+
+# A literal that one rounding gives: at most 15 digits and a power of
+# ten up to 22.
+fn short_literal(text: Untrusted[Str]) -> Option[f64]:
+    examples:
+        short_literal(Untrusted("0.1")) is Some
+        short_literal(Untrusted("1e23")) is None
+    var x = 0.0
+    var digits = 0
+    var scale = 0
+    var after = false
+    var exp = 0
+    var exp_sign = 1
+    var in_exp = false
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if in_exp:
+            if b == 45: exp_sign = -1
+            elif b >= 48 and b <= 57: exp = exp * 10 + (b - 48)
+        elif b == 46: after = true
+        elif b == 101 or b == 69: in_exp = true
+        elif b >= 48 and b <= 57:
+            if digits > 0 or b != 48: digits += 1
+            if digits > 15: return None
+            x = x * 10.0 + digit(b - 48)
+            if after: scale -= 1
+        if exp > 400: return None
+    let e = scale + exp_sign * exp
+    if e > 22 or e < -22: return None
+    var p = 1.0
+    for i in 0..abs(e): p *= 10.0
+    if e < 0: return Some(x / p)
+    Some(x * p)
+
+# Any literal, from its exact bits (wasm/decimal.vr): a whole number and
+# a power of two.
+fn exact(text: Untrusted[Str]) -> f64:
+    examples: exact(Untrusted("0.1")).near(0.1, 0.0)
+    let bytes = decimal.bits(text)
+    var exp = bytes[7] % 128 * 16 + bytes[6] / 16
+    # The mantissa's leading bit is not written, but for the smallest.
+    var x = digit(bytes[6] % 16)
+    if exp > 0: x += 16.0
+    else: exp = 1
+    for k in 0..6: x = x * 256.0 + digit(bytes[5 - k])
+    # Every step is exact: the bits below the smallest float are zeros.
+    for k in 0..exp - 1075: x *= 2.0
+    for k in 0..1075 - exp: x = x / 2.0
+    if bytes[7] >= 128: -x
+    else: x
+
+fn digit(d: i64) -> f64:
+    match d.try_into[i32]():
+        Some(k): f64(k)
+        None: 0.0
+
+fn abs(n: i64) -> i64:
+    if n < 0: return -n
+    n
+
+# `l op r` on numbers of base type `t` (`i32`, `i64` or `f64`).
+pub fn arith(
+    w: &value.World,
+    m: &mut value.Machine,
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: &value.Value,
+    r: &value.Value,
+    at: i64,
+) -> value.Value ! io:
+    if t == "f64":
+        let a = value.real_of(&l)
+        let b = value.real_of(&r)
+        if op == "+": return value.Real(x: a + b)
+        if op == "-": return value.Real(x: a - b)
+        if op == "*": return value.Real(x: a * b)
+        if op == "/": return value.Real(x: a / b)
+        return value.Real(x: a % b)
+    let a = value.int_of(&l)
+    let b = value.int_of(&r)
+    let overflow = "integer overflow in `{op}` ({t})"
+    if op == "/" or op == "%":
+        if b == 0:
+            trap(&w, &mut m, at, Untrusted("division by zero"))
+            return value.unit()
+        let lowest = (
+            t == "i32" and a == -2147483648
+            or t == "i64" and a == min()
+        )
+        if lowest and b == -1:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
+        if op == "/": return value.Num(n: a / b)
+        return value.Num(n: a % b)
+    if t == "i32":
+        var r32 = a * b
+        if op == "+": r32 = a + b
+        if op == "-": r32 = a - b
+        if r32 < -2147483648 or r32 > 2147483647:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
+        return value.Num(n: r32)
+    if op == "+":
+        if b > 0 and a > max() - b or b < 0 and a < min() - b:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
+        return value.Num(n: a + b)
+    if op == "-":
+        if b < 0 and a > max() + b or b > 0 and a < min() + b:
+            trap(&w, &mut m, at, overflow)
+            return value.unit()
+        return value.Num(n: a - b)
+    if mul_overflows(a, b):
+        trap(&w, &mut m, at, overflow)
+        return value.unit()
+    value.Num(n: a * b)
+
+fn mul_overflows(a: i64, b: i64) -> bool:
+    examples:
+        mul_overflows(max(), 2)
+        not mul_overflows(-3, 4)
+        mul_overflows(min(), -1)
+    if a == 0 or b == 0: return false
+    if a > 0 and b > 0: return a > max() / b
+    if a > 0: return b < min() / a
+    if b > 0: return a < min() / b
+    a < max() / b
+
+# `-v`.
+pub fn negate(
+    w: &value.World,
+    m: &mut value.Machine,
+    t: Untrusted[Str],
+    v: &value.Value,
+    at: i64,
+) -> value.Value ! io:
+    if t == "f64": return value.Real(x: -value.real_of(&v))
+    let a = value.int_of(&v)
+    let lowest = t == "i32" and a == -2147483648 or t == "i64" and a == min()
+    if lowest:
+        trap(&w, &mut m, at, "integer overflow in `-` ({t})")
+        return value.unit()
+    value.Num(n: -a)
+
+# `l op r` for a comparison of values of base type `t`.
+pub fn compare(
+    m: &value.Machine,
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    l: &value.Value,
+    r: &value.Value,
+) -> bool:
+    examples:
+        compare(
+            &value.Machine.new([]),
+            Untrusted("<"),
+            Untrusted("i64"),
+            &value.Num(n: 1),
+            &value.Num(n: 2),
+        )
+    if op == "==": return m.same(&l, &r)
+    if op == "!=": return not m.same(&l, &r)
+    if t == "f64":
+        let a = value.real_of(&l)
+        let b = value.real_of(&r)
+        if op == "<": return a < b
+        if op == "<=": return a <= b
+        if op == ">": return a > b
+        return a >= b
+    let a = value.int_of(&l)
+    let b = value.int_of(&r)
+    if op == "<": return a < b
+    if op == "<=": return a <= b
+    if op == ">": return a > b
+    a >= b
+
+# `T(v)`: `i64` of an `i32` is the same number, `f64` of an `i32` the
+# same value as a float.
+pub fn convert(to: Untrusted[Str], v: &value.Value) -> value.Value:
+    examples: value.real_of(&convert(Untrusted("f64"), &value.Num(n: 3))) > 2.5
+    if to == "f64" and value.kind(&v) == 0:
+        return value.Real(x: digit(value.int_of(&v)))
+    if to == "f64": return value.Real(x: value.real_of(&v))
+    value.Num(n: value.int_of(&v))

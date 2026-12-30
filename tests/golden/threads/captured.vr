@@ -1,0 +1,34 @@
+# Tasks that read arrays the spawning code goes on changing, one of them
+# lent to it, and a task that spawns more: each has copies of its own.
+
+fn sum(xs: &[i64]) -> i64:
+    var total = 0
+    for x in xs: total += x
+    total
+
+fn add(total: Shared[i64], guard: Lock, n: i64):
+    guard.acquire()
+    total.set(total.get() + n)
+    guard.release()
+
+fn grow(xs: &mut [i64], total: Shared[i64], guard: Lock):
+    scope:
+        for k in 0..20:
+            spawn: add(total, guard, sum(&xs) * 1000 + xs.len)
+            xs.push(k)
+
+fn main():
+    let total = Shared.new(0)
+    let guard = Lock.new()
+    var xs = [1, 2, 3]
+    scope:
+        for k in 0..10:
+            spawn:
+                let seen = sum(&xs)
+                scope:
+                    spawn: add(total, guard, seen)
+                    spawn: add(total, guard, xs[k])
+            xs.push(k)
+    print(total.get())
+    grow(&mut xs, total, guard)
+    print("{total.get()} {xs.len}")

@@ -1,0 +1,11 @@
+# A `trusted ensures` line that does not hold stops the program, like a
+# failed `assert`.
+
+fn half(x: i64) -> i64:
+    unsafe:
+        trusted ensures result * 2 == x
+        x / 2
+
+fn main():
+    print(half(8))
+    print(half(7))

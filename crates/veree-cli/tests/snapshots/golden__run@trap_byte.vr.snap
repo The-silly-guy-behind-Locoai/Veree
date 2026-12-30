@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_byte.vr
+---
+--- stderr ---
+runtime error at trap_byte.vr:5:11: byte 3 is out of bounds for a string of length 3
+--- exit code 101 ---

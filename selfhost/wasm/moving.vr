@@ -1,0 +1,279 @@
+module wasm.moving
+
+# The functions that give memory back (wasm/regions.vr), made per type as
+# crates/veree-codegen-wasm/src/moving.rs makes them: `size(v, mark,
+# budget)`, the budget less the bytes of `v` above `mark` and 8 for each
+# value looked at, stopping once it is below 0; and `move(v, mark, top)`,
+# `v` with what is above `mark` copied to the end of the heap, its
+# addresses written as they are once the heap from `top` is moved down to
+# `mark`. An array below `mark` keeps its place and gets its new buffer
+# and elements there.
+
+use check.state
+use wasm.binary
+use wasm.instr
+use wasm.layout
+use wasm.program
+use wasm.regions
+use wasm.values
+use wasm.writer
+
+fn ptr() -> i64: instr.i32_ty()
+
+# Push whether the address in local `p` is above the mark, local 1.
+fn young(w: &mut writer.W, p: i64):
+    w.code.local_get(1)
+    w.code.local_get(p)
+    w.code.op("i32.gt_u")
+    w.code.op("i32.eqz")
+
+# Set the budget, local 2, to the i64 on the stack; return it if it is
+# below 0.
+fn stop_below_zero(w: &mut writer.W):
+    w.code.local_tee(2)
+    w.code.i64_const(0)
+    w.code.op("i64.lt_s")
+    w.code.if_(0)
+    w.code.local_get(2)
+    w.code.op("return")
+    w.code.end()
+
+# Take the i32 in local `bytes` from the budget.
+fn spend(w: &mut writer.W, bytes: i64):
+    w.code.local_get(2)
+    w.code.local_get(bytes)
+    w.code.op("i64.extend_i32_u")
+    w.code.op("i64.sub")
+    stop_below_zero(&mut w)
+
+fn spend_const(w: &mut writer.W, bytes: i64):
+    w.code.local_get(2)
+    w.code.i64_const(bytes)
+    w.code.op("i64.sub")
+    stop_below_zero(&mut w)
+
+# Return `back` if the value in local 0 is below the mark.
+fn leave_old(w: &mut writer.W, back: i64):
+    young(&mut w, 0)
+    w.code.op("i32.eqz")
+    w.code.if_(0)
+    w.code.local_get(back)
+    w.code.op("return")
+    w.code.end()
+
+# The bytes of the string, or of the buffer of the array, in local 0, in
+# a new local.
+fn string_bytes(w: &mut writer.W) -> i64:
+    w.code.local_get(0)
+    w.code.load(ptr(), 0)
+    w.code.i32_const(4)
+    w.code.op("i32.add")
+    w.stash(ptr())
+
+fn buffer_bytes(w: &mut writer.W) -> i64:
+    w.code.local_get(0)
+    w.code.load(ptr(), 4)
+    w.code.i32_const(3)
+    w.code.op("i32.shl")
+    w.stash(ptr())
+
+# Open `if` the box in local 0 has tag `k`.
+fn if_tag(w: &mut writer.W, k: i64):
+    w.code.local_get(0)
+    w.code.load(ptr(), 0)
+    w.code.i32_const(k)
+    w.code.op("i32.eq")
+    w.code.if_(0)
+
+# Start `for i in 0..len` over the slots of the buffer in local `data`,
+# each one's address in local `at`; gives `i`, for `values.count_end`.
+fn each_slot(w: &mut writer.W, data: i64, at: i64) -> i64:
+    let i = w.temp(ptr())
+    w.code.local_get(0)
+    w.code.load(ptr(), 0)
+    let n = w.stash(ptr())
+    values.count_from_zero(&mut w, i, n)
+    w.code.local_get(data)
+    w.code.local_get(i)
+    w.code.i32_const(3)
+    w.code.op("i32.shl")
+    w.code.op("i32.add")
+    w.code.local_set(at)
+    i
+
+# Take the size of the value of type `t` at `offset` of the box in local
+# `p` from the budget.
+fn size_field(w: &mut writer.W, p: i64, offset: i64, t: Untrusted[Str]):
+    let f = w.derived("size", t)
+    w.code.local_get(p)
+    w.code.load(ptr(), offset)
+    w.code.local_get(1)
+    w.code.local_get(2)
+    w.code.call(f)
+    stop_below_zero(&mut w)
+
+fn size_box(w: &mut writer.W, size: i64, first: i64, types: &[Untrusted[Str]]):
+    spend_const(&mut w, size)
+    for j in 0..types.len:
+        if not regions.flat(&w, types[j]):
+            size_field(&mut w, 0, first + 8 * j, types[j])
+
+pub fn size(c: &state.Checker, w: &mut writer.W, t: Untrusted[Str]):
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    w.begin([ptr(), ptr(), instr.i64_ty()], [instr.i64_ty()])
+    let b = w.g.base(t)
+    spend_const(&mut w, 8)
+    # A value below the mark that no one changes in place holds nothing
+    # above it.
+    if c.is_copy(t) or b == "Str": leave_old(&mut w, 2)
+    if b == "Str":
+        let bytes = string_bytes(&mut w)
+        spend(&mut w, bytes)
+    elif b.len > 0 and b.byte(0) == 91:
+        spend_const(&mut w, 16)
+        w.code.local_get(0)
+        w.code.load(ptr(), 8)
+        let data = w.stash(ptr())
+        young(&mut w, data)
+        w.code.if_(0)
+        let bytes = buffer_bytes(&mut w)
+        spend(&mut w, bytes)
+        w.code.end()
+        let elem = layout.elem(&w.g, b)
+        if not regions.flat(&w, elem):
+            let at = w.temp(ptr())
+            let i = each_slot(&mut w, data, at)
+            size_field(&mut w, at, 0, elem)
+            values.count_end(&mut w, i)
+    elif layout.variant_count(&w.g, b) > 0:
+        for k in 0..layout.variant_count(&w.g, b):
+            let types = layout.variant_fields(&w.g, b, k)
+            if_tag(&mut w, k)
+            size_box(&mut w, 8 + 8 * types.len, 8, &types)
+            w.code.end()
+    else:
+        let types = layout.struct_fields(&w.g, b)
+        let bytes = layout.struct_size(&w.g, b)
+        size_box(&mut w, bytes, 0, &types)
+    w.code.local_get(2)
+
+# Copy the bytes counted by local `bytes` from the address in local
+# `from` to the end of the heap, its address in local `to`.
+fn lift(w: &mut writer.W, from: i64, to: i64, bytes: i64):
+    w.code.local_get(from)
+    w.code.local_get(bytes)
+    w.code.call(binary.helper("copy"))
+    w.code.local_set(to)
+
+# Push the address the copy in local `p` will have.
+fn settled(w: &mut writer.W, p: i64):
+    w.code.local_get(p)
+    w.code.local_get(2)
+    w.code.op("i32.sub")
+    w.code.local_get(1)
+    w.code.op("i32.add")
+
+# Move the value of type `t` at `offset` of the box in local `p`.
+fn move_field(w: &mut writer.W, p: i64, offset: i64, t: Untrusted[Str]):
+    let f = w.derived("move", t)
+    w.code.local_get(p)
+    w.code.local_get(p)
+    w.code.load(ptr(), offset)
+    w.code.local_get(1)
+    w.code.local_get(2)
+    w.code.call(f)
+    w.code.store(ptr(), offset)
+
+# Set local `new` to the value in local 0, or to a copy of it if it is
+# above the mark.
+fn own(w: &mut writer.W, new: i64, bytes: i64):
+    w.code.local_get(0)
+    w.code.local_set(new)
+    young(&mut w, 0)
+    w.code.if_(0)
+    lift(&mut w, 0, new, bytes)
+    w.code.end()
+
+fn own_const(w: &mut writer.W, new: i64, size: i64):
+    w.code.i32_const(size)
+    let bytes = w.stash(ptr())
+    own(&mut w, new, bytes)
+
+fn move_box(
+    w: &mut writer.W,
+    new: i64,
+    size: i64,
+    first: i64,
+    types: &[Untrusted[Str]],
+):
+    own_const(&mut w, new, size)
+    for j in 0..types.len:
+        if not regions.flat(&w, types[j]):
+            move_field(&mut w, new, first + 8 * j, types[j])
+
+pub fn moved(c: &state.Checker, w: &mut writer.W, t: Untrusted[Str]):
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    w.begin([ptr(), ptr(), ptr()], [ptr()])
+    let b = w.g.base(t)
+    let new = w.temp(ptr())
+    if c.is_copy(t) or b == "Str": leave_old(&mut w, 0)
+    if b == "Str":
+        let bytes = string_bytes(&mut w)
+        own(&mut w, new, bytes)
+    elif b.len > 0 and b.byte(0) == 91:
+        own_const(&mut w, new, 16)
+        w.code.local_get(0)
+        w.code.load(ptr(), 8)
+        let data = w.stash(ptr())
+        young(&mut w, data)
+        w.code.if_(0)
+        let bytes = buffer_bytes(&mut w)
+        lift(&mut w, data, data, bytes)
+        w.code.local_get(new)
+        settled(&mut w, data)
+        w.code.store(ptr(), 8)
+        w.code.end()
+        let elem = layout.elem(&w.g, b)
+        if not regions.flat(&w, elem):
+            let at = w.temp(ptr())
+            let i = each_slot(&mut w, data, at)
+            move_field(&mut w, at, 0, elem)
+            values.count_end(&mut w, i)
+    elif layout.variant_count(&w.g, b) > 0:
+        for k in 0..layout.variant_count(&w.g, b):
+            let types = layout.variant_fields(&w.g, b, k)
+            if_tag(&mut w, k)
+            move_box(&mut w, new, 8 + 8 * types.len, 8, &types)
+            w.code.end()
+    else:
+        let types = layout.struct_fields(&w.g, b)
+        let bytes = layout.struct_size(&w.g, b)
+        move_box(&mut w, new, bytes, 0, &types)
+    young(&mut w, 0)
+    w.code.if_(ptr())
+    settled(&mut w, new)
+    w.code.else_()
+    w.code.local_get(0)
+    w.code.end()
+
+# `wipe(from)`: write zeros over the heap from `from` to its end.
+pub fn wipe(w: &mut writer.W):
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    w.begin([ptr()], [])
+    w.code.block(0)
+    w.code.loop_()
+    w.code.global_get(0)
+    w.code.local_get(0)
+    w.code.op("i32.gt_u")
+    w.code.op("i32.eqz")
+    w.code.br_if(1)
+    w.code.local_get(0)
+    w.code.i64_const(0)
+    w.code.store(instr.i64_ty(), 0)
+    w.code.local_get(0)
+    w.code.i32_const(8)
+    w.code.op("i32.add")
+    w.code.local_set(0)
+    w.code.br(0)
+    w.code.end()
+    w.code.end()

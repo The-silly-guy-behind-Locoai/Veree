@@ -1,0 +1,2 @@
+type   Percent = i64 where 0<=self  <= 100
+type Words = [Str] where self.len>0

@@ -1,0 +1,39 @@
+# Code macros: `macro fn` is a function that runs while the program
+# compiles. It takes the source text of a call's arguments and gives
+# source text, which takes the call's place. Here `squares!(10)` becomes
+# an array literal worked out at compile time, and `show!(e)` prints an
+# expression as written next to its value. `veree expand code_macros.vr`
+# prints the code they make.
+
+use std.text
+
+# The value of a decimal literal. A `macro fn` that does not take and
+# give `Str` is a helper for the others.
+macro fn number(s: Str) -> i64:
+    examples: number("42") == 42
+    var n = 0
+    for i in 0..s.len: n = n * 10 + s.byte(i) - 48
+    n
+
+# The first `n` squares, as an array literal.
+macro fn squares(n: Str) -> Str:
+    examples: squares("3") == "[0, 1, 4]"
+    var items: [Str] = []
+    for i in 0..number(n): items.push("{i * i}")
+    "[{Str.join(items, ", ")}]"
+
+# A line that prints `e` as written, then its value.
+macro fn show(e: Str) -> Str:
+    examples: show("1 + 1") == "print(\"1 + 1 = \{1 + 1\}\")"
+    let quoted = text.replace(e, "\"", "\\\"")
+    "print(\"{quoted} = \{{e}\}\")"
+
+fn sum_of(xs: [i64]) -> i64:
+    var total = 0
+    for x in xs: total += x
+    total
+
+fn main():
+    let table = squares!(10)
+    show!(table[7])
+    show!(sum_of(table))

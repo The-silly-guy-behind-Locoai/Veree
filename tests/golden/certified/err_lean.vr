@@ -1,0 +1,12 @@
+@level certified
+
+# Z3 proves these contracts; the export's tactics do not.
+
+## The cube of a small number that is not negative.
+fn cube(x: i64) -> i64:
+    requires 0 <= x <= 1000
+    ensures result >= 0
+    ensures result >= x * x
+    x * x * x
+
+fn main(): print(cube(3))

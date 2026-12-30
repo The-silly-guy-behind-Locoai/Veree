@@ -1,0 +1,13 @@
+# A text field bound to a state: each key typed changes the state, and
+# the page shows the new text.
+
+fn greeting(name: Str) -> Str:
+    if name.len == 0: "Who are you?"
+    else: "Hello, {name}!"
+
+view App():
+    state name = ""
+    column(gap: 8):
+        input "Your name" bind: name
+        text greeting(name)
+        button "Clear" on click: name = ""

@@ -1,0 +1,14 @@
+# `collections.filled(value, n)` makes `n` copies of `value`: the one way
+# to make an array of a given length. Each row of a grid is its own copy.
+
+use std.collections
+
+fn main():
+    var grid = collections.filled(collections.filled(".", 4), 3)
+    grid[1][2] = "#"
+    for row in grid: print(Str.join(row, ""))
+    var flags = collections.filled(false, 5)
+    flags[0] = true
+    print("{flags.len} flags, the first {flags[0]}, the last {flags[4]}")
+    let none: [i64] = collections.filled(7, 0)
+    print("{none.len} in an empty fill")

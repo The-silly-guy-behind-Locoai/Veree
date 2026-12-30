@@ -1,0 +1,359 @@
+module syntax.items
+
+# The items of a file: functions, types, `impl` blocks, traits, tests,
+# macros, `use` and `module` lines, attributes, and through
+# syntax.views, views and styles.
+
+use syntax.code
+use syntax.lex
+use syntax.members
+use syntax.parse
+use syntax.stmts
+use syntax.tree
+use syntax.typedecl
+use syntax.types
+use syntax.views
+
+# The most syntax errors one file reports, as veree-parser's MAX_ERRORS.
+pub fn max_errors() -> i64:
+    examples: max_errors() == 20
+    20
+
+# Every item of the file, as the nodes `veree ast` prints at the top.
+# After a syntax error it goes on at the next line in column 1, as
+# veree-parser does, so `p.faults` holds the errors of several items; the
+# first is left as the parser's error.
+pub fn file(p: &mut parse.Parser) -> [tree.Node] ! diverge:
+    examples: no_items()
+    var out: [tree.Node] = []
+    for:
+        for p.kind(0) == "Newline": p.bump()
+        if p.kind(0) == "Eof" and p.error.len == 0: break
+        if p.error.len > 0:
+            p.faults.push(lex.Fault(
+                code: p.code,
+                start: p.err_start,
+                end: p.err_end,
+                message: p.message,
+                hint: p.hint,
+            ))
+            p.error = Untrusted("")
+            if p.faults.len >= max_errors() or not skip_to_next_item(&mut p):
+                break
+        else:
+            let before = out.len
+            item(&mut p, &mut out)
+            # As in veree-parser, an item that does not parse is not kept.
+            if p.error.len > 0 and out.len > before:
+                var kept: [tree.Node] = []
+                for i in 0..before: kept.push(out[i].clone())
+                out = kept
+    if p.faults.len > 0:
+        let f = p.faults[0]
+        p.say(f.code, f.start, f.end, f.message, f.hint)
+    out
+
+# Move to the first token after the error's that starts a line at
+# indentation 0; false if there is none.
+fn skip_to_next_item(p: &mut parse.Parser) -> bool:
+    examples: not skips()
+    let from = p.err_pos
+    var depth = 0
+    for i in 0..from:
+        if i < p.toks.len and p.toks[i].kind == "Indent": depth += 1
+        elif i < p.toks.len and p.toks[i].kind == "Dedent": depth -= 1
+    var line_start = false
+    for i in from..p.toks.len:
+        let k = p.toks[i].kind
+        if k == "Eof": return false
+        if k == "Newline": line_start = true
+        elif k == "Indent": depth += 1
+        elif k == "Dedent":
+            depth -= 1
+            line_start = true
+        elif line_start and depth <= 0 and i > from:
+            p.pos = i
+            return true
+        else: line_start = false
+    false
+
+# One item, as one node, after its `Attr` and `Pub` nodes; every node of
+# the item records whether a blank line comes before it.
+fn item(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let first = out.len
+    let blank = p.blank_before()
+    item_nodes(&mut p, &mut out)
+    for i in first..out.len: out[i].blank = blank
+
+fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let start = p.mark()
+    if p.at("Punct", "@") and p.kind(1) == "Ident" and p.text(1) == "level":
+        # `@level` is the first line of the file, above comments too.
+        if out.len > 0:
+            p.say_here(
+                "V0010",
+                Untrusted("`@level` must be the first line of the file"),
+                Untrusted("move it above everything else, comments too"),
+            )
+        p.bump()
+        p.bump()
+        let level = p.name("a proof level: `sketch`, `checked` or `proved`")
+        out.push(p.spanned(tree.node("Level", level), start))
+        p.end_line()
+        return
+    let attrs = out.len
+    for p.eat("Punct", "@"):
+        # The name, with its span, is the info: the dump shows no span.
+        let named = p.named("an attribute, like `linear`")
+        let known = named.text == "linear" or named.text == "must_use"
+        var twice = false
+        for i in attrs..out.len:
+            if out[i].kind == "Attr" and out[i].text == named.text: twice = true
+        if not known:
+            p.say(
+                "V0010",
+                named.start,
+                named.end,
+                "unknown attribute `@{named.text}`",
+                Untrusted("the attributes are `@linear` and `@must_use`"),
+            )
+        if twice:
+            let message = "`@{named.text}` is written twice"
+            p.say("V0010", named.start, named.end, message, Untrusted(""))
+        var attr = tree.node("Attr", named.text)
+        attr.info = [named]
+        out.push(attr)
+        p.end_line()
+    let marked = out.len > attrs
+    let public = p.eat("Keyword", "pub")
+    if public: out.push(tree.bare("Pub"))
+    let first = p.text(0)
+    let key = p.kind(0) == "Keyword"
+    if marked and not (key and first == "type"):
+        p.fail_hint(
+            "`type` after an attribute",
+            "`@linear` and `@must_use` mark a type declaration",
+        )
+    let shared = key and (first == "fn" or first == "type" or first == "view")
+    let mac = p.at("Ident", "macro") and is_macro(&p)
+    if public and not (shared or mac or views.at_style(&p)):
+        p.fail_hint(
+            "`fn`, `type`, `view` or `style` after `pub`",
+            "`pub` marks a declaration other modules may use; in an `impl` block, write it on each `fn`",
+        )
+    let w = p.text(0)
+    if p.kind(0) == "Keyword" and (w == "module" or w == "use"):
+        placed(&mut p, &out, w)
+    if p.kind(0) == "Keyword":
+        let n = keyword_item(&mut p, w)
+        out.push(p.spanned(n, start))
+    elif p.kind(0) == "Comment" or p.kind(0) == "DocComment":
+        match p.comment():
+            Some(c): out.push(c)
+            None: ()
+        p.end_line()
+    elif views.at_style(&p):
+        let n = views.style_decl(&mut p)
+        out.push(p.spanned(n, start))
+    elif p.at("Ident", "theme") and p.kind(1) == "Punct" and p.text(1) == ":":
+        let n = views.theme_decl(&mut p)
+        out.push(p.spanned(n, start))
+    elif p.at("Ident", "macro") and is_macro(&p):
+        let n = macro_decl(&mut p)
+        out.push(p.spanned(n, start))
+    elif p.kind(0) == "Indent":
+        p.say_here(
+            "V0002",
+            Untrusted("unexpected indentation at top level"),
+            Untrusted("top-level declarations start in column 1"),
+        )
+    else:
+        p.fail_hint(
+            "`fn` or `type`",
+            "statements must be inside a function, such as `fn main():`",
+        )
+
+# Whether `macro` starts a macro: `macro name(` or `macro fn`.
+fn is_macro(p: &parse.Parser) -> bool:
+    let template = p.kind(1) == "Ident" and p.text(2) == "("
+    template or p.kind(1) == "Keyword" and p.text(1) == "fn"
+
+# `macro name(a, b) = expr`, with the expression as its child (and a
+# trailing comment as its note), `macro name(a, b):` and a block, or a
+# code macro `macro fn`, with the function as its child.
+fn macro_decl(p: &mut parse.Parser) -> tree.Node:
+    p.bump()
+    if p.at("Keyword", "fn"):
+        return tree.one("Macro", Untrusted("fn"), fn_decl(&mut p, false))
+    let name = p.value_name("a macro name")
+    p.expect("(")
+    var params: [Untrusted[Str]] = []
+    for p.inside(")"):
+        params.push(p.value_name("a parameter name"))
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    let head = "{name}({types.join(params, ", ")})"
+    if p.eat("Punct", "="):
+        var n = tree.one("Macro", "{head} =", code.expr(&mut p))
+        n.note = p.end_line()
+        return n
+    if not p.at("Punct", ":"):
+        p.fail_hint(
+            "`=` or `:`",
+            "write `macro name(x) = expr`, or `macro name(x):` and a block",
+        )
+    p.bump()
+    tree.one("Macro", head, stmts.block(&mut p))
+
+fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
+    if w == "fn": return fn_decl(&mut p, false)
+    if w == "type": return typedecl.type_decl(&mut p)
+    if w == "impl": return members.impl_decl(&mut p)
+    if w == "trait": return members.trait_decl(&mut p)
+    if w == "view": return views.view_decl(&mut p)
+    if w == "test":
+        p.bump()
+        var name = Untrusted("")
+        if p.kind(0) != "Str":
+            p.fail_hint(
+                "the test's name in quotes",
+                "write `test \"what it shows\":`",
+            )
+        var plain = true
+        for part in p.parts():
+            if part.kind == "Text": name = part.text
+            else: plain = false
+        # The name is plain text, and not empty.
+        if not plain:
+            p.say_here(
+                "V0010",
+                Untrusted("a test's name is plain text"),
+                Untrusted("leave `\{...\}` out of the name"),
+            )
+        if plain and blank(name):
+            p.say_here(
+                "V0010",
+                Untrusted("a test needs a name"),
+                Untrusted("say what the test shows: `test \"pops in order\":`"),
+            )
+        p.bump()
+        p.expect(":")
+        return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
+    if w == "lemma" or w == "ghost" or w == "by":
+        p.say_here(
+            "V0013",
+            "`{w}` is reserved for a later version of Veree",
+            Untrusted("phase 1 supports only `fn` and `type` declarations"),
+        )
+    if w != "module" and w != "use":
+        p.fail_hint(
+            "`fn` or `type`",
+            "statements must be inside a function, such as `fn main():`",
+        )
+    var kind = "Module"
+    if w == "use": kind = "Use"
+    p.bump()
+    let m = p.mark()
+    var path = p.value_name("a module name")
+    for p.eat("Punct", "."): path = "{path}.{p.value_name("a module name")}"
+    var n = tree.node(kind, path)
+    n.info = [p.spanned(tree.node("Name", path), m)]
+    n.note = p.end_line()
+    n
+
+# A function. Its parts are what the formatter prints its header from:
+# `pub ` or nothing, the name with its type parameters, the return type,
+# the effects in order, then each parameter. Its info is the name, the
+# return type (`TUnit` without a span when none is written), each effect
+# as an `Effect` node and each parameter as a `Param` node.
+pub fn fn_decl(p: &mut parse.Parser, in_impl: bool) -> tree.Node ! diverge:
+    var public = ""
+    if in_impl and p.eat("Keyword", "pub"): public = "pub "
+    p.bump()
+    var info = [p.value_named("a function name")]
+    let head = "{info[0].text}{types.bounded_text(&mut p, "+")}"
+    let param_nodes = types.param_nodes(&mut p, in_impl)
+    var params: [Untrusted[Str]] = []
+    for param in param_nodes: params.push(param.text)
+    let joined = types.join(params.clone(), ", ")
+    var ret = Untrusted("()")
+    if p.eat("Punct", "->"):
+        let ty = types.type_node(&mut p)
+        ret = ty.text
+        info.push(ty)
+    else: info.push(tree.node("TUnit", Untrusted("()")))
+    var effects = Untrusted("")
+    var sorted = Untrusted("")
+    if p.eat("Punct", "!"):
+        var names: [Untrusted[Str]] = []
+        for:
+            var effect = p.named("an effect name, like `io`")
+            names.push(effect.text)
+            effect.kind = "Effect"
+            info.push(effect)
+            if not p.eat("Punct", ","): break
+        effects = " ! {types.join(names.clone(), ", ")}"
+        sorted = types.join(types.sorted(names), ", ")
+    p.expect(":")
+    var kind = "Fn"
+    if public.len > 0: kind = "Pub Fn"
+    var n = tree.one(
+        kind,
+        "{head}({joined}) -> {ret}{effects}",
+        stmts.block_in(&mut p, "fn"),
+    )
+    n.parts = [Untrusted(public), head, ret, sorted]
+    for param in params: n.parts.push(param)
+    for param in param_nodes: info.push(param.clone())
+    n.info = info
+    n
+
+# `name: T`, with the name and the type as its info.
+pub fn field_node(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: field_text("x: i64") == "x: i64"
+    let name = p.value_named("a field name")
+    p.expect(":")
+    let ty = types.type_node(&mut p)
+    var field = tree.node("Field", "{name.text}: {ty.text}")
+    field.info = [name, ty]
+    field
+
+# `module` comes first (after `@level` and comments), `use` before every
+# declaration (V0010 at the keyword).
+fn placed(p: &mut parse.Parser, out: &[tree.Node], w: Untrusted[Str]):
+    for o in out:
+        let k = o.kind
+        var fine = k == "Comment" or k == "DocComment" or k == "Level"
+        if w == "use": fine = fine or k == "Module" or k == "Use"
+        if not fine and w == "use":
+            return p.say_here(
+                "V0010",
+                Untrusted("`use` must come before every declaration"),
+                Untrusted(
+                    "put all `use` lines at the top of the file, after `module`",
+                ),
+            )
+        if not fine:
+            return p.say_here(
+                "V0010",
+                Untrusted("`module` must be the first line of the file"),
+                Untrusted("move it above every `use` and declaration"),
+            )
+
+# Whether text is empty or only spaces.
+fn blank(s: Untrusted[Str]) -> bool:
+    for i in 0..s.len:
+        if s.byte(i) != 32: return false
+    true
+
+fn field_text(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    field_node(&mut p).text
+
+fn no_items() -> bool:
+    var p = parse.Parser.new([lex.eof(0)])
+    file(&mut p).len == 0
+
+fn skips() -> bool:
+    var p = parse.Parser.new([lex.eof(0)])
+    skip_to_next_item(&mut p)

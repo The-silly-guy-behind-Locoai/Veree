@@ -1,0 +1,15 @@
+# A request that one branch does not answer.
+
+use std.http
+
+fn serve(r: http.Request) -> Result[(), Str]:
+    if r.path == "/": http.Request.text(r, 200, Untrusted("hello"))
+    else: Err("nothing there")
+
+fn main():
+    match http.Server.listen("127.0.0.1:8080"):
+        Err(why): print(why)
+        Ok(server):
+            match server.next():
+                Err(why): print(why)
+                Ok(request): print(serve(request) is Ok)

@@ -1,0 +1,34 @@
+# A generic queue made of two stacks, with `&mut self` methods and
+# contracts.
+
+type Queue[T]:
+    front: [T]
+    back: [T]
+
+impl Queue[T]:
+    fn new() -> Queue[T]: Queue(front: [], back: [])
+
+    fn size(self) -> i64: self.front.len + self.back.len
+
+    fn put(&mut self, x: T):
+        ensures self.size() == old(self.size()) + 1
+        self.back.push(x)
+
+    # The oldest item, if there is one.
+    fn take(&mut self) -> Option[T]:
+        if self.front.len == 0:
+            # Move the back stack over, newest first, so the oldest is on top.
+            for:
+                match self.back.pop():
+                    Some(x): self.front.push(x)
+                    None: break
+        self.front.pop()
+
+fn main():
+    var q: Queue[Str] = Queue.new()
+    for word in ["one", "two", "three"]: q.put(word)
+    print("size {q.size()}")
+    for:
+        match q.take():
+            Some(w): print(w)
+            None: break

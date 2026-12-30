@@ -1,0 +1,185 @@
+module prove.erase
+
+# Proof erasure, as veree-ast's erase.rs decides it: which runtime checks
+# a build may leave out because every goal about them was proved. A
+# check is named as goals name it (`exec.Goal.check`): its kind, then
+# the span of its node.
+
+use check.state
+use prove.exec
+
+# The checks every goal of which was proved. Not the `requires` of a
+# function an `unsafe:` block calls: the prover does not look inside one,
+# so no goal says anything about that call.
+pub fn proved_checks(c: &state.Checker, goals: &[exec.Goal]) -> [Str]:
+    examples: proved_checks(&state.Checker.new(), &[]).len == 0
+    var kept: [Str] = []
+    for b in c.bodies: called_unsafely(&c, &b.body, false, &mut kept)
+    var out: [Str] = []
+    for g in goals:
+        var known = false
+        for o in out:
+            if o == g.check: known = true
+        if not known:
+            var all = true
+            for u in kept:
+                if u == g.check: all = false
+            for h in goals:
+                if h.check == g.check and h.status != "proved": all = false
+            if all: out.push(g.check)
+    out
+
+# The `requires` lines of the functions called in `n` inside an `unsafe:`
+# block.
+fn called_unsafely(
+    c: &state.Checker,
+    n: &state.TNode,
+    inside: bool,
+    out: &mut [Str],
+):
+    if inside and n.kind == "Call" and n.local < c.bodies.len:
+        for line in c.bodies[n.local].contracts:
+            if line.kind == "Requires":
+                let e = line.kids[0].clone()
+                out.push("contract {e.start} {e.end} {n.local}")
+    let within = inside or n.kind == "Block" and n.text == "unsafe"
+    for kid in n.kids: called_unsafely(&c, &kid, within, &mut out)
+
+# How many checks the goals are about.
+pub fn count(goals: &[exec.Goal]) -> i64:
+    examples: count(&[]) == 0
+    var seen: [Str] = []
+    for g in goals:
+        var known = false
+        for c in seen:
+            if c == g.check: known = true
+        if not known: seen.push(g.check)
+    seen.len
+
+# The proved checks to leave out. A contract line goes only when it calls
+# no function, prints nothing and every check inside it goes too: then
+# evaluating it can have no visible effect. A refinement check calls its
+# predicate, so it goes only when the predicate's body is quiet so.
+pub fn erasable(c: &state.Checker, proved: &[Str]) -> [Str] ! diverge:
+    examples: erasable(&state.Checker.new(), &["op 1 2"]).len == 1
+    var out: [Str] = []
+    for p in proved:
+        if not is_kind(p, "contract") and not is_kind(p, "refine"): out.push(p)
+    for p in proved:
+        let n = find(&c, p)
+        if is_kind(p, "contract") and n.kind.len > 0:
+            if quiet(&n, &out, owner(p)): out.push(p)
+        if is_kind(p, "refine") and n.kind.len > 0:
+            var t = n.ty
+            if n.kind == "Assign": t = n.kids[0].ty
+            let i = c.find_type(t)
+            var pred = -1
+            if i >= 0: pred = c.types[i].pred
+            if pred >= 0 and pred < c.bodies.len:
+                if quiet(&c.bodies[pred].body, &out, pred): out.push(p)
+    out
+
+# The function a check's node is in.
+fn owner(check: Str) -> i64:
+    examples: owner("op 1 2 7") == 7
+    let words = split(check)
+    match words[words.len - 1].to_i64():
+        Some(v): v
+        None: -1
+
+fn is_kind(check: Str, kind: Str) -> bool:
+    examples: is_kind("op 1 2", "op")
+    check.len > kind.len and check[0..kind.len + 1] == "{kind} "
+
+# The node check `check` is about, in the function it names: of its
+# span, an `Assign` for a refinement of an op-assignment's target; a
+# node with an empty kind when there is none.
+fn find(c: &state.Checker, check: Str) -> state.TNode:
+    examples: find(&state.Checker.new(), "op 1 2 0").kind == ""
+    let words = split(check)
+    var numbers: [i64] = []
+    for w in words[1..words.len]:
+        match w.to_i64():
+            Some(v): numbers.push(v)
+            None: numbers.push(-1)
+    var roots: [state.TNode] = []
+    if numbers.len == 3:
+        let k = numbers[2]
+        if k >= 0 and k < c.bodies.len:
+            roots.push(c.bodies[k].body.clone())
+            for line in c.bodies[k].contracts: roots.push(line.clone())
+        let rule = -2 - k
+        if rule >= 0 and rule < c.laws.len:
+            roots.push(c.laws[rule].body.clone())
+    let refine = words[0] == "refine"
+    # A contract is the condition of its line: other nodes may share its
+    # span, as the parts of a lowered recursive call do.
+    var lines = roots.clone()
+    for lines.len > 0 and numbers.len == 3 and words[0] == "contract":
+        match lines.pop():
+            Some(n):
+                let line = (
+                    n.kind == "Assert"
+                    or n.kind == "Requires"
+                    or n.kind == "Ensures"
+                    or n.kind == "Invariant"
+                    or n.kind == "Decreases"
+                )
+                if line and n.kids.len > 0:
+                    let cond = n.kids[0].clone()
+                    if cond.start == numbers[0] and cond.end == numbers[1]:
+                        return cond
+                for k in n.kids: lines.push(k.clone())
+            None: ()
+    var stack = roots
+    for stack.len > 0 and numbers.len == 3:
+        match stack.pop():
+            Some(n):
+                if n.start == numbers[0] and n.end == numbers[1]:
+                    if not refine: return n
+                    if n.kind == "Refine" or n.kind == "Assign": return n
+                for k in n.kids: stack.push(k.clone())
+            None: ()
+    state.TNode(
+        kind: "",
+        ty: Untrusted(""),
+        start: 0,
+        end: 0,
+        local: -1,
+        text: Untrusted(""),
+        flag: false,
+        kids: [],
+        locals: [],
+        places: [],
+    )
+
+fn split(s: Str) -> [Str]:
+    examples: split("op 1 2").len == 3
+    var out: [Str] = []
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out
+
+# No call, no print, and every check inside is left out.
+fn quiet(n: &state.TNode, erased: &[Str], f: i64) -> bool:
+    let k = n.kind
+    if k == "Call" or k == "Print": return false
+    let checked = (
+        k == "Neg"
+        or k == "Index"
+        or k == "Slice"
+        or k == "Byte"
+        or k == "Arith" and n.ty != "f64"
+    )
+    if checked:
+        let own = "op {n.start} {n.end} {f}"
+        var found = false
+        for e in erased:
+            if e == own: found = true
+        if not found: return false
+    for kid in n.kids:
+        if not quiet(&kid, &erased, f): return false
+    true

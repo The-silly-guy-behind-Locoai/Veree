@@ -1,0 +1,33 @@
+{
+  "tier": 4,
+  "functions": [
+    "first_duplicate",
+    "count_distinct",
+    "most_common"
+  ],
+  "prelude": "\nfn bench_many() -> i64:\n    var xs: [i64] = []\n    for i in 0..3000: xs.push(i % 1000)\n    count_distinct(&xs)\n",
+  "cases": [
+    "first_duplicate(&[3, 1, 4, 1, 5, 3]) == Some(1)",
+    "first_duplicate(&[1, 2, 3]) == None",
+    "first_duplicate(&[]) == None",
+    "first_duplicate(&[7, 7]) == Some(7)",
+    "first_duplicate(&[1, 2, 3, 3, 2, 1]) == Some(3)",
+    "first_duplicate(&[5, 6, 5, 6, 6]) == Some(5)",
+    "count_distinct(&[1, 1, 2]) == 2",
+    "count_distinct(&[]) == 0",
+    "count_distinct(&[4, 4, 4, 4]) == 1",
+    "count_distinct(&[3, 1, 4, 1, 5, 9, 2, 6, 5, 3, 5]) == 7",
+    "count_distinct(&[-1, 1, -1, 0]) == 3",
+    "most_common(&[\"b\", \"a\", \"a\", \"b\"]) == Some(\"b\")",
+    "most_common(&[]) == None",
+    "most_common(&[\"x\"]) == Some(\"x\")",
+    "most_common(&[\"a\", \"b\", \"c\"]) == Some(\"a\")",
+    "most_common(&[\"a\", \"b\", \"b\", \"c\", \"c\", \"c\"]) == Some(\"c\")",
+    "most_common(&[\"q\", \"r\", \"r\", \"q\", \"s\"]) == Some(\"q\")",
+    "bench_many() == 1000"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

@@ -1,0 +1,37 @@
+# Interpolated text is its pieces, one after the other.
+fn full(first: Str, last: Str) -> Str:
+    ensures result == "{first} {last}"
+    ensures result.len == first.len + last.len + 1
+    "{first} {last}"
+
+fn same(s: Str) -> Str:
+    ensures result == s
+    "{s}"
+
+fn numbered(n: i64, s: Str) -> Str:
+    ensures result == "{n}. {s}"
+    ensures result.len > s.len + 2
+    "{n}. {s}"
+
+fn flag(on: bool) -> Str:
+    ensures on implies result.len == 7
+    ensures result.len <= 8
+    "is {on}"
+
+# The bytes and the places where characters start are known too.
+fn after_colon(name: Str, value: Str) -> Str:
+    ensures result.len == value.len
+    let line = "{name}: {value}"
+    line[name.len + 2..line.len]
+
+fn sign(n: i64) -> i64:
+    ensures result == 45 or 48 <= result <= 57
+    "{n}".byte(0)
+
+fn main():
+    print(full("Ada", "Lovelace"))
+    print(same("text"))
+    print(numbered(3, "third"))
+    print(flag(true))
+    print(after_colon("key", "value"))
+    print(sign(-5))

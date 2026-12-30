@@ -1,0 +1,15 @@
+# Two tasks take two locks in opposite orders.
+
+pub fn both(first: Lock, second: Lock) ! task:
+    first.acquire()
+    second.acquire()
+    second.release()
+    first.release()
+
+fn main():
+    let a = Lock.new()
+    let b = Lock.new()
+    scope:
+        spawn: both(a, b)
+        spawn: both(b, a)
+    print("done")

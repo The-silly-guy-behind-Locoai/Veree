@@ -1,0 +1,260 @@
+@level proved
+module std.markdown_text
+
+# Fields are plain numbers, so arithmetic on them first clamps them to what
+# a paragraph of at most a billion bytes can hold.
+pub fn lim(x: i64) -> i64:
+    ensures 0 <= result and result <= 1000000000
+    if x < 0: 0
+    elif x > 1000000000: 1000000000
+    else: x
+
+pub fn drop_last[T](xs: &mut [T]):
+    ensures xs.len <= old(xs.len)
+    ensures old(xs.len) > 0 implies xs.len == old(xs.len) - 1
+    match xs.pop():
+        Some: ()
+        None: ()
+
+pub fn truncate[T](xs: &mut [T], n: i64):
+    requires n >= 0
+    ensures xs.len <= old(xs.len)
+    ensures xs.len <= n
+    let before = xs.len
+    for xs.len > n:
+        invariant xs.len <= before
+        decreases xs.len
+        drop_last(&mut xs)
+
+## The byte `i` of `t`, or -1 outside it.
+pub fn byte_at(t: Untrusted[Str], i: i64) -> i64:
+    ensures -1 <= result and result < 256
+    if 0 <= i and i < t.len: t.byte(i)
+    else: -1
+
+## Whether `b` is an ASCII punctuation byte.
+pub fn is_punct(b: i64) -> bool:
+    examples:
+        is_punct(33)
+        not is_punct(65)
+    (
+        33 <= b and b <= 47
+        or 58 <= b and b <= 64
+        or 91 <= b and b <= 96
+        or 123 <= b and b <= 126
+    )
+
+pub fn is_space(b: i64) -> bool:
+    examples:
+        is_space(32)
+        not is_space(65)
+    b == 32 or b == 9 or b == 10 or b == 13
+
+## The bytes `a` to `b` of `t`, or nothing if either is out of range or cuts
+## a character in two.
+pub fn piece(t: Untrusted[Str], a: i64, b: i64) -> Untrusted[Str]:
+    ensures result.len <= t.len
+    examples:
+        piece(Untrusted("héllo"), 0, 1) == "h"
+        piece(Untrusted("héllo"), 0, 2) == ""
+    if a < 0 or a > b or b > t.len: return Untrusted("")
+    if a < t.len and t.byte(a) >= 128 and t.byte(a) < 192: return Untrusted("")
+    if b < t.len and t.byte(b) >= 128 and t.byte(b) < 192: return Untrusted("")
+    t[a..b]
+
+pub fn is_alnum(b: i64) -> bool:
+    examples:
+        is_alnum(65)
+        not is_alnum(45)
+    48 <= b and b <= 57 or 65 <= b and b <= 90 or 97 <= b and b <= 122
+
+pub fn is_alpha(b: i64) -> bool:
+    examples:
+        is_alpha(97)
+        not is_alpha(48)
+    65 <= b and b <= 90 or 97 <= b and b <= 122
+
+# The text of the character with number `code`: the one place that turns a
+# number into text. Here it knows the printable ASCII characters and line
+# feed; once std.text has `character`, this is a call of it.
+fn character(code: i64) -> Option[Untrusted[Str]]:
+    ensures code < 10 implies result is None
+    examples:
+        character(65) is Some
+        character(1) is None
+    if 32 <= code and code <= 126:
+        let table = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+        let a = code - 32
+        if (
+            table.len == 95
+            and table.byte(a) < 128
+            and (a + 1 == table.len or table.byte(a + 1) < 128)
+        ): Some(Untrusted(table[a..a + 1]))
+        else: None
+    elif code == 10: Some(Untrusted("\n"))
+    else: None
+
+# The number of the named entity written in `t` from `a` to `b`, or -1.
+fn named_code(t: Untrusted[Str], a: i64, b: i64) -> i64:
+    requires 0 <= a and a <= b and b <= t.len
+    let n = b - a
+    if n < 2 or n > 6: return -1
+    let w = piece(t, a, b)
+    if w == "amp": 38
+    elif w == "lt": 60
+    elif w == "gt": 62
+    elif w == "quot": 34
+    elif w == "apos": 39
+    elif w == "nbsp": 160
+    elif w == "copy": 169
+    elif w == "reg": 174
+    elif w == "euro": 8364
+    elif w == "hellip": 8230
+    elif w == "mdash": 8212
+    elif w == "ndash": 8211
+    else: -1
+
+# The value of the digit `b` in base 16 (or 10 when `hex` is false), or -1.
+fn digit(b: i64, hex: bool) -> i64:
+    ensures -1 <= result and result < 16
+    if 48 <= b and b <= 57: b - 48
+    elif hex and 97 <= b and b <= 102: b - 87
+    elif hex and 65 <= b and b <= 70: b - 55
+    else: -1
+
+pub type Entity:
+    end: i64
+    code: i64
+
+# An entity reference `&#8364;`, `&#x20AC;` or `&amp;` at `i`: the place
+# after it and the number of its character, or an end of -1.
+fn entity_at(t: Untrusted[Str], i: i64, limit: i64) -> Entity:
+    requires 0 <= i and i < limit and limit <= t.len and t.len <= 1000000000
+    ensures result.end < 0 or i < result.end and result.end <= limit
+    let none = Entity(end: -1, code: 0)
+    var j = i + 1
+    if byte_at(t, j) == 35:
+        j += 1
+        var base = 10
+        var hex = false
+        if byte_at(t, j) == 120 or byte_at(t, j) == 88:
+            hex = true
+            base = 16
+            j += 1
+        let first = j
+        var code = 0
+        for j < limit and j - first < 10 and digit(t.byte(j), hex) >= 0:
+            invariant first <= j and j <= limit
+            invariant 0 <= code and code <= 17825807
+            decreases limit - j
+            if code <= 1114111: code = code * base + digit(t.byte(j), hex)
+            j += 1
+        if j > first and j < limit and t.byte(j) == 59:
+            Entity(end: j + 1, code: code)
+        else: none
+    else:
+        let first = j
+        for j < limit and j - first < 8 and is_alnum(t.byte(j)):
+            invariant first <= j and j <= limit
+            decreases limit - j
+            j += 1
+        if j > first and j < limit and t.byte(j) == 59:
+            let code = named_code(t, first, j)
+            if code > 0: Entity(end: j + 1, code: code)
+            else: none
+        else: none
+
+# The text of an entity's character; the replacement character for
+# numbers that are no character, and `None` if it cannot be made.
+fn entity_text(code: i64) -> Option[Untrusted[Str]]:
+    if code <= 0 or code > 1114111 or 55296 <= code and code <= 57343:
+        Some(Untrusted("�"))
+    else: character(code)
+
+# The bytes `a` to `b` of `t` with entity references replaced by their
+# characters and, if `escapes`, without the backslashes that escape
+# punctuation (and the punctuation kept as it is).
+pub fn cooked(
+    t: Untrusted[Str],
+    a: i64,
+    b: i64,
+    escapes: bool,
+) -> Untrusted[Str]:
+    requires t.len <= 1000000000
+    examples:
+        cooked(Untrusted("a&amp;b"), 0, 7, false) == "a&b"
+        cooked(Untrusted("\\*x"), 0, 3, true) == "*x"
+    var parts: [Untrusted[Str]] = []
+    var start = a
+    var i = a
+    for i >= 0 and i < b and i < t.len:
+        invariant a <= start and start <= i + 1
+        invariant i >= a
+        decreases b - i
+        let c = t.byte(i)
+        if (
+            escapes
+            and c == 92
+            and i + 1 < b
+            and i + 1 < t.len
+            and is_punct(t.byte(i + 1))
+        ):
+            parts.push(piece(t, start, i))
+            start = i + 1
+            i += 2
+        elif c == 38:
+            let e = entity_at(t, i, min_of(b, t.len))
+            match entity_text(e.code):
+                Some(x):
+                    if e.end > 0:
+                        parts.push(piece(t, start, i))
+                        parts.push(x)
+                        start = e.end
+                        i = e.end
+                    else: i += 1
+                None: i += 1
+        else: i += 1
+    parts.push(piece(t, start, b))
+    Str.join(parts, "")
+
+fn min_of(a: i64, b: i64) -> i64:
+    if a < b: a
+    else: b
+
+pub fn unescaped(t: Untrusted[Str], a: i64, b: i64) -> Untrusted[Str]:
+    requires t.len <= 1000000000
+    examples: unescaped(Untrusted("a\\)b"), 0, 4) == "a)b"
+    cooked(t, a, b, true)
+
+# The content of a code span: line breaks become spaces, and one space is
+# taken off each end if there is one on both and something else between.
+pub fn code_text(t: Untrusted[Str], a: i64, b: i64) -> Untrusted[Str]:
+    requires t.len <= 1000000000
+    examples: code_text(Untrusted(" a\nb "), 0, 5) == "a b"
+    if a < 0 or b > t.len or a >= b: return Untrusted("")
+    var lo = a
+    var hi = b
+    var other = false
+    for i in a..b:
+        let c = t.byte(i)
+        if c != 32 and c != 10: other = true
+    let first = t.byte(a)
+    let last = t.byte(b - 1)
+    if (
+        other
+        and b - a >= 2
+        and (first == 32 or first == 10)
+        and (last == 32 or last == 10)
+    ):
+        lo = a + 1
+        hi = b - 1
+    var parts: [Untrusted[Str]] = []
+    var start = lo
+    for i in lo..hi:
+        invariant lo <= start <= i
+        if t.byte(i) == 10:
+            parts.push(piece(t, start, i))
+            parts.push(Untrusted(" "))
+            start = i + 1
+    parts.push(piece(t, start, hi))
+    Str.join(parts, "")

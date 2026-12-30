@@ -1,0 +1,9 @@
+fn main():
+    let c=Shared.new( 0 )
+    scope:
+        spawn:   c.set(1)
+        spawn:
+            c.set( 2 )
+
+
+    print( c.get() )

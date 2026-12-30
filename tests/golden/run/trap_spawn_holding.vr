@@ -1,0 +1,8 @@
+# Code holding a lock cannot spawn: the task could wait for that lock
+# forever.
+
+fn main():
+    let guard = Lock.new()
+    guard.acquire()
+    scope:
+        spawn: print("never")

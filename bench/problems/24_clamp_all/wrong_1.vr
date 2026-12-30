@@ -1,0 +1,14 @@
+pub fn clamp_all(xs: &[i64], lo: i64, hi: i64) -> [i64]:
+    requires lo <= hi
+    ensures result.len == xs.len
+    ensures forall i in 0..xs.len: lo <= result[i] <= hi
+    ensures forall i in 0..xs.len: lo <= xs[i] <= hi implies result[i] == xs[i]
+    var out: [i64] = []
+    for i in 0..xs.len:
+        invariant out.len == i
+        invariant forall j in 0..i: lo <= out[j] <= hi
+        invariant forall j in 0..i: lo <= xs[j] <= hi implies out[j] == xs[j]
+        if xs[i] < lo: out.push(hi)
+        elif xs[i] > hi: out.push(lo)
+        else: out.push(xs[i])
+    out

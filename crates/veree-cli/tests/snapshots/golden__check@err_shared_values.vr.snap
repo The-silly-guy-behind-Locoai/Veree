@@ -1,0 +1,26 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_shared_values.vr
+---
+--- stderr ---
+[V0150] Error: `==` does not compare shared cells or locks
+   ╭─[ err_shared_values.vr:5:11 ]
+   │
+ 5 │     print(a == a)
+   │           ───┬──  
+   │              ╰──── not_shareable
+   │ 
+   │ Help: compare the values in cells: `a.get() == b.get()`
+───╯
+[V0150] Error: a shared cell cannot hold [i64], which has an array
+   ╭─[ err_shared_values.vr:6:14 ]
+   │
+ 6 │     let xs = Shared.new([1, 2])
+   │              ─────────┬────────  
+   │                       ╰────────── not_shareable
+   │ 
+   │ Help: share numbers, text or structs of them; collect results by adding them to a cell
+───╯
+--- exit code 1 ---

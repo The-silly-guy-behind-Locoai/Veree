@@ -1,0 +1,17 @@
+@level sketch
+
+# A sketch: any layout is accepted, and `_` may stand for the variants of
+# your own type. Contracts are still checked when the program runs.
+
+type Shape = Circle(r: i64) or Square(side: i64) or Dot
+
+fn corners(s: Shape) -> i64:
+    match s:
+        Square(side): 4
+        _: 0
+
+fn main():
+    print(corners(Square(side: 2)))
+    print(corners(Dot))
+    let  spaced   =   3
+    print(spaced)

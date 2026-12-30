@@ -1,0 +1,86 @@
+# Strings are freed: copies share a buffer that counts the places which
+# keep it.
+
+type Name:
+    first: Str
+    last: Str
+
+type Person:
+    name: Name
+    tags: [Str]
+
+type Shape = Dot or Named(label: Str) or Many(label: Str, parts: [Str])
+
+fn made(n: i64) -> Str: "made {n}"
+
+fn full(n: &Name) -> Str: "{n.first} {n.last}"
+
+fn first(n: &Name) -> Str: n.first
+
+fn person(n: i64) -> Person:
+    let name = Name(first: "Ann {n}", last: "Lee {n}")
+    Person(name: name, tags: [made(n), "plain", name.first])
+
+fn change(p: &mut Person, was: Str) -> Str:
+    p.name.first = "new {was}"
+    p.tags = []
+    "{was} -> {p.name.first}"
+
+fn last_word(s: Str) -> Str:
+    var at = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32: at = i + 1
+    s[at..]
+
+fn look(tags: &[Str], want: Str) -> Option[Str]:
+    for t in tags:
+        if t == want: return Some(t)
+    None
+
+fn parse(n: i64) -> Result[[Str], Str]:
+    if n > 2: return Err("too big: {n}")
+    Ok(["ok {n}"])
+
+fn shown(s: Shape) -> Str:
+    match s:
+        Dot: "dot"
+        Named(label): "named {label}"
+        Many(label, parts): "{label} of {Str.join(parts, ", ")}"
+
+fn grow() -> Str:
+    var s = ""
+    for i in 0..5:
+        if i == 3: continue
+        s = "{s}{i}"
+    s
+
+fn stack() -> Str:
+    var words = [made(1), made(2)]
+    words.push(made(3))
+    words[0] = "{words[0]}!"
+    let top = match words.pop():
+        Some(w): w
+        None: "none"
+    "{top} {words[0]} {words[1..][0]}"
+
+fn main():
+    var p = person(1)
+    print(full(&p.name))
+    print(change(&mut p, p.name.first))
+    print(first(&person(2).name))
+    print(last_word(made(42)))
+    print(person(3).tags[2])
+    match look(&person(4).tags, made(4)):
+        Some(t): print("found {t}")
+        None: print("nothing")
+    for n in 1..4:
+        match parse(n):
+            Ok(words): print(words[0])
+            Err(e): print(e)
+    print(shown(Dot))
+    print(shown(Named(label: made(5))))
+    print(shown(Many(label: made(6), parts: [made(7), "x"])))
+    print(grow())
+    print(stack())
+    let copy = person(8).clone()
+    print("{copy.name.last} {copy.tags.len} {made(9).len}")

@@ -1,0 +1,33 @@
+# A thermostat: `Level` is a refinement type with methods of its own, and
+# functions change one they are lent. Every check is proved, so no level
+# can leave its range.
+type Level = i64 where 0 <= self <= 10
+
+type Room:
+    name: Str
+    heat: Level
+
+impl Level:
+    ## One step nearer to `goal`.
+    fn toward(&mut self, goal: Level):
+        if self < goal: self += 1
+        elif self > goal: self -= 1
+
+    fn bar(self) -> Str:
+        var parts: [Str] = []
+        for i in 0..self: parts.push("#")
+        for i in self..10: parts.push(".")
+        Str.join(parts, "")
+
+fn boost(heat: &mut Level):
+    ensures heat == 10
+    heat = 10
+
+fn main():
+    var room = Room(name: "kitchen", heat: 8)
+    let goal: Level = 5
+    for hour in 0..4:
+        print("{room.name} {room.heat.bar()}")
+        room.heat.toward(goal)
+    boost(&mut room.heat)
+    print("{room.name} {room.heat.bar()}")

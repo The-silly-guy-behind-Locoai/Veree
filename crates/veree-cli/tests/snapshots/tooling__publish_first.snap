@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 114
+expression: shown
+---
+published money 0.1.0 (first release)
+--- veree.toml ---
+[package]
+name = "money"
+version = "0.1.0"

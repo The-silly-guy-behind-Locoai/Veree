@@ -1,0 +1,16 @@
+# Ten thousand calls inside branches, arguments and operands: the
+# interpreter's own stack holds them, and the program traps as elsewhere.
+fn ackermann(m: i64, n: i64) -> i64:
+    requires m >= 0 and n >= 0
+    decreases m
+    if m == 0: n + 1
+    elif n == 0: ackermann(m - 1, 1)
+    else: ackermann(m - 1, climb(m, n - 1))
+
+fn climb(m: i64, n: i64) -> i64:
+    requires m >= 1 and n >= 0
+    decreases n
+    if n == 0: ackermann(m - 1, 1)
+    else: ackermann(m - 1, climb(m, n - 1))
+
+fn main(): print(climb(1, 20000))

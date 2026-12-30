@@ -1,0 +1,346 @@
+module syntax.views
+
+# `style`, `theme:` and `view` declarations and the lines of a view.
+
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.stmts
+use syntax.tree
+use syntax.types
+use syntax.wording
+
+# Whether the next tokens start `style name:`.
+pub fn at_style(p: &parse.Parser) -> bool:
+    examples: not at_style(&parse.Parser.new(lex.lex(Untrusted("style x"))))
+    let named = p.at("Ident", "style") and p.kind(1) == "Ident"
+    named and p.kind(2) == "Punct" and p.text(2) == ":"
+
+# `style name:` and its indented `property: value` lines; the name, with
+# its span, is the info, and so is each property's.
+pub fn style_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    p.bump()
+    let name = p.value_named("a style name")
+    var n = tree.node("Style", name.text)
+    n.info = [name]
+    p.expect(":")
+    prop_lines(&mut p, n)
+
+# `theme:` and its values, printed as a style named `theme`.
+pub fn theme_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    p.bump()
+    p.expect(":")
+    var n = tree.node("Style", Untrusted("theme"))
+    n.parts = [Untrusted("theme")]
+    prop_lines(&mut p, n)
+
+fn prop_lines(p: &mut parse.Parser, top: tree.Node) -> tree.Node:
+    var n = top
+    open_lines(&mut p)
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        match p.comment():
+            Some(c): n.kids.push(c)
+            None:
+                let name = p.value_named("a name, such as `padding`")
+                p.expect(":")
+                var prop = tree.one("Prop", name.text, code.expr(&mut p))
+                prop.info = [name]
+                n.kids.push(prop)
+        p.end_line()
+    if p.kind(0) == "Dedent": p.bump()
+    n
+
+# `view Name(params):`; the info is the name, then the `Param` nodes.
+# A state's name and a `for` variable are their nodes' info.
+pub fn view_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    let start = p.start()
+    let end = p.end()
+    p.bump()
+    let name = p.type_named("a view name")
+    let params = types.param_nodes(&mut p, false)
+    var texts: [Untrusted[Str]] = []
+    for q in params: texts.push(q.text)
+    var n = tree.node("View", "{name.text}({types.join(texts, ", ")})")
+    n.info = [name]
+    for q in params: n.info.push(q.clone())
+    p.expect(":")
+    open_lines(&mut p)
+    rule_lines(&mut p, "requires", "Requires", &mut n.kids)
+    for p.at("Ident", "state") and p.kind(1) == "Ident":
+        p.bump()
+        let state = p.value_named("the state's name")
+        p.expect("=")
+        var s = tree.one("State", state.text, code.expr(&mut p))
+        s.info = [state]
+        n.kids.push(s)
+        p.end_line()
+    rule_lines(&mut p, "invariant", "Invariant", &mut n.kids)
+    let first = n.kids.len
+    view_lines(&mut p, &mut n.kids)
+    var shows = false
+    for k in n.kids[first..]:
+        if k.kind != "Comment" and k.kind != "DocComment": shows = true
+    if not shows:
+        p.say(
+            "V0010",
+            start,
+            end,
+            Untrusted("a view needs something to show"),
+            Untrusted("add a line such as `text \"Hello\"`"),
+        )
+    n
+
+# Lines `requires cond` or `invariant cond` of a view, as nodes of
+# `kind`.
+fn rule_lines(
+    p: &mut parse.Parser,
+    word: Str,
+    kind: Str,
+    out: &mut [tree.Node],
+):
+    for p.eat("Keyword", word):
+        out.push(tree.one(kind, Untrusted(""), code.expr(&mut p)))
+        p.end_line()
+
+fn open_lines(p: &mut parse.Parser):
+    if not p.eat("Newline", ""): p.fail("end of line")
+    if not p.eat("Indent", ""):
+        p.fail_hint("an indented block", "indent the block's lines by 4 spaces")
+
+fn view_lines(p: &mut parse.Parser, out: &mut [tree.Node]):
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        view_line(&mut p, &mut out)
+    if p.kind(0) == "Dedent": p.bump()
+
+# After `:`: one line on the header line, or indented lines.
+fn view_block(p: &mut parse.Parser, out: &mut [tree.Node]):
+    if p.kind(0) != "Newline": view_line(&mut p, &mut out)
+    else:
+        open_lines(&mut p)
+        view_lines(&mut p, &mut out)
+
+# `style: name` at the end of a line: the name (a `StyleRef` node with
+# its span), or a node with no text.
+fn style_ref(p: &mut parse.Parser) -> tree.Node:
+    if word_colon(&mut p, "style"): return ui_ref(&mut p, "StyleRef")
+    tree.bare("StyleRef")
+
+# `style s` for a style's name, or nothing.
+fn styled(style: Untrusted[Str]) -> Untrusted[Str]:
+    if style.len > 0: "style {style}"
+    else: style
+
+# A node whose text names its style, which is its one part; a style
+# written is also the info.
+fn with_style(kind: Str, style: tree.Node) -> tree.Node:
+    var n = tree.node(kind, styled(style.text))
+    n.parts = [style.text]
+    if style.text.len > 0: n.info = [style]
+    n
+
+# A view or style name, perhaps from a module: `parts.Card`, as a node
+# of `kind` with its span.
+fn ui_ref(p: &mut parse.Parser, kind: Str) -> tree.Node:
+    let m = p.mark()
+    var alias = Untrusted("")
+    if (
+        p.kind(0) == "Ident"
+        and wording.is_snake(p.text(0))
+        and p.kind(1) == "Punct"
+        and p.text(1) == "."
+    ):
+        alias = "{p.name("a module")}."
+        p.bump()
+    # A view's name is PascalCase, a style's snake_case.
+    var name = Untrusted("")
+    if kind == "StyleRef": name = p.value_name("a style name")
+    else: name = p.type_name("a view name")
+    p.spanned(tree.node(kind, "{alias}{name}"), m)
+
+fn word_colon(p: &mut parse.Parser, word: Str) -> bool:
+    let here = p.at("Ident", word) and p.kind(1) == "Punct" and p.text(1) == ":"
+    if here:
+        p.bump()
+        p.bump()
+    here
+
+fn expect_word(p: &mut parse.Parser, word: Str, hint: Str):
+    if not word_colon(&mut p, word): p.fail_hint("`{word}:`", hint)
+
+# One line of a view, added to `out`.
+fn view_line(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let first = out.len
+    let blank = p.blank_before()
+    view_line_nodes(&mut p, &mut out)
+    if out.len > first: out[first].blank = blank
+
+fn view_line_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let w = p.text(0)
+    match p.comment():
+        Some(c):
+            p.end_line()
+            out.push(c)
+            return
+        None: ()
+    if p.at("Keyword", "if"):
+        view_if(&mut p, &mut out)
+        return
+    if p.at("Keyword", "for"):
+        p.bump()
+        let var_name = p.value_named("a variable name")
+        var n = tree.node("For", var_name.text)
+        n.info = [var_name]
+        if not p.eat("Keyword", "in"): p.fail("`in`")
+        n.kids.push(code.additive(&mut p))
+        if p.eat("Punct", ".."):
+            n.kids.push(tree.one("To", Untrusted(""), code.additive(&mut p)))
+        p.expect(":")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+        return
+    let upper = wording.is_upper(w)
+    let qualified = (
+        p.kind(1) == "Punct"
+        and p.text(1) == "."
+        and wording.is_upper(p.text(2))
+    )
+    if p.kind(0) == "Ident" and (upper or qualified):
+        let shown = code.expr(&mut p)
+        if shown.kind != "Call" and p.error.len == 0:
+            p.say(
+                "V0010",
+                shown.start,
+                shown.end,
+                Untrusted("expected another view, such as `Counter(start: 0)`"),
+                Untrusted(
+                    "a view shows other views by calling them with named arguments",
+                ),
+            )
+        out.push(tree.one("Use", Untrusted(""), shown))
+        p.end_line()
+        return
+    let box = w == "column" or w == "row" or w == "button"
+    let line = w == "text" or w == "image" or w == "input" or w == "link"
+    if p.at("Keyword", "requires") or p.at("Keyword", "invariant"):
+        p.fail_hint(
+            "a line of a view",
+            "a view starts with its `requires` lines, then its `state` lines, then its `invariant` lines",
+        )
+        return
+    if p.kind(0) != "Ident" or not (box or line):
+        p.fail_hint("a line of a view", lines_hint())
+        return
+    let start = p.start()
+    p.bump()
+    if w == "column" or w == "row": out.push(stack(&mut p, w == "row"))
+    elif w == "button": out.push(button(&mut p))
+    else:
+        out.push(simple(&mut p, w, start))
+        p.end_line()
+
+# `text`, `image`, `input` and `link` lines, after their word, which is
+# at `start`. An input's info is the state it changes and its whole line.
+fn simple(p: &mut parse.Parser, w: Untrusted[Str], start: i64) -> tree.Node:
+    let value = code.expr(&mut p)
+    if w == "text":
+        var text = with_style("Text", style_ref(&mut p))
+        text.kids.push(value)
+        return text
+    if w == "image":
+        expect_word(
+            &mut p,
+            "alt",
+            "every image says what it shows: `image \"cat.png\" alt: \"A cat\"`",
+        )
+        let alt = tree.one("Alt", Untrusted(""), code.expr(&mut p))
+        return tree.pair("Image", Untrusted(""), value, alt)
+    if w == "input":
+        expect_word(
+            &mut p,
+            "bind",
+            "an input names the state it changes: `input \"Name\" bind: name`",
+        )
+        let bind = p.value_named("a state name")
+        var input = tree.one("Input", "bind {bind.text}", value)
+        input.parts = [bind.text]
+        var whole = tree.bare("Line")
+        whole.start = start
+        whole.end = bind.end
+        input.info = [bind, whole]
+        return input
+    expect_word(
+        &mut p,
+        "to",
+        "a link names the view it shows: `link \"Help\" to: Help`",
+    )
+    let to = ui_ref(&mut p, "To")
+    let style = style_ref(&mut p)
+    var text = "to {to.text}"
+    if style.text.len > 0: text = "{text} {styled(style.text)}"
+    var link = tree.one("Link", text, value)
+    link.parts = [to.text, style.text]
+    link.info = [to]
+    if style.text.len > 0: link.info.push(style)
+    link
+
+fn button(p: &mut parse.Parser) -> tree.Node:
+    let label = code.expr(&mut p)
+    var n = with_style("Button", style_ref(&mut p))
+    if not (p.at("Ident", "on") and p.kind(1) == "Ident" and p.text(1) == "click"):
+        p.fail_hint(
+            "`on click:`",
+            "a button says what a click does: `button \"Add\" on click: n += 1`",
+        )
+    p.bump()
+    p.bump()
+    p.expect(":")
+    n.kids.push(label)
+    n.kids.push(tree.one("OnClick", Untrusted(""), stmts.block(&mut p)))
+    n
+
+# `column(gap: 8, style: card):` or `row:`, after its word.
+fn stack(p: &mut parse.Parser, row: bool) -> tree.Node:
+    var gap: [tree.Node] = []
+    var style = tree.bare("StyleRef")
+    if p.eat("Punct", "("):
+        if word_colon(&mut p, "gap"):
+            gap.push(tree.one("Gap", Untrusted(""), code.expr(&mut p)))
+            if not p.at("Punct", ")"): p.expect(",")
+        let styled_too = word_colon(&mut p, "style")
+        if styled_too: style = ui_ref(&mut p, "StyleRef")
+        if gap.len == 0 and not styled_too:
+            p.fail_hint(
+                "`gap:` or `style:`",
+                "write `column(gap: 8, style: card):`, either part alone, or `column:`",
+            )
+        p.expect(")")
+    p.expect(":")
+    var n = with_style("Column", style)
+    if row: n.kind = "Row"
+    match gap.pop():
+        Some(g): n.kids.push(g)
+        None: ()
+    view_block(&mut p, &mut n.kids)
+    n
+
+# `if`, `elif` and `else` lines of a view, each a node of its own.
+fn view_if(p: &mut parse.Parser, out: &mut [tree.Node]):
+    p.bump()
+    var kind = "If"
+    var more = true
+    for more:
+        var n = tree.bare(kind)
+        n.kids.push(code.expr(&mut p))
+        p.expect(":")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+        kind = "Elif"
+        more = p.eat("Keyword", "elif")
+    if p.eat("Keyword", "else"):
+        p.expect(":")
+        var n = tree.bare("Else")
+        view_block(&mut p, &mut n.kids)
+        out.push(n)
+
+fn lines_hint() -> Str:
+    "a view shows `text`, `button`, `input`, `image`, `link`, `column`, `row`, `if`, `for` or another view"

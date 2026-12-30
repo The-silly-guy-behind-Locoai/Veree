@@ -1,0 +1,10 @@
+# A generic function's bounds must hold for its type arguments.
+trait Show:
+    fn show(self) -> Str
+
+type Point:
+    x: i64
+
+fn describe[T: Show](x: T) -> Str: "<{x.show()}>"
+
+fn main(): print(describe(Point(x: 1)))

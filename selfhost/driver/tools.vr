@@ -1,0 +1,143 @@
+module driver.tools
+
+# The driver's reports beside the compiler stages: `veree trust`, and the
+# places diagnostics point at.
+
+use check.front
+use check.state
+use driver.trace
+use fmt.exprs
+use syntax.tree
+
+# `FILE:LINE:COLUMN` of a place in the program, the column counted in
+# characters.
+pub fn place(files: &[front.Given], at: i64) -> Untrusted[Str]:
+    examples: place(&[], 0) == "?"
+    if files.len == 0: return Untrusted("?")
+    var f = 0
+    for i in 0..files.len:
+        if files[i].base <= at: f = i
+    let src = files[f].text
+    let offset = at - files[f].base
+    var line = 1
+    var column = 1
+    for i in 0..offset:
+        if i < src.len:
+            let b = src.byte(i)
+            if b == 10:
+                line += 1
+                column = 1
+            elif b < 128 or b >= 192: column += 1
+    "{files[f].file.file}:{line}:{column}"
+
+# Trusted by every program: the tools between the source and the run.
+fn kernel() -> Str:
+    "the Veree compiler, the Z3 solver, and each target's C compiler or JavaScript engine"
+
+# One `unsafe:` block: where it starts, the function it is in, whether
+# that function's proof assumes it (level proved), and its `trusted
+# ensures` lines.
+type Block:
+    start: i64
+    function: Untrusted[Str]
+    proved: bool
+    lines: [Untrusted[Str]]
+
+# `veree trust`: each `unsafe:` block of a checked program, in the file or
+# a module it uses, with the lines the prover assumes for it, then the
+# tools every program trusts (veree-cli's trust.rs).
+pub fn trust(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Untrusted[Str]:
+    examples: trust(&state.Checker.new(), &[], &[]).len > 0
+    let blocks = blocks_of(&c, &parsed)
+    var name = Untrusted("")
+    if files.len > 0: name = files[0].file.file
+    var out = "Trust report for {name}\n\n"
+    if blocks.len == 0:
+        out = "{out}Trusted without proof: nothing; every contract is checked or proved.\n"
+    else:
+        var s = ""
+        if blocks.len > 1: s = "s"
+        out = "{out}Trusted without proof: {blocks.len} `unsafe` block{s}\n"
+        for b in blocks:
+            var level = ""
+            if b.proved: level = " (level proved)"
+            out = "{out}  {place(&files, b.start)} in `{b.function}`{level}\n"
+            for t in b.lines: out = "{out}    trusted ensures {t}\n"
+    "{out}\nAlways trusted: {kernel()}.\n"
+
+# `veree trust --json`: the same report as serde_json prints Rust's,
+# without the final line break.
+pub fn trust_json(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Untrusted[Str]:
+    examples: trust_json(&state.Checker.new(), &[], &[]).len > 0
+    var items: [Untrusted[Str]] = []
+    for b in blocks_of(&c, &parsed):
+        var lines: [Untrusted[Str]] = []
+        for t in b.lines: lines.push("        {trace.quote(t)}")
+        var trusted = Untrusted("[]")
+        if lines.len > 0: trusted = "[\n{Str.join(lines, ",\n")}\n      ]"
+        items.push(
+            "    \{\n      \"at\": {trace.quote(place(&files, b.start))},\n      \"function\": {trace.quote(b.function)},\n      \"proved_level\": {b.proved},\n      \"trusted\": {trusted}\n    \}",
+        )
+    var blocks = Untrusted("[]")
+    if items.len > 0: blocks = "[\n{Str.join(items, ",\n")}\n  ]"
+    "\{\n  \"kernel\": \"{kernel()}\",\n  \"unsafe\": {blocks}\n\}"
+
+# The `unsafe:` blocks of the program in source order.
+fn blocks_of(c: &state.Checker, parsed: &[[tree.Node]]) -> [Block]:
+    var blocks: [Block] = []
+    for s in c.fns:
+        # Generic functions show through their copies, as in Rust.
+        let template = s.generics.len > 0 and s.origin < 0
+        if not template and s.home >= 0 and s.item >= 0:
+            var at = s.clone()
+            if s.origin >= 0: at = c.fns[s.origin].clone()
+            var item = parsed[at.home][at.item].clone()
+            if at.member >= 0: item = item.kids[at.member].clone()
+            var name = s.name
+            if s.owner.len > 0: name = "{s.owner}.{s.name}"
+            let level = c.modules[at.home].level
+            let proved = level == "proved" or level == "certified"
+            if item.kids.len > 0: find(&item.kids[0], name, proved, &mut blocks)
+    by_start(blocks)
+
+# The `unsafe:` blocks in a node, each once (copies of a generic
+# function share them).
+fn find(
+    n: &tree.Node,
+    function: Untrusted[Str],
+    proved: bool,
+    out: &mut [Block],
+):
+    if n.kind == "Unsafe":
+        for b in out:
+            if b.start == n.start: return
+        var lines: [Untrusted[Str]] = []
+        for s in n.kids[0].kids:
+            if s.kind == "Trusted": lines.push(exprs.expr(&s.kids[0]))
+        out.push(Block(
+            start: n.start,
+            function: function,
+            proved: proved,
+            lines: lines,
+        ))
+    for k in n.kids: find(&k, function, proved, &mut out)
+
+fn by_start(blocks: [Block]) -> [Block]:
+    var out = blocks
+    for i in 1..out.len:
+        var j = i
+        for j > 0 and out[j - 1].start > out[j].start:
+            decreases j
+            let b = out[j].clone()
+            out[j] = out[j - 1].clone()
+            out[j - 1] = b
+            j -= 1
+    out

@@ -1,0 +1,337 @@
+module check.rules
+
+# The checks that look at code already checked, or at written code
+# without checking it: types that must match, operators, literals,
+# places that must be `var`, and borrows. check.code calls them.
+
+use check.safe_text
+use check.state
+use check.tasks
+use check.ty
+use syntax.tree
+
+# `v` must have type `want`; a mismatch points at where the value comes
+# from (a block's last expression).
+pub fn require(
+    c: &mut state.Checker,
+    v: &state.TNode,
+    want: Untrusted[Str],
+    context: Untrusted[Str],
+):
+    examples: mismatch(Untrusted("i64"), "Str") == 1
+    if v.ty == want or ty.unknown(v.ty) or ty.unknown(want): return
+    let from = state.value_of(&v)
+    let message = "{context}: expected {ty.shown(want)}, found {ty.shown(v.ty)}"
+    var hint = literal_text(&c, &v)
+    if hint.len == 0 and tasks.is_lock(v.ty) and tasks.is_lock(want):
+        hint = Untrusted(lock_hint())
+    elif hint.len == 0 and safe_text.is_safe(v.ty): hint = safe_text.hint(v.ty)
+    elif hint.len == 0 and c.refined(want) >= 0:
+        hint = conversion(&c, v.ty, c.unrefined(want))
+    elif hint.len == 0: hint = conversion(&c, v.ty, want)
+    c.say("V0103", from.start, from.end, message, hint)
+
+fn lock_hint() -> Str:
+    "a lock's level is part of its type, and each lock has one: make the lock with the level written here, like `let guard: Lock[1] = Lock.new()`"
+
+pub fn untrusted_hint() -> Str:
+    examples: untrusted_hint().len > 0
+    "text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)"
+
+# The hint for a mismatch between two types that have one way to convert.
+fn conversion(
+    c: &state.Checker,
+    got: Untrusted[Str],
+    want: Untrusted[Str],
+) -> Untrusted[Str]:
+    if got == "i32" and want == "i64":
+        return Untrusted("convert explicitly with `i64(x)`")
+    if got == "i32" and want == "f64":
+        return Untrusted("convert explicitly with `f64(x)`")
+    if got == "i64" and want == "i32":
+        return Untrusted(
+            "narrow with `x.try_into[i32]()`, which returns an Option",
+        )
+    let gm = ty.is_measure(got)
+    let wm = ty.is_measure(want)
+    if gm and wm and ty.plain(got) == ty.plain(want):
+        return Untrusted("the units differ: check the formula's units")
+    if gm: return Untrusted("take the unit away with `.raw`")
+    if wm: return Untrusted("give a plain number a unit, like `f64[m](x)`")
+    if ty.wraps(got, "Untrusted"): return Untrusted(untrusted_hint())
+    if ty.wraps(want, "Untrusted"):
+        return Untrusted("mark text as coming from outside with `Untrusted(s)`")
+    let gs = ty.wraps(got, "Secret")
+    let ws = ty.wraps(want, "Secret")
+    if gs and ws: return Untrusted("")
+    if gs:
+        return Untrusted(
+            "a secret never turns back into a plain value, so it cannot decide a branch, a loop or an index; compare it with `a.ct_eq(b)`",
+        )
+    if ws: return Untrusted("make a secret with `Secret(x)`")
+    if c.is_distinct(got):
+        return Untrusted("unwrap a distinct value with `.raw`")
+    if c.is_distinct(want):
+        return Untrusted(
+            "wrap the value with the distinct type's name, like `UserId(n)`",
+        )
+    Untrusted("")
+
+# `print` and interpolation take numbers, bool and Str.
+pub fn require_printable(c: &mut state.Checker, v: &state.TNode, what: Str):
+    examples: printable(Untrusted("[i64]")) == 1
+    let t = v.ty
+    let text = t == "Str" or t == "Untrusted[Str]"
+    let number = ty.is_numeric(ty.plain(t))
+    if number or t == "bool" or text or ty.is_bottom(t): return
+    if c.holds_secret(t):
+        c.say(
+            "V0139",
+            v.start,
+            v.end,
+            Untrusted("{what} would reveal a secret"),
+            Untrusted(
+                "a secret is never printed; print a plain value computed without it, like the result of `a.ct_eq(b)`",
+            ),
+        )
+        return
+    var hint = Untrusted("print the fields you need, like `\"\{p.x\}\"`")
+    if c.is_distinct(t):
+        hint = Untrusted("unwrap a distinct value with `.raw` first")
+    let message = "{what} works on i32, i64, f64, bool and Str, not {ty.shown(t)}"
+    c.say("V0103", v.start, v.end, message, hint)
+
+# An integer literal, negated or not, as the type `hint` asks for.
+pub fn int_literal(
+    c: &mut state.Checker,
+    text: Untrusted[Str],
+    negative: bool,
+    hint: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> state.TNode:
+    examples: literal("2147483648", "i32") == "?"
+    if ty.plain(hint) == "f64":
+        c.say(
+            "V0103",
+            start,
+            end,
+            Untrusted("expected f64, found an integer literal"),
+            Untrusted("write it as a float, like `2.0`"),
+        )
+        return state.error_node(start, end)
+    var t = Untrusted("i64")
+    # A literal next to a secret is a plain value: `s * 31`.
+    if hint == "i32" or hint == "Secret[i32]": t = Untrusted("i32")
+    # It takes the unit it is expected to have.
+    if ty.is_measure(hint) and ty.is_int(ty.plain(hint)): t = hint
+    var fits = false
+    match text.to_i64():
+        Some(v):
+            var value = v
+            if negative: value = 0 - v
+            fits = (
+                ty.plain(t) == "i64"
+                or -2147483648 <= value and value <= 2147483647
+            )
+        None:
+            let wide = ty.plain(t) == "i64"
+            fits = negative and wide and text == "9223372036854775808"
+    if not fits:
+        var shown = text
+        if negative: shown = "-{text}"
+        c.say(
+            "V0124",
+            start,
+            end,
+            "integer literal {shown} does not fit in {ty.shown(t)}",
+            Untrusted(""),
+        )
+        return state.error_node(start, end)
+    var n = state.node("Int", t, start, end)
+    n.text = text
+    n.flag = negative
+    n
+
+# Untrusted text read as a plain Str, where that is safe (comparing,
+# reading a number or a byte, cutting a piece that stays untrusted).
+pub fn plain_text(v: state.TNode) -> state.TNode:
+    examples:
+        plain_text(state.node("Local", Untrusted("Untrusted[Str]"), 0, 1)).ty == "Str"
+    if v.ty != "Untrusted[Str]": return v
+    var n = state.node("Unwrap", Untrusted("Str"), v.start, v.end)
+    n.kids.push(v)
+    n
+
+# Check that `v` has type `want`, as `require` does; a value of the base
+# of a refinement type `want` becomes one, through a `Refine` node that
+# checks the predicate.
+pub fn coerce(
+    c: &mut state.Checker,
+    v: state.TNode,
+    want: Untrusted[Str],
+    context: Untrusted[Str],
+) -> state.TNode:
+    examples: coerced() == 0
+    if c.refined(want) >= 0 and v.ty == c.unrefined(want):
+        var n = state.node("Refine", want, v.start, v.end)
+        n.kids.push(v)
+        return n
+    require(&mut c, &v, want, context)
+    v
+
+# `coerce` for an argument passed as `mode`: a place lent with `&mut` has
+# the parameter's type already, or the callee could leave a value there
+# that the place's own type rules out.
+pub fn coerce_argument(
+    c: &mut state.Checker,
+    v: state.TNode,
+    mode: Str,
+    want: Untrusted[Str],
+    context: Untrusted[Str],
+) -> state.TNode:
+    examples: coerced() == 0
+    if mode != "mut": return coerce(&mut c, v, want, context)
+    require(&mut c, &v, want, context)
+    v
+
+# Whether `v` reads a local that is i64 only because a literal started it.
+pub fn literal_hint(c: &state.Checker, v: &state.TNode) -> bool:
+    examples:
+        literal_hint(&state.Checker.new(), &state.error_node(0, 1)) == false
+    if v.kind == "Block" and v.kids.len > 0:
+        return literal_hint(&c, &v.kids[v.kids.len - 1])
+    if v.kind != "Local": return false
+    for l in c.literal_locals:
+        if l == v.local: return true
+    false
+
+# The hint for a local that is i64 only because a literal started it, or
+# nothing.
+pub fn literal_text(c: &state.Checker, v: &state.TNode) -> Untrusted[Str]:
+    examples: literal_text(&state.Checker.new(), &state.error_node(0, 1)) == ""
+    if v.kind == "Block" and v.kids.len > 0:
+        return literal_text(&c, &v.kids[v.kids.len - 1])
+    if v.kind != "Local": return Untrusted("")
+    for i in 0..c.literal_locals.len:
+        if c.literal_locals[i] == v.local:
+            let name = c.locals[v.local].name
+            let init = c.literal_inits[i]
+            return "`{name}` is i64 because integer literals default to i64; give it a type, like `var {name}: i32 = {init}`"
+    Untrusted("")
+
+# An integer literal, negated or not.
+pub fn is_int_literal(e: &tree.Node) -> bool:
+    examples: is_int_literal(&tree.node("Int", Untrusted("1")))
+    e.kind == "Int" or e.kind == "Neg" and e.kids[0].kind == "Int"
+
+# Written code whose type comes from where it is used: a number, `None`,
+# `Some(...)`, `Ok(...)`, `Err(...)` or `[]`.
+pub fn untyped(e: &tree.Node) -> bool:
+    examples: untyped(&tree.node("Name", Untrusted("None")))
+    let k = e.kind
+    if k == "Int" or k == "Float": return true
+    if k == "Name": return e.text == "None"
+    if k == "Call": return e.text == "Some" or e.text == "Ok" or e.text == "Err"
+    if k == "Array": return e.kids.len == 0
+    if k == "Neg": return e.kids[0].kind == "Int" or e.kids[0].kind == "Float"
+    false
+
+# The words of a chain's operators, `<= <`.
+pub fn words(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("<= <"))[1] == "<"
+    var out: [Untrusted[Str]] = []
+    var start = 0
+    for i in 0..text.len + 1:
+        if i == text.len or text.byte(i) == 32:
+            out.push(text[start..i])
+            start = i + 1
+    out
+
+# The common type of the branches of an `if` or `match`: the expected
+# type, or the first branch's; and whether every branch never finishes.
+pub type Joined:
+    ty: Untrusted[Str]
+    all_never: bool
+
+impl Joined:
+    pub fn new(hint: Untrusted[Str]) -> Joined:
+        examples: Joined.new(Untrusted("?")).ty == ""
+        var t = hint
+        if ty.is_bottom(hint): t = Untrusted("")
+        Joined(ty: t, all_never: true)
+
+    pub fn add(&mut self, c: &mut state.Checker, b: &state.TNode):
+        examples: joined_twice() == 1
+        if b.ty != "!": self.all_never = false
+        if ty.is_bottom(b.ty): return
+        if self.ty.len == 0: self.ty = b.ty
+        elif self.ty != b.ty:
+            require(
+                &mut c,
+                &b,
+                self.ty,
+                Untrusted("every branch must have the same type"),
+            )
+
+# Exactly `n` arguments, none of them named.
+pub fn positional(c: &mut state.Checker, e: &tree.Node, n: i64) -> bool:
+    examples: no_arguments()
+    for a in e.kids:
+        if a.kind == "Arg":
+            let message = "`{e.text}` takes positional arguments, not named ones"
+            c.say(
+                "V0121",
+                a.info[0].start,
+                a.info[0].end,
+                message,
+                Untrusted(""),
+            )
+            return false
+    if e.kids.len != n:
+        let message = "`{e.text}` takes {n} argument(s), found {e.kids.len}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
+        return false
+    true
+
+# The value of an argument, named or not.
+pub fn arg_value(a: &tree.Node) -> tree.Node:
+    examples: arg_value(&tree.node("Int", Untrusted("1"))).kind == "Int"
+    if a.kind == "Arg": a.kids[0].clone()
+    else: a.clone()
+
+fn joined_twice() -> i64:
+    var c = state.Checker.new()
+    var j = Joined.new(Untrusted(""))
+    j.add(&mut c, &state.node("Int", Untrusted("i64"), 0, 1))
+    j.add(&mut c, &state.node("Str", Untrusted("Str"), 2, 3))
+    c.diags.len
+
+fn mismatch(got: Untrusted[Str], want: Str) -> i64:
+    var c = state.Checker.new()
+    require(
+        &mut c,
+        &state.node("Int", got, 0, 1),
+        Untrusted(want),
+        Untrusted("t"),
+    )
+    c.diags.len
+
+fn printable(t: Untrusted[Str]) -> i64:
+    var c = state.Checker.new()
+    require_printable(&mut c, &state.node("Array", t, 0, 1), "`print`")
+    c.diags.len
+
+fn literal(text: Str, hint: Str) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    int_literal(&mut c, Untrusted(text), false, Untrusted(hint), 0, 1).ty
+
+fn coerced() -> i64:
+    var c = state.Checker.new()
+    let v = state.node("Int", Untrusted("i64"), 0, 1)
+    coerce(&mut c, v, Untrusted("i64"), Untrusted("t"))
+    c.diags.len
+
+fn no_arguments() -> bool:
+    var c = state.Checker.new()
+    positional(&mut c, &tree.node("Call", Untrusted("f")), 0)

@@ -1,0 +1,302 @@
+module grammar.schema
+
+# The JSON Schema (draft 2020-12) of syntax trees as `veree ast --json`
+# writes them, as crates/veree-grammar/src/schema.rs writes it out after
+# serde's layout of the AST: a struct is an object, a unit variant a
+# string, any other variant an object with one key, a tuple an array.
+# Statements, expressions and views are in grammar/shapes.vr.
+
+use grammar.json
+use grammar.shapes
+
+# A field of an object: its name, its schema, and whether it is needed.
+pub type F:
+    name: Str
+    value: json.J
+    needed: bool
+
+# A field that must be there.
+pub fn req(name: Str, v: json.J) -> F:
+    examples: req("a", json.null()).needed
+    F(name: name, value: v, needed: true)
+
+# A field that may be left out (an `Option` or a list with a default).
+pub fn may(name: Str, v: json.J) -> F:
+    examples: not may("a", json.null()).needed
+    F(name: name, value: v, needed: false)
+
+pub fn r(def: Str) -> json.J:
+    examples: json.pretty(&r("A")) == "\{\n  \"$ref\": \"#/$defs/A\"\n\}"
+    json.object().with("$ref", json.string("#/$defs/{def}"))
+
+pub fn obj(fields: [F]) -> json.J:
+    examples: obj([req("a", json.null())]).keys.len == 4
+    var props = json.object()
+    var required: [json.J] = []
+    for f in fields:
+        props = props.with(f.name, f.value.clone())
+        if f.needed: required.push(json.string(f.name))
+    let typed = json.object().with("type", json.string("object")).with(
+        "properties",
+        props,
+    )
+    typed.with("required", json.array(required)).with(
+        "additionalProperties",
+        json.boolean(false),
+    )
+
+# A variant with data: `{"Name": v}`.
+pub fn variant(name: Str, v: json.J) -> json.J:
+    examples: variant("A", json.null()).keys.len == 4
+    obj([req(name, v)])
+
+# A variant without data: `"Name"`.
+pub fn unit(name: Str) -> json.J:
+    examples: unit("A").keys == ["const"]
+    json.object().with("const", json.string(name))
+
+pub fn tuple(items: [json.J]) -> json.J:
+    examples: tuple([]).keys.len == 4
+    let n = items.len
+    let typed = json.object().with("type", json.string("array")).with(
+        "prefixItems",
+        json.array(items),
+    )
+    typed.with("items", json.boolean(false)).with("minItems", json.number(n))
+
+pub fn list(v: json.J) -> json.J:
+    examples: list(json.null()).keys.len == 2
+    json.object().with("type", json.string("array")).with("items", v)
+
+pub fn opt(v: json.J) -> json.J:
+    examples: opt(json.null()).keys == ["anyOf"]
+    json.object().with(
+        "anyOf",
+        json.array([v, json.object().with("type", json.string("null"))]),
+    )
+
+pub fn one_of(vs: [json.J]) -> json.J:
+    examples: one_of([]).keys == ["oneOf"]
+    json.object().with("oneOf", json.array(vs))
+
+pub fn typed(name: Str) -> json.J:
+    examples: typed("string").keys == ["type"]
+    json.object().with("type", json.string(name))
+
+pub fn count() -> json.J:
+    examples: count().keys.len == 2
+    typed("integer").with("minimum", json.number(0))
+
+pub fn names(list_of: [Str]) -> json.J:
+    examples: names(["A"]).keys == ["oneOf"]
+    var units: [json.J] = []
+    for n in list_of: units.push(unit(n))
+    one_of(units)
+
+# `Member<T>`: an item with its comment, or a comment line.
+pub fn member(item: json.J) -> json.J:
+    examples: member(json.null()).keys == ["oneOf"]
+    let blank = may("blank_before", typed("boolean"))
+    one_of([
+        variant(
+            "Item",
+            obj([
+                req("item", item),
+                blank.clone(),
+                may("comment", opt(r("Comment"))),
+            ]),
+        ),
+        variant("Comment", obj([req("comment", r("Comment")), blank])),
+    ])
+
+# Add definition `name`.
+pub fn def(defs: &mut json.J, name: Str, v: json.J):
+    ensures defs.keys.len >= 1
+    defs.keys.push(name)
+    defs.items.push(v)
+
+# The schema, as pretty JSON.
+pub fn json_schema() -> Str ! diverge:
+    examples: json_schema().len > 10000
+    var defs = json.object()
+    def(&mut defs, "Name", obj([req("text", typed("string"))]))
+    def(
+        &mut defs,
+        "Comment",
+        obj([req("text", typed("string")), may("doc", typed("boolean"))]),
+    )
+    def(&mut defs, "Expr", obj([req("expr", r("ExprKind"))]))
+    def(&mut defs, "Block", obj([req("block", r("BlockBody"))]))
+    def(&mut defs, "Type", obj([req("type", r("TypeKind"))]))
+    def(
+        &mut defs,
+        "BlockBody",
+        obj([
+            may("stmts", list(r("Stmt"))),
+            may("header_comment", opt(r("Comment"))),
+        ]),
+    )
+    items(&mut defs)
+    types(&mut defs)
+    shapes.stmts(&mut defs)
+    shapes.exprs(&mut defs)
+    shapes.views(&mut defs)
+    let about = "A Veree program as `veree ast --json` writes it and `veree fmt --from-json` reads it."
+    var top = json.object().with(
+        "$schema",
+        json.string("https://json-schema.org/draft/2020-12/schema"),
+    )
+    top = top.with("title", json.string("Veree syntax tree")).with(
+        "description",
+        json.string(about),
+    )
+    top = top.with("type", json.string("object"))
+    top = top.with("properties", json.object().with("items", list(r("Item"))))
+    top = top.with("additionalProperties", json.boolean(false)).with(
+        "$defs",
+        defs,
+    )
+    "{json.pretty(&top)}\n"
+
+fn items(defs: &mut json.J):
+    let attrs = may("attrs", list(r("Name")))
+    let item = [
+        req("kind", r("ItemKind")),
+        attrs,
+        may("public", typed("boolean")),
+        may("blank_before", typed("boolean")),
+    ]
+    def(&mut defs, "Item", obj(item))
+    let comment = may("comment", opt(r("Comment")))
+    let params = may("params", list(r("Name")))
+    let path = [req("path", r("Name")), comment.clone()]
+    let fields = [
+        req("name", r("Name")),
+        params.clone(),
+        may("states", list(list(r("Name")))),
+        comment.clone(),
+        may("fields", list(member(r("Field")))),
+    ]
+    let sum = [
+        req("name", r("Name")),
+        params.clone(),
+        may("variants", list(r("Variant"))),
+    ]
+    let distinct = [
+        req("name", r("Name")),
+        req("base", r("Type")),
+        may("pred", opt(r("Expr"))),
+    ]
+    let traits = [
+        req("name", r("Name")),
+        comment.clone(),
+        may("members", list(member(r("TraitItem")))),
+    ]
+    let impls = [
+        req("target", r("Name")),
+        params.clone(),
+        may("trait_name", opt(r("Name"))),
+        comment.clone(),
+        may("fns", list(member(r("FnDecl")))),
+    ]
+    let body = one_of([
+        variant("Expr", r("Expr")),
+        variant("Block", r("Block")),
+        variant("Code", r("FnDecl")),
+    ])
+    let macros = [req("name", r("Name")), params, req("body", body), comment]
+    def(
+        &mut defs,
+        "ItemKind",
+        one_of([
+            variant("Level", r("Name")),
+            variant("Module", obj(path.clone())),
+            variant("Use", obj(path)),
+            variant("Fn", r("FnDecl")),
+            variant("Struct", obj(fields)),
+            variant("Sum", obj(sum)),
+            variant("Distinct", obj(distinct)),
+            variant("Unit", obj([req("name", r("Name"))])),
+            variant("Trait", obj(traits)),
+            variant("Impl", obj(impls)),
+            variant(
+                "Style",
+                obj([
+                    req("name", r("Name")),
+                    may("lines", list(r("StyleLine"))),
+                ]),
+            ),
+            variant("Theme", obj([may("lines", list(r("StyleLine")))])),
+            variant("View", r("ViewDecl")),
+            variant(
+                "Test",
+                obj([req("name", typed("string")), req("body", r("Block"))]),
+            ),
+            variant("Macro", obj(macros)),
+            variant("Comment", r("Comment")),
+        ]),
+    )
+    let decl = [
+        may("public", typed("boolean")),
+        req("name", r("Name")),
+        may("type_params", list(r("Name"))),
+        may("bounds", list(list(r("Name")))),
+        may("params", list(r("Param"))),
+        may("ret", opt(r("Type"))),
+        may("effects", list(r("Name"))),
+        req("body", r("Block")),
+    ]
+    def(&mut defs, "FnDecl", obj(decl))
+    let param = [
+        req("name", r("Name")),
+        may("mut_self", typed("boolean")),
+        may("ty", opt(r("Type"))),
+    ]
+    def(&mut defs, "Param", obj(param))
+    def(&mut defs, "Field", obj([req("name", r("Name")), req("ty", r("Type"))]))
+    def(
+        &mut defs,
+        "Variant",
+        obj([req("name", r("Name")), may("fields", opt(list(r("Field"))))]),
+    )
+    let sig = [
+        req("name", r("Name")),
+        may("params", list(r("Param"))),
+        may("ret", opt(r("Type"))),
+    ]
+    let law_fields = [
+        req("name", r("Name")),
+        may("params", list(r("Param"))),
+        req("body", r("Block")),
+    ]
+    def(
+        &mut defs,
+        "TraitItem",
+        one_of([variant("Sig", obj(sig)), variant("Law", obj(law_fields))]),
+    )
+
+fn types(defs: &mut json.J):
+    let named = [req("name", r("Name")), may("args", list(r("Type")))]
+    let reference = [may("mutable", typed("boolean")), req("inner", r("Type"))]
+    let measure = [req("base", r("Name")), req("unit", r("UnitExpr"))]
+    def(
+        &mut defs,
+        "TypeKind",
+        one_of([
+            variant("Named", obj(named)),
+            variant("Array", r("Type")),
+            variant("Ref", obj(reference)),
+            variant("Measure", obj(measure)),
+            variant("Number", count()),
+            unit("Unit"),
+            variant(
+                "Fn",
+                obj([
+                    may("params", list(r("Type"))),
+                    req("ret", opt(r("Type"))),
+                ]),
+            ),
+        ]),
+    )
+    let factor = tuple([r("Name"), typed("integer")])
+    def(&mut defs, "UnitExpr", obj([may("factors", list(factor))]))

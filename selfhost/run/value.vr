@@ -1,0 +1,355 @@
+module run.value
+
+# The values of the interpreter in Veree and the machine that holds them.
+# Numbers, text, structs and variants are values; an array is a place in
+# the machine's heap, which is sound because Veree's ownership rules let
+# only one owner change an array (a copy is made by `.clone()`, which
+# copies the array too). `Option` and `Result` are variants: `None` and
+# `Ok` have tag 0, `Some` and `Err` tag 1.
+
+use check.state
+use emit.gen
+use run.sched
+use run.tape
+
+pub type Value = Num(n: i64) or Real(x: f64) or Flag(b: bool) or Text(s: Untrusted[Str]) or Void(none: bool) or List(id: i64) or Fields(items: [Value]) or Tag(tag: i64, items: [Value])
+
+# What a run keeps: the heap of arrays; how a statement ended (0 as
+# usual, 1 by `return`, 2 by `break`, 3 by `continue`, 4 when the run
+# stopped) and the value returned; calls in progress; the command line
+# after the program. A run that is `catching` (a test, a code macro)
+# stops at a trap, at `exit` or when its `steps` run out (-1: never),
+# keeping why in `stop` (1 trap, 2 out of steps, 3 exit), `said` (the
+# trap's message), `place` (its location) and `code` (the exit code);
+# otherwise a trap ends the program. A `quiet` run prints nothing and reads no input.
+pub type Machine:
+    heap: [[Value]]
+    flow: i64
+    ret: Value
+    depth: i64
+    args: [Untrusted[Str]]
+    catching: bool
+    quiet: bool
+    steps: i64
+    stop: i64
+    said: Untrusted[Str]
+    place: Untrusted[Str]
+    code: i64
+    # The locks the running code holds; for `steps`, the calls and loop
+    # iterations so far (outside contracts), where each call in progress
+    # started (by depth), and how many contracts are being evaluated.
+    held: i64
+    done: i64
+    starts: [i64]
+    spec: i64
+    # What the run takes from outside and gives back (run/tape.vr).
+    tape: tape.Tape
+    # The explorer's state, when it runs the program (run/sched.vr).
+    sched: sched.Sched
+
+# What does not change during a run: the checked program, and the source
+# for locations and quoted text in messages.
+pub type World:
+    c: state.Checker
+    g: gen.Gen
+
+pub fn unit() -> Value:
+    examples: is_unit(&unit())
+    Void(none: true)
+
+fn is_unit(v: &Value) -> bool:
+    match v:
+        Void(none): none
+        Num(n): n < 0
+        Real(x): x < 0.0
+        Flag(b): b
+        Text(s): s.len < 0
+        List(id): id < 0
+        Fields(items): items.len < 0
+        Tag(tag, items): tag < 0 or items.len < 0
+
+impl Machine:
+    pub fn new(args: [Untrusted[Str]]) -> Machine:
+        examples: Machine.new([]).heap.len == 0
+        Machine(
+            heap: [],
+            flow: 0,
+            ret: unit(),
+            depth: 0,
+            args: args,
+            catching: false,
+            quiet: false,
+            steps: -1,
+            stop: 0,
+            said: Untrusted(""),
+            place: Untrusted(""),
+            code: 0,
+            held: 0,
+            done: 0,
+            starts: [],
+            spec: 0,
+            tape: tape.Tape.off(),
+            sched: sched.off(),
+        )
+
+    # A run for a test or a code macro: it stops instead of ending the
+    # program, after at most `steps` calls and loop iterations. Its random
+    # numbers and clock are the same each time.
+    pub fn testing(steps: i64) -> Machine:
+        examples: Machine.testing(5).catching
+        var m = Machine.new([])
+        m.catching = true
+        m.quiet = true
+        m.steps = steps
+        m.tape = tape.Tape.fixed()
+        m
+
+    # Stop the run (the first reason is kept).
+    pub fn halt(&mut self, stop: i64, said: Untrusted[Str], code: i64):
+        examples: halted() == 1
+        if self.flow == 4: return
+        self.flow = 4
+        self.stop = stop
+        self.said = said
+        self.code = code
+
+    # Spend one step (a call or a loop iteration); false when the run has
+    # none left and stops.
+    pub fn spend(&mut self) -> bool:
+        examples: spent() == 2
+        if self.steps == 0:
+            self.halt(2, Untrusted(""), 0)
+            return false
+        if self.steps > 0: self.steps -= 1
+        true
+
+    # A new array holding `items`.
+    pub fn list(&mut self, items: [Value]) -> Value:
+        examples: listed() == 1
+        self.heap.push(items)
+        List(id: self.heap.len - 1)
+
+    # The elements of an array value.
+    pub fn items(self, v: &Value) -> [Value]:
+        examples: listed() == 1
+        match v:
+            List(id): self.heap[id].clone()
+            Num: []
+            Real: []
+            Flag: []
+            Text: []
+            Void: []
+            Fields: []
+            Tag: []
+
+    # Element `i` of an array value (already checked to be in bounds).
+    pub fn at(self, v: &Value, i: i64) -> Value:
+        examples: listed() == 1
+        match v:
+            List(id): self.heap[id][i].clone()
+            Num(n): Num(n: n)
+            Real(x): Real(x: x)
+            Flag(b): Flag(b: b)
+            Text(s): Text(s: s)
+            Void(none): Void(none: none)
+            Fields(items): Fields(items: items.clone())
+            Tag(tag, items): Tag(tag: tag, items: items.clone())
+
+    pub fn len(self, v: &Value) -> i64:
+        examples: listed() == 1
+        match v:
+            List(id): self.heap[id].len
+            Text(s): s.len
+            Num: 0
+            Real: 0
+            Flag: 0
+            Void: 0
+            Fields: 0
+            Tag: 0
+
+    # A copy that shares no array with `v`.
+    pub fn deep(&mut self, v: &Value) -> Value:
+        examples: copied() == 2
+        match v:
+            List(id):
+                var out: [Value] = []
+                for x in self.heap[id].clone(): out.push(self.deep(&x))
+                self.list(out)
+            Fields(items): Fields(items: self.deep_all(&items))
+            Tag(tag, items): Tag(tag: tag, items: self.deep_all(&items))
+            Num(n): Num(n: n)
+            Real(x): Real(x: x)
+            Flag(b): Flag(b: b)
+            Text(s): Text(s: s)
+            Void(none): Void(none: none)
+
+    fn deep_all(&mut self, items: &[Value]) -> [Value]:
+        var out: [Value] = []
+        for x in items: out.push(self.deep(&x))
+        out
+
+    # Structural equality, as `==` compares.
+    pub fn same(self, left: &Value, right: &Value) -> bool:
+        examples: Machine.new([]).same(&Num(n: 1), &Num(n: 1))
+        if kind(&left) != kind(&right): return false
+        match left:
+            Num(n): int_of(&right) == n
+            Flag(b): flag_of(&right) == b
+            Text(s): text_of(&right) == s
+            Void: true
+            Real: false
+            List(id): self.same_all(&self.heap[id], &self.heap[list_id(&right)])
+            Fields(items): self.same_all(&items, &fields_of(&right))
+            Tag(tag, items):
+                (
+                    tag_of(&right) == tag
+                    and self.same_all(&items, &fields_of(&right))
+                )
+
+    fn same_all(self, a: &[Value], b: &[Value]) -> bool:
+        if a.len != b.len: return false
+        for i in 0..a.len:
+            if not self.same(&a[i], &b[i]): return false
+        true
+
+# Which variant a value is, in the order they are declared.
+pub fn kind(v: &Value) -> i64:
+    examples: kind(&Text(s: Untrusted("a"))) == 3
+    match v:
+        Num: 0
+        Real: 1
+        Flag: 2
+        Text: 3
+        Void: 4
+        List: 5
+        Fields: 6
+        Tag: 7
+
+fn list_id(v: &Value) -> i64:
+    match v:
+        List(id): id
+        Num: 0
+        Real: 0
+        Flag: 0
+        Text: 0
+        Void: 0
+        Fields: 0
+        Tag: 0
+
+pub fn int_of(v: &Value) -> i64:
+    examples: int_of(&Num(n: 3)) == 3
+    match v:
+        Num(n): n
+        Real: 0
+        Flag: 0
+        Text: 0
+        Void: 0
+        List: 0
+        Fields: 0
+        Tag: 0
+
+pub fn real_of(v: &Value) -> f64:
+    examples: real_of(&Real(x: 2.5)) > 2.0
+    match v:
+        Real(x): x
+        Num: 0.0
+        Flag: 0.0
+        Text: 0.0
+        Void: 0.0
+        List: 0.0
+        Fields: 0.0
+        Tag: 0.0
+
+pub fn flag_of(v: &Value) -> bool:
+    examples: flag_of(&Flag(b: true))
+    match v:
+        Flag(b): b
+        Num: false
+        Real: false
+        Text: false
+        Void: false
+        List: false
+        Fields: false
+        Tag: false
+
+pub fn text_of(v: &Value) -> Untrusted[Str]:
+    examples: text_of(&Text(s: Untrusted("a"))) == "a"
+    match v:
+        Text(s): s
+        Num: Untrusted("")
+        Real: Untrusted("")
+        Flag: Untrusted("")
+        Void: Untrusted("")
+        List: Untrusted("")
+        Fields: Untrusted("")
+        Tag: Untrusted("")
+
+# The fields of a struct or of a variant.
+pub fn fields_of(v: &Value) -> [Value]:
+    examples: fields_of(&Fields(items: [Num(n: 1)])).len == 1
+    match v:
+        Fields(items): items.clone()
+        Tag(items): items.clone()
+        Num: []
+        Real: []
+        Flag: []
+        Text: []
+        Void: []
+        List: []
+
+pub fn tag_of(v: &Value) -> i64:
+    examples: tag_of(&Tag(tag: 1, items: [])) == 1
+    match v:
+        Tag(tag): tag
+        Num: -1
+        Real: -1
+        Flag: -1
+        Text: -1
+        Void: -1
+        List: -1
+        Fields: -1
+
+# A value as `print` and interpolation write it.
+pub fn shown(v: &Value) -> Untrusted[Str]:
+    examples: shown(&Num(n: -4)) == "-4"
+    match v:
+        Num(n): Untrusted("{n}")
+        Real(x): Untrusted("{x}")
+        Flag(b): Untrusted("{b}")
+        Text(s): s
+        Void: Untrusted("()")
+        List: Untrusted("")
+        Fields: Untrusted("")
+        Tag: Untrusted("")
+
+# A variant with one field, or none.
+pub fn some(v: Value) -> Value:
+    examples: tag_of(&some(Num(n: 1))) == 1
+    Tag(tag: 1, items: [v])
+
+pub fn none() -> Value:
+    examples: tag_of(&none()) == 0
+    Tag(tag: 0, items: [])
+
+fn listed() -> i64:
+    var m = Machine.new([])
+    let v = m.list([Num(n: 1)])
+    m.items(&v).len
+
+fn copied() -> i64:
+    var m = Machine.new([])
+    let v = m.list([Num(n: 1)])
+    let w = m.deep(&v)
+    m.heap.len + m.len(&w) - 1
+
+fn halted() -> i64:
+    var m = Machine.testing(5)
+    m.halt(1, Untrusted("first"), 0)
+    m.halt(3, Untrusted(""), 7)
+    m.stop
+
+fn spent() -> i64:
+    var m = Machine.testing(2)
+    var n = 0
+    for m.spend(): n += 1
+    n

@@ -1,0 +1,14 @@
+fn caesar(s: Str, shift: i64) -> Str:
+    let lower = "abcdefghijklmnopqrstuvwxyz"
+    let upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    var parts: [Str] = []
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if b >= 97 and b <= 122:
+            let at = ((b - 97 + shift) % 26 + 26) % 26
+            parts.push(lower[at..at + 1])
+        elif b >= 65 and b <= 90:
+            let at = ((b - 65 + shift) % 26 + 26) % 26
+            parts.push(upper[at..at + 1])
+        else: parts.push(s[i..i + 1])
+    Str.join(parts, "")

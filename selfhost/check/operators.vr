@@ -1,0 +1,305 @@
+module check.operators
+
+# Operators: `not` and `-`, the arithmetic and comparison of two
+# operands (with units and secrets), and chains of comparisons.
+
+use check.code
+use check.exprs
+use check.rules
+use check.secrets
+use check.state
+use check.tasks
+use check.ty
+use check.units
+use syntax.tree
+
+pub fn unary(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn f(x: i64) -> i64: -x\n") == "ok"
+    if e.kind == "Not":
+        let v = exprs.expr(&mut c, &e.kids[0], Untrusted("bool"))
+        rules.require(
+            &mut c,
+            &v,
+            Untrusted("bool"),
+            Untrusted("`not` needs a bool"),
+        )
+        return state.made("Not", Untrusted("bool"), &e, [v])
+    let v = exprs.expr(&mut c, &e.kids[0], hint)
+    if not ty.is_numeric(ty.plain(v.ty)) and not ty.is_bottom(v.ty):
+        let message = "`-` needs a number, found {ty.shown(v.ty)}"
+        c.say("V0122", e.start, e.end, message, Untrusted(""))
+        return state.error_node(e.start, e.end)
+    state.made("Neg", v.ty, &e, [v])
+
+pub fn binary(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn f(x: i64) -> i64: x + 1\n") == "ok"
+    let op = e.text
+    if op == "implies" or op == "and" or op == "or":
+        if op == "implies" and not c.in_contract:
+            c.say(
+                "V0117",
+                e.start,
+                e.end,
+                Untrusted(
+                    "`implies` is only allowed in contracts and `assert`",
+                ),
+                Untrusted("in ordinary code write `not a or b`"),
+            )
+        let context = "`{op}` needs bools"
+        let l = exprs.expr(&mut c, &e.kids[0], Untrusted("bool"))
+        rules.require(&mut c, &l, Untrusted("bool"), context)
+        let r = exprs.expr(&mut c, &e.kids[1], Untrusted("bool"))
+        rules.require(&mut c, &r, Untrusted("bool"), context)
+        var logic = state.made("Logic", Untrusted("bool"), &e, [l, r])
+        logic.text = op
+        return logic
+    let arith = op == "+" or op == "-" or op == "*" or op == "/" or op == "%"
+    var h = hint
+    if not arith: h = Untrusted("")
+    # `*` and `/` combine units: a literal beside a measure is a plain
+    # number.
+    let scales = op == "*" or op == "/"
+    var both = operands_as(&mut c, &e.kids[0], &e.kids[1], h, scales)
+    # Comparing untrusted text is safe: it is compared as plain text.
+    if not arith:
+        both = [
+            rules.plain_text(both[0].clone()),
+            rules.plain_text(both[1].clone()),
+        ]
+    var n = state.made("Compare", Untrusted("bool"), &e, [])
+    let secret = (
+        ty.wraps(both[0].ty, "Secret")
+        or ty.wraps(both[1].ty, "Secret")
+    )
+    if arith and secret:
+        n.kind = "Arith"
+        n.ty = secrets.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
+    elif arith and measured(both[0].ty, both[1].ty):
+        n.kind = "Arith"
+        n.ty = units.arith(&mut c, op, both[0].ty, both[1].ty, e.start, e.end)
+    elif arith:
+        n.kind = "Arith"
+        n.ty = arith_type(&mut c, op, &both[0], &both[1], e.start, e.end)
+    elif secrets.compared(&mut c, op, &mut both):
+        comparable(&mut c, op, &both[0], &both[1])
+    n.text = op
+    n.kids = both
+    n
+
+# Two operands, so that a literal on one side takes the other's type.
+pub fn operands(
+    c: &mut state.Checker,
+    l: &tree.Node,
+    r: &tree.Node,
+    hint: Untrusted[Str],
+) -> [state.TNode]:
+    examples: code.first_code("fn f(x: i32) -> bool:\n    x < 2\n") == "ok"
+    operands_as(&mut c, &l, &r, hint, false)
+
+# Two operands; with `plain`, each side's hint is a number without its
+# unit.
+fn operands_as(
+    c: &mut state.Checker,
+    l: &tree.Node,
+    r: &tree.Node,
+    given: Untrusted[Str],
+    plain: bool,
+) -> [state.TNode]:
+    var hint = given
+    if plain: hint = ty.plain(given)
+    if rules.untyped(&l) and not rules.untyped(&r):
+        let rv = exprs.expr(&mut c, &r, hint)
+        var lh = rv.ty
+        if plain: lh = ty.plain(rv.ty)
+        if ty.is_bottom(rv.ty): lh = hint
+        return [exprs.expr(&mut c, &l, lh), rv]
+    let lv = exprs.expr(&mut c, &l, hint)
+    var rh = lv.ty
+    if plain: rh = ty.plain(lv.ty)
+    if ty.is_bottom(lv.ty): rh = hint
+    let rv = exprs.expr(&mut c, &r, rh)
+    [lv, rv]
+
+# Whether either side has a unit, and both are numbers.
+fn measured(l: Untrusted[Str], r: Untrusted[Str]) -> bool:
+    let numbers = ty.is_numeric(ty.plain(l)) and ty.is_numeric(ty.plain(r))
+    numbers and (ty.is_measure(l) or ty.is_measure(r))
+
+pub fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples: code.first_code("fn f(x: i64) -> bool: 0 <= x < 9\n") == "ok"
+    let ops = rules.words(e.text)
+    var anchor = -1
+    for i in 0..e.kids.len:
+        if anchor < 0 and not rules.untyped(&e.kids[i]): anchor = i
+    if anchor < 0: anchor = 0
+    let a = exprs.expr(&mut c, &e.kids[anchor], Untrusted(""))
+    var h = a.ty
+    if ty.is_bottom(a.ty): h = Untrusted("")
+    var ids: [state.TNode] = []
+    for i in 0..e.kids.len:
+        if i == anchor: ids.push(a.clone())
+        else: ids.push(exprs.expr(&mut c, &e.kids[i], h))
+    var plain: [state.TNode] = []
+    for v in ids: plain.push(rules.plain_text(v.clone()))
+    ids = plain
+    if secrets.compared(&mut c, ops[0], &mut ids):
+        for i in 0..ops.len: comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
+    var n = state.made("Chain", Untrusted("bool"), &e, ids)
+    n.text = e.text
+    n
+
+# The type of `l op r` for `+ - * / %`.
+pub fn arith_type(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: &state.TNode,
+    r: &state.TNode,
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples: arith("Str", "Str") == "?"
+    if ty.is_bottom(l.ty) or ty.is_bottom(r.ty):
+        # A product's unit is not known from one side alone.
+        let scales = op == "*" or op == "/"
+        if scales and (ty.is_measure(l.ty) or ty.is_measure(r.ty)):
+            return Untrusted("?")
+        if ty.is_numeric(ty.plain(l.ty)): return l.ty
+        if ty.is_numeric(ty.plain(r.ty)): return r.ty
+        return Untrusted("?")
+    if l.ty == r.ty and ty.is_numeric(l.ty): return l.ty
+    if l.ty == "Str" and r.ty == "Str" and op == "+":
+        c.say(
+            "V0109",
+            start,
+            end,
+            Untrusted("`+` does not join strings"),
+            Untrusted("build strings with interpolation: \"\{a\}\{b\}\""),
+        )
+    elif ty.is_numeric(l.ty) and ty.is_numeric(r.ty):
+        mixed(&mut c, op, &l, &r, start, end)
+    else:
+        var hint = "arithmetic works on i32, i64 and f64"
+        if c.is_distinct(l.ty) or c.is_distinct(r.ty):
+            hint = "distinct types have no arithmetic; unwrap with `.raw`, compute, then wrap again"
+        let message = "`{op}` needs two numbers of the same type, found {ty.shown(l.ty)} and {ty.shown(r.ty)}"
+        c.say("V0122", start, end, message, Untrusted(hint))
+    Untrusted("?")
+
+# Two different number types in one operation.
+pub fn mixed(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: &state.TNode,
+    r: &state.TNode,
+    start: i64,
+    end: i64,
+):
+    examples: compared("<", "i32") == "ok"
+    let message = "cannot mix {ty.shown(l.ty)} and {ty.shown(r.ty)} in `{op}`: Veree has no implicit conversions"
+    let has32 = l.ty == "i32" or r.ty == "i32"
+    let measured = ty.is_measure(l.ty) or ty.is_measure(r.ty)
+    var hint = Untrusted(
+        "i64 to f64 can lose precision, so there is no conversion; keep both sides the same type",
+    )
+    if measured and ty.plain(l.ty) == ty.plain(r.ty):
+        hint = Untrusted("both sides need the same unit")
+    elif has32 and (l.ty == "i64" or r.ty == "i64"):
+        hint = Untrusted(
+            "widen the i32 side with `i64(x)`, or narrow the i64 side with `x.try_into[i32]()`",
+        )
+    elif has32 and (l.ty == "f64" or r.ty == "f64"):
+        hint = Untrusted("convert the i32 side with `f64(x)`")
+    var literal = rules.literal_text(&c, &l)
+    if literal.len == 0: literal = rules.literal_text(&c, &r)
+    if literal.len > 0: hint = literal
+    c.say("V0110", start, end, message, hint)
+
+# Both sides of a comparison have one type; `<` and the others need
+# numbers, and `==` never compares floats.
+pub fn comparable(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: &state.TNode,
+    r: &state.TNode,
+):
+    examples: compared("<", "bool") == "V0122"
+    let start = l.start
+    let end = r.end
+    if ty.is_bottom(l.ty) or ty.is_bottom(r.ty): return
+    if l.ty != r.ty:
+        if ty.is_numeric(ty.plain(l.ty)) and ty.is_numeric(ty.plain(r.ty)):
+            mixed(&mut c, op, &l, &r, start, end)
+        else:
+            let message = "cannot compare {ty.shown(l.ty)} with {ty.shown(r.ty)}"
+            c.say("V0103", start, end, message, Untrusted(""))
+        return
+    var base = l.ty
+    let i = c.find_type(l.ty)
+    if i >= 0 and c.types[i].kind == "distinct": base = c.types[i].base
+    let equality = op == "==" or op == "!="
+    if equality and c.holds_fn(l.ty):
+        c.say(
+            "V0161",
+            start,
+            end,
+            "`{op}` does not compare function values",
+            Untrusted("compare what the functions give for the same arguments"),
+        )
+        return
+    if equality and c.holds_float(l.ty):
+        if ty.plain(l.ty) == "f64":
+            c.say(
+                "V0137",
+                start,
+                end,
+                "`{op}` does not compare floats: rounding makes exact equality unreliable",
+                Untrusted("compare with a tolerance: `a.near(b, 0.000001)`"),
+            )
+        else:
+            c.say(
+                "V0137",
+                start,
+                end,
+                "`{op}` does not compare {ty.shown(l.ty)}, which holds floats",
+                Untrusted(
+                    "compare the parts you need, with `.near(b, tolerance)` for the floats",
+                ),
+            )
+    if equality and tasks.holds_shared(&c, l.ty, 0):
+        c.say(
+            "V0150",
+            start,
+            end,
+            "`{op}` does not compare shared cells or locks",
+            Untrusted("compare the values in cells: `a.get() == b.get()`"),
+        )
+    if not equality and not ty.is_numeric(ty.plain(base)):
+        let message = "`{op}` is not available for {ty.shown(l.ty)}"
+        c.say(
+            "V0122",
+            start,
+            end,
+            message,
+            Untrusted("ordering comparisons work on numbers"),
+        )
+
+fn arith(l: Str, r: Str) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    let a = state.node("Str", Untrusted(l), 0, 1)
+    let b = state.node("Str", Untrusted(r), 4, 5)
+    arith_type(&mut c, Untrusted("+"), &a, &b, 0, 5)
+
+fn compared(op: Str, t: Str) -> Str:
+    var c = state.Checker.new()
+    let a = state.node("Bool", Untrusted(t), 0, 1)
+    comparable(&mut c, Untrusted(op), &a, &a)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

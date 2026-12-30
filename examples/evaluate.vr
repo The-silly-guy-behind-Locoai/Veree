@@ -1,0 +1,8 @@
+# Arithmetic in two modules that use each other: calc/sums.vr reads sums
+# and products, and calc/atoms.vr reads numbers and groups in
+# parentheses, which hold sums again.
+use calc.sums
+
+fn main():
+    for text in ["1+2*3", "(1+2)*3", "2*(3+4)*5-6", "((7))"]:
+        print("{text} = {sums.value(text)}")

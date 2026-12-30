@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/export.rs
+expression: "show(&veree_cli::export_lean(&file))"
+input_file: tests/golden/export/math.vr
+---
+wrote math.lean: 7 definitions, 12 theorems, 1 loop lemma
+Lean re-checked 13 of 13 proofs

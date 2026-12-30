@@ -1,0 +1,294 @@
+module driver.trace
+
+# A trace of `veree run --record`, as veree-cli's record.rs writes and
+# reads it: JSON in serde_json's pretty layout, the fields in this order,
+# `clock` and `args` left out when empty. The seed is a 64-bit unsigned
+# number, kept as its digits.
+
+pub type Trace:
+    version: i64
+    program: Untrusted[Str]
+    input: Untrusted[Str]
+    input_ended: bool
+    stdout: Untrusted[Str]
+    stderr: Untrusted[Str]
+    exit_code: i64
+    seed: Untrusted[Str]
+    clock: [i64]
+    args: [Untrusted[Str]]
+
+pub fn empty() -> Trace:
+    examples: empty().version == 1
+    Trace(
+        version: 1,
+        program: Untrusted(""),
+        input: Untrusted(""),
+        input_ended: false,
+        stdout: Untrusted(""),
+        stderr: Untrusted(""),
+        exit_code: 0,
+        seed: Untrusted("0"),
+        clock: [],
+        args: [],
+    )
+
+# The trace as JSON, with a final newline.
+pub fn write(t: &Trace) -> Untrusted[Str]:
+    examples: write(&empty()).len > 100
+    var out = Untrusted("\{\n  \"veree_trace\": {t.version},\n")
+    out = "{out}  \"program\": {quote(t.program)},\n"
+    out = "{out}  \"input\": {quote(t.input)},\n"
+    out = "{out}  \"input_ended\": {t.input_ended},\n"
+    out = "{out}  \"stdout\": {quote(t.stdout)},\n"
+    out = "{out}  \"stderr\": {quote(t.stderr)},\n"
+    out = "{out}  \"exit_code\": {t.exit_code},\n"
+    out = "{out}  \"seed\": {t.seed}"
+    if t.clock.len > 0:
+        out = "{out},\n  \"clock\": ["
+        for i in 0..t.clock.len:
+            if i > 0: out = "{out},"
+            out = "{out}\n    {t.clock[i]}"
+        out = "{out}\n  ]"
+    if t.args.len > 0:
+        out = "{out},\n  \"args\": ["
+        for i in 0..t.args.len:
+            if i > 0: out = "{out},"
+            out = "{out}\n    {quote(t.args[i])}"
+        out = "{out}\n  ]"
+    "{out}\n\}\n"
+
+# A JSON string as serde_json writes it.
+pub fn quote(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: quote(Untrusted("a\"\n")) == "\"a\\\"\\n\""
+    var out = Untrusted("\"")
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        var put = ""
+        if b == 34: put = "\\\""
+        elif b == 92: put = "\\\\"
+        elif b == 10: put = "\\n"
+        elif b == 13: put = "\\r"
+        elif b == 9: put = "\\t"
+        elif b == 8: put = "\\b"
+        elif b == 12: put = "\\f"
+        elif b < 32: put = "\\u00{digit(b / 16)}{digit(b % 16)}"
+        if put.len > 0:
+            out = "{out}{s[from..i]}{put}"
+            from = i + 1
+    "{out}{s[from..s.len]}\""
+
+fn digit(n: i64) -> Str:
+    examples: digit(11) == "b"
+    "0123456789abcdef"[n..n + 1]
+
+# The printable ASCII characters, from code 32.
+fn ascii() -> Str:
+    examples: ascii().byte(65 - 32) == 65
+    " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+
+# The character of a printable code.
+fn char(code: i64) -> Str:
+    examples: char(65) == "A"
+    ascii()[code - 32..code - 31]
+
+# What reading a trace gives: the trace, or why the text is not one.
+pub type Read:
+    ok: bool
+    trace: Trace
+    why: Str
+
+# Read the JSON of a trace. Unknown fields are skipped; a missing
+# `seed` is 0, missing `clock` and `args` are empty.
+pub fn read(text: Untrusted[Str]) -> Read ! diverge:
+    examples: read(write(&empty())).ok
+    var r = Reader(s: text, at: 0, bad: "")
+    var t = empty()
+    var seen: [Untrusted[Str]] = []
+    r.skip()
+    r.expect(123)
+    r.skip()
+    if r.peek() == 125: r.at += 1
+    else:
+        for r.bad.len == 0:
+            let key = r.string()
+            r.skip()
+            r.expect(58)
+            r.skip()
+            if key == "veree_trace": t.version = r.number()
+            elif key == "program": t.program = r.string()
+            elif key == "input": t.input = r.string()
+            elif key == "input_ended": t.input_ended = r.boolean()
+            elif key == "stdout": t.stdout = r.string()
+            elif key == "stderr": t.stderr = r.string()
+            elif key == "exit_code": t.exit_code = r.number()
+            elif key == "seed": t.seed = r.digits()
+            elif key == "clock":
+                t.clock = []
+                r.expect(91)
+                r.skip()
+                if r.peek() == 93: r.at += 1
+                else:
+                    for r.bad.len == 0:
+                        t.clock.push(r.number())
+                        if r.ends(93): break
+            elif key == "args":
+                t.args = []
+                r.expect(91)
+                r.skip()
+                if r.peek() == 93: r.at += 1
+                else:
+                    for r.bad.len == 0:
+                        t.args.push(r.string())
+                        if r.ends(93): break
+            else: r.value()
+            if key.len > 0: seen.push(key)
+            if r.ends(125): break
+    for need in ["veree_trace", "program", "input", "input_ended", "stdout", "stderr", "exit_code"]:
+        if r.bad.len == 0 and not has(&seen, need):
+            r.bad = "missing field `{need}`"
+    Read(ok: r.bad.len == 0, trace: t, why: r.bad)
+
+fn has(xs: &[Untrusted[Str]], x: Str) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+# The JSON text being read, the place reached, and the first problem.
+type Reader:
+    s: Untrusted[Str]
+    at: i64
+    bad: Str
+
+impl Reader:
+    fn peek(self) -> i64:
+        if self.at >= self.s.len: return -1
+        self.s.byte(self.at)
+
+    fn skip(&mut self):
+        for self.at < self.s.len and is_space(self.s.byte(self.at)):
+            self.at += 1
+
+    fn expect(&mut self, b: i64):
+        if self.peek() != b:
+            if self.bad.len == 0:
+                self.bad = "expected `{char(b)}` at byte {self.at}"
+            return
+        self.at += 1
+
+    # After an item: true at the closing byte `close`, false after a
+    # comma (and a problem otherwise).
+    fn ends(&mut self, close: i64) -> bool:
+        self.skip()
+        if self.peek() == close:
+            self.at += 1
+            return true
+        self.expect(44)
+        self.skip()
+        self.bad.len > 0
+
+    fn string(&mut self) -> Untrusted[Str]:
+        var out = Untrusted("")
+        self.expect(34)
+        var from = self.at
+        for self.bad.len == 0:
+            let b = self.peek()
+            if b < 0:
+                self.bad = "a string does not end"
+                return out
+            if b == 34:
+                out = "{out}{self.s[from..self.at]}"
+                self.at += 1
+                return out
+            if b == 92:
+                out = "{out}{self.s[from..self.at]}{self.escape()}"
+                from = self.at
+            else: self.at += 1
+        out
+
+    # The escape at `\`, as text; moves past it.
+    fn escape(&mut self) -> Str:
+        let e = self.s.byte(self.at + 1)
+        self.at += 2
+        if e == 110: return "\n"
+        if e == 116: return "\t"
+        if e == 114: return "\r"
+        if e == 34 or e == 92 or e == 47: return char(e)
+        if e == 117 and self.at + 4 <= self.s.len:
+            var code = 0
+            for i in 0..4: code = code * 16 + hex(self.s.byte(self.at + i))
+            self.at += 4
+            if code >= 32 and code < 127: return char(code)
+            if code == 10: return "\n"
+            if code == 9: return "\t"
+            if code == 13: return "\r"
+        self.bad = "an escape the driver does not read at byte {self.at}"
+        ""
+
+    # Skip a value of a field the driver does not know.
+    fn value(&mut self):
+        let b = self.peek()
+        if b == 34:
+            let s = self.string()
+            if s.len < 0: self.bad = "unreachable"
+            return
+        if b == 91 or b == 123:
+            var close = 93
+            if b == 123: close = 125
+            self.at += 1
+            self.skip()
+            if self.peek() == close:
+                self.at += 1
+                return
+            for self.bad.len == 0:
+                if b == 123:
+                    let key = self.string()
+                    if key.len < 0: self.bad = "unreachable"
+                    self.skip()
+                    self.expect(58)
+                    self.skip()
+                self.value()
+                if self.ends(close): return
+            return
+        for self.at < self.s.len and not is_end(self.s.byte(self.at)):
+            self.at += 1
+
+    fn digits(&mut self) -> Untrusted[Str]:
+        let from = self.at
+        if self.peek() == 45: self.at += 1
+        for self.at < self.s.len and is_digit(self.s.byte(self.at)):
+            self.at += 1
+        if self.at == from: self.bad = "expected a number at byte {from}"
+        self.s[from..self.at]
+
+    fn number(&mut self) -> i64:
+        match self.digits().to_i64():
+            Some(n): n
+            None:
+                if self.bad.len == 0: self.bad = "a number out of range"
+                0
+
+    fn boolean(&mut self) -> bool:
+        if self.at + 4 <= self.s.len and self.s[self.at..self.at + 4] == "true":
+            self.at += 4
+            return true
+        if (
+            self.at + 5 <= self.s.len
+            and self.s[self.at..self.at + 5] == "false"
+        ):
+            self.at += 5
+            return false
+        self.bad = "expected `true` or `false` at byte {self.at}"
+        false
+
+fn is_space(b: i64) -> bool: b == 32 or b == 10 or b == 13 or b == 9
+
+fn is_digit(b: i64) -> bool: b >= 48 and b <= 57
+
+fn is_end(b: i64) -> bool: b == 44 or b == 93 or b == 125 or is_space(b)
+
+fn hex(b: i64) -> i64:
+    if is_digit(b): return b - 48
+    if b >= 97 and b <= 102: return b - 87
+    if b >= 65 and b <= 70: return b - 55
+    -1000000

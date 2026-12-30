@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_steps_local.vr
+---
+--- stderr ---
+[V0140] Error: in a contract, `steps` is the work the function has done, so a variable named `steps` cannot appear there
+   ╭─[ err_steps_local.vr:4:19 ]
+   │
+ 4 │         invariant steps <= i
+   │                   ──┬──  
+   │                     ╰──── resource_contract
+   │ 
+   │ Help: rename the variable
+───╯
+--- exit code 1 ---

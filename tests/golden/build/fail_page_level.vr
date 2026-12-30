@@ -1,0 +1,10 @@
+@level proved
+
+# At level `proved`, a click that can fail a check stops the page from
+# being written.
+
+view App():
+    state done = 0
+    invariant 0 <= done <= 5
+    text "{done} of 5"
+    button "One more" on click: done += 1

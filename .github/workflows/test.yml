@@ -1,0 +1,47 @@
+# Runs when started by hand and for pull requests.
+name: test
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_OPT_LEVEL: 2
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      # This version reads repositories with SHA-256 names.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup component add clippy rustfmt
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [driver, differential, "targets --test golden --test tooling --test std", "selfhost --test bootstrap --test launcher", "memory --test export --test net --test guesses --test solver"]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # The Z3 of the runner's packages is too old.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install z3-solver
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: cargo test -p veree-cli --no-fail-fast --test ${{ matrix.part }}
+
+  crates:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: cargo test --workspace --exclude veree-cli

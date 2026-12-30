@@ -1,0 +1,41 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace.dependencies]
+veree-diagnostics = { path = "crates/veree-diagnostics" }
+veree-lexer = { path = "crates/veree-lexer" }
+veree-ast = { path = "crates/veree-ast" }
+veree-parser = { path = "crates/veree-parser" }
+veree-fmt = { path = "crates/veree-fmt" }
+veree-check = { path = "crates/veree-check" }
+veree-interp = { path = "crates/veree-interp" }
+veree-codegen-c = { path = "crates/veree-codegen-c" }
+veree-codegen-js = { path = "crates/veree-codegen-js" }
+veree-codegen-web = { path = "crates/veree-codegen-web" }
+veree-codegen-native = { path = "crates/veree-codegen-native" }
+veree-codegen-wasm = { path = "crates/veree-codegen-wasm" }
+veree-context = { path = "crates/veree-context" }
+veree-diff = { path = "crates/veree-diff" }
+veree-grammar = { path = "crates/veree-grammar" }
+veree-slop = { path = "crates/veree-slop" }
+veree-macro = { path = "crates/veree-macro" }
+veree-std = { path = "crates/veree-std" }
+veree-prove = { path = "crates/veree-prove" }
+veree-explain = { path = "crates/veree-explain" }
+veree-export = { path = "crates/veree-export" }
+ariadne = "0.6"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+insta = { version = "1.49", features = ["glob"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[profile.dev.package.insta]
+opt-level = 3

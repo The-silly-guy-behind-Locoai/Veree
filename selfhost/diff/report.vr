@@ -1,0 +1,269 @@
+module diff.report
+
+# The report of `veree diff`, as crates/veree-diff/src/lib.rs writes it:
+# spec changes and code changes apart, then the smallest version bump the
+# changes allow (0 none, 1 patch, 2 minor, 3 major): major for a removed
+# public declaration, a changed signature, a weaker `ensures`, a
+# stronger `requires` or a new effect; minor for a new public
+# declaration or a spec that only got more useful; patch for the rest.
+
+use diff.ask
+use diff.spec
+
+pub type Report:
+    spec: [Untrusted[Str]]
+    code: [Untrusted[Str]]
+    bump: i64
+
+pub fn bump_name(b: i64) -> Str:
+    examples: bump_name(2) == "minor"
+    if b == 3: "major"
+    elif b == 2: "minor"
+    elif b == 1: "patch"
+    else: "none"
+
+# A change; on a private declaration, a patch at most.
+fn note(
+    r: &mut Report,
+    is_spec: bool,
+    public: bool,
+    bump: i64,
+    line: Untrusted[Str],
+):
+    if is_spec: r.spec.push("  {line}")
+    else: r.code.push("  {line}")
+    var b = bump
+    if not public and b > 1: b = 1
+    if b > r.bump: r.bump = b
+
+fn answer(
+    qs: &[ask.Question],
+    answers: &[ask.Answer],
+    function: Untrusted[Str],
+    a: Str,
+) -> ask.Answer:
+    for i in 0..qs.len:
+        if qs[i].function == function and qs[i].ask == a and i < answers.len:
+            return answers[i]
+    ask.Answer(word: "none", detail: Untrusted(""))
+
+fn what(public: bool) -> Str:
+    if public: "public function"
+    else: "function"
+
+# The report for two files' specs, given each question's answer, and
+# the bump it names.
+pub fn compare(
+    old: &spec.Spec,
+    new: &spec.Spec,
+    qs: &[ask.Question],
+    answers: &[ask.Answer],
+) -> Report ! diverge:
+    examples: compare(&empty(), &empty(), &[], &[]).bump == 0
+    var r = Report(spec: [], code: [], bump: 0)
+    for o in old.fns:
+        if find_fn(&new, o.name) < 0:
+            note(
+                &mut r,
+                true,
+                o.public,
+                3,
+                "{o.name}: {what(o.public)} removed",
+            )
+    for n in new.fns:
+        let at = find_fn(&old, n.name)
+        if at < 0:
+            note(&mut r, true, n.public, 2, "{n.name}: {what(n.public)} added")
+            continue
+        let o = old.fns[at].clone()
+        let public = n.public or o.public
+        if o.public and not n.public:
+            note(&mut r, true, true, 3, "{n.name}: no longer public")
+        if spec.signature(&o) != spec.signature(&n):
+            let line = "{n.name}: signature changed\n      before: {spec.signature(&o)}\n      after:  {spec.signature(&n)}"
+            note(&mut r, true, public, 3, line)
+        for e in n.effects:
+            if not has(&o.effects, e):
+                note(
+                    &mut r,
+                    true,
+                    public,
+                    3,
+                    "{n.name}: new effect `{e}` [review]",
+                )
+        for e in o.effects:
+            if not has(&n.effects, e):
+                note(&mut r, true, public, 2, "{n.name}: effect `{e}` removed")
+        if o.alloc != n.alloc:
+            note(
+                &mut r,
+                true,
+                public,
+                3,
+                "{n.name}: allocation contract changed [review]",
+            )
+        if o.stack != n.stack:
+            let bump = stack_bump(o.stack, n.stack)
+            var review = ""
+            if bump == 3: review = " [review]"
+            note(
+                &mut r,
+                true,
+                public,
+                bump,
+                "{n.name}: stack contract changed{review}",
+            )
+        let why = ask.unaskable(&o, &n)
+        if o.needs != n.needs:
+            let v = verdict(
+                why,
+                answer(&qs, &answers, n.name, "requires not stronger"),
+                answer(&qs, &answers, n.name, "requires not weaker"),
+                "stronger",
+                "weaker",
+            )
+            change(&mut r, &n, public, "requires", &o.needs, &n.needs, &v)
+        if o.gives != n.gives:
+            let v = verdict(
+                why,
+                answer(&qs, &answers, n.name, "ensures not weaker"),
+                answer(&qs, &answers, n.name, "ensures not stronger"),
+                "weaker",
+                "stronger",
+            )
+            change(&mut r, &n, public, "ensures", &o.gives, &n.gives, &v)
+        if o.body != n.body:
+            note(&mut r, false, public, 1, "{n.name}: body changed")
+    for o in old.types:
+        let at = find_type(&new, o.name)
+        if at < 0: note(&mut r, true, o.public, 3, "{o.name}: type removed")
+        elif new.types[at].text != o.text:
+            let public = new.types[at].public or o.public
+            note(&mut r, true, public, 3, "{o.name}: type changed")
+    for n in new.types:
+        if find_type(&old, n.name) < 0:
+            note(&mut r, true, n.public, 2, "{n.name}: type added")
+    r
+
+fn empty() -> spec.Spec: spec.Spec(fns: [], types: [])
+
+# The report's text.
+pub fn text(r: &Report) -> Untrusted[Str]:
+    examples:
+        text(&Report(spec: [], code: [], bump: 0)) == "no changes\nversion bump: none"
+    var lines: [Untrusted[Str]] = []
+    if r.spec.len == 0 and r.code.len == 0: lines.push(Untrusted("no changes"))
+    if r.spec.len > 0:
+        lines.push(Untrusted("spec changes:"))
+        for l in r.spec: lines.push(l)
+    if r.code.len > 0:
+        lines.push(Untrusted("code changes:"))
+        for l in r.code: lines.push(l)
+    lines.push(Untrusted("version bump: {bump_name(r.bump)}"))
+    Str.join(lines, "\n")
+
+fn find_fn(s: &spec.Spec, name: Untrusted[Str]) -> i64:
+    for i in 0..s.fns.len:
+        if s.fns[i].name == name: return i
+    -1
+
+fn find_type(s: &spec.Spec, name: Untrusted[Str]) -> i64:
+    for i in 0..s.types.len:
+        if s.types[i].name == name: return i
+    -1
+
+fn has(list: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    for y in list:
+        if y == x: return true
+    false
+
+# What became of a contract: the word for it, its bump, whether it needs
+# review, and an example input that shows the difference ("" for none).
+type Verdict:
+    word: Untrusted[Str]
+    bump: i64
+    review: bool
+    example: Untrusted[Str]
+
+fn undecided(reason: Untrusted[Str]) -> Verdict:
+    Verdict(
+        word: "changed, not decided: {reason}",
+        bump: 3,
+        review: true,
+        example: Untrusted(""),
+    )
+
+# Judge a contract change from the answers to "did it not get <bad>?"
+# and "did it not get <good>?".
+fn verdict(
+    why: Str,
+    not_bad: ask.Answer,
+    not_good: ask.Answer,
+    bad: Str,
+    good: Str,
+) -> Verdict:
+    if why.len > 0: return undecided(Untrusted(why))
+    let b = not_bad.word
+    let g = not_good.word
+    if b == "holds" and g == "holds":
+        return Verdict(
+            word: Untrusted("reworded, same meaning"),
+            bump: 1,
+            review: false,
+            example: Untrusted(""),
+        )
+    if b == "holds" and g == "fails":
+        return Verdict(
+            word: Untrusted(good),
+            bump: 2,
+            review: false,
+            example: not_good.detail,
+        )
+    if b == "fails" and g == "holds":
+        return Verdict(
+            word: Untrusted(bad),
+            bump: 3,
+            review: true,
+            example: not_bad.detail,
+        )
+    if b == "fails" and g == "fails":
+        return Verdict(
+            word: Untrusted("changed, neither {bad} nor {good}"),
+            bump: 3,
+            review: true,
+            example: not_bad.detail,
+        )
+    if b == "unknown": return undecided(not_bad.detail)
+    if g == "unknown": return undecided(not_good.detail)
+    undecided(Untrusted("not asked"))
+
+fn change(
+    r: &mut Report,
+    f: &spec.FnSpec,
+    public: bool,
+    kind: Str,
+    old: &[Untrusted[Str]],
+    new: &[Untrusted[Str]],
+    v: &Verdict,
+):
+    var mark = ""
+    if v.review: mark = " [review]"
+    var line = "{f.name}: {kind} {v.word}{mark}\n      before: {shown(&old)}\n      after:  {shown(&new)}"
+    if v.example.len > 0: line = "{line}\n      for example: {v.example}"
+    note(&mut r, true, public, v.bump, line)
+
+fn shown(c: &[Untrusted[Str]]) -> Untrusted[Str]:
+    if c.len == 0: return Untrusted("(none)")
+    Str.join(c.clone(), " and ")
+
+# The version bump for `ensures stack <= N` changed: a smaller or a new
+# bound promises more.
+fn stack_bump(old: Untrusted[Str], new: Untrusted[Str]) -> i64:
+    if new.len == 0: return 3
+    if old.len == 0 or bytes(new) < bytes(old): return 2
+    3
+
+fn bytes(text: Untrusted[Str]) -> i64:
+    match text.to_i64():
+        Some(n): n
+        None: 9223372036854775807

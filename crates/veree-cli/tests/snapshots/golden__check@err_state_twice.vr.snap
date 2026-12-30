@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_state_twice.vr
+---
+--- stderr ---
+[V0102] Error: the state `Closed` is listed twice
+   ╭─[ err_state_twice.vr:2:32 ]
+   │
+ 2 │ type Door[S: Closed or Open or Closed]:
+   │                                ───┬──  
+   │                                   ╰──── duplicate_definition
+───╯
+--- exit code 1 ---

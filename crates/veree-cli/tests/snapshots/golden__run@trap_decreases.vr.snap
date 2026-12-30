@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_decreases.vr
+---
+--- stderr ---
+runtime error at trap_decreases.vr:4:9: decreases failed: `10 - i` did not decrease (was 7, now 8)
+--- exit code 101 ---

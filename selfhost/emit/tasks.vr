@@ -1,0 +1,103 @@
+module emit.tasks
+
+# Cells, locks and channels in C. A task runs to completion where it is
+# spawned, so their operations need no waiting; with tasks on threads
+# (emit/threads.vr), they take the runtime's mutex, and a lock waits.
+
+use check.state
+use check.ty
+use emit.counts
+use emit.drops
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.text
+use emit.threads
+use emit.types
+
+# An operation on a cell, lock or channel.
+pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        program.emitted("fn main():\n    let c = Shared.new(1)\n    print(c.get())\n").len > 5
+    var values: [Untrusted[Str]] = []
+    for k in n.kids: values.push(exprs.expr(&mut g, &k))
+    let op = n.text
+    if op == "new":
+        let size = "(int64_t)sizeof(struct vs_{types.mangle(n.ty)})"
+        let cell = g.bind(n.ty, "veree_alloc({size})")
+        g.line("{cell}->value = {values[0]};")
+        counts.count(&mut g, n.kids[0].ty, "{cell}->value", "KEEP")
+        g.line("{cell}->head = (veree_cell)\{0, vend_{types.mangle(n.ty)}\};")
+        counts.count(&mut g, n.ty, cell, "HOLD")
+        return cell
+    # Any task may change the cell, so the pool holds its strings; the
+    # cell itself may end with this statement.
+    if op == "get":
+        threads.guard(&mut g, true)
+        let v = g.bind(n.ty, "{values[0]}->value")
+        counts.count(&mut g, n.ty, v, "HOLD")
+        threads.guard(&mut g, false)
+        return v
+    if op == "set":
+        let t = n.kids[1].ty
+        let v = g.bind(t, values[1])
+        counts.count(&mut g, t, v, "KEEP")
+        threads.guard(&mut g, true)
+        var old = Untrusted("")
+        if counts.counts(&g, t): old = g.bind(t, "{values[0]}->value")
+        g.line("{values[0]}->value = {v};")
+        threads.guard(&mut g, false)
+        if old.len > 0: drops.drop_value(&mut g, t, old)
+        return Untrusted("0")
+    if op == "send":
+        let a = "{values[0]}->value"
+        let e = ty.elem(ty.first(n.kids[0].ty))
+        let elem = types.cname(e)
+        threads.guard(&mut g, true)
+        g.line("if ({a}->len == {a}->cap) \{")
+        g.line("    {a}->cap = {a}->cap * 2 + 4;")
+        g.line(
+            "    {a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({elem}));",
+        )
+        g.line(Untrusted("\}"))
+        g.line("{a}->ptr[{a}->len] = {values[1]};")
+        g.line("{a}->len++;")
+        counts.count(&mut g, e, "{a}->ptr[{a}->len - 1]", "KEEP")
+        threads.guard(&mut g, false)
+        return Untrusted("0")
+    if op == "receive":
+        let a = "{values[0]}->value"
+        let t = g.temp()
+        g.line("{types.cname(n.ty)} {t} = \{0\};")
+        threads.guard(&mut g, true)
+        g.line("if ({a}->len > 0) \{")
+        g.line("    {t}.tag = 1;")
+        g.line("    {t}.value = {a}->ptr[0];")
+        g.line("    {a}->len--;")
+        g.line(
+            "    memmove({a}->ptr, {a}->ptr + 1, (size_t){a}->len * sizeof({a}->ptr[0]));",
+        )
+        g.line(Untrusted("\}"))
+        threads.guard(&mut g, false)
+        counts.count(&mut g, n.ty, t, "GIVE")
+        return t
+    # `acquire` and `release`: the cell says whether the lock is held.
+    var msg = Untrusted("lock acquired again by the task that holds it")
+    if op == "release":
+        msg = Untrusted("lock released by a task that does not hold it")
+    if g.threads.on:
+        let at = g.loc(n.start)
+        g.line("veree_{op}(&{values[0]}->value, {at}, {text.quote(msg)});")
+        return Untrusted("0")
+    let c = g.bind(Untrusted("Shared[bool]"), values[0])
+    var held = "!{c}->value"
+    var now = "true"
+    var step = "+= 1"
+    if op == "release":
+        held = "{c}->value"
+        now = "false"
+        step = "-= 1"
+    g.line("veree_check({held}, {g.loc(n.start)}, {text.quote(msg)});")
+    g.line("{c}->value = {now};")
+    g.line(Untrusted("*veree_held_count() {step};"))
+    Untrusted("0")

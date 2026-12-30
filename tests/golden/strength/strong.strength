@@ -1,0 +1,4 @@
+# Changes reviewed as not altering behavior (veree check --strength).
+# At x == lo, both versions of clamp return lo; at x == hi, both return hi.
+clamp: `x < lo` changed to `x <= lo`
+clamp: `x > hi` changed to `x >= hi`

@@ -1,0 +1,11 @@
+# Called through a value, a function still checks what it requires, also
+# in a build that leaves proved checks out.
+fn halve(a: i64, b: i64) -> i64:
+    requires b > 0
+    a / b
+
+fn apply(f: fn(i64, i64) -> i64, x: i64, y: i64) -> i64: f(x, y)
+
+fn main():
+    print(halve(10, 2))
+    print(apply(halve, 7, 0))

@@ -1,0 +1,4 @@
+# A button says what a click does.
+
+view App():
+    button "Save"

@@ -1,0 +1,17 @@
+@level certified
+
+fn first_big(xs: &[i64]) -> i64:
+    ensures result >= -1
+    for i in 0..xs.len:
+        if xs[i] > 100: return i
+    -1
+
+fn sign(x: i64) -> i64:
+    ensures result == 1 or result == -1 or result == 0
+    if x < 0: -1
+    elif x > 0: 1
+    else: 0
+
+fn main():
+    print(first_big(&[1, 200]))
+    print(sign(3))

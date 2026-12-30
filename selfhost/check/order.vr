@@ -1,0 +1,91 @@
+module check.order
+
+# Operands that a later one changes, as crates/veree-check/src/order.rs:
+# in `b.n + bump(&mut b)` the first is a value, read before the call. A
+# backend writes a read as the name of the place, looked at when all
+# operands are done, so such an operand goes into a local of its own
+# first.
+
+use check.changed
+use check.front
+use check.state
+
+pub fn hold_operands(c: &mut state.Checker):
+    examples: front.first_code("fn main(): ()\n") == "ok"
+    for i in 0..c.bodies.len:
+        var b = c.bodies[i].clone()
+        if touches(&c, &b.body):
+            hold(&c, &mut b.locals, &mut b.body)
+            c.bodies[i] = b
+
+# `old(xs)` of a value that holds an array is a copy made on entry: the
+# array itself is what the body changes.
+pub fn copy_olds(c: &mut state.Checker):
+    examples: front.first_code("fn main(): ()\n") == "ok"
+    for i in 0..c.bodies.len:
+        for k in 0..c.bodies[i].contracts.len:
+            let line = c.bodies[i].contracts[k].clone()
+            if line.kind == "Old" and c.holds_array(line.ty):
+                let place = line.kids[0].clone()
+                var copy = state.node("Clone", line.ty, place.start, place.end)
+                copy.kids.push(place)
+                c.bodies[i].contracts[k].kids = [copy]
+
+# Whether anything in `n` lends with `&mut`, assigns or takes: only then
+# has it an operand to hold.
+fn touches(c: &state.Checker, n: &state.TNode) -> bool:
+    if n.kind == "Call":
+        for m in c.fns[n.local].modes:
+            if m == "mut": return true
+    if n.kind == "Pop" or n.kind == "Assign": return true
+    for kid in n.kids:
+        if touches(&c, &kid): return true
+    false
+
+fn hold(c: &state.Checker, locals: &mut [state.Local], n: &mut state.TNode):
+    for i in 0..n.kids.len:
+        if value(&c, &n, i):
+            var later = false
+            for j in i + 1..n.kids.len:
+                if reads_changed(&c, &n.kids[i], &n.kids[j]): later = true
+            if later: n.kids[i] = kept(&mut locals, n.kids[i].clone())
+    for i in 0..n.kids.len:
+        if touches(&c, &n.kids[i]):
+            var kid = n.kids[i].clone()
+            hold(&c, &mut locals, &mut kid)
+            n.kids[i] = kid
+
+# Whether kid `i` of `n` is an operand that is a value, looked at
+# together with those after it; other code runs its parts one after
+# another.
+fn value(c: &state.Checker, n: &state.TNode, i: i64) -> bool:
+    let k = n.kind
+    if k == "Loop": return n.text == "range" and i == 0
+    for one in ["Block", "If", "Match", "Arm", "Let", "Assign", "Logic", "Assert", "Forall", "Exists", "Unsafe", "Scope", "Spawn", "Decreases", "Invariant"]:
+        if k == one: return false
+    if k == "Call" and c.fns[n.local].modes[i] == "mut": return false
+    c.is_copy(n.kids[i].ty)
+
+# Whether `n` reads a local that running `later` changes.
+fn reads_changed(
+    c: &state.Checker,
+    n: &state.TNode,
+    later: &state.TNode,
+) -> bool:
+    if n.kind == "Local": return changed.disturbs(&c, &later, n.local)
+    for kid in n.kids:
+        if reads_changed(&c, &kid, &later): return true
+    false
+
+# `n` as a block that puts its value in a new local and gives that.
+fn kept(locals: &mut [state.Local], n: state.TNode) -> state.TNode:
+    let id = locals.len
+    locals.push(state.Local(name: Untrusted("held"), ty: n.ty, mutable: false))
+    var read = state.node("Local", n.ty, n.start, n.end)
+    read.local = id
+    var bind = state.node("Let", Untrusted("()"), n.start, n.end)
+    bind.local = id
+    var block = state.node("Block", n.ty, n.start, n.end)
+    bind.kids.push(n)
+    block.kids = [bind, read]
+    block

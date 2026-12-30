@@ -1,0 +1,10 @@
+# The body of a code macro runs before macro calls are expanded, so it
+# cannot use one.
+macro shout(x) = "{x}!"
+
+macro fn greet(name: Str) -> Str:
+    let said = shout!(name)
+    "print({said})"
+
+fn main():
+    greet!("Ada")

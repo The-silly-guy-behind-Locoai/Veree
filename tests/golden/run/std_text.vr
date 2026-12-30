@@ -1,0 +1,29 @@
+# The standard library's text module, built into the compiler and written
+# in Veree: `use std.text`.
+
+use std.text
+
+fn show(parts: &[Str]) -> Str:
+    var quoted: [Str] = []
+    for p in parts: quoted.push("[{p}]")
+    Str.join(quoted, " ")
+
+fn main():
+    let path = "notes/today.vr"
+    print(text.starts_with(path, "notes/"))
+    print(text.ends_with(path, ".md"))
+    match text.find(path, "/"):
+        Some(at): print("the folder ends at byte {at}")
+        None: print("no folder")
+    print(text.contains(path, "day"))
+    let fields = text.split("a; b;;c", ";")
+    print(show(&fields))
+    print("[{text.trim("\t  padded  \n")}]")
+    print(text.replace("2026-12-18", "-", "/"))
+    print(text.repeat("=-", 5))
+    let accents = text.split("café|crème|brûlée", "|")
+    print(show(&accents))
+    for code in [0, 65, 233, 8364, 55295, 55296, 57343, 57344, 128512, 1114111, 1114112, -1]:
+        match text.character(code):
+            Some(c): print("{code} is {c.len} bytes, the first {c.byte(0)}")
+            None: print("{code} is no character")

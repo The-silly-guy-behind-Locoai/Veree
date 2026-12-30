@@ -1,0 +1,9 @@
+# The text of a safe type is untrusted again: escaped for a page, it is
+# not safe in a query.
+fn page(x: Untrusted[Str]) -> Html: Html("<p>{Sql.quote(x).raw}</p>")
+
+fn query(p: SafePath) -> Sql: Sql("SELECT '{p.raw}'")
+
+fn plain(x: Html) -> Str: x.raw
+
+fn run(x: ShellArg) -> [Str]: [x.raw]

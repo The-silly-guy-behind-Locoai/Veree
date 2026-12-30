@@ -1,0 +1,7 @@
+# `break` cannot leave a task.
+fn main():
+    for i in 0..3:
+        scope:
+            spawn:
+                if i == 1: break
+                print(i)

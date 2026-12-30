@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_view_rule_late.vr
+---
+--- stderr ---
+[V0010] Error: expected a line of a view, found `invariant`
+   ╭─[ err_view_rule_late.vr:4:5 ]
+   │
+ 4 │     invariant count >= 0
+   │     ────┬────  
+   │         ╰────── unexpected_token
+   │ 
+   │ Help: a view starts with its `requires` lines, then its `state` lines, then its `invariant` lines
+───╯
+--- exit code 1 ---

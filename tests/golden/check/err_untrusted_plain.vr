@@ -1,0 +1,1 @@
+fn shout(s: Untrusted[Str]) -> Str: s

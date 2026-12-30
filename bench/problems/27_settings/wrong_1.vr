@@ -1,0 +1,24 @@
+use std.text
+
+type Setting:
+    key: Str
+    value: Str
+
+fn parse_setting(line: Str) -> Result[Setting, Str]:
+    let parts = text.split(line, "=")
+    if parts.len < 2: return Err("missing =")
+    let key = text.trim(parts[0])
+    if key.len == 0: return Err("empty key")
+    Ok(Setting(key: key, value: text.trim(parts[1])))
+
+fn parse_settings(source: Str) -> Result[[Setting], Str]:
+    var out: [Setting] = []
+    var n = 0
+    for line in text.split(source, "\n"):
+        n += 1
+        let t = text.trim(line)
+        if t.len == 0 or t.byte(0) == 35: continue
+        match parse_setting(line):
+            Ok(s): out.push(s)
+            Err(m): return Err("line {n}: {m}")
+    Ok(out)

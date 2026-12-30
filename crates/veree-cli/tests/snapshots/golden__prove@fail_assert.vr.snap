@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_assert.vr
+---
+proved 1 of 2 checks
+--- stderr ---
+[V0300] Error: in `check`, could not prove that `assert` holds: x != 3
+   ╭─[ fail_assert.vr:4:5 ]
+   │
+ 4 │     assert x != 3
+   │     ──────┬──────  
+   │           ╰──────── not_proved
+   │ 
+   │ Help: it fails when x = 3; running `check(3)` traps: assert failed: x != 3
+───╯
+--- exit code 1 ---

@@ -1,0 +1,12 @@
+# One step per iteration: only n = 3 takes more than 2 steps.
+
+fn spin(n: i64) -> i64:
+    requires 0 <= n <= 3
+    ensures steps <= 2
+    var c = 0
+    for i in 0..n:
+        invariant c == i
+        c += 1
+    c
+
+fn main(): print(spin(2))

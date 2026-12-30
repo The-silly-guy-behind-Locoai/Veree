@@ -1,0 +1,136 @@
+module fmt.views
+
+# `style`, `theme:` and `view` declarations.
+
+use fmt.blocks
+use fmt.exprs
+use fmt.out
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# A style, or the theme, and its `name: value` lines.
+pub fn style_decl(pr: &mut out.Printer, n: &tree.Node):
+    examples:
+        formatted("style card:\n    padding: 8\n") == "style card:\n    padding: 8\n"
+    if n.parts.len > 0: pr.put("theme:\n")
+    else: pr.add("style {n.text}:\n")
+    pr.indent += 1
+    for line in n.kids:
+        pr.pad()
+        if blocks.is_comment(&line): pr.add("{line.note}\n")
+        else: pr.add("{line.text}: {exprs.expr(&line.kids[0])}\n")
+    pr.indent -= 1
+
+pub fn view_decl(pr: &mut out.Printer, n: &tree.Node):
+    examples:
+        formatted("view A():\n    text \"hi\"\n") == "view A():\n    text \"hi\"\n"
+    pr.add("view {n.text}:\n")
+    pr.indent += 1
+    var first = 0
+    for kid in n.kids:
+        if tree.leads_view(kid.kind):
+            pr.pad()
+            let e = exprs.expr(&kid.kids[0])
+            if kid.kind == "State": pr.add("state {kid.text} = {e}\n")
+            elif kid.kind == "Requires": pr.add("requires {e}\n")
+            else: pr.add("invariant {e}\n")
+            first += 1
+    nodes(&mut pr, &n, first, first == 0)
+    pr.indent -= 1
+
+# The lines of a view from child `from` on.
+fn nodes(pr: &mut out.Printer, n: &tree.Node, from: i64, first: bool):
+    var at_first = first
+    for i in from..n.kids.len:
+        let k = n.kids[i].kind
+        if k == "Elif" or k == "Else": pr.pad()
+        else:
+            if n.kids[i].blank and not at_first: pr.put("\n")
+            at_first = false
+            pr.pad()
+        line(&mut pr, &n.kids[i])
+
+fn line(pr: &mut out.Printer, n: &tree.Node):
+    let leaf = leaf_text(&n)
+    if leaf.len > 0:
+        pr.add("{leaf}\n")
+        return
+    let k = n.kind
+    if k == "Button":
+        pr.add("button {exprs.expr(&n.kids[0])}{styled(n.parts[0])} on click")
+        blocks.block(&mut pr, &n.kids[1].kids[0], false)
+    elif k == "Column" or k == "Row":
+        var args: [Untrusted[Str]] = []
+        var from = 0
+        if n.kids.len > 0 and n.kids[0].kind == "Gap":
+            args.push("gap: {exprs.expr(&n.kids[0].kids[0])}")
+            from = 1
+        if n.parts[0].len > 0: args.push("style: {n.parts[0]}")
+        var word = "column"
+        if k == "Row": word = "row"
+        if args.len > 0: pr.add("{word}({join(args)})")
+        else: pr.put(word)
+        children(&mut pr, &n, from)
+    elif k == "If" or k == "Elif":
+        var word = "if"
+        if k == "Elif": word = "elif"
+        pr.add("{word} {exprs.expr(&n.kids[0])}")
+        children(&mut pr, &n, 1)
+    elif k == "Else":
+        pr.put("else")
+        children(&mut pr, &n, 0)
+    elif k == "For":
+        pr.add("for {n.text} in {exprs.expr(&n.kids[0])}")
+        var from = 1
+        if n.kids.len > 1 and n.kids[1].kind == "To":
+            pr.add("..{exprs.expr(&n.kids[1].kids[0])}")
+            from = 2
+        children(&mut pr, &n, from)
+    else: pr.add("{n.note}\n")
+
+# A line that fits by itself, as text; empty for any other.
+fn leaf_text(n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Text": return "text {exprs.expr(&n.kids[0])}{styled(n.parts[0])}"
+    if k == "Image":
+        return "image {exprs.expr(&n.kids[0])} alt: {exprs.expr(&n.kids[1].kids[0])}"
+    if k == "Input": return "input {exprs.expr(&n.kids[0])} bind: {n.parts[0]}"
+    if k == "Link":
+        return "link {exprs.expr(&n.kids[0])} to: {n.parts[0]}{styled(n.parts[1])}"
+    if k == "Use": return exprs.expr(&n.kids[0])
+    Untrusted("")
+
+# The lines under a header: one short line on the header line, else an
+# indented block.
+fn children(pr: &mut out.Printer, n: &tree.Node, from: i64):
+    if n.kids.len - from == 1:
+        let leaf = leaf_text(&n.kids[from])
+        if leaf.len > 0 and pr.col + 2 + out.width(leaf) <= 80:
+            pr.add(": {leaf}\n")
+            return
+    pr.put(":\n")
+    pr.indent += 1
+    nodes(&mut pr, &n, from, true)
+    pr.indent -= 1
+
+fn styled(style: Untrusted[Str]) -> Untrusted[Str]:
+    if style.len > 0: " style: {style}"
+    else: style
+
+fn join(parts: [Untrusted[Str]]) -> Untrusted[Str]:
+    var s = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: s = "{s}, "
+        s = "{s}{parts[i]}"
+    s
+
+# The declaration written in `src`, formatted, for examples.
+fn formatted(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    var pr = out.Printer.new()
+    for n in items.file(&mut p):
+        if n.kind == "View": view_decl(&mut pr, &n)
+        else: style_decl(&mut pr, &n)
+    pr.out

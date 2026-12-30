@@ -1,0 +1,87 @@
+# Sum types become Lean inductive types: a variant is a constructor,
+# `match` is Lean's `match`, `is` a match to `true` or `false`, and
+# Option is Lean's `Option`.
+
+type Sign = Negative or Zero or Positive
+
+type Shape = Circle(r: i64) or Rect(w: i64, h: i64)
+
+fn sign(n: i64) -> Sign:
+    ensures (result is Zero) == (n == 0)
+    ensures result is Positive implies n > 0
+    if n < 0: Negative
+    elif n == 0: Zero
+    else: Positive
+
+fn flip(s: Sign) -> Sign:
+    ensures (result is Zero) == (s is Zero)
+    match s:
+        Negative: Positive
+        Zero: Zero
+        Positive: Negative
+
+fn value(s: Sign) -> i64:
+    ensures -1 <= result <= 1
+    match s:
+        Negative: -1
+        Zero: 0
+        Positive: 1
+
+fn positives(a: Sign, b: Sign) -> i64:
+    ensures 0 <= result <= 2
+    var n = 0
+    if a is Positive: n += 1
+    match b:
+        Positive: n += 1
+        Zero: n += 0
+        Negative: n += 0
+    n
+
+fn positives_below(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures 0 <= result <= n
+    var c = 0
+    for i in 0..n:
+        invariant 0 <= c <= i
+        match sign(i):
+            Positive: c += 1
+            Zero: c += 0
+            Negative: c += 0
+    c
+
+fn parity(n: i64) -> Sign:
+    requires 0 <= n <= 1000
+    ensures not result is Negative
+    decreases n
+    if n == 0: Zero
+    elif n == 1: Positive
+    else: parity(n - 2)
+
+fn grow(s: Shape, n: i64) -> Shape:
+    requires 0 <= n <= 1000
+    requires -1000 <= width(s) <= 1000
+    ensures width(result) == width(s) + n
+    match s:
+        Circle(r): Circle(r: r + n)
+        Rect(w, h): Rect(w: w + n, h: h)
+
+fn width(s: Shape) -> i64:
+    match s:
+        Circle(r): r
+        Rect(w): w
+
+fn half(n: i64) -> Option[i64]:
+    requires -1000 <= n <= 1000
+    ensures result is Some implies n % 2 == 0
+    if n % 2 == 0: Some(n / 2)
+    else: None
+
+fn main():
+    print(value(flip(sign(-5))))
+    print(positives(sign(3), sign(0)))
+    print(positives_below(5))
+    print(value(parity(7)))
+    print(width(grow(Rect(w: 2, h: 3), 4)))
+    match half(10):
+        Some(h): print(h)
+        None: print("odd")

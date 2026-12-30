@@ -1,0 +1,20 @@
+module mods.lib
+
+pub type Open:
+    n: i64
+
+type Hidden:
+    n: i64
+
+impl Open:
+    pub fn make() -> Open:
+        ensures result.n == 1
+        Open(n: helper())
+
+    fn secret(self) -> i64: self.n
+
+pub fn visible() -> i64:
+    ensures result == 1
+    helper()
+
+fn helper() -> i64: 1

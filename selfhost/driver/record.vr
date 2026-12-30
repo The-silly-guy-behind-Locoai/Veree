@@ -1,0 +1,235 @@
+module driver.record
+
+# `veree run --record TRACE FILE WORDS...` and `veree replay TRACE`, as
+# veree-cli's record.rs: a recording keeps the input the run read, what it
+# printed, its error output, exit code, seed, clock readings and words;
+# a replay runs the program as it is now on all of that and reports the
+# first difference. The driver reads input a line at a time, so a
+# recording keeps each line read with a newline after it.
+
+use driver.commands
+use driver.load
+use driver.packages
+use driver.trace
+use run.start
+use run.value
+use run.word
+use syntax.chars
+
+# The program at `path` run as `veree run` runs it, keeping its trace in
+# `to`.
+pub fn record(
+    path: Str,
+    src: Untrusted[Str],
+    to: Str,
+    args: [Str],
+) ! clock, diverge, fs, io, net, proc, rand:
+    let k = commands.ready(path, src)
+    var words: [Untrusted[Str]] = []
+    for a in args: words.push(Untrusted(a))
+    var m = value.Machine.new(words.clone())
+    m.catching = true
+    m.tape.on = true
+    m.tape.seeded = true
+    let first = seed()
+    m.tape.seed = first
+    m = start.run_on(&k.c, &k.files, &k.parsed, m)
+    var t = trace.empty()
+    t.program = relative(path, to)
+    t.input = Str.join(m.tape.read, "")
+    t.input_ended = m.tape.ended
+    t.stdout = Str.join(m.tape.printed, "")
+    let trapped = trap_line(&m)
+    t.stderr = "{Str.join(m.tape.errors, "")}{trapped}"
+    t.exit_code = exit_code(&m)
+    t.seed = Untrusted(word.decimal(first))
+    t.clock = m.tape.readings.clone()
+    t.args = words
+    match write_file(to, trace.write(&t)):
+        Ok: ()
+        Err(e): commands.fail(Untrusted("cannot write {to}: {e}"))
+    if trapped.len > 0: eprint(trapped[0..trapped.len - 1])
+    if t.exit_code != 0: exit(t.exit_code)
+
+# The seed of a recording: `VEREE_SEED` as a run reads it, or a new one.
+fn seed() -> word.Word:
+    match run_program("printenv", ["VEREE_SEED"], ""):
+        Ok(done):
+            if done.code == 0:
+                var text = done.out
+                var negative = false
+                for i in 0..text.len:
+                    if text.byte(i) == 45: negative = true
+                let w = word.parse(text)
+                if negative: return word.sub(word.Word(hi: 0, lo: 0), w)
+                return w
+        Err(e):
+            if e.len < 0: return word.Word(hi: 0, lo: 0)
+    word.of(random(0, 9223372036854775807))
+
+# The trap message a run ended with, as its last error line, or "".
+fn trap_line(m: &value.Machine) -> Untrusted[Str]:
+    examples: trap_line(&value.Machine.new([])) == ""
+    if m.stop == 1: return "runtime error at {m.place}: {m.said}\n"
+    Untrusted("")
+
+fn exit_code(m: &value.Machine) -> i64:
+    examples: exit_code(&value.Machine.new([])) == 0
+    if m.stop == 1: return 101
+    if m.stop == 3: return m.code
+    0
+
+# `veree replay TRACE`.
+pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
+    var text = Untrusted("")
+    match read_file(to):
+        Ok(t): text = t
+        Err(e): commands.fail(Untrusted("cannot read {to}: {e}"))
+    let got = trace.read(text)
+    if not got.ok: commands.fail(Untrusted("{to} is not a trace: {got.why}"))
+    let t = got.trace.clone()
+    var path = ""
+    match packages.place(load.parent(to), t.program):
+        Some(p): path = chars.own(p.raw)
+        None: ()
+    if path.len == 0:
+        commands.fail(
+            "the driver in Veree replays only programs in the trace's folder or below it, with ASCII names, not {t.program}",
+        )
+    var src = Untrusted("")
+    match read_file(path):
+        Ok(s): src = s
+        Err(e): commands.fail(Untrusted("cannot read {path}: {e}"))
+    let k = commands.ready(path, src)
+    var m = value.Machine.new(t.args.clone())
+    m.catching = true
+    m.quiet = true
+    m.tape.on = true
+    m.tape.fed = true
+    m.tape.feed = t.input
+    m.tape.seeded = true
+    m.tape.seed = word.parse(t.seed)
+    m.tape.clocked = true
+    m.tape.taped = t.clock.clone()
+    m.tape.clock = 1767225600000
+    if t.clock.len > 0: m.tape.clock = t.clock[t.clock.len - 1] + 1
+    m = start.run_on(&k.c, &k.files, &k.parsed, m)
+    let diff = difference(&t, &m)
+    if diff.len > 0:
+        commands.fail(
+            "the replay of {t.program} differs from the recording: {diff}",
+        )
+    print(
+        "the replay of {t.program} matches the recording ({lines(t.input)} input lines, {lines(t.stdout)} output lines)",
+    )
+
+# The first difference between the recording and the replay, in the
+# order a reader meets them: output, error output, exit code, input.
+fn difference(t: &trace.Trace, m: &value.Machine) -> Untrusted[Str]:
+    let printed = Str.join(m.tape.printed, "")
+    let errors = "{Str.join(m.tape.errors, "")}{trap_line(&m)}"
+    let out = first_line_difference("output", t.stdout, printed)
+    if out.len > 0: return out
+    let err = first_line_difference("error output", t.stderr, errors)
+    if err.len > 0: return err
+    let code = exit_code(&m)
+    if code != t.exit_code:
+        return Untrusted("it exited with code {code}, not {t.exit_code}")
+    let read = Str.join(m.tape.read, "")
+    if read.len < t.input.len:
+        return Untrusted(
+            "it read {lines(read)} of the {lines(t.input)} recorded input lines",
+        )
+    if m.tape.ended and not t.input_ended:
+        return Untrusted("it asked for more input than was recorded")
+    Untrusted("")
+
+fn first_line_difference(
+    what: Str,
+    recorded: Untrusted[Str],
+    now: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        first_line_difference("output", Untrusted("a\nb\n"), Untrusted("a\nc\n")) == "output line 2 was `b`, and is now `c`"
+    if recorded == now: return Untrusted("")
+    let a = pieces(recorded)
+    let b = pieces(now)
+    var line = 0
+    for line < a.len or line < b.len:
+        decreases a.len + b.len - line
+        let x = shown(&a, line)
+        let y = shown(&b, line)
+        if x != y or line >= a.len or line >= b.len:
+            return "{what} line {line + 1} was {x}, and is now {y}"
+        line += 1
+    Untrusted("")
+
+# The text in lines, each with its newline (the last may have none).
+fn pieces(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: pieces(Untrusted("a\nb")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 10:
+            out.push(s[from..i + 1])
+            from = i + 1
+    if from < s.len: out.push(s[from..s.len])
+    out
+
+# Line `i` in backquotes without its newline, or `nothing`.
+fn shown(xs: &[Untrusted[Str]], i: i64) -> Untrusted[Str]:
+    examples: shown(&[Untrusted("a\n")], 0) == "`a`"
+    if i >= xs.len: return Untrusted("nothing")
+    var l = xs[i]
+    if l.len > 0 and l.byte(l.len - 1) == 10: l = l[0..l.len - 1]
+    "`{l}`"
+
+# How many lines Rust's `lines()` finds.
+fn lines(s: Untrusted[Str]) -> i64:
+    examples: lines(Untrusted("a\nb")) == 2
+    pieces(s).len
+
+# `program` as a path from the folder of `to`, or as a full path when
+# the two share no folder.
+fn relative(program: Str, to: Str) -> Untrusted[Str]:
+    let prog = "{real(load.parent(program))}/{base(program)}"
+    let dir = real(load.parent(to))
+    let p = parts(prog)
+    let d = parts(dir)
+    var common = 0
+    for i in 0..p.len:
+        if common == i and i < d.len and p[i] == d[i]: common += 1
+    if common == 0: return prog
+    var out: [Untrusted[Str]] = []
+    for i in common..d.len: out.push(Untrusted(".."))
+    for i in common..p.len: out.push(p[i])
+    Str.join(out, "/")
+
+# The folder's full path with links followed, as `canonicalize` gives it.
+fn real(dir: Str) -> Untrusted[Str]:
+    match run_program("sh", ["-c", "cd -- \"$1\" && pwd -P", "sh", dir], ""):
+        Ok(done):
+            if done.code == 0 and done.out.len > 0:
+                return done.out[0..done.out.len - 1]
+            Untrusted(dir)
+        Err(e):
+            if e.len < 0: return Untrusted("")
+            Untrusted(dir)
+
+fn base(path: Str) -> Str:
+    examples: base("a/b.vr") == "b.vr"
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 47: from = i + 1
+    path[from..path.len]
+
+# The parts of a full path, without the empty one before the first `/`.
+fn parts(path: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: parts(Untrusted("/a/b")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..path.len + 1:
+        if i == path.len or path.byte(i) == 47:
+            if i > from: out.push(path[from..i])
+            from = i + 1
+    out

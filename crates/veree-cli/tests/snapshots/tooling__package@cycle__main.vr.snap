@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/package/cycle/main.vr
+---
+--- stderr ---
+[V0128] Error: modules of different packages use each other in a cycle: ping.serve -> pong.back -> ping.serve
+   ╭─[ ../libs/pong/back.vr:3:5 ]
+   │
+ 3 │ use ping.serve
+   │     ─────┬────  
+   │          ╰────── bad_module
+   │ 
+   │ Help: packages cannot depend on each other in a cycle; move what both need into a third package
+───╯
+--- exit code 1 ---

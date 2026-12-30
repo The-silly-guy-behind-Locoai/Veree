@@ -1,0 +1,26 @@
+# The old version of clamp.new.vr, for `veree diff`.
+
+pub fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+pub fn half(x: i64) -> i64:
+    requires x >= 0
+    ensures result >= 0
+    x / 2
+
+pub fn double(x: i64) -> i64:
+    requires 0 <= x <= 1000
+    ensures result == 2 * x
+    x * 2
+
+fn helper(x: i64) -> i64: x + 1
+
+pub fn gone(x: i64) -> i64:
+    ensures result == x
+    x
+
+fn main(): print(clamp(5, 0, 3) + half(4) + double(helper(gone(1))))

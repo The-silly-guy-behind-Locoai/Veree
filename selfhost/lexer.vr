@@ -1,0 +1,15 @@
+# The first stage of the compiler in its own language: read a source file
+# on standard input and print its tokens exactly as `veree tokens` does.
+# The lexer itself is in syntax/lex.vr, shared with the parser;
+# crates/veree-cli/tests/selfhost.rs compares the two on every file the
+# Rust lexer accepts.
+
+use syntax.lex
+
+fn main():
+    var src = Untrusted("")
+    for:
+        match read_line():
+            None: break
+            Some(line): src = "{src}{line}\n"
+    lex.print_tokens(lex.lex(src), "")

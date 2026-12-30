@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_bad_main.vr
+---
+--- stderr ---
+[V0120] Error: `main` must take no parameters and return nothing
+   ╭─[ err_bad_main.vr:1:4 ]
+   │
+ 1 │ fn main(x: i32) -> i32: x
+   │    ──┬─  
+   │      ╰─── bad_main
+   │ 
+   │ Help: write `fn main():`
+───╯
+--- exit code 1 ---

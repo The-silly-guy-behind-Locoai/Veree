@@ -1,0 +1,25 @@
+{
+  "tier": 2,
+  "functions": [
+    "run"
+  ],
+  "cases": [
+    "run(&[Push(value: 2), Push(value: 3), Add]) == Ok(5)",
+    "run(&[Push(value: 4), Dup, Mul, Neg]) == Ok(-16)",
+    "run(&[Push(value: 1), Add]) == Err(\"stack empty\")",
+    "run(&[]) == Err(\"stack empty\")",
+    "run(&[Push(value: 7)]) == Ok(7)",
+    "run(&[Push(value: 7), Push(value: 8)]) == Ok(8)",
+    "run(&[Add]) == Err(\"stack empty\")",
+    "run(&[Neg]) == Err(\"stack empty\")",
+    "run(&[Dup]) == Err(\"stack empty\")",
+    "run(&[Push(value: 3), Push(value: 4), Mul, Push(value: 5), Add]) == Ok(17)",
+    "run(&[Push(value: 2), Dup, Dup, Mul, Mul]) == Ok(8)",
+    "run(&[Push(value: 1), Push(value: 2), Push(value: 3), Add, Mul]) == Ok(5)",
+    "run(&[Push(value: 9), Mul]) == Err(\"stack empty\")"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

@@ -1,0 +1,16 @@
+# Each task draws a number of its own and reads the clock: run again for
+# each step of an order, it sees the same ones.
+fn main():
+    let sum = Shared.new(0)
+    let door = Lock.new()
+    scope:
+        for i in 0..2:
+            spawn:
+                let roll = random(1, 1000)
+                let start = now()
+                door.acquire()
+                sum.set(sum.get() + roll)
+                door.release()
+                assert roll < 1000 and start > 0
+    print(sum.get())
+    print(random(1, 1000))

@@ -1,0 +1,109 @@
+module run.tape
+
+# What a run takes from outside and gives back, for `veree run --record`
+# and `veree replay` in the driver in Veree, as veree-cli's record.rs keeps
+# it. A run that is `on` keeps what it printed, its error output and the
+# input it read; a run that is `fed` reads its input from `feed` instead
+# of standard input; a `seeded` run draws random numbers from its own
+# generator (splitmix64 from `seed`, as every backend does) instead of
+# the driver's; a `clocked` run reads the times in `taped` first and then
+# a fake clock from `clock`, adding one at each reading. Every reading is
+# kept in `readings`.
+
+use run.word
+
+pub type Tape:
+    on: bool
+    printed: [Untrusted[Str]]
+    errors: [Untrusted[Str]]
+    read: [Untrusted[Str]]
+    ended: bool
+    fed: bool
+    feed: Untrusted[Str]
+    at: i64
+    seeded: bool
+    seed: word.Word
+    clocked: bool
+    taped: [i64]
+    next: i64
+    clock: i64
+    readings: [i64]
+
+impl Tape:
+    # A run that keeps nothing.
+    pub fn off() -> Tape:
+        examples: not Tape.off().on
+        Tape(
+            on: false,
+            printed: [],
+            errors: [],
+            read: [],
+            ended: false,
+            fed: false,
+            feed: Untrusted(""),
+            at: 0,
+            seeded: false,
+            seed: word.Word(hi: 0, lo: 0),
+            clocked: false,
+            taped: [],
+            next: 0,
+            clock: 0,
+            readings: [],
+        )
+
+    # The fixed seed and fake clock of tests, as in every backend's tests
+    # (`TEST_SEED` and `TEST_CLOCK` in veree-ast's tast/outside.rs).
+    pub fn fixed() -> Tape:
+        examples: Tape.fixed().clock == 1767225600000
+        var t = Tape.off()
+        t.seeded = true
+        t.seed = word.Word(hi: 0, lo: 1)
+        t.clocked = true
+        t.clock = 1767225600000
+        t
+
+    # The next line of input: from the feed as Rust's `read_line` reads
+    # (up to a newline, which is dropped with a `\r` before it), or from
+    # standard input (each line kept with a newline). `None` at the end.
+    pub fn line(&mut self) -> Option[Untrusted[Str]] ! diverge, io:
+        if not self.fed:
+            match read_line():
+                Some(text):
+                    if self.on: self.read.push("{text}\n")
+                    return Some(text)
+                None:
+                    self.ended = true
+                    return None
+        if self.at >= self.feed.len:
+            self.ended = true
+            return None
+        var end = self.at
+        for end < self.feed.len and self.feed.byte(end) != 10: end += 1
+        let from = self.at
+        var cut = end
+        if end < self.feed.len:
+            self.at = end + 1
+            if cut > from and self.feed.byte(cut - 1) == 13: cut -= 1
+        else:
+            self.at = end
+            self.ended = true
+        self.read.push(self.feed[from..self.at])
+        Some(self.feed[from..cut])
+
+    # A random number in `lo..hi`.
+    pub fn random(&mut self, lo: i64, hi: i64) -> i64 ! rand:
+        if self.seeded: return word.draw(&mut self.seed, lo, hi)
+        random(lo, hi)
+
+    # The time, in milliseconds.
+    pub fn now(&mut self) -> i64 ! clock:
+        var t = 0
+        if not self.clocked: t = now()
+        elif self.next < self.taped.len:
+            t = self.taped[self.next]
+            self.next += 1
+        else:
+            t = self.clock
+            self.clock += 1
+        if self.on: self.readings.push(t)
+        t

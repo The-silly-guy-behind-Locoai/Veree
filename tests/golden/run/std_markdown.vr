@@ -1,0 +1,39 @@
+# The standard library's Markdown module: text from outside becomes safe
+# `Html`. Raw HTML is escaped, and only http, https, mailto and relative
+# addresses become links.
+
+use std.markdown
+use std.markdown_blocks
+
+fn show(md: Str):
+    print(markdown.to_html(Untrusted(md)).raw)
+    print("--")
+
+fn main():
+    show(
+        "# Notes\n\nSome *emphasis*, **strong** text and `code`.\nA second line.",
+    )
+    show("- one\n- two\n  - nested\n\n1. first\n2. second")
+    show("> quoted\ncontinued\n\n```rust\nlet x = 1\n```\n\n---")
+    show(
+        "[docs](https://example.com/a?b=1&c=2 \"The docs\") and ![logo](/logo.png)",
+    )
+    show("<script>alert(1)</script> & <b>bold</b>")
+    show(
+        "[bad](javascript:alert(1)) [worse](JaVaScRiPt:alert(1)) [data](data:text/html,x)",
+    )
+    show(
+        "[quote](/x\"onmouseover=\"alert(1)) [entity](&#106;avascript:alert(1))",
+    )
+    show("café *crème* \\*literal\\*")
+    let blocks = markdown_blocks.parse(Untrusted("# a\n\n- b\n- c"))
+    print("{blocks.len} blocks")
+    # A tree built by hand may be deeper than any `parse` makes: it is cut.
+    var deep: [markdown_blocks.Block] = [markdown_blocks.Rule]
+    for i in 0..100:
+        let outer: [markdown_blocks.Block] = [markdown_blocks.Quote(
+            kids: deep.clone(),
+        )]
+        deep = outer.clone()
+    let html = markdown.render(&deep).raw
+    print("cut: {html.len} bytes")

@@ -1,0 +1,36 @@
+# An order moves through fixed steps: in the cart, paid, then shipped.
+# Each step is a state of the type, so shipping an unpaid order does not
+# compile, and an order that moved on cannot be used in its old state.
+
+type Order[S: Cart or Paid or Shipped]:
+    id: i64
+    cents: i64
+
+fn new_order(id: i64) -> Order[Cart]: Order(id: id, cents: 0)
+
+fn add(o: &mut Order[Cart], cents: i64):
+    requires 0 < cents <= 100000
+    requires o.cents <= 10000000
+    ensures o.cents == old(o.cents) + cents
+    o.cents += cents
+
+fn pay(o: Order[Cart]) -> Result[Order[Paid], Str]:
+    if o.cents == 0: return Err("order {o.id} is empty")
+    Ok(Order(id: o.id, cents: o.cents))
+
+fn ship(o: Order[Paid]) -> Order[Shipped]: Order(id: o.id, cents: o.cents)
+
+fn describe[S](o: &Order[S]) -> Str: "order {o.id} for {o.cents} cents"
+
+fn main():
+    var o = new_order(7)
+    add(&mut o, 1250)
+    add(&mut o, 399)
+    match pay(o):
+        Ok(paid):
+            let sent = ship(paid)
+            print("shipped {describe(&sent)}")
+        Err(why): print(why)
+    match pay(new_order(8)):
+        Ok(paid): print("paid {describe(&paid)}")
+        Err(why): print(why)

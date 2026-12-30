@@ -1,0 +1,10 @@
+pub fn isqrt(n: i64) -> i64:
+    requires 0 <= n <= 1000000
+    ensures result * result <= n
+    ensures n < (result + 1) * (result + 1)
+    var r = 0
+    for (r + 1) * (r + 1) <= n:
+        invariant 0 <= r
+        decreases n - r * r
+        r += 1
+    r

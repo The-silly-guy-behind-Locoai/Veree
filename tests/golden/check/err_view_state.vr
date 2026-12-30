@@ -1,0 +1,7 @@
+# A state cannot take the name of a parameter.
+view Counter(count: i64):
+    state count = 0
+    text "{count}"
+
+view App():
+    Counter(count: 1)

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_rule_effect.vr
+---
+--- stderr ---
+[V0153] Error: a view's code has the effect `rand`
+   ╭─[ err_view_rule_effect.vr:3:15 ]
+   │
+ 3 │     invariant random(0, 1) == count
+   │               ──────────┬──────────  
+   │                         ╰──────────── bad_view
+   │ 
+   │ Help: a view only computes what it shows; it cannot print, read input, loop forever or start tasks
+───╯
+--- exit code 1 ---

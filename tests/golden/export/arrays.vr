@@ -1,0 +1,86 @@
+# Arrays in the Lean export: lists, with lengths, elements, slices,
+# pushes, element assignments and loops over them.
+
+type Bag:
+    items: [i64]
+    limit: i64
+
+fn biggest(xs: &[i64]) -> i64:
+    requires xs.len > 0
+    ensures forall j in 0..xs.len: result >= xs[j]
+    ensures exists j in 0..xs.len: result == xs[j]
+    var best = xs[0]
+    var at = 0
+    for i in 1..xs.len:
+        invariant forall j in 0..i: best >= xs[j]
+        invariant 0 <= at < xs.len and best == xs[at]
+        if xs[i] > best:
+            best = xs[i]
+            at = i
+    best
+
+fn total(xs: &[i64]) -> i64:
+    requires xs.len <= 100
+    requires forall i in 0..xs.len: 0 <= xs[i] <= 10
+    ensures 0 <= result <= 10 * xs.len
+    var sum = 0
+    for i in 0..xs.len:
+        invariant 0 <= sum <= 10 * i
+        sum += xs[i]
+    sum
+
+fn count(xs: &[i64]) -> i64:
+    requires xs.len <= 100
+    ensures 0 <= result
+    var n = 0
+    for x in xs:
+        invariant n >= 0
+        if x > 0: n += 1
+    n
+
+fn squares(n: i64) -> [i64]:
+    requires 0 <= n <= 100
+    ensures result.len == n
+    var out: [i64] = []
+    for i in 0..n:
+        invariant out.len == i
+        out.push(i * i)
+    out
+
+fn pair(a: i64, b: i64) -> [i64]:
+    ensures result.len == 2
+    ensures result[0] == a and result[1] == b
+    [a, b]
+
+fn middle(xs: &[i64]) -> [i64]:
+    requires xs.len >= 2
+    ensures result.len == xs.len - 2
+    xs[1..xs.len - 1]
+
+fn zeroed(xs: [i64], i: i64) -> [i64]:
+    requires 0 <= i < xs.len
+    ensures result.len == xs.len
+    ensures result[i] == 0
+    var out = xs
+    out[i] = 0
+    out
+
+fn add(b: Bag, x: i64) -> Bag:
+    requires b.items.len < b.limit
+    ensures result.items.len == b.items.len + 1
+    ensures result.limit == b.limit
+    var out = b
+    out.items.push(x)
+    out
+
+fn main():
+    let xs = [3, 9, 4]
+    print(biggest(&xs))
+    print(total(&xs))
+    print(count(&xs))
+    print(squares(4).len)
+    print(pair(1, 2)[1])
+    print(middle(&xs)[0])
+    print(zeroed(xs.clone(), 1)[1])
+    let b = add(Bag(items: [], limit: 2), 5)
+    print(b.items.len)

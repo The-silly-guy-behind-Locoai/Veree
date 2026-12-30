@@ -1,0 +1,64 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_generics.vr
+---
+Struct Pair[A, B]
+  Field first: A
+  Field second: B
+Sum Tree[T]
+  Variant Leaf
+  Variant Node(value: T, children: [Tree[T]])
+Impl Pair[A, B]
+  Comment "Swap the two halves."
+  Fn swap(self) -> Pair[B, A]
+    Block
+      Call Pair
+        Arg first
+          Field second
+            Name self
+        Arg second
+          Field first
+            Name self
+  Fn make_a_pair_with_a_very_long_name[X, Y](first_value: X, second_value: Y) -> Pair[X, Y]
+    Block
+      Call Pair
+        Arg first
+          Name first_value
+        Arg second
+          Name second_value
+Fn first[T](xs: [T]) -> Option[T]
+  Block
+    If
+      Cond
+        Binary ==
+          Field len
+            Name xs
+          Int 0
+      Block
+        Return
+          Name None
+    Call Some
+      Index
+        Name xs
+        Int 0
+--- fmt ---
+type Pair[A, B]:
+    first: A
+    second: B
+
+type Tree[T] = Leaf or Node(value: T, children: [Tree[T]])
+
+impl Pair[A, B]:
+    # Swap the two halves.
+    fn swap(self) -> Pair[B, A]: Pair(first: self.second, second: self.first)
+
+    fn make_a_pair_with_a_very_long_name[X, Y](
+        first_value: X,
+        second_value: Y,
+    ) -> Pair[X, Y]: Pair(first: first_value, second: second_value)
+
+fn first[T](xs: [T]) -> Option[T]:
+    if xs.len == 0: return None
+    Some(xs[0])

@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/wrap.vr
+---
+|Every string has a
+|buffer, and the
+|buffer counts the
+|places that keep it.
+--
+|Every string has a buffer, and the
+|buffer counts the places that keep
+|it.
+--

@@ -1,0 +1,12 @@
+# What a view is given is checked against its parameter's type when the
+# page is drawn.
+type Percent = i64 where 0 <= self <= 100
+
+view Bar(share: Percent):
+    text "{share}%"
+
+view App():
+    state n = 80
+    column:
+        Bar(share: n)
+        button "More" on click: n += 20

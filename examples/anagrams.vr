@@ -1,0 +1,26 @@
+# Words made of the same letters, found with a map from how often each
+# letter comes to the words with those letters. Any value `==` compares
+# can be a key, here an array of 26 counts.
+
+use std.collections
+use std.text
+
+fn letters(word: Str) -> [i64]:
+    ensures result.len == 26
+    var counts = collections.filled(0, 26)
+    for i in 0..word.len:
+        invariant counts.len == 26
+        let k = word.byte(i) - 97
+        if 0 <= k < 26: counts[k] += 1
+    counts
+
+fn main():
+    let words = "listen silent enlist stale least tales steal lots slot tea"
+    var groups: collections.Map[[i64], [Str]] = collections.Map.new()
+    for word in text.split(words, " "):
+        var group = groups.get_or(letters(word), [])
+        group.push(word)
+        groups.set(letters(word), group)
+    for key in groups.keys():
+        let group = groups.get_or(key.clone(), [])
+        if group.len > 1: print("{Str.join(group, " ")}")

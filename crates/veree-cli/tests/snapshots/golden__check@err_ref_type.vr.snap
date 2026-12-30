@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_ref_type.vr
+---
+--- stderr ---
+[V0136] Error: a borrowed type can only be the type of a parameter
+   ╭─[ err_ref_type.vr:2:12 ]
+   │
+ 2 │     items: &[i64]
+   │            ───┬──  
+   │               ╰──── invalid_borrow
+   │ 
+   │ Help: borrows are lent to one call and cannot be stored; use the type without `&` here
+───╯
+--- exit code 1 ---

@@ -1,0 +1,53 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_slop_unused_local.vr
+---
+--- stderr ---
+[V0142] Error: parameter `scale` is never used
+   ╭─[ err_slop_unused_local.vr:6:19 ]
+   │
+ 6 │ fn area(s: Shape, scale: i64) -> i64:
+   │                   ──┬──  
+   │                     ╰──── unused
+   │ 
+   │ Help: remove the parameter, or use it
+───╯
+[V0142] Error: `unused` is never used
+   ╭─[ err_slop_unused_local.vr:7:9 ]
+   │
+ 7 │     let unused = 3
+   │         ───┬──  
+   │            ╰──── unused
+   │ 
+   │ Help: remove `unused`
+───╯
+[V0142] Error: `count` is assigned but never read
+   ╭─[ err_slop_unused_local.vr:8:9 ]
+   │
+ 8 │     var count = 0
+   │         ──┬──  
+   │           ╰──── unused
+   │ 
+   │ Help: remove `count` and its assignments
+───╯
+[V0142] Error: `side` is bound but never used
+    ╭─[ err_slop_unused_local.vr:12:16 ]
+    │
+ 12 │         Square(side): 4
+    │                ──┬─  
+    │                  ╰─── unused
+    │ 
+    │ Help: leave the field out of the pattern
+────╯
+[V0142] Error: `i` is never used in its quantifier
+    ╭─[ err_slop_unused_local.vr:15:20 ]
+    │
+ 15 │     ensures forall i in 0..xs.len: result
+    │                    ┬  
+    │                    ╰── unused
+    │ 
+    │ Help: the condition does not depend on the variable; remove the quantifier
+────╯
+--- exit code 1 ---

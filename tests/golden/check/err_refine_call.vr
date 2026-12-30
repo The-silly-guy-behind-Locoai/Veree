@@ -1,0 +1,4 @@
+# A refinement type is not created with a call: give the value its type.
+type Percent = i64 where 0 <= self <= 100
+
+fn main(): print(Percent(5))

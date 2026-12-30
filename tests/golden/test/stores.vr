@@ -1,0 +1,25 @@
+# A test that stores past an array, or a value that overflowed, fails with
+# that error, and the tests after it still run.
+
+type Row:
+    cells: [i64]
+
+pub fn end(row: &mut Row, x: i64):
+    ensures row.cells.len == old(row.cells.len)
+    row.cells[row.cells.len - 1] = x
+
+pub fn add(xs: &mut [i64], x: i64):
+    requires xs.len > 0
+    ensures xs.len == old(xs.len)
+    xs[0] += x
+
+pub fn first(xs: &mut [i64], x: i64):
+    requires xs.len > 0
+    ensures xs[0] == x
+    xs[0] = x
+
+fn main():
+    var row = Row(cells: [1])
+    end(&mut row, 2)
+    add(&mut row.cells, 3)
+    first(&mut row.cells, 4)

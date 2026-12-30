@@ -1,0 +1,145 @@
+module prove.terms
+
+# Arithmetic with its range goal, and comparisons, as SMT terms.
+
+use check.state
+use prove.digits
+use prove.exec
+use prove.obligations
+use prove.remainder
+use prove.smt
+use prove.sorts
+use prove.text
+
+# Goal: integer `r` fits type `t`.
+pub fn range_goal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    r: Untrusted[Str],
+    t: Untrusted[Str],
+    start: i64,
+    end: i64,
+) ! proc:
+    let range = sorts.int_range(&c, t)
+    var name = "i64"
+    if sorts.resolve(&c, t) == "i32": name = "i32"
+    obligations.goal(
+        &c,
+        &mut x,
+        "(and (<= {range[0]} {r}) (<= {r} {range[1]}))",
+        start,
+        end,
+        Untrusted("range {name}"),
+        "`{exec.said(&x, start, end)}` stays within {name}",
+    )
+
+# `a op b` on numbers of type `t`; `rhs` is the right operand, for the
+# divisor's goal.
+pub fn arith_term(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    op: Untrusted[Str],
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    t: Untrusted[Str],
+    start: i64,
+    end: i64,
+    rhs: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let base = sorts.resolve(&c, t)
+    if base == "f64":
+        if op == "+": return "(fp.add RNE {a} {b})"
+        if op == "-": return "(fp.sub RNE {a} {b})"
+        if op == "*": return "(fp.mul RNE {a} {b})"
+        if op == "/": return "(fp.div RNE {a} {b})"
+        # Veree's `%` truncates like C's fmod, which is not `fp.rem`.
+        return exec.fresh(&mut x, Untrusted("Float64"), Untrusted("frem"))
+    var r = Untrusted("")
+    if op == "+": r = "(+ {a} {b})"
+    elif op == "-": r = "(- {a} {b})"
+    elif op == "*": r = "(* {a} {b})"
+    else:
+        obligations.goal(
+            &c,
+            &mut x,
+            "(not (= {b} 0))",
+            start,
+            end,
+            Untrusted("divisor {rhs.start}"),
+            "the divisor `{exec.said(&x, rhs.start, rhs.end)}` is not zero",
+        )
+        if op == "/": r = remainder.quotient(a, b)
+        else:
+            if base == "i64":
+                let goal = "(not (and (= {a} (- 9223372036854775808)) (= {b} (- 1))))"
+                obligations.goal(
+                    &c,
+                    &mut x,
+                    goal,
+                    start,
+                    end,
+                    Untrusted("range i64"),
+                    "`{exec.said(&x, start, end)}` stays within i64",
+                )
+            return remainder.term(&mut x, a, b)
+    range_goal(&c, &mut x, r, t, start, end)
+    r
+
+# A comparison of two values of type `t`.
+pub fn compare(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    op: Untrusted[Str],
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    t: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: compared() == "(< a b)"
+    let base = sorts.resolve(&c, t)
+    if base == "f64":
+        if op == "==": return "(fp.eq {a} {b})"
+        if op == "!=": return "(not (fp.eq {a} {b}))"
+        if op == "<": return "(fp.lt {a} {b})"
+        if op == "<=": return "(fp.leq {a} {b})"
+        if op == ">": return "(fp.gt {a} {b})"
+        return "(fp.geq {a} {b})"
+    if op == "==": return equal(&c, &mut x, a, b, base)
+    if op == "!=": return "(not {equal(&c, &mut x, a, b, base)})"
+    "({op} {a} {b})"
+
+# Veree's structural `==`.
+fn equal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    t: Untrusted[Str],
+) -> Untrusted[Str]:
+    if ty_is_array(t) and not sorts.needs_deep_eq(&c, t[1..t.len - 1]):
+        let h = exec.heap_of(&c, &x, t[1..t.len - 1])
+        let lens = x.state.lens
+        let same = "(and (= (select {lens} {a}) (select {lens} {b})) (forall ((k Int)) (=> (and (<= 0 k) (< k (select {lens} {a}))) (= (select (select {h} {a}) k) (select (select {h} {b}) k)))))"
+        if x.compares_text and sorts.resolve(&c, t[1..t.len - 1]) == "Str":
+            digits.same_texts(&mut x, same, h, a, b)
+        return same
+    # Arrays inside values, and floats, are not modeled.
+    if sorts.needs_deep_eq(&c, t):
+        return exec.fresh(&mut x, Untrusted("Bool"), Untrusted("eq"))
+    if x.compares_text and a != b:
+        text.inside(&c, &mut x, a, b, t, text.depth())
+    "(= {a} {b})"
+
+fn ty_is_array(t: Untrusted[Str]) -> bool:
+    examples: ty_is_array(Untrusted("[i64]"))
+    t.len > 1 and t.byte(0) == 91
+
+fn compared() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    compare(
+        &state.Checker.new(),
+        &mut x,
+        Untrusted("<"),
+        Untrusted("a"),
+        Untrusted("b"),
+        Untrusted("i64"),
+    )

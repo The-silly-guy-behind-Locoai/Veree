@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: "show(&veree_cli::test_found(&load(path)))"
+input_file: tests/golden/test/properties.vr
+---
+property max: ok (100 calls)
+property scale: ok (46 calls; `requires` turned away 54)
+property sides: ok (100 calls)
+property Account.deposit: ok (24 calls; `requires` turned away 76)
+property total: ok (40 calls; `requires` turned away 60)
+property dots: ok (51 calls; `requires` turned away 42; 7 not finished in 100000 steps)
+property twice: FAILED: `twice(-9223372036854775808)`: runtime error at properties.vr:57:5: integer overflow in `+` (i64)
+6 passed, 1 failed
+--- exit code 1 ---

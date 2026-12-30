@@ -1,0 +1,21 @@
+# Each task sends its part of the work on a channel; the parts arrive in
+# any order, but their sum is the same in every order.
+
+pub fn part(out: Channel[[i64]], lo: i64, hi: i64) ! task:
+    var squares: [i64] = []
+    for i in lo..hi: squares.push(i * i)
+    out.send(squares)
+
+fn main():
+    let parts: Channel[[i64]] = Channel.new()
+    scope:
+        spawn: part(parts, 0, 4)
+        spawn: part(parts, 4, 8)
+        spawn: part(parts, 8, 10)
+    var sum = 0
+    for:
+        match parts.receive():
+            Some(squares):
+                for s in squares: sum += s
+            None: break
+    print(sum)

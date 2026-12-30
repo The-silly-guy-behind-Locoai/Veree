@@ -1,0 +1,25 @@
+{
+  "tier": 1,
+  "functions": [
+    "median3"
+  ],
+  "cases": [
+    "median3(3, 1, 2) == 2",
+    "median3(1, 2, 3) == 2",
+    "median3(3, 2, 1) == 2",
+    "median3(2, 3, 1) == 2",
+    "median3(1, 3, 2) == 2",
+    "median3(2, 1, 3) == 2",
+    "median3(5, 5, 5) == 5",
+    "median3(2, 2, 9) == 2",
+    "median3(9, 2, 2) == 2",
+    "median3(2, 9, 2) == 2",
+    "median3(-4, 10, 0) == 0",
+    "median3(-1, -1, -7) == -1",
+    "median3(1000000000000, -1000000000000, 3) == 3"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

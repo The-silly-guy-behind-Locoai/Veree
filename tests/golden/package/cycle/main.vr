@@ -1,0 +1,5 @@
+# Modules of one package may use each other in a cycle, but packages may
+# not: `ping` uses `pong`, which uses `ping` again.
+use ping.serve
+
+fn main(): print(serve.ball(3))

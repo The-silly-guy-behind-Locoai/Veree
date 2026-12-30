@@ -1,0 +1,98 @@
+@level proved
+module std.crypto_aead
+
+# ChaCha20-Poly1305 (RFC 8439); see std.crypto for the limits (not audited).
+use std.crypto
+use std.crypto_chacha
+use std.crypto_poly1305
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+# `xs` followed by zeros up to a multiple of 16 bytes.
+fn pad16(xs: &[i64]) -> [i64]:
+    requires bytes!(xs)
+    ensures bytes!(result)
+    ensures result.len % 16 == 0
+    ensures xs.len <= result.len < xs.len + 16
+    var out = xs.clone()
+    let n = (16 - xs.len % 16) % 16
+    for i in 0..n:
+        invariant bytes!(out)
+        invariant out.len == xs.len + i
+        out.push(0)
+    out
+
+# `n` as 8 bytes, least significant first.
+fn le64(n: i64) -> [i64]:
+    requires 0 <= n
+    ensures result.len == 8
+    ensures bytes!(result)
+    var out: [i64] = []
+    var left = n
+    for i in 0..8:
+        invariant out.len == i
+        invariant bytes!(out)
+        invariant 0 <= left
+        out.push(left % 256)
+        left = left / 256
+    out
+
+# The tag over `aad` and the ciphertext `ct` (RFC 8439, section 2.8): the
+# one-time key is the first half of the stream block with counter 0.
+fn tag_of(key: &[i64], nonce: &[i64], aad: &[i64], ct: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires nonce.len == 12
+    requires bytes!(nonce)
+    requires bytes!(aad)
+    requires aad.len <= 100000000000
+    requires bytes!(ct)
+    requires ct.len <= 100000000000
+    ensures result.len == 16
+    ensures bytes!(result)
+    let otk = crypto_chacha.block(&key, 0, &nonce)
+    let body = crypto.joined(&pad16(&aad), &pad16(&ct))
+    let lens = crypto.joined(&le64(aad.len), &le64(ct.len))
+    crypto_poly1305.poly1305(&otk[0..32], &crypto.joined(&body, &lens))
+
+## Encrypts and authenticates `plain` with ChaCha20-Poly1305 (RFC 8439): the
+## ciphertext followed by a tag of 16 bytes. `aad` is authenticated, not
+## encrypted. The nonce (12 bytes) must never be used twice with one key.
+pub fn seal(key: &[i64], nonce: &[i64], aad: &[i64], plain: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires nonce.len == 12
+    requires bytes!(nonce)
+    requires bytes!(aad)
+    requires aad.len <= 100000000000
+    requires bytes!(plain)
+    requires plain.len <= 100000000000
+    ensures result.len == plain.len + 16
+    ensures bytes!(result)
+    let ct = crypto_chacha.crypt(&key, 1, &nonce, &plain)
+    crypto.joined(&ct, &tag_of(&key, &nonce, &aad, &ct))
+
+## Checks and decrypts what `seal` made. It gives `None` when the tag does not
+## match (a wrong key, nonce or `aad`, or a changed message) or when `sealed`
+## is shorter than a tag, and never says which.
+pub fn open(
+    key: &[i64],
+    nonce: &[i64],
+    aad: &[i64],
+    sealed: &[i64],
+) -> Option[[i64]]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires nonce.len == 12
+    requires bytes!(nonce)
+    requires bytes!(aad)
+    requires aad.len <= 100000000000
+    requires bytes!(sealed)
+    requires sealed.len <= 100000000000
+    ensures result is Some implies sealed.len >= 16
+    if sealed.len < 16: return None
+    let ct = sealed[0..sealed.len - 16].clone()
+    let tag = sealed[sealed.len - 16..sealed.len].clone()
+    if not crypto.ct_equal(&tag_of(&key, &nonce, &aad, &ct), &tag): return None
+    Some(crypto_chacha.crypt(&key, 1, &nonce, &ct))

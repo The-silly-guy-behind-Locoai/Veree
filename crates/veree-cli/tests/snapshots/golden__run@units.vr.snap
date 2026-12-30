@@ -1,0 +1,11 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/units.vr
+---
+12.631578947368421 m/s
+19.62 m
+total 94
+2.0 1/s
+true

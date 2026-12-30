@@ -1,0 +1,47 @@
+module check.changed
+
+# Which locals a piece of checked code changes, as
+# crates/veree-ast/src/aliases.rs.
+
+use check.front
+use check.state
+
+# The local a place starts at, or -1.
+pub fn root(n: &state.TNode) -> i64:
+    examples: root(&state.node("Int", Untrusted("i64"), 0, 1)) == -1
+    let k = n.kind
+    if k == "Local": return n.local
+    if (
+        k == "Field"
+        or k == "Index"
+        or k == "Wrap"
+        or k == "Unwrap"
+        or k == "Refine"
+    ): return root(&n.kids[0])
+    -1
+
+# The locals `n` itself, not its parts, assigns to, takes from, lends as
+# `&mut` or moves.
+pub fn touched(c: &state.Checker, n: &state.TNode) -> [i64]:
+    examples: front.first_code("fn main(): ()\n") == "ok"
+    var out: [i64] = []
+    if n.kind == "Local" and n.places.len > 0 and c.reads[n.places[0]] != -2:
+        out.push(n.local)
+    if n.kind == "Assign" or n.kind == "Pop":
+        let l = root(&n.kids[0])
+        if l >= 0: out.push(l)
+    if n.kind == "Call":
+        for i in 0..n.kids.len:
+            if c.fns[n.local].modes[i] == "mut":
+                let l = root(&n.kids[i])
+                if l >= 0: out.push(l)
+    out
+
+# Whether running `n` changes something of local `l`.
+pub fn disturbs(c: &state.Checker, n: &state.TNode, l: i64) -> bool:
+    examples: front.first_code("fn main(): ()\n") == "ok"
+    for t in touched(&c, &n):
+        if t == l: return true
+    for kid in n.kids:
+        if disturbs(&c, &kid, l): return true
+    false

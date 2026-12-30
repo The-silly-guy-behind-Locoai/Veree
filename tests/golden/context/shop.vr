@@ -1,0 +1,46 @@
+# A test of `veree context`: the whole file, then each symbol below. The
+# context of a symbol holds what it uses, and nothing it does not.
+#
+# context: checkout
+# context: Cart.add
+# context: Money
+# context: missing
+
+type Money = i64 where 0 <= self <= 1000000
+
+type Line:
+    name: Str
+    price: Money
+
+## A shopping cart.
+type Cart:
+    lines: [Line]
+
+type Unused = Nothing or Something(x: i64)
+
+impl Cart:
+    fn add(&mut self, line: Line):
+        requires self.lines.len < 100
+        ensures self.lines.len == old(self.lines.len) + 1
+        self.lines.push(line)
+
+## The total price of a cart.
+fn total(cart: &Cart) -> i64:
+    requires cart.lines.len <= 100
+    ensures result >= 0
+    var sum = 0
+    for i in 0..cart.lines.len:
+        invariant 0 <= sum <= i * 1000000
+        sum += cart.lines[i].price
+    sum
+
+fn unrelated(x: i64) -> i64: x + 1
+
+fn checkout(cart: Cart) -> Str:
+    var c = cart
+    c.add(Line(name: "bag", price: 5))
+    "total {total(&c)}"
+
+fn main():
+    print(checkout(Cart(lines: [])))
+    print(unrelated(1))

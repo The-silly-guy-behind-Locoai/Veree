@@ -1,0 +1,391 @@
+module export.terms
+
+# Expressions as Lean terms, as crates/veree-export/src/terms.rs writes
+# them: `val` for a value (`Int`, `Bool`, a structure, an inductive
+# type, an `Option` or a `List`), `prop` for a condition (`Prop`). Every
+# compound term is in parentheses.
+
+use check.state
+use emit.text
+use emit.types
+use export.body
+use export.fragment
+use export.sums
+use prove.exec
+use run.eval
+
+# A loop's helper: its definition, and its lemma if it has invariants.
+pub type Helper:
+    name: Untrusted[Str]
+    def: Untrusted[Str]
+    has_lemma: bool
+    head: Untrusted[Str]
+    proof: Untrusted[Str]
+
+# The writer of one function: its locals, what stands for a local in
+# place of its name, the helpers made so far, and the program's files
+# (for the text of literals and contracts).
+# A range loop around the code being written.
+pub type Range:
+    v: i64
+    lo: state.TNode
+    hi: state.TNode
+
+pub type W:
+    k: i64
+    locals: [state.Local]
+    sub_ids: [i64]
+    sub_texts: [Untrusted[Str]]
+    helpers: [Helper]
+    loops: i64
+    ranges: [Range]
+    srcs: [Untrusted[Str]]
+    bases: [i64]
+
+pub fn new_writer(srcs: [Untrusted[Str]], bases: [i64]) -> W:
+    examples: new_writer([], []).loops == 0
+    W(
+        k: -1,
+        locals: [],
+        sub_ids: [],
+        sub_texts: [],
+        helpers: [],
+        loops: 0,
+        ranges: [],
+        srcs: srcs,
+        bases: bases,
+    )
+
+# Make `text` stand for local `id`.
+pub fn set(w: &mut W, id: i64, said: Untrusted[Str]):
+    examples: set_works()
+    unset(&mut w, id)
+    w.sub_ids.push(id)
+    w.sub_texts.push(said)
+
+pub fn unset(w: &mut W, id: i64):
+    examples: set_works()
+    var ids: [i64] = []
+    var texts: [Untrusted[Str]] = []
+    for i in 0..w.sub_ids.len:
+        if w.sub_ids[i] != id:
+            ids.push(w.sub_ids[i])
+            texts.push(w.sub_texts[i])
+    w.sub_ids = ids
+    w.sub_texts = texts
+
+fn set_works() -> bool:
+    var w = new_writer([], [])
+    w.locals = [state.Local(
+        name: Untrusted("x"),
+        ty: Untrusted("i64"),
+        mutable: false,
+    )]
+    set(&mut w, 0, Untrusted("y"))
+    let shown = local(&w, 0)
+    unset(&mut w, 0)
+    shown == "y" and local(&w, 0) == "x"
+
+# A local's name, or what stands for it.
+pub fn local(w: &W, id: i64) -> Untrusted[Str]:
+    examples: local(&new_writer([], []), 0) == "?"
+    for i in 0..w.sub_ids.len:
+        if w.sub_ids[i] == id: return w.sub_texts[i]
+    if id < 0 or id >= w.locals.len: return Untrusted("?")
+    ident(w.locals[id].name)
+
+# The source text of a span, its white space collapsed.
+pub fn source(w: &W, start: i64, end: i64) -> Untrusted[Str]:
+    examples: source(&new_writer([Untrusted("a  b")], [0]), 0, 4) == "a b"
+    var at = -1
+    for i in 0..w.bases.len:
+        if w.bases[i] <= start: at = i
+    if at < 0: return Untrusted("")
+    let src = w.srcs[at]
+    let from = start - w.bases[at]
+    let to = end - w.bases[at]
+    if from < 0 or to > src.len or from > to: return Untrusted("")
+    text.squash(src[from..to])
+
+pub fn val(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
+    examples: unit_term(false) == "()"
+    let k = n.kind
+    if k == "Int" and n.flag: return "(-{n.text})"
+    if k == "Int": return n.text
+    if k == "Bool" and n.text.len > 0: return n.text
+    if k == "Bool": return source(&w, n.start, n.end)
+    if k == "Unit": return Untrusted("()")
+    if k == "Local": return local(&w, n.local)
+    if k == "Call":
+        var out = ident(exec.shown_name(&c, n.local))
+        for kid in n.kids: out = "{out} {val(&c, &mut w, &kid)}"
+        return "({out})"
+    if k == "Neg": return "(-{val(&c, &mut w, &n.kids[0])})"
+    if k == "Not": return "(!{val(&c, &mut w, &n.kids[0])})"
+    if k == "Arith":
+        let a = val(&c, &mut w, &n.kids[0])
+        let b = val(&c, &mut w, &n.kids[1])
+        return arith(n.text, a, b)
+    if k == "Compare" or k == "Chain": return "(decide {prop(&c, &mut w, &n)})"
+    if k == "Logic":
+        let a = val(&c, &mut w, &n.kids[0])
+        let b = val(&c, &mut w, &n.kids[1])
+        if n.text == "and": return "({a} && {b})"
+        if n.text == "or": return "({a} || {b})"
+        return "(!{a} || {b})"
+    if k == "Wrap" or k == "Unwrap" or k == "Convert":
+        return val(&c, &mut w, &n.kids[0])
+    if k == "Field":
+        let field = field_name(&c, n.kids[0].ty, n.local)
+        return "({val(&c, &mut w, &n.kids[0])}.{field})"
+    if k == "Struct":
+        var out = "{ty(&c, n.ty)}.mk"
+        for kid in n.kids: out = "{out} {val(&c, &mut w, &kid)}"
+        return "({out})"
+    if k == "Variant": return sums.variant(&c, &mut w, &n)
+    if k == "Is": return sums.is_term(&c, &mut w, &n)
+    if k == "Match": return sums.match_term(&c, &mut w, &n, false, &[])
+    if k == "If" or k == "Block": return body.block(&c, &mut w, &n, false, &[])
+    if k == "Clone": return val(&c, &mut w, &n.kids[0])
+    array_term(&c, &mut w, &n)
+
+# An array as a `List`; an element past its end is the default value
+# (Veree's prover shows no index is).
+fn array_term(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Array":
+        var items: [Untrusted[Str]] = []
+        for kid in n.kids: items.push(val(&c, &mut w, &kid))
+        return "([{body.joined(&items, ", ")}] : {ty(&c, n.ty)})"
+    if k == "Str": return bytes(eval.literal(n.text))
+    if k == "Interp": return interpolated(&c, &mut w, &n)
+    if k == "Join":
+        let parts = val(&c, &mut w, &n.kids[0])
+        return "(List.intercalate {val(&c, &mut w, &n.kids[1])} {parts})"
+    # Text is the list of its bytes.
+    if k == "Index" or k == "Byte":
+        let a = val(&c, &mut w, &n.kids[0])
+        return "({a}[(Int.toNat {val(&c, &mut w, &n.kids[1])})]!)"
+    if k == "Len": return "(({val(&c, &mut w, &n.kids[0])}).length : Int)"
+    if k != "Slice": return Untrusted("sorry")
+    var out = val(&c, &mut w, &n.kids[0])
+    var next = 1
+    var lo = Untrusted("")
+    if n.text[0..2] == "lo":
+        lo = val(&c, &mut w, &n.kids[next])
+        next += 1
+        out = "(List.drop (Int.toNat {lo}) {out})"
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        var count = val(&c, &mut w, &n.kids[next])
+        if lo.len > 0: count = "({count} - {lo})"
+        out = "(List.take (Int.toNat {count}) {out})"
+    out
+
+fn unit_term(as_prop: bool) -> Untrusted[Str]:
+    var w = new_writer([], [])
+    let unit = state.node("Unit", Untrusted("()"), 0, 0)
+    if as_prop: return prop(&state.Checker.new(), &mut w, &unit)
+    val(&state.Checker.new(), &mut w, &unit)
+
+# Interpolated text: its pieces one after the other.
+fn interpolated(
+    c: &state.Checker,
+    w: &mut W,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    var pieces: [Untrusted[Str]] = []
+    for part in n.kids:
+        if part.kind == "Text":
+            let words = eval.literal(part.text)
+            if words.len > 0: pieces.push(bytes(words))
+        else:
+            let term = val(&c, &mut w, &part)
+            let shown = sums.lean_ty(&c, part.ty)
+            if shown == "Bool": pieces.push("(veree_bool_text {term})")
+            elif shown == "Int": pieces.push("(veree_int_text {term})")
+            else: pieces.push(term)
+    if pieces.len == 0: return bytes(Untrusted(""))
+    if pieces.len == 1: return pieces[0]
+    "({Str.join(pieces, " ++ ")})"
+
+# Text as the list of its bytes.
+pub fn bytes(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: bytes(Untrusted("hi")) == "([104, 105] : (List Int))"
+    var list: [Str] = []
+    for i in 0..s.len: list.push("{s.byte(i)}")
+    Untrusted("([{Str.join(list, ", ")}] : (List Int))")
+
+# `a op b` for an arithmetic operator.
+pub fn arith(
+    op: Untrusted[Str],
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        arith(Untrusted("%"), Untrusted("x"), Untrusted("y")) == "(Int.tmod x y)"
+    if op == "/": return "(Int.tdiv {a} {b})"
+    if op == "%": return "(Int.tmod {a} {b})"
+    "({a} {op} {b})"
+
+pub fn prop(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
+    examples: unit_term(true) == "(() = true)"
+    let k = n.kind
+    if k == "Bool" and n.text == "true": return Untrusted("True")
+    if k == "Bool" and n.text == "false": return Untrusted("False")
+    if k == "Bool" and n.text.len == 0:
+        let said = source(&w, n.start, n.end)
+        if said == "true": return Untrusted("True")
+        if said == "false": return Untrusted("False")
+    if k == "Compare":
+        let a = val(&c, &mut w, &n.kids[0])
+        let b = val(&c, &mut w, &n.kids[1])
+        return "({a} {cmp(n.text)} {b})"
+    if k == "Chain":
+        let ops = words(n.text)
+        var vals: [Untrusted[Str]] = []
+        for kid in n.kids: vals.push(val(&c, &mut w, &kid))
+        var out = Untrusted("")
+        for i in 0..ops.len:
+            let part = "({vals[i]} {cmp(ops[i])} {vals[i + 1]})"
+            if i == 0: out = part
+            else: out = "{out} ∧ {part}"
+        return "({out})"
+    if k == "Logic":
+        let a = prop(&c, &mut w, &n.kids[0])
+        let b = prop(&c, &mut w, &n.kids[1])
+        if n.text == "and": return "({a} ∧ {b})"
+        if n.text == "or": return "({a} ∨ {b})"
+        return "({a} → {b})"
+    if k == "Not": return "(¬{prop(&c, &mut w, &n.kids[0])})"
+    if k == "Wrap" or k == "Unwrap": return prop(&c, &mut w, &n.kids[0])
+    if k == "Forall" or k == "Exists":
+        let v = local(&w, n.locals[0])
+        let lo = val(&c, &mut w, &n.kids[0])
+        let hi = val(&c, &mut w, &n.kids[1])
+        let p = prop(&c, &mut w, &n.kids[2])
+        if k == "Forall": return "(∀ {v} : Int, {lo} ≤ {v} → {v} < {hi} → {p})"
+        return "(∃ {v} : Int, {lo} ≤ {v} ∧ {v} < {hi} ∧ {p})"
+    if k == "If" and n.kids.len == 3:
+        let a = prop(&c, &mut w, &n.kids[0])
+        let b = prop(&c, &mut w, &n.kids[1])
+        let e = prop(&c, &mut w, &n.kids[2])
+        return "(if {a} then {b} else {e})"
+    "({val(&c, &mut w, &n)} = true)"
+
+# The Lean type of a local or a result.
+pub fn ty(c: &state.Checker, written: Untrusted[Str]) -> Untrusted[Str]:
+    examples: ty(&state.Checker.new(), Untrusted("bool")) == "Bool"
+    sums.lean_ty(&c, written)
+
+# The name of field `k` of the struct type `t`.
+pub fn field_name(
+    c: &state.Checker,
+    written: Untrusted[Str],
+    k: i64,
+) -> Untrusted[Str]:
+    examples: field_name(&state.Checker.new(), Untrusted("P"), 0) == "?"
+    let d = fragment.struct_def(&c, types.erase(written))
+    if d < 0 or k < 0 or k >= c.types[d].fields.len: return Untrusted("?")
+    ident(c.types[d].fields[k].name)
+
+fn cmp(op: Untrusted[Str]) -> Str:
+    if op == "==": return "="
+    if op == "!=": return "≠"
+    if op == "<": return "<"
+    if op == "<=": return "≤"
+    if op == ">": return ">"
+    "≥"
+
+# The words of a text separated by spaces.
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or s.byte(i) == 32:
+            if i > from: out.push(s[from..i])
+            from = i + 1
+    out
+
+# Words Lean reads as its own: a Veree name that is one of them is put
+# in `«»`.
+fn keywords() -> [Str]:
+    [
+        "at",
+        "by",
+        "calc",
+        "catch",
+        "class",
+        "def",
+        "deriving",
+        "do",
+        "else",
+        "end",
+        "example",
+        "exists",
+        "for",
+        "from",
+        "fun",
+        "have",
+        "if",
+        "import",
+        "in",
+        "instance",
+        "let",
+        "match",
+        "mut",
+        "namespace",
+        "notation",
+        "obtain",
+        "open",
+        "partial",
+        "Prop",
+        "return",
+        "section",
+        "show",
+        "Sort",
+        "structure",
+        "suffices",
+        "then",
+        "theorem",
+        "this",
+        "try",
+        "Type",
+        "unless",
+        "universe",
+        "variable",
+        "where",
+        "with",
+    ]
+
+# A Veree name as a Lean identifier: each part of a dotted name quoted if
+# Lean reserves it.
+pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: ident(Untrusted("a.end")) == "a.«end»"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..name.len + 1:
+        if i == name.len or name.byte(i) == 46:
+            var part = name[from..i]
+            for word in keywords():
+                if part == word: part = "«{part}»"
+            if from == 0: out = part
+            else: out = "{out}.{part}"
+            from = i + 1
+    out
+
+# Whether every local `n` reads is one of `reads`, a quantifier's own
+# variable apart.
+pub fn only_reads(n: &state.TNode, reads: &[i64]) -> bool:
+    examples: only_reads(&state.error_node(0, 0), &[])
+    var locals: [i64] = []
+    var bound: [i64] = []
+    locals_in(&n, &mut locals, &mut bound)
+    for id in locals:
+        if not fragment.has(&bound, id) and not fragment.has(&reads, id):
+            return false
+    true
+
+fn locals_in(n: &state.TNode, locals: &mut [i64], bound: &mut [i64]):
+    if n.kind == "Local": locals.push(n.local)
+    if n.kind == "Forall" or n.kind == "Exists": bound.push(n.locals[0])
+    for kid in n.kids: locals_in(&kid, &mut locals, &mut bound)

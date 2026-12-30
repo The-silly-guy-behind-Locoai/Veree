@@ -1,0 +1,4 @@
+# Units are reported where they are written, whatever the layout.
+fn f(a: f64[ s * mile ], b: i64[  inch^2/m ]): ()
+
+fn g(a: f64[ m*s / s/m ]) -> f64: f64[ yard ](1.0).raw

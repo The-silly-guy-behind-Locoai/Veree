@@ -1,0 +1,3 @@
+use mods.macros
+
+fn main(): print(macros.hidden!(1))

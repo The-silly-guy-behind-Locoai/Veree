@@ -1,0 +1,286 @@
+module run.props
+
+# Property tests, as veree-interp's: each function of the main file with
+# an `ensures` is called with 100 generated arguments its `requires`
+# accepts; the first call that stops (a broken `ensures`, an overflow)
+# fails the property. A call that takes more than `call_steps()` shows
+# nothing: a count of 2^62 is slow, not wrong.
+
+use check.state
+use check.ty
+use run.calls
+use run.eval
+use run.rng
+use run.value
+
+# Test function `k`: prints its line and gives 0 (passed), 1 (failed)
+# or -1 (skipped: not counted).
+pub fn property(
+    w: &value.World,
+    k: i64,
+) -> i64 ! clock, diverge, io, net, proc, rand:
+    let name = w.g.shown(k)
+    var r = rng.Rng.new(name)
+    var rejected = 0
+    var long = 0
+    for try in 0..100:
+        var m = value.Machine.testing(call_steps())
+        var args: [value.Value] = []
+        var texts: [Untrusted[Str]] = []
+        var ok = true
+        for p in w.c.fns[k].params:
+            let g = generate(&w, &mut m, &mut r, p, 0)
+            if g.kind == 2:
+                print(
+                    "property {name}: skipped: no values are generated for `{shown_type(p)}`",
+                )
+                return -1
+            if g.kind == 1: ok = false
+            else:
+                args.push(g.v.clone())
+                texts.push(g.text)
+        let call = call_text(&w, k, &texts)
+        if not ok or not accepts(&w, &mut m, k, &args):
+            rejected += 1
+            continue
+        calls.invoke(&w, &mut m, k, args, w.c.fns[k].start)
+        if m.flow == 4 and m.stop == 2: long += 1
+        elif m.flow == 4:
+            var why = "runtime error at {m.place}: {m.said}"
+            if m.stop == 3:
+                why = Untrusted("ended the program with exit code {m.code}")
+            print("property {name}: FAILED: `{call}`: {why}")
+            return 1
+    if rejected == 100:
+        print("property {name}: skipped: no generated input met its `requires`")
+        return -1
+    if rejected + long == 100:
+        print(
+            "property {name}: skipped: no call finished in {call_steps()} steps",
+        )
+        return -1
+    var said = "ok ({100 - rejected - long} calls"
+    if rejected > 0: said = "{said}; `requires` turned away {rejected}"
+    if long > 0: said = "{said}; {long} not finished in {call_steps()} steps"
+    print("property {name}: {said})")
+    0
+
+# Calls, loop iterations, values tried by a `forall` and parts joined that
+# one generated call may take.
+fn call_steps() -> i64: 100000
+
+# Whether function `k` of the main file has a property to test: an
+# `ensures`, and no type parameters left.
+pub fn tested(c: &state.Checker, k: i64) -> bool:
+    examples: not tested(&state.Checker.new(), 0)
+    if k >= c.fns.len or k >= c.bodies.len: return false
+    let f = c.fns[k].clone()
+    if f.home != 0 or f.generics.len > 0 or f.member == -2: return false
+    for line in c.bodies[k].contracts:
+        if line.kind == "Ensures": return true
+    false
+
+# A type as messages name it: a type parameter without its `$`.
+fn shown_type(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: shown_type(Untrusted("$T")) == "T"
+    if t.len > 0 and t.byte(0) == 36: return t[1..t.len]
+    t
+
+# A call as source text: `f(1, 2)`, or `recv.m(1)` for a method.
+fn call_text(
+    w: &value.World,
+    k: i64,
+    texts: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    let f = w.c.fns[k].clone()
+    var rest: [Untrusted[Str]] = []
+    var from = 0
+    if f.has_self and texts.len > 0: from = 1
+    for i in from..texts.len: rest.push(texts[i])
+    let inner = joined(&rest)
+    if from == 1: return "{texts[0]}.{state.last_part(f.name)}({inner})"
+    "{w.g.shown(k)}({inner})"
+
+fn joined(parts: &[Untrusted[Str]]) -> Untrusted[Str]:
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: out = "{out}, "
+        out = "{out}{parts[i]}"
+    out
+
+# Whether `args` meet function `k`'s `requires`; one that stops turns
+# the input away too.
+fn accepts(
+    w: &value.World,
+    m: &mut value.Machine,
+    k: i64,
+    args: &[value.Value],
+) -> bool:
+    var fr: [value.Value] = []
+    for i in 0..w.c.bodies[k].locals.len:
+        if i < args.len: fr.push(args[i].clone())
+        else: fr.push(value.unit())
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Requires":
+            let v = eval.eval(&w, &mut m, &mut fr, &line.kids[0])
+            if m.flow == 4 or not value.flag_of(&v): return false
+    true
+
+# A generated value and its source text (`kind` 0), or none because a
+# refinement turned every candidate away (1) or the type has no values
+# generated (2).
+type Made:
+    kind: i64
+    v: value.Value
+    text: Untrusted[Str]
+
+fn made(v: value.Value, text: Untrusted[Str]) -> Made:
+    Made(kind: 0, v: v, text: text)
+
+fn none_made(kind: i64) -> Made:
+    Made(kind: kind, v: value.unit(), text: Untrusted(""))
+
+fn generate(
+    w: &value.World,
+    m: &mut value.Machine,
+    r: &mut rng.Rng,
+    t: Untrusted[Str],
+    depth: i64,
+) -> Made:
+    if ty.wraps(t, "Untrusted") or ty.wraps(t, "Secret"):
+        return generate(&w, &mut m, &mut r, ty.first(t), depth)
+    if ty.is_measure(t): return generate(&w, &mut m, &mut r, ty.plain(t), depth)
+    if t == "i64":
+        let n = r.int(-9223372036854775807 - 1, 9223372036854775807)
+        return made(value.Num(n: n), Untrusted("{n}"))
+    if t == "i32":
+        let n = r.int(-2147483648, 2147483647)
+        return made(value.Num(n: n), Untrusted("{n}"))
+    if t == "bool":
+        let b = r.below(2) == 0
+        return made(value.Flag(b: b), Untrusted("{b}"))
+    if t == "f64":
+        let i = r.below(8)
+        let floats = [0.0, 1.0, -1.0, 0.5, 2.5, -3.25, 100.0, 0.001]
+        let texts = [
+            "0.0",
+            "1.0",
+            "-1.0",
+            "0.5",
+            "2.5",
+            "-3.25",
+            "100.0",
+            "0.001",
+        ]
+        return made(value.Real(x: floats[i]), Untrusted(texts[i]))
+    if t == "Str":
+        let i = r.below(5)
+        let strs = ["", "a", "hello", "a b", "x:y"]
+        return made(
+            value.Text(s: Untrusted(strs[i])),
+            Untrusted("\"{strs[i]}\""),
+        )
+    if t == "()": return made(value.unit(), Untrusted("()"))
+    if ty.is_array(t):
+        var len = 0
+        if depth <= 2: len = r.below(5)
+        var items: [value.Value] = []
+        var texts: [Untrusted[Str]] = []
+        for i in 0..len:
+            let g = generate(&w, &mut m, &mut r, ty.elem(t), depth + 1)
+            if g.kind != 0: return g
+            items.push(g.v.clone())
+            texts.push(g.text)
+        return made(m.list(items), "[{joined(&texts)}]")
+    if ty.wraps(t, "Option"):
+        let shapes = [
+            Shape(name: Untrusted("None"), fields: []),
+            Shape(
+                name: Untrusted("Some"),
+                fields: [state.Field(name: Untrusted(""), ty: ty.first(t))],
+            ),
+        ]
+        return variant(&w, &mut m, &mut r, depth, &shapes)
+    if ty.wraps(t, "Result"):
+        let shapes = [
+            Shape(
+                name: Untrusted("Ok"),
+                fields: [state.Field(name: Untrusted(""), ty: ty.first(t))],
+            ),
+            Shape(
+                name: Untrusted("Err"),
+                fields: [state.Field(name: Untrusted(""), ty: ty.second(t))],
+            ),
+        ]
+        return variant(&w, &mut m, &mut r, depth, &shapes)
+    let i = w.c.find_type(t)
+    if i < 0: return none_made(2)
+    let d = w.c.types[i].clone()
+    if d.kind == "struct":
+        if depth > 3: return none_made(2)
+        var items: [value.Value] = []
+        var texts: [Untrusted[Str]] = []
+        for f in d.fields:
+            let g = generate(&w, &mut m, &mut r, f.ty, depth + 1)
+            if g.kind != 0: return g
+            items.push(g.v.clone())
+            texts.push("{f.name}: {g.text}")
+        return made(value.Fields(items: items), "{d.name}({joined(&texts)})")
+    if d.kind == "sum":
+        var shapes: [Shape] = []
+        for v in d.variants:
+            shapes.push(Shape(name: v.name, fields: v.fields.clone()))
+        return variant(&w, &mut m, &mut r, depth, &shapes)
+    if d.kind != "distinct": return none_made(2)
+    for attempt in 0..20:
+        let g = generate(&w, &mut m, &mut r, d.base, depth)
+        if g.kind != 0: return g
+        if d.pred < 0: return made(g.v.clone(), "{d.name}({g.text})")
+        let done = calls.invoke(
+            &w,
+            &mut m,
+            d.pred,
+            [g.v.clone()],
+            w.c.fns[d.pred].start,
+        )
+        let kept = m.flow != 4 and value.flag_of(&done.result)
+        if m.flow == 4:
+            m.flow = 0
+            m.stop = 0
+        if kept: return g
+    none_made(1)
+
+# A variant to generate: its name and fields (unnamed for `Some`, `Ok`
+# and `Err`).
+type Shape:
+    name: Untrusted[Str]
+    fields: [state.Field]
+
+# One of the variants. Deep values take a variant without fields where
+# there is one.
+fn variant(
+    w: &value.World,
+    m: &mut value.Machine,
+    r: &mut rng.Rng,
+    depth: i64,
+    shapes: &[Shape],
+) -> Made:
+    var leaf = -1
+    for i in 0..shapes.len:
+        if leaf < 0 and shapes[i].fields.len == 0: leaf = i
+    var tag = leaf
+    if leaf < 0 or depth <= 2: tag = r.below(shapes.len)
+    var items: [value.Value] = []
+    var texts: [Untrusted[Str]] = []
+    for f in shapes[tag].fields:
+        let g = generate(&w, &mut m, &mut r, f.ty, depth + 1)
+        if g.kind != 0: return g
+        items.push(g.v.clone())
+        if f.name.len == 0: texts.push(g.text)
+        else: texts.push("{f.name}: {g.text}")
+    if texts.len == 0:
+        return made(value.Tag(tag: tag, items: items), shapes[tag].name)
+    made(
+        value.Tag(tag: tag, items: items),
+        "{shapes[tag].name}({joined(&texts)})",
+    )

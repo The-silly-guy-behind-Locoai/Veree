@@ -1,0 +1,2 @@
+type View:
+    items: &[i64]

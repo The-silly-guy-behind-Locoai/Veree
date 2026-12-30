@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_string_plus_assign.vr
+---
+--- stderr ---
+[V0109] Error: `+=` does not work on strings
+   ╭─[ err_string_plus_assign.vr:3:5 ]
+   │
+ 3 │     s += "b"
+   │     ┬  
+   │     ╰── plus_on_strings
+   │ 
+   │ Help: build strings with interpolation: `s = "{s}more"`
+───╯
+--- exit code 1 ---

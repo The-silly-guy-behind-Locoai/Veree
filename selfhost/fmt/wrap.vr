@@ -1,0 +1,126 @@
+module fmt.wrap
+
+# Breaking long lines. An expression wider than 80 columns is broken in
+# one of two ways: a bracketed list (an array, or a call's arguments) puts
+# each item on its own line with a trailing comma, one level deeper; a
+# chain of `and`, `or` or `implies` goes in parentheses with one operand
+# per line, each after the first starting with its operator. Parts still
+# too wide are broken the same way.
+
+use fmt.exprs
+use fmt.out
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# `n` starting at column `start` on a line indented `indent` levels: on
+# one line if it fits with `suffix` more characters after it, else broken.
+pub fn wrapped(
+    n: &tree.Node,
+    start: i64,
+    indent: i64,
+    suffix: i64,
+) -> Untrusted[Str]:
+    examples:
+        wrapped(&of("f(a, b)"), 0, 0, 0) == "f(a, b)"
+        wrapped(&of("f(a, b)"), 77, 0, 0) == "f(\n    a,\n    b,\n)"
+    let flat = exprs.expr(&n)
+    if start + out.width(flat) + suffix <= 80: return flat
+    if exprs.is_logic(&n): return logic_chain(&n, indent)
+    if not bracketed(&n): return flat
+    let from = first_item(&n)
+    let open = opening(&n)
+    let close = closing(&n)
+    let only = n.kids.len - from == 1 and n.kids[from].kind != "Arg"
+    if only and bracketed(&n.kids[from]):
+        let inner = wrapped(
+            &n.kids[from],
+            start + out.width(open),
+            indent,
+            suffix + 1,
+        )
+        return "{open}{inner}{close}"
+    let pad = out.spaces(indent + 1)
+    var s = "{open}\n"
+    for i in from..n.kids.len:
+        if n.kids[i].kind == "Arg":
+            let label = "{n.kids[i].text}: "
+            let value = wrapped(
+                &n.kids[i].kids[0],
+                pad.len + out.width(label),
+                indent + 1,
+                1,
+            )
+            s = "{s}{pad}{label}{value},\n"
+        else: s = "{s}{pad}{wrapped(&n.kids[i], pad.len, indent + 1, 1)},\n"
+    "{s}{out.spaces(indent)}{close}"
+
+# Whether an expression ends in a bracketed list it can be broken at.
+fn bracketed(n: &tree.Node) -> bool:
+    if n.kind == "Array" or n.kind == "Call": n.kids.len > 0
+    elif n.kind == "MethodCall": n.kids.len > 1
+    else: false
+
+fn first_item(n: &tree.Node) -> i64:
+    if n.kind == "MethodCall": 1
+    else: 0
+
+fn opening(n: &tree.Node) -> Untrusted[Str]:
+    if n.kind == "Array": Untrusted("[")
+    elif n.kind == "Call": "{n.text}("
+    else: "{exprs.expr_prec(&n.kids[0], 9)}.{n.text}("
+
+fn closing(n: &tree.Node) -> Untrusted[Str]:
+    if n.kind == "Array": Untrusted("]")
+    else: Untrusted(")")
+
+# `(`, one operand per line, `)`, for a chain of one logical operator.
+fn logic_chain(n: &tree.Node, indent: i64) -> Untrusted[Str]:
+    var s = Untrusted("(\n")
+    var count = 0
+    operands(&n, n.text, indent, &mut s, &mut count)
+    "{s}{out.spaces(indent)})"
+
+# The operands of a chain of `op`: `and` and `or` group to the left,
+# `implies` to the right.
+fn operands(
+    n: &tree.Node,
+    op: Untrusted[Str],
+    indent: i64,
+    s: &mut Untrusted[Str],
+    count: &mut i64,
+):
+    if n.kind == "Binary" and n.text == op:
+        if op == "implies":
+            operand(&n.kids[0], op, indent, &mut s, &mut count)
+            operands(&n.kids[1], op, indent, &mut s, &mut count)
+        else:
+            operands(&n.kids[0], op, indent, &mut s, &mut count)
+            operand(&n.kids[1], op, indent, &mut s, &mut count)
+        return
+    operand(&n, op, indent, &mut s, &mut count)
+
+fn operand(
+    e: &tree.Node,
+    op: Untrusted[Str],
+    indent: i64,
+    s: &mut Untrusted[Str],
+    count: &mut i64,
+):
+    let pad = out.spaces(indent + 1)
+    var prefix = Untrusted("")
+    if count > 0: prefix = "{op} "
+    count += 1
+    let flat = exprs.expr_prec(&e, exprs.op_prec(op) + 1)
+    let start = pad.len + prefix.len
+    var text = flat
+    if start + out.width(flat) > 80:
+        if exprs.is_logic(&e): text = logic_chain(&e, indent + 1)
+        else: text = wrapped(&e, start, indent + 1, 0)
+    s = "{s}{pad}{prefix}{text}\n"
+
+# The expression written in `src`, for examples.
+fn of(src: Str) -> tree.Node:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    code.expr(&mut p)

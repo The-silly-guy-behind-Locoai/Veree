@@ -1,0 +1,305 @@
+module check.units
+
+# Units of measure. `f64[m/s]` is a number with a unit, written in type
+# text with its units in canonical form (as the parser gives them): `+`,
+# `-`, `%` and comparisons need the same unit on both sides, `*` and `/`
+# combine units, and a literal takes the unit it is expected to have.
+# `f64[m](x)` gives a plain number a unit and `d.raw` takes it away. Units
+# exist only in the checker: `erase_all` turns every measure back into
+# its number type before the backend sees the program.
+use check.brackets
+use check.code
+use check.exprs
+use check.safe_text
+use check.state
+use check.ty
+use syntax.tree
+use syntax.types
+
+# Register every `type name = unit`; a built-in unit or one declared
+# twice is V0102 at its name.
+pub fn declare_units(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: first_error("type usd = unit\ntype usd = unit\n") == "V0102"
+    for m in 0..files.len:
+        for item in files[m]:
+            if item.kind == "Unit" and item.text.len > 0:
+                let named = item.info[0].clone()
+                var message = "the unit `{item.text}` is declared twice"
+                if is_builtin(item.text):
+                    message = "`{item.text}` is a built-in unit"
+                if is_builtin(item.text) or has(&c.units, item.text):
+                    c.say(
+                        "V0102",
+                        named.start,
+                        named.end,
+                        message,
+                        Untrusted(""),
+                    )
+                else: c.units.push(item.text)
+
+# The seven SI base units.
+fn is_builtin(u: Untrusted[Str]) -> bool:
+    (
+        u == "m"
+        or u == "s"
+        or u == "kg"
+        or u == "A"
+        or u == "K"
+        or u == "mol"
+        or u == "cd"
+    )
+
+fn has(list: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    for y in list:
+        if y == x: return true
+    false
+
+# A unit's names with their powers, as written.
+type Powers:
+    names: [Untrusted[Str]]
+    powers: [i64]
+
+# Read units in canonical form: `kg*m/s^2`, `1/s`.
+fn read(text: Untrusted[Str]) -> Powers:
+    var out = Powers(names: [], powers: [])
+    var sign = 1
+    var start = 0
+    for i in 0..text.len + 1:
+        var b = 47
+        if i < text.len: b = text.byte(i)
+        if b == 42 or b == 47:
+            let part = text[start..i]
+            if part != "1":
+                var name = part
+                var power = 1
+                for j in 0..part.len:
+                    if part.byte(j) == 94:
+                        name = part[0..j]
+                        match part[j + 1..part.len].to_i64():
+                            Some(n): power = n
+                            None: ()
+                out.names.push(name)
+                out.powers.push(sign * power)
+            if b == 47: sign = -1
+            start = i + 1
+    out
+
+# The type `f64[m/s]` written at `start`: unknown units are V0101 at
+# their names, units that cancel out V0122 at the unit; `?` after an
+# error. The type is canonical, so places in its text are places in
+# the source.
+pub fn measure_type(
+    c: &mut state.Checker,
+    t: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples: first_error("fn f(x: f64[usd]) -> f64:\n    x.raw\n") == "V0101"
+    c.measured = true
+    let unit = ty.unit_of(t)
+    let p = read(unit)
+    var ok = true
+    var names = brackets.unit_names(&c, start, ty.plain(t))
+    if names.len == 0:
+        # A copy of a macro's body: everything is at the call.
+        for i in 0..p.names.len + 1:
+            var n = tree.bare("Name")
+            if i > 0: n.text = p.names[i - 1]
+            n.start = start
+            n.end = end
+            names.push(n)
+    let whole = names[0].clone()
+    for i in 1..names.len:
+        let n = names[i].clone()
+        if not is_builtin(n.text) and not has(&c.units, n.text):
+            c.say(
+                "V0101",
+                n.start,
+                n.end,
+                "unknown unit `{n.text}`",
+                "the built-in units are m, s, kg, A, K, mol, cd; declare others with `type {n.text} = unit`",
+            )
+            ok = false
+    if not ok: return Untrusted("?")
+    var total = 0
+    for i in 0..p.names.len:
+        var sum = 0
+        for j in 0..p.names.len:
+            if p.names[j] == p.names[i]: sum += p.powers[j]
+        if sum != 0: total += 1
+    if total == 0:
+        c.say(
+            "V0122",
+            whole.start,
+            whole.end,
+            "the unit `{unit}` cancels out",
+            Untrusted("a number without a unit is written without brackets"),
+        )
+        return Untrusted("?")
+    t
+
+# `a * b` (sign 1) or `a / b` (sign -1) of two types with or without a
+# unit, both of number type `base`.
+fn combine(
+    base: Untrusted[Str],
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    sign: i64,
+) -> Untrusted[Str]:
+    var names: [Untrusted[Str]] = []
+    var powers: [i64] = []
+    if ty.is_measure(a):
+        let p = read(ty.unit_of(a))
+        names = p.names.clone()
+        powers = p.powers.clone()
+    if ty.is_measure(b):
+        let q = read(ty.unit_of(b))
+        for i in 0..q.names.len:
+            names.push(q.names[i])
+            powers.push(sign * q.powers[i])
+    var any = false
+    for i in 0..names.len:
+        var sum = 0
+        for j in 0..names.len:
+            if names[j] == names[i]: sum += powers[j]
+        if sum != 0: any = true
+    if not any: return base
+    "{base}[{types.canonical(names, powers)}]"
+
+# The type of `l op r` when either side has a unit.
+pub fn arith(
+    c: &mut state.Checker,
+    op: Untrusted[Str],
+    l: Untrusted[Str],
+    r: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples:
+        first_error("fn f(d: f64[m], t: f64[s]) -> f64[m]:\n    d + t\n") == "V0122"
+    if ty.plain(l) != ty.plain(r):
+        c.say(
+            "V0110",
+            start,
+            end,
+            "`{op}` needs numbers of the same type, found {ty.shown(l)} and {ty.shown(r)}",
+            Untrusted("convert one side first"),
+        )
+        return Untrusted("?")
+    if op == "*": return combine(ty.plain(l), l, r, 1)
+    if op == "/": return combine(ty.plain(l), l, r, -1)
+    if l == r: return l
+    var verb = "take the remainder of"
+    if op == "+": verb = "add"
+    if op == "-": verb = "subtract"
+    var hint = "both sides of `{op}` need the same unit"
+    if not ty.is_measure(l) or not ty.is_measure(r):
+        var m = r
+        if ty.is_measure(l): m = l
+        hint = "one side has no unit; give it one with `{ty.shown(m)}(x)`, or write a literal where the unit is known"
+    let message = "cannot {verb} {ty.shown(l)} and {ty.shown(r)}"
+    c.say("V0122", start, end, message, hint)
+    Untrusted("?")
+
+# `f64[m](x)`: a plain number of the base type gets the unit.
+pub fn measure_expr(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples: first_error("fn f(x: f64) -> f64[m]:\n    f64[m](x)\n") == "ok"
+    let base = ty.plain(e.text)
+    let v = exprs.expr(&mut c, &e.kids[0], base)
+    let t = measure_type(&mut c, e.text, e.start, e.end)
+    if ty.is_bottom(t): return state.error_node(e.start, e.end)
+    if v.ty != base and not ty.is_bottom(v.ty):
+        var hint = "convert it first: `{base}({c.text(e.kids[0].start, e.kids[0].end)})`"
+        if ty.is_measure(v.ty):
+            hint = Untrusted(
+                "it has a unit already; take it away with `.raw` first",
+            )
+        let message = "`{ty.shown(t)}` needs a plain {base}, found {ty.shown(v.ty)}"
+        c.say("V0103", e.start, e.end, message, hint)
+        return state.error_node(e.start, e.end)
+    state.made("Unwrap", t, &e, [v])
+
+# A value printed or put in text shows its unit: `12.5 m/s`.
+pub fn shown(v: state.TNode) -> [state.TNode]:
+    examples: shown(state.node("Float", Untrusted("f64[m]"), 0, 1)).len == 2
+    if not ty.is_measure(v.ty): return [v]
+    var unit = state.node("Text", Untrusted("Str"), v.start, v.end)
+    # Text pieces are kept quoted, as the parser gives them.
+    unit.text = "\" {ty.unit_of(v.ty)}\""
+    [v, unit]
+
+# Every type in the checked program loses its units.
+pub fn erase_all(c: &mut state.Checker):
+    examples: erased() == 0
+    if not c.measured: return
+    for i in 0..c.types.len:
+        c.types[i].base = erase(c.types[i].base)
+        for j in 0..c.types[i].fields.len:
+            c.types[i].fields[j].ty = erase(c.types[i].fields[j].ty)
+        for j in 0..c.types[i].variants.len:
+            for k in 0..c.types[i].variants[j].fields.len:
+                let t = c.types[i].variants[j].fields[k].ty
+                c.types[i].variants[j].fields[k].ty = erase(t)
+    for i in 0..c.fns.len:
+        c.fns[i].ret = erase(c.fns[i].ret)
+        for j in 0..c.fns[i].params.len:
+            c.fns[i].params[j] = erase(c.fns[i].params[j])
+    for i in 0..c.bodies.len:
+        for j in 0..c.bodies[i].locals.len:
+            c.bodies[i].locals[j].ty = erase(c.bodies[i].locals[j].ty)
+        c.bodies[i].body = erase_node(c.bodies[i].body.clone())
+        for j in 0..c.bodies[i].contracts.len:
+            c.bodies[i].contracts[j] = erase_node(
+                c.bodies[i].contracts[j].clone(),
+            )
+
+fn erase_node(n: state.TNode) -> state.TNode:
+    var out = n
+    out.ty = erase(out.ty)
+    for i in 0..out.kids.len: out.kids[i] = erase_node(out.kids[i].clone())
+    out
+
+# The type the backends see: `[f64[m]]` is `[f64]`, `[Html]` is `[Str]`.
+pub fn erase(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: erase(Untrusted("[Html]")) == "[Str]"
+    safe_text.erase_lists(without_units(t))
+
+fn without_units(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: without_units(Untrusted("Option[f64[m/s]]")) == "Option[f64]"
+    var out = Untrusted("")
+    var i = 0
+    for i < t.len:
+        decreases t.len - i
+        let at = (
+            i + 4 <= t.len
+            and t.byte(i + 3) == 91
+            and ty.is_numeric(t[i..i + 3])
+        )
+        let starts = i == 0 or not ident_byte(t.byte(i - 1))
+        if at and starts:
+            out = "{out}{t[i..i + 3]}"
+            i += 4
+            for i < t.len and t.byte(i) != 93:
+                decreases t.len - i
+                i += 1
+            i += 1
+        else:
+            out = "{out}{t[i..i + 1]}"
+            i += 1
+    out
+
+fn ident_byte(b: i64) -> bool:
+    (
+        b >= 48 and b <= 57
+        or b >= 65 and b <= 90
+        or b >= 97 and b <= 122
+        or b == 95
+    )
+
+fn erased() -> i64:
+    var c = state.Checker.new()
+    c.measured = true
+    erase_all(&mut c)
+    c.fns.len
+
+fn first_error(src: Str) -> Str: code.first_code(src)

@@ -1,0 +1,440 @@
+module check.traits
+
+# Traits, as crates/veree-check/src/traits.rs and laws.rs check them:
+# `trait Show:` with signatures over `Self` and laws, `impl Show for
+# Point:` checked against the trait, and bounds `fn f[T: Show]`. Inside
+# a generic body a call on a bounded `T` is typed from the trait (an
+# `Open` node: generic bodies are not compiled); in each copy it is a
+# plain method call. Laws are checked once with `Self` open and once for
+# each type that implements the trait; they never run.
+
+use check.code
+use check.decls
+use check.exprs
+use check.generics
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# Declare every trait of every file, with its signatures.
+pub fn declare_traits(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    for m in 0..files.len:
+        c.enter(m)
+        var public = false
+        for i in 0..files[m].len:
+            let item = files[m][i].clone()
+            if item.kind == "Trait": declare(&mut c, &item, m, i, public)
+            public = item.kind == "Pub"
+    c.enter(0)
+
+fn declare(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    m: i64,
+    i: i64,
+    public: bool,
+):
+    let key = c.key(item.text)
+    var start = item.start + 6
+    if public: start += 4
+    let taken = c.find_trait(key) >= 0 or c.find_type(key) >= 0
+    if taken or c.find_generic(key) >= 0:
+        let message = "`{item.text}` is defined more than once"
+        c.say("V0102", start, start + item.text.len, message, Untrusted(""))
+        return
+    c.env = [state.Field(name: Untrusted("Self"), ty: Untrusted("$Self"))]
+    var sigs: [state.TraitSig] = []
+    for member in item.kids:
+        if member.kind == "Sig":
+            let name = member.info[0].clone()
+            var twice = false
+            for s in sigs:
+                if s.name == name.text: twice = true
+            if twice:
+                let message = "`{name.text}` is defined more than once"
+                c.say("V0102", name.start, name.end, message, Untrusted(""))
+            else: sigs.push(signature(&mut c, &member))
+    c.env = []
+    c.traits.push(state.Trait(
+        key: key,
+        home: m,
+        item: i,
+        public: public,
+        sigs: sigs,
+    ))
+
+# A signature: its info is the name, the parameters and the return type.
+fn signature(c: &mut state.Checker, member: &tree.Node) -> state.TraitSig:
+    var params: [Untrusted[Str]] = []
+    var names: [Untrusted[Str]] = []
+    var modes: [Str] = []
+    for j in 1..member.info.len - 1:
+        let p = member.info[j].clone()
+        names.push(p.info[0].text)
+        if p.kids.len == 0:
+            params.push(Untrusted("$Self"))
+            if p.note == "mut": modes.push("mut")
+            else: modes.push("shared")
+        elif p.kids[0].kind == "TRef":
+            if p.kids[0].text.len > 5 and p.kids[0].text[0..5] == "&mut ":
+                modes.push("mut")
+            else: modes.push("shared")
+            params.push(decls.resolve(&mut c, &p.kids[0].kids[0]))
+        else:
+            modes.push("owned")
+            params.push(decls.resolve(&mut c, &p.kids[0]))
+    let written = member.info[member.info.len - 1].clone()
+    var ret = Untrusted("()")
+    if written.start >= 0: ret = decls.resolve(&mut c, &written)
+    let first = member.info.len > 2 and member.info[1].kids.len == 0
+    state.TraitSig(
+        name: member.info[0].text,
+        names: names,
+        has_self: first,
+        params: params,
+        modes: modes,
+        ret: ret,
+    )
+
+# The trait a bound or an `impl` names, by qualified name; empty, with
+# the error, if there is none.
+pub fn trait_key(
+    c: &mut state.Checker,
+    name: Untrusted[Str],
+    start: i64,
+    end: i64,
+) -> Untrusted[Str]:
+    examples: code.first_code("fn f[T: Nope](x: T) -> T: x\n") == "V0101"
+    let key = c.resolve(name, start, end)
+    if key.len == 0: return key
+    if c.find_trait(key) >= 0: return key
+    c.say("V0101", start, end, "unknown trait `{name}`", Untrusted(""))
+    Untrusted("")
+
+# Each `impl Trait for Type:` has exactly the trait's functions, with its
+# signatures (`Self` being the type).
+pub fn check_impls(c: &mut state.Checker):
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    for imp in c.pending.clone():
+        c.enter(imp.home)
+        let key = trait_key(&mut c, imp.name, imp.start, imp.end)
+        let short = state.last_part(imp.owner)
+        if key.len == 0: ()
+        elif imp.generic:
+            let message = Untrusted(
+                "an `impl` of a trait for a generic type is not supported yet",
+            )
+            c.say("V0101", imp.start, imp.end, message, Untrusted(""))
+        elif has(&c.impls, "{key} for {imp.owner}"):
+            let message = "`{short}` already implements `{imp.name}`"
+            c.say("V0102", imp.start, imp.end, message, Untrusted(""))
+        else:
+            c.impls.push("{key} for {imp.owner}")
+            check_impl(&mut c, &imp, key)
+    c.enter(0)
+
+fn check_impl(
+    c: &mut state.Checker,
+    imp: &state.TraitImpl,
+    key: Untrusted[Str],
+):
+    let sigs = c.traits[c.find_trait(key)].sigs.clone()
+    let short = state.last_part(imp.owner)
+    if is_builtin(imp.owner):
+        for f in imp.fns:
+            if builtin_method(f.text):
+                c.say(
+                    "V0102",
+                    f.start,
+                    f.end,
+                    "`{short}` already has a method `{f.text}`",
+                    "rename `{f.text}` in `{imp.name}`",
+                )
+                return
+    var missing: [Untrusted[Str]] = []
+    for sig in sigs:
+        var src = -1
+        for f in imp.fns:
+            if f.text == sig.name: src = c.find_method(imp.owner, sig.name)
+        var params: [Untrusted[Str]] = []
+        for p in sig.params: params.push(selfed(&mut c, p, imp.owner))
+        let ret = selfed(&mut c, sig.ret, imp.owner)
+        let text = sig_text(&sig, &params, ret)
+        if src < 0: missing.push("`{text}`")
+        else:
+            let s = c.fns[src].clone()
+            let same = (
+                s.has_self == sig.has_self
+                and s.params == params
+                and s.ret == ret
+                and s.modes == sig.modes
+            )
+            if not same:
+                c.say(
+                    "V0103",
+                    s.start,
+                    s.end,
+                    "`{sig.name}` does not match its signature in `{imp.name}`",
+                    "write `{text}`",
+                )
+    if missing.len > 0:
+        c.say(
+            "V0134",
+            imp.start,
+            imp.end,
+            "`{short}` is missing functions of `{imp.name}`",
+            "add {Str.join(missing, ", ")} to the `impl`",
+        )
+    for f in imp.fns:
+        var known = false
+        for sig in sigs:
+            if sig.name == f.text: known = true
+        if not known:
+            c.say(
+                "V0121",
+                f.start,
+                f.end,
+                "`{f.text}` is not a function of `{imp.name}`",
+                "put other functions in a separate `impl {short}:` block",
+            )
+
+# A signature as written: `fn combine(a: Sum, b: Sum) -> Sum`.
+fn sig_text(
+    sig: &state.TraitSig,
+    params: &[Untrusted[Str]],
+    ret: Untrusted[Str],
+) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for i in 0..params.len:
+        var lent = ""
+        if sig.modes[i] == "shared": lent = "&"
+        if sig.modes[i] == "mut": lent = "&mut "
+        var name = Untrusted("")
+        if i < sig.names.len: name = sig.names[i]
+        if i == 0 and sig.has_self and sig.modes[i] == "mut":
+            parts.push(Untrusted("&mut self"))
+        elif i == 0 and sig.has_self: parts.push(name)
+        else: parts.push("{name}: {lent}{ty.shown(params[i])}")
+    var shown = Untrusted("")
+    if ret != "()": shown = " -> {ty.shown(ret)}"
+    "fn {sig.name}({Str.join(parts, ", ")}){shown}"
+
+# `t` with `Self` standing for `to`.
+fn selfed(
+    c: &mut state.Checker,
+    t: Untrusted[Str],
+    to: Untrusted[Str],
+) -> Untrusted[Str]: generics.subst(&mut c, t, &[Untrusted("Self")], &[to])
+
+fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
+    for x in list:
+        if x == s: return true
+    false
+
+# Whether `t` is a type parameter itself, like `$T`.
+pub fn is_param(t: Untrusted[Str]) -> bool:
+    examples: is_param(Untrusted("$T")) and not is_param(Untrusted("[$T]"))
+    if t.len < 2 or t.byte(0) != 36: return false
+    for i in 1..t.len:
+        if t.byte(i) == 91 or t.byte(i) == 44: return false
+    true
+
+# A call on type parameter `param` inside a generic body: `x.f(...)`
+# (with the receiver checked in `recv`) or `T.f(...)`, typed from a
+# signature in one of the parameter's traits.
+pub fn trait_call(
+    c: &mut state.Checker,
+    param: Untrusted[Str],
+    e: &tree.Node,
+    recv: [state.TNode],
+) -> state.TNode:
+    examples: code.first_code("fn f[T](x: T) -> Str: x.show()\n") == "V0121"
+    let at = e.info[0].clone()
+    let args = e.kids[1..e.kids.len]
+    var traits: [Untrusted[Str]] = []
+    for b in c.bounds:
+        if b.param == param:
+            for t in b.traits: traits.push(t)
+    var found = false
+    var sig = state.TraitSig(
+        name: at.text,
+        names: [],
+        has_self: false,
+        params: [],
+        modes: [],
+        ret: Untrusted("?"),
+    )
+    for t in traits:
+        for s in c.traits[c.find_trait(t)].sigs:
+            if not found and s.name == at.text:
+                found = true
+                sig = s.clone()
+    if not found:
+        var hint = "add a bound to the type parameter, like `[{param}: Show]`, naming a trait with `{at.text}`"
+        if traits.len > 0:
+            var shown: [Untrusted[Str]] = []
+            for t in traits: shown.push(state.last_part(t))
+            hint = "its traits ({Str.join(shown, ", ")}) do not declare `{at.text}`"
+        let message = "`{param}` has no function `{at.text}`"
+        c.say("V0121", at.start, at.end, message, hint)
+        exprs.check_args(&mut c, args)
+        return state.error_node(e.start, e.end)
+    if sig.has_self != (recv.len > 0):
+        if sig.has_self:
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                "`{sig.name}` is a method",
+                "call it on a value: `x.{sig.name}(...)`",
+            )
+        else:
+            c.say(
+                "V0121",
+                e.start,
+                e.end,
+                "`{sig.name}` has no `self`",
+                "call it on the type: `{param}.{sig.name}(...)`",
+            )
+        return state.error_node(e.start, e.end)
+    let skip = recv.len
+    if args.len + skip != sig.params.len:
+        let message = "`{sig.name}` takes {sig.params.len - skip} argument(s), found {args.len}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, args)
+        return state.error_node(e.start, e.end)
+    let open = "${param}"
+    let context = "an argument of `{sig.name}`"
+    for i in 0..args.len:
+        let want = selfed(&mut c, sig.params[skip + i], open)
+        let mode = sig.modes[skip + i]
+        let v = exprs.argument(&mut c, &args[i], mode, want, sig.name)
+        rules.coerce_argument(&mut c, v, mode, want, context)
+    state.node("Open", selfed(&mut c, sig.ret, open), e.start, e.end)
+
+# Before a call makes a copy of generic function `f` with `values` for
+# its type parameters: each one implements the traits it is bounded by.
+pub fn check_bounds(
+    c: &mut state.Checker,
+    f: i64,
+    values: &[Untrusted[Str]],
+    start: i64,
+    end: i64,
+) -> bool:
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    var ok = true
+    let names = c.fns[f].generics.clone()
+    for b in c.fns[f].bounds.clone():
+        var t = Untrusted("?")
+        for i in 0..names.len:
+            if names[i] == b.param and i < values.len: t = values[i]
+        for need in b.traits:
+            # A parameter the call leaves open is reported below.
+            var done = ty.is_bottom(t) or t.len == 0
+            if is_param(t):
+                for own in c.bounds:
+                    if own.param == t[1..t.len] and has(&own.traits, need):
+                        done = true
+            elif has(&c.impls, "{need} for {c.stem_of(t)}"): done = true
+            if not done:
+                let short = state.last_part(need)
+                let shown = ty.shown(t)
+                let p = ty.shown(b.param)
+                var hint = "add `impl {short} for {shown}:` with the trait's functions"
+                if is_param(t):
+                    hint = "add the bound to the type parameter: `[{shown}: {short}]`"
+                let fname = state.last_part(c.fns[f].name)
+                c.say(
+                    "V0134",
+                    start,
+                    end,
+                    "`{shown}` does not implement `{short}`, which `{fname}` needs for `{p}`",
+                    hint,
+                )
+                ok = false
+    ok
+
+# Check every law: once with `Self` open (mistakes in the trait), then,
+# if that passed, once for each type that implements the trait.
+pub fn check_laws(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    for t in c.traits.clone():
+        var owners: [Untrusted[Str]] = []
+        for imp in c.pending:
+            let made = has(&c.impls, "{t.key} for {imp.owner}")
+            if made and not has(&owners, imp.owner): owners.push(imp.owner)
+        for member in files[t.home][t.item].kids:
+            if member.kind == "Law":
+                let before = c.diags.len
+                check_law(&mut c, &t, &member, Untrusted("$Self"))
+                if c.diags.len == before:
+                    for o in owners: check_law(&mut c, &t, &member, o)
+    c.enter(0)
+
+# One law with `Self` standing for `self_ty`: its parameters, then its
+# body as a bool, in a contract.
+fn check_law(
+    c: &mut state.Checker,
+    t: &state.Trait,
+    member: &tree.Node,
+    self_ty: Untrusted[Str],
+):
+    c.enter(t.home)
+    c.env = [state.Field(name: Untrusted("Self"), ty: self_ty)]
+    c.bounds = []
+    if self_ty == "$Self":
+        c.bounds = [state.Bound(param: Untrusted("Self"), traits: [t.key])]
+    c.start_fn(Untrusted("bool"))
+    c.in_contract = true
+    c.push_scope()
+    for j in 1..member.info.len:
+        let p = member.info[j].clone()
+        var pt = Untrusted("?")
+        if p.kids.len > 0: pt = decls.resolve(&mut c, &p.kids[0])
+        c.declare(p.info[0].text, pt, false, p.info[0].start, p.info[0].end)
+    let v = code.block(&mut c, &member.kids[0], false, Untrusted("bool"), true)
+    rules.require(&mut c, &v, Untrusted("bool"), Untrusted("a law"))
+    c.pop_scope()
+    c.in_contract = false
+    c.env = []
+    c.bounds = []
+    # A law for a type that implements the trait is proved for it.
+    if self_ty != "$Self":
+        let name = member.info[0].clone()
+        c.laws.push(state.Law(
+            name: name.text,
+            start: name.start,
+            end: name.end,
+            params: member.info.len - 1,
+            locals: c.locals.clone(),
+            body: v,
+            owner: "{short(t.key)} for {short(self_ty)}",
+            text_start: member.kids[0].start,
+            text_end: member.kids[0].end,
+        ))
+
+# `Monoid` for `geo.Monoid`.
+fn short(key: Untrusted[Str]) -> Untrusted[Str]:
+    examples: short(Untrusted("geo.Monoid")) == "Monoid"
+    var from = 0
+    for i in 0..key.len:
+        if key.byte(i) == 46: from = i + 1
+    key[from..key.len]
+
+# Whether `impl Trait for NAME:` names a built-in type.
+pub fn is_builtin(name: Untrusted[Str]) -> bool:
+    examples:
+        is_builtin(Untrusted("i64"))
+        not is_builtin(Untrusted("Point"))
+    let n = name
+    n == "i32" or n == "i64" or n == "f64" or n == "bool" or n == "Str"
+
+# Methods every value of a built-in type has, which a trait's function
+# may not be named after when it is implemented for one.
+fn builtin_method(name: Untrusted[Str]) -> bool:
+    examples: builtin_method(Untrusted("clone"))
+    for m in ["clone", "hash", "to_i64", "near", "ct_eq", "byte", "try_into"]:
+        if name == m: return true
+    false

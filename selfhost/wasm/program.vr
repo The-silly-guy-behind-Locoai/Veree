@@ -1,0 +1,250 @@
+module wasm.program
+
+# A checked program as a WebAssembly module, as crates/veree-codegen-wasm
+# writes it: the host imports, the runtime (from crates/veree-codegen-wasm,
+# carried in driver/home.vr), then two functions per Veree function: a
+# body, and a wrapper that counts call depth, checks `requires`, saves
+# `old(...)` values, calls the body and checks `ensures` (it takes the
+# call site first); the functions made per type; and the exported
+# `main`, which calls Veree's `main` with its location.
+
+use check.bodies
+use check.code
+use check.decls
+use check.effects
+use check.levels
+use check.owner
+use check.signatures
+use check.state
+use emit.gen
+use emit.program
+use syntax.tree
+use wasm.binary
+use wasm.derived
+use wasm.exprs
+use wasm.instr
+use wasm.regions
+use wasm.wasi
+use wasm.writer
+
+# The module as hex text, a line per 64 bytes.
+pub fn generate(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+) -> [Str] ! diverge:
+    examples: built("fn main():\n    print(\"hi\")\n").len > 0
+    binary.encode(&module_of(&c, &files, g))
+
+# The program as a module that makes the system calls of WASI itself.
+pub fn generate_wasi(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+) -> [Str] ! diverge:
+    var m = module_with(&c, &files, g, true)
+    wasi.link(&mut m)
+    binary.encode(&m)
+
+# The module, before it is encoded.
+pub fn module_of(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+) -> binary.Module ! diverge:
+    examples: built("fn main():\n    print(1.5)\n").len > 0
+    module_with(&c, &files, g, false)
+
+fn module_with(
+    c: &state.Checker,
+    files: &[[tree.Node]],
+    g: gen.Gen,
+    system: bool,
+) -> binary.Module:
+    var w = writer.new(g)
+    if system: wasi.add(&mut w)
+    w.g.types = c.types.clone()
+    w.wipes = c.secret
+    regions.analyze(&c, &mut w)
+    for b in c.bodies:
+        if program.uses_steps(&b.body): w.steps = true
+        for line in b.contracts:
+            if program.uses_steps(&line): w.steps = true
+    for k in 0..c.fns.len:
+        if c.fns[k].generics.len == 0:
+            let wrapper = w.reserve()
+            w.wrappers.push(wrapper)
+            let body = w.reserve()
+            w.bodies.push(body)
+        else:
+            w.wrappers.push(-1)
+            w.bodies.push(-1)
+    for k in 0..c.fns.len:
+        if w.wrappers[k] >= 0:
+            body_fn(&c, &mut w, k)
+            wrapper_fn(&c, &mut w, k)
+    # Building one may queue more.
+    for w.queue.len > 0:
+        let i = w.queue[w.queue.len - 1]
+        w.queue = w.queue[0..w.queue.len - 1]
+        derived.build(
+            &c,
+            &mut w,
+            w.derived_kinds[i],
+            w.derived_types[i],
+            w.derived_at[i],
+        )
+    var entry = -1
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main" and w.wrappers[k] >= 0:
+            entry = w.reserve()
+            let site = w.loc(state.fn_node(&c, &files, k).start)
+            w.begin([], [])
+            if system: w.code.call(wasi.first())
+            w.code.i32_const(site)
+            w.code.call(w.wrappers[k])
+            if w.val(f.ret) != 0: w.code.op("drop")
+            w.define(entry)
+    let heap = (writer.data_base() + w.data.len + 7) / 8 * 8
+    var names = ["alloc"]
+    var funcs = [binary.helper("alloc")]
+    if system:
+        names = []
+        funcs = []
+    if entry >= 0:
+        if system: names.push("_start")
+        else: names.push("main")
+        funcs.push(entry)
+    binary.Module(
+        from: "veree",
+        needs: binary.imports(),
+        funcs: w.funcs.clone(),
+        global_types: [
+            instr.i32_ty(),
+            instr.i32_ty(),
+            instr.i64_ty(),
+            instr.i32_ty(),
+            instr.i32_ty(),
+            instr.i32_ty(),
+        ],
+        global_values: [heap, 0, 0, 0, 0, 0],
+        export_names: names,
+        export_funcs: funcs,
+        data: w.data.clone(),
+        data_base: writer.data_base(),
+        pages: heap / 65536 + 1,
+        wrappers: w.wrappers.clone(),
+    )
+
+# Start writing function `k`'s body or (with `wrapper`) its wrapper: the
+# parameters (a `&mut` one is the address of its value), the result,
+# and a local for each other Veree local.
+fn start(c: &state.Checker, w: &mut writer.W, k: i64, wrapper: bool):
+    let b = c.bodies[k].clone()
+    program.start(&mut w.g, &b)
+    let f = w.g.fns[k].clone()
+    var params: [i64] = []
+    if wrapper: params.push(instr.i32_ty())
+    for i in 0..f.params.len:
+        if i < f.modes.len and f.modes[i] == "mut": params.push(instr.i32_ty())
+        else: params.push(w.slot(f.params[i]))
+    var results: [i64] = []
+    if w.val(f.ret) != 0: results.push(w.val(f.ret))
+    w.begin(params, results)
+    w.fn_index = k
+    var first = 0
+    if wrapper: first = 1
+    var slots: [i64] = []
+    for i in 0..b.locals.len:
+        if i < f.params.len: slots.push(first + i)
+        else: slots.push(w.temp(w.slot(b.locals[i].ty)))
+    w.slots = slots
+    if w.steps: w.start = w.temp(instr.i64_ty())
+
+# The body of function `k`: its parameters, its value.
+fn body_fn(c: &state.Checker, w: &mut writer.W, k: i64):
+    w.g.owner = k
+    start(&c, &mut w, k, false)
+    w.init_start()
+    exprs.expr_as(&c, &mut w, &c.bodies[k].body, w.g.fns[k].ret)
+    w.define(w.bodies[k])
+
+# The wrapper of function `k`: count the call, check `requires`, save
+# `old(...)` values, run the body, check `ensures`.
+fn wrapper_fn(c: &state.Checker, w: &mut writer.W, k: i64):
+    w.g.owner = k
+    start(&c, &mut w, k, true)
+    let b = c.bodies[k].clone()
+    let f = w.g.fns[k].clone()
+    let shown = w.g.shown(k)
+    let kept = program.result_local(&b, f.params.len)
+    let region = regions.call_region(&c, &mut w, k, kept)
+    # A `return` out of a loop that pins memory ends here.
+    let pinned = regions.save_pin(&mut w, regions.has_pin(&c, &b.body))
+    w.code.local_get(0)
+    w.code.call(binary.helper("enter"))
+    w.count_step()
+    w.init_start()
+    w.spec_begin()
+    for line in b.contracts:
+        let cond = line.kids[0].clone()
+        let keeps = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Requires" and keeps:
+            exprs.expr(&c, &mut w, &cond)
+            w.check_at_site(
+                0,
+                "requires of `{shown}` failed: {w.g.text(cond.start, cond.end)}",
+            )
+    for line in b.contracts:
+        if line.kind == "Old":
+            exprs.expr(&c, &mut w, &line.kids[0])
+            w.set(line.local)
+    w.spec_end()
+    for i in 0..f.params.len: w.code.local_get(w.slots[i])
+    w.code.call(w.bodies[k])
+    if w.val(f.ret) == 0:
+        w.code.op("unreachable")
+        w.define(w.wrappers[k])
+        return
+    let result = w.slots[kept]
+    w.code.local_set(result)
+    w.spec_begin()
+    for line in b.contracts:
+        let cond = line.kids[0].clone()
+        let keeps = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Ensures" and keeps:
+            exprs.expr(&c, &mut w, &cond)
+            w.check(
+                line.start,
+                "ensures of `{shown}` failed: {w.g.text(cond.start, cond.end)}",
+            )
+    w.spec_end()
+    regions.restore_pin(&mut w, pinned)
+    regions.collect(&mut w, &region)
+    w.code.global_get(1)
+    w.code.i32_const(1)
+    w.code.op("i32.sub")
+    w.code.global_set(1)
+    w.code.local_get(result)
+    w.define(w.wrappers[k])
+
+# The module a source text compiles to, as hex lines, or nothing when it
+# does not check.
+pub fn built(src: Str) -> [Str] ! diverge:
+    examples: built("fn main():\n    print(1)\n").len > 0
+    let file = state.parsed(src)
+    var c = state.Checker.new()
+    levels.read_level(&mut c, &file)
+    let files = [file.clone()]
+    decls.declare_types(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
+    effects.check_effects(&mut c, &files)
+    owner.check_ownership(&mut c, &files)
+    if c.diags.len > 0: return []
+    generate(
+        &c,
+        &files,
+        gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone()),
+    )

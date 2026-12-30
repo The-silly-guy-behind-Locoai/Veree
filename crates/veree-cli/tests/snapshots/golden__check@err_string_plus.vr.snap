@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_string_plus.vr
+---
+--- stderr ---
+[V0109] Error: `+` does not join strings
+   ╭─[ err_string_plus.vr:1:29 ]
+   │
+ 1 │ fn greet(name: Str) -> Str: "Hello, " + name
+   │                             ────────┬───────  
+   │                                     ╰───────── plus_on_strings
+   │ 
+   │ Help: build strings with interpolation: "{a}{b}"
+───╯
+--- exit code 1 ---

@@ -1,0 +1,19 @@
+module parity.odd
+
+use parity.even
+
+pub type Tag:
+    odd: bool
+
+pub fn is_odd(n: i64) -> bool:
+    requires n >= 0
+    examples:
+        is_odd(3)
+        not is_odd(4)
+    if n == 0: false
+    else: even.is_even(n - 1)
+
+pub fn tag(n: i64) -> Tag:
+    requires n >= 0
+    examples: not tag(2).odd
+    Tag(odd: not even.is_even(n))

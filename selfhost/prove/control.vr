@@ -1,0 +1,460 @@
+module prove.control
+
+# Control flow, as crates/veree-prove/src/control.rs runs it: blocks,
+# `if` and `match` (each branch on its own path, then the live paths
+# merged), assignment, `return`, `break`, `continue`, `assert`,
+# quantifiers, tasks and `unsafe:` blocks. Loops are in prove/loops.vr.
+
+use check.state
+use prove.calls
+use prove.exec
+use prove.exprs
+use prove.heap
+use prove.loops
+use prove.obligations
+use prove.paths
+use prove.smt
+use prove.sorts
+use prove.terms
+
+# A path through a branch that gets to its end: its own condition, the
+# whole condition for taking it, what was assumed on it, its state and
+# its value.
+type Branch:
+    cond: Untrusted[Str]
+    full: Untrusted[Str]
+    facts: Untrusted[Str]
+    state: exec.State
+    value: Untrusted[Str]
+
+# Where an assignment stores: a local, or an element of an array
+# (`reference` at `index`, whose bounds goal is at `start..end`), then
+# fields of structs (each with the type it is a field of). `missing`
+# when no path gets there.
+pub type Place:
+    local: i64
+    reference: Untrusted[Str]
+    index: Untrusted[Str]
+    array_ty: Untrusted[Str]
+    start: i64
+    end: i64
+    fields: [i64]
+    types: [Untrusted[Str]]
+    missing: bool
+
+pub fn run(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let k = n.kind
+    let none = Untrusted("")
+    if k == "Block" and n.text == "unsafe": return unsafe_block(&c, &mut x, &n)
+    if k == "Block":
+        var last = Untrusted("0")
+        for kid in n.kids:
+            last = exprs.run(&c, &mut x, &kid)
+            if last.len == 0: return none
+        if n.ty == "()": return Untrusted("0")
+        return last
+    if k == "If": return if_value(&c, &mut x, &n)
+    if k == "Match": return match_value(&c, &mut x, &n)
+    if k == "Loop": return loops.run(&c, &mut x, &n)
+    if k == "Let":
+        let v = exprs.run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        exec.set_local(&mut x, n.local, v)
+        return Untrusted("0")
+    if k == "Assign": return assign(&c, &mut x, &n)
+    if k == "Return":
+        var v = Untrusted("0")
+        if n.kids.len > 0:
+            v = exprs.run(&c, &mut x, &n.kids[0])
+            if v.len == 0: return none
+        calls.check_ensures(&c, &mut x, v)
+        return none
+    if k == "Todo":
+        obligations.goal(
+            &c,
+            &mut x,
+            Untrusted("false"),
+            n.start,
+            n.end,
+            Untrusted("todo"),
+            Untrusted("`todo()` is never reached"),
+        )
+        return none
+    if k == "Break" or k == "Continue":
+        var depth = 0
+        if x.loops.len > 0: depth = x.loops[x.loops.len - 1].depth
+        let p = exec.Path(
+            cond: exec.facts_since(&x, depth),
+            state: x.state.clone(),
+        )
+        if x.loops.len > 0:
+            let last = x.loops.len - 1
+            if k == "Break": x.loops[last].breaks.push(p)
+            else: x.loops[last].next.push(p)
+        return none
+    if k == "Assert":
+        let v = exprs.spec_exec(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        let cond = n.kids[0].clone()
+        var what = "`assert` holds: {exec.said(&x, cond.start, cond.end)}"
+        if n.text.len > 0:
+            let m = cond.kids[2].clone()
+            what = "`decreases` goes down and stays non-negative in this call of `{n.text}`: {exec.said(&x, m.start, m.end)}"
+        obligations.goal_on(
+            &c,
+            &mut x,
+            "contract {cond.start} {cond.end} {x.f}",
+            v,
+            n.start,
+            n.end,
+            Untrusted("assert {cond.start}"),
+            what,
+        )
+        exec.assume(&mut x, v)
+        return Untrusted("0")
+    if k == "Forall" or k == "Exists": return quantified(&c, &mut x, &n)
+    if k == "Scope":
+        if exprs.run(&c, &mut x, &n.kids[0]).len == 0: return none
+        return Untrusted("0")
+    if k == "Spawn":
+        let why = "the prover does not follow which task holds a lock"
+        obligations.unsupported(
+            &mut x,
+            n.start,
+            n.end,
+            Untrusted("spawn"),
+            Untrusted("the task starts and ends holding no lock"),
+            why,
+        )
+        if exprs.run(&c, &mut x, &n.kids[0]).len == 0: return none
+        return Untrusted("0")
+    Untrusted("0")
+
+# Trusted, not looked into: what the block may change is unknown
+# afterwards, its value is fresh, its `trusted ensures` lines are
+# assumed, and its steps are some number more.
+fn unsafe_block(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let unit = n.ty == "()" or n.ty == "!"
+    var body = n.kids[0].clone()
+    if not unit: body = n.kids[0].kids[0].clone()
+    loops.havoc_loop(&c, &mut x, &[body], false)
+    let more = exec.fresh(&mut x, Untrusted("Int"), Untrusted("unsafe_steps"))
+    exec.assume(&mut x, "(>= {more} 0)")
+    x.state.steps = "(+ {x.state.steps} {more})"
+    var value = Untrusted("0")
+    if not unit:
+        value = calls.fresh_ty(&c, &mut x, n.ty, Untrusted("result"))
+        exec.set_local(&mut x, n.kids[0].local, value)
+    for kid in n.kids:
+        if kid.kind == "Assert" and kid.flag:
+            let v = exprs.spec_exec(&c, &mut x, &kid.kids[0])
+            if v.len == 0: return v
+            exec.assume(&mut x, v)
+    value
+
+# Kids are condition, block, condition, block ..., then the `else` block
+# if there is one.
+fn if_value(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let depth = x.scopes.len
+    var live: [Branch] = []
+    var negs: [Untrusted[Str]] = []
+    # What evaluating each condition taught (a call's `ensures`), which
+    # holds when the earlier conditions failed.
+    var learned: [Untrusted[Str]] = []
+    var i = 0
+    # A later condition that never ends (`elif exit(1):`): only the branches
+    # taken before it get to the end of the `if`.
+    var stopped = false
+    for i + 1 < n.kids.len:
+        decreases n.kids.len - i
+        let before = x.scopes.len
+        let cond = exprs.run(&c, &mut x, &n.kids[i])
+        if cond.len == 0:
+            stopped = true
+            break
+        let facts = exec.facts_since(&x, before)
+        if facts != "true":
+            learned.push(
+                "(=> (and true {Str.join(negs.clone(), " ")}) {facts})",
+            )
+        branch(&c, &mut x, cond, &negs, &n.kids[i + 1], &mut live)
+        negs.push("(not {cond})")
+        exec.assume(&mut x, "(not {cond})")
+        i += 2
+    if not stopped and i < n.kids.len:
+        branch(&c, &mut x, Untrusted("true"), &negs, &n.kids[i], &mut live)
+    elif not stopped:
+        live.push(Branch(
+            cond: Untrusted("true"),
+            full: "(and true {Str.join(negs.clone(), " ")})",
+            facts: Untrusted("true"),
+            state: x.state.clone(),
+            value: Untrusted("0"),
+        ))
+    exec.truncate(&mut x, depth)
+    for fact in learned: exec.assume(&mut x, fact)
+    join(&mut x, &live, n.ty)
+
+# Run `body` where `cond` holds (after the earlier conditions `negs`
+# failed), keeping the path if it gets to the end.
+fn branch(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    cond: Untrusted[Str],
+    negs: &[Untrusted[Str]],
+    body: &state.TNode,
+    live: &mut [Branch],
+):
+    let depth = x.scopes.len
+    let before = x.state.clone()
+    exec.assume(&mut x, cond)
+    let v = exprs.run(&c, &mut x, &body)
+    if v.len > 0:
+        live.push(Branch(
+            cond: cond,
+            full: "(and {cond} {Str.join(negs.clone(), " ")})",
+            facts: exec.facts_since(&x, depth),
+            state: x.state.clone(),
+            value: v,
+        ))
+    exec.truncate(&mut x, depth)
+    x.state = before
+
+# Go on after a branching construct with its live paths merged; what
+# each path learned still holds where it was taken.
+fn join(
+    x: &mut exec.Exec,
+    live: &[Branch],
+    t: Untrusted[Str],
+) -> Untrusted[Str]:
+    if live.len == 0: return Untrusted("")
+    var ways: [exec.Path] = []
+    var fulls: [Untrusted[Str]] = []
+    for p in live:
+        ways.push(exec.Path(cond: p.cond, state: p.state.clone()))
+        fulls.push(p.full)
+    x.state = paths.merge_all(&ways)
+    exec.assume(&mut x, paths.any(&fulls))
+    for p in live:
+        if p.facts != "true": exec.assume(&mut x, "(=> {p.full} {p.facts})")
+    if t == "()" or t == "!": return Untrusted("0")
+    var value = live[live.len - 1].value
+    var i = live.len - 1
+    for i > 0:
+        decreases i
+        i -= 1
+        if live[i].value != value:
+            value = "(ite {live[i].cond} {live[i].value} {value})"
+    value
+
+fn match_value(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let st = n.kids[0].ty
+    let s = exprs.run(&c, &mut x, &n.kids[0])
+    if s.len == 0: return s
+    let depth = x.scopes.len
+    var live: [Branch] = []
+    var negs: [Untrusted[Str]] = []
+    for i in 1..n.kids.len:
+        let arm = n.kids[i].clone()
+        var cond = Untrusted("true")
+        if arm.local >= 0:
+            let names = sorts.accessors(&c, st, arm.local)
+            let types = sorts.field_types(&c, st, arm.local)
+            for j in 0..arm.locals.len:
+                let v = "({names[arm.places[j]]} {s})"
+                exec.set_local(&mut x, arm.locals[j], v)
+                calls.typed(&c, &mut x, v, types[arm.places[j]])
+            cond = "((_ is {sorts.ctor(&c, st, arm.local)}) {s})"
+        branch(&c, &mut x, cond, &negs, &arm.kids[0], &mut live)
+        negs.push("(not {cond})")
+        exec.assume(&mut x, "(not {cond})")
+    exec.truncate(&mut x, depth)
+    join(&mut x, &live, n.ty)
+
+fn quantified(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let lo = exprs.run(&c, &mut x, &n.kids[0])
+    if lo.len == 0: return lo
+    let hi = exprs.run(&c, &mut x, &n.kids[1])
+    if hi.len == 0: return hi
+    x.counter += 1
+    let q = Untrusted("q_{x.counter}")
+    let before = x.state.clone()
+    let depth = x.scopes.len
+    x.scopes.push(exec.Scope(bind: true, fact: q, lo: lo, hi: hi))
+    exec.set_local(&mut x, n.locals[0], q)
+    let v = exprs.run(&c, &mut x, &n.kids[2])
+    # Facts learned inside hold for every `q`.
+    var facts: [Untrusted[Str]] = []
+    for s in x.scopes[depth + 1..x.scopes.len]:
+        if not s.bind: facts.push(s.fact)
+    exec.truncate(&mut x, depth)
+    x.state = before
+    let range = "(and (<= {lo} {q}) (< {q} {hi}))"
+    if facts.len > 0:
+        exec.assume(
+            &mut x,
+            "(forall (({q} Int)) (=> {range} (and true {Str.join(facts, " ")})))",
+        )
+    # A body that never ends: the program gets past this only where there
+    # is nothing to go through.
+    if v.len == 0:
+        exec.assume(&mut x, "(>= {lo} {hi})")
+        if n.kind == "Forall": return Untrusted("true")
+        return Untrusted("false")
+    if n.kind == "Forall": return "(forall (({q} Int)) (=> {range} {v}))"
+    "(exists (({q} Int)) (and {range} {v}))"
+
+# `target op= value`: the target's parts, then the value, then the
+# bounds, then the store.
+fn assign(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let p = place(&c, &mut x, &n.kids[0])
+    if p.missing: return Untrusted("")
+    var v = exprs.run(&c, &mut x, &n.kids[1])
+    if v.len == 0: return v
+    if p.local < 0:
+        let goal = "(and (<= 0 {p.index}) (< {p.index} {heap.array_len(&x, p.reference)}))"
+        obligations.goal_on(
+            &c,
+            &mut x,
+            "op {p.start} {p.end} {x.f}",
+            goal,
+            n.start,
+            n.end,
+            Untrusted("place"),
+            "the index in `{exec.said(&x, n.start, n.end)}` is within bounds",
+        )
+    if n.text != "=":
+        let old = read(&c, &x, &p, p.fields.len)
+        let full = n.kids[0].ty
+        let base = sorts.resolve(&c, full)
+        v = terms.arith_term(
+            &c,
+            &mut x,
+            n.text[0..1],
+            old,
+            v,
+            base,
+            n.start,
+            n.end,
+            &n.kids[1],
+        )
+        # `p += 1` on a refinement type: the new value is checked.
+        calls.refine_goal(&c, &mut x, full, v, n.start, n.end)
+    write(&c, &mut x, &p, v)
+    Untrusted("0")
+
+# Evaluate the parts of an assignment target, in order.
+pub fn place(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Place ! proc:
+    if n.kind == "Field":
+        var p = place(&c, &mut x, &n.kids[0])
+        p.fields.push(n.local)
+        p.types.push(n.kids[0].ty)
+        return p
+    var p = Place(
+        local: n.local,
+        reference: Untrusted(""),
+        index: Untrusted(""),
+        array_ty: Untrusted(""),
+        start: n.start,
+        end: n.end,
+        fields: [],
+        types: [],
+        missing: false,
+    )
+    if n.kind == "Index":
+        p.local = -1
+        p.reference = exprs.run(&c, &mut x, &n.kids[0])
+        if p.reference.len == 0:
+            p.missing = true
+            return p
+        p.index = exprs.run(&c, &mut x, &n.kids[1])
+        p.missing = p.index.len == 0
+        p.array_ty = n.kids[0].ty
+    p
+
+# The value at the place, through its first `upto` fields.
+fn read(
+    c: &state.Checker,
+    x: &exec.Exec,
+    p: &Place,
+    upto: i64,
+) -> Untrusted[Str]:
+    var v = exec.local(&x, p.local)
+    if p.local < 0:
+        let h = exec.heap_of(
+            &c,
+            &x,
+            sorts.resolve(&c, p.array_ty)[1..sorts.resolve(&c, p.array_ty).len - 1],
+        )
+        v = "(select (select {h} {p.reference}) {p.index})"
+    for i in 0..upto:
+        let names = sorts.accessors(&c, p.types[i], 0)
+        v = "({names[p.fields[i]]} {v})"
+    v
+
+# Store `v` at the place.
+pub fn write(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    p: &Place,
+    v: Untrusted[Str],
+):
+    examples: written() == "7"
+    var value = v
+    var i = p.fields.len
+    for i > 0:
+        decreases i
+        i -= 1
+        let outer = read(&c, &x, &p, i)
+        let names = sorts.accessors(&c, p.types[i], 0)
+        var parts: [Untrusted[Str]] = []
+        for j in 0..names.len:
+            if j == p.fields[i]: parts.push(value)
+            else: parts.push("({names[j]} {outer})")
+        value = "({sorts.ctor(&c, p.types[i], 0)} {Str.join(parts, " ")})"
+    if p.local >= 0: exec.set_local(&mut x, p.local, value)
+    else: heap.store_index(&c, &mut x, p.array_ty, p.reference, p.index, value)
+
+fn written() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    let p = Place(
+        local: 0,
+        reference: Untrusted(""),
+        index: Untrusted(""),
+        array_ty: Untrusted(""),
+        start: 0,
+        end: 0,
+        fields: [],
+        types: [],
+        missing: false,
+    )
+    write(&state.Checker.new(), &mut x, &p, Untrusted("7"))
+    exec.local(&x, 0)

@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 152
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/draft.vr
+---
+6

@@ -1,0 +1,12 @@
+# An `impl` of a trait must have every function of the trait.
+trait Monoid:
+    fn empty() -> Self
+    fn combine(a: Self, b: Self) -> Self
+
+type Total:
+    n: i64
+
+impl Monoid for Total:
+    fn empty() -> Total: Total(n: 0)
+
+fn main(): print(Total.empty().n)

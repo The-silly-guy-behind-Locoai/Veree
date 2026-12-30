@@ -1,0 +1,30 @@
+/target
+.DS_Store
+# Output of `veree build` next to example and golden sources.
+/examples/*
+!/examples/*.vr
+!/examples/*.in
+!/examples/*.trace
+!/examples/*.do
+# Folders of examples (modules, packages) keep their sources only.
+!/examples/*/
+/examples/*/*
+!/examples/*/*.vr
+!/examples/*/*.toml
+!/examples/*/*/
+/examples/*/*/*
+!/examples/*/*/*.vr
+!/examples/*/*/*.toml
+/tests/golden/**/*.c
+/tests/golden/**/*.wasm
+/tests/golden/**/*.mjs
+/tests/golden/**/*.s
+/tests/golden/**/*.html
+/examples/**/*.html
+/tests/golden/replay/*.recorded
+
+# Built by `veree build` inside selfhost/
+/selfhost/compiler
+/selfhost/compiler.c
+/selfhost/veree
+/selfhost/veree.c

@@ -1,0 +1,5 @@
+module mods.tools
+
+pub fn double(n: i64) -> i64:
+    ensures result == n * 2
+    n * 2

@@ -1,0 +1,2 @@
+# Html text is made with `Html.escape(x)`.
+fn page(name: Untrusted[Str]) -> Html: Html.quote(name)

@@ -1,0 +1,88 @@
+module syntax.lambdas
+
+# Function values and their types, as veree-parser reads them
+# (crates/veree-parser/src/lambdas.rs and types.rs).
+
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+# `fn(x: i64) -> i64: x * k` at `fn`: a `Lambda` node whose text is the
+# parameters and result as `veree ast` prints them, its child the body;
+# the `Param` nodes, then the result type (`TUnit` when none is written),
+# are its info.
+pub fn lambda(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: lambda_of("fn(x: i64) -> i64: x\n").text == "(x: i64) -> i64"
+    let m = p.mark()
+    p.bump()
+    # `fn(x)`: a name without its type.
+    if p.kind(1) == "Ident" and (p.text(2) == "," or p.text(2) == ")"):
+        p.bump()
+        p.say_here(
+            "V0010",
+            Untrusted("a parameter of a function value needs a type"),
+            Untrusted(
+                "write each as `name: Type`, like `fn(x: i64) -> i64: x * 2`",
+            ),
+        )
+        return tree.bare("?")
+    let params = types.param_nodes(&mut p, false)
+    var texts: [Untrusted[Str]] = []
+    for param in params: texts.push(param.text)
+    var ret = tree.node("TUnit", Untrusted("()"))
+    if p.eat("Punct", "->"): ret = types.type_node(&mut p)
+    p.expect(":")
+    if p.kind(0) == "Newline" and p.error.len == 0:
+        p.say_here(
+            "V0010",
+            Untrusted(
+                "the body of a function value is one expression on the same line",
+            ),
+            Untrusted(
+                "for a longer body, declare a named `fn` and use its name as the value",
+            ),
+        )
+        return tree.bare("?")
+    let body = code.expr(&mut p)
+    var n = tree.one(
+        "Lambda",
+        "({types.join(texts, ", ")}) -> {ret.text}",
+        body,
+    )
+    n.info = params
+    n.info.push(ret)
+    p.spanned(n, m)
+
+# `fn(A, B) -> R` at `fn`: a `TFn` type node, its children the parameter
+# types and then the result type, if one is written (`note` is `ret`).
+pub fn fn_type(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: type_text_of("fn(i64) -> bool\n") == "fn(i64) -> bool"
+    let m = p.mark()
+    p.bump()
+    p.expect("(")
+    var n = tree.bare("TFn")
+    var texts: [Untrusted[Str]] = []
+    for p.inside(")"):
+        let t = types.type_node(&mut p)
+        texts.push(t.text)
+        n.kids.push(t)
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    n.text = "fn({types.join(texts, ", ")})"
+    if p.eat("Punct", "->"):
+        let r = types.type_node(&mut p)
+        # Written as the formatter writes it: no `-> ()`.
+        if r.text != "()": n.text = "{n.text} -> {r.text}"
+        n.note = Untrusted("ret")
+        n.kids.push(r)
+    p.spanned(n, m)
+
+fn lambda_of(src: Str) -> tree.Node:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    lambda(&mut p)
+
+fn type_text_of(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    fn_type(&mut p).text

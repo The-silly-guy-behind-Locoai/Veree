@@ -1,0 +1,5 @@
+fn fizz_word(n: i64) -> Str:
+    if n % 15 == 0: "FizzBuzz"
+    elif n % 3 == 0: "Fizz"
+    elif n % 5 == 0: "Buzz"
+    else: "n"

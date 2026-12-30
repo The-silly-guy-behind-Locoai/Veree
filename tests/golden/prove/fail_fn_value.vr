@@ -1,0 +1,24 @@
+# A call of a function value does not show which function it runs, so a
+# function used as a value must accept any arguments of its types.
+type Divisor = i64 where 1 <= self <= 1000
+
+fn split(b: i64) -> i64:
+    requires b != 0
+    100 / b
+
+fn share(a: i64, b: Divisor) -> i64: a / b
+
+fn first(xs: [i64]) -> i64:
+    requires xs.len > 0
+    xs[0]
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64: f(x)
+
+fn divide(f: fn(i64, Divisor) -> i64, x: i64) -> i64: f(x, 10)
+
+fn main():
+    print(split(2))
+    print(apply(split, 7))
+    print(divide(share, 100))
+    let g = first
+    print(g([8]))

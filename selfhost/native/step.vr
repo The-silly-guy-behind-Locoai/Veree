@@ -1,0 +1,49 @@
+module native.step
+
+# What the translation of a function (native/func.vr) asks of a
+# processor, one step after another: moving values between frame places,
+# branches, calls and the numeric instructions. Each instruction set
+# (native/arm.vr, native/x86.vr) and LLVM's language (native/llvm.vr)
+# writes the same steps its own way, as the implementations of `Isa` in
+# crates/veree-codegen-native do.
+#
+# Every place (`x`, `y`, `from`, `to`, `at`) is a byte offset from the
+# stack pointer. An i32 is kept in the low 4 bytes of its 8-byte slot. A
+# type is WebAssembly's byte for it (wasm/instr.vr), 0 for none.
+
+pub type Arch = Arm64 or X86 or Llvm
+
+# - `Copy`: 8 bytes between places. `Zero`: jump when the i32 is zero.
+# - `Give` puts a value in the result register, `Take` stores it.
+# - `Const`: a value's 16-bit parts, low first.
+# - `Load` and `Store`: linear memory at the i32 at `at` plus `offset`; a
+#   type of 0 is one byte.
+# - `Call`: `count` arguments in the slots from `args`. `Host`: a C
+#   function, its arguments of types `params` in the slots from `args`.
+# - `Num`: the numeric instruction `name`; one operand is both `x`, `y`.
+pub type Step = Label(name: Str) or Copy(from: i64, to: i64) or Jump(label: Str) or Zero(at: i64, label: Str) or Trap or Give(ty: i64, at: i64) or Take(ty: i64, at: i64) or GetGlobal(index: i64, to: i64) or SetGlobal(index: i64, from: i64) or Const(ty: i64, parts: [i64], to: i64) or Load(ty: i64, at: i64, offset: i64, to: i64) or Store(ty: i64, at: i64, offset: i64, from: i64) or Call(label: Str, args: i64, count: i64) or Host(name: Str, params: [i64], args: i64, result: i64) or Num(name: Str, x: i64, y: i64, to: i64)
+
+# A function: its label, how many arguments it takes, the slots of its
+# arguments and locals together, the bytes of its frame, its steps.
+pub type Body:
+    name: Str
+    params: i64
+    total: i64
+    frame: i64
+    steps: [Step]
+
+# The signed number with these 16-bit parts, low first.
+pub fn signed(parts: &[i64]) -> i64:
+    examples:
+        signed(&[65535, 65535]) == -1
+        signed(&[5, 1]) == 65541
+        signed(&[0, 0, 0, 32768]) == -9223372036854775807 - 1
+    var v = 0
+    var k = parts.len - 1
+    if k >= 0 and parts[k] >= 32768: v = -1
+    for k >= 0:
+        decreases k
+        if k == parts.len - 1 and v < 0: v = parts[k] - 65536
+        else: v = v * 65536 + parts[k]
+        k -= 1
+    v

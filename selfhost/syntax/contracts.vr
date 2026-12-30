@@ -1,0 +1,162 @@
+module syntax.contracts
+
+# Where contract lines may stand, as veree-parser's `check_contracts`
+# checks once a block has parsed: a function body starts with `requires`,
+# then `ensures` and `decreases`, then `examples:`; a loop body with `invariant`, then
+# `decreases`; an `unsafe:` block with `trusted ensures`. Each line of
+# `examples:` is an expression. A line out of place is V0014 (V0010 for
+# a statement in `examples:`).
+
+use syntax.parse
+use syntax.tree
+
+# Check the statements of a block of context `ctx`: "fn", "loop",
+# "unsafe", "examples" or "other".
+pub fn check(p: &mut parse.Parser, kids: &[tree.Node], ctx: Str):
+    examples: checked("other") == ""
+    if p.error.len > 0: return
+    if ctx == "examples":
+        for s in kids:
+            if not expression(s.kind) and not comment(s.kind):
+                return p.say(
+                    "V0010",
+                    s.start,
+                    s.end,
+                    Untrusted(
+                        "each line of `examples:` is a `bool` expression",
+                    ),
+                    Untrusted(
+                        "write a call and its expected result, such as `double(2) == 4`",
+                    ),
+                )
+        return
+    var leading = true
+    var last = ""
+    var examples = false
+    for s in kids:
+        let kind = contract(&s)
+        if comment(s.kind): ()
+        elif s.kind == "Examples":
+            if ctx != "fn":
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`examples:` is only allowed at the start of a function body",
+                )
+            if not leading or examples:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`examples:` comes once, after `requires` and `ensures` and before the other statements",
+                )
+            examples = true
+        elif kind.len > 0:
+            let name = written(kind)
+            if examples:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before `examples:`",
+                )
+            var allowed = ctx == "loop"
+            var place = "a `for` loop body"
+            if kind == "requires" or kind == "ensures" or limits(kind):
+                allowed = ctx == "fn"
+                place = "a function body"
+            if kind == "trusted":
+                allowed = ctx == "unsafe"
+                place = "an `unsafe:` block"
+            if kind == "decreases":
+                allowed = ctx == "loop" or ctx == "fn"
+                place = "a function body or a `for` loop body"
+            if not allowed:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` is only allowed at the start of {place}",
+                )
+            if not leading:
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before the other statements of the block",
+                )
+            # `ensures` (and `alloc`) after `requires`, `decreases` after
+            # `invariant`.
+            if late(last) and not late(kind):
+                return misplaced(
+                    &mut p,
+                    &s,
+                    "`{name}` must come before `{written(last)}`",
+                )
+            last = kind
+        else: leading = false
+
+# V0014 at a contract line out of place.
+fn misplaced(p: &mut parse.Parser, s: &tree.Node, message: Str):
+    p.say(
+        "V0014",
+        s.start,
+        s.end,
+        Untrusted(message),
+        Untrusted(
+            "a function body starts with `requires` lines, then `ensures` and `decreases` lines, then `examples:`; a loop body starts with `invariant` then `decreases` lines; an `unsafe:` block starts with `trusted ensures` lines",
+        ),
+    )
+
+# A contract as it is written.
+fn written(kind: Str) -> Str:
+    if kind == "alloc": "ensures alloc"
+    elif kind == "stack": "ensures stack <="
+    elif kind == "trusted": "trusted ensures"
+    else: kind
+
+# The contract a statement is (`requires`, `ensures`, `alloc`, `stack`,
+# `invariant`, `decreases`, `trusted`), or "".
+fn contract(s: &tree.Node) -> Str:
+    let k = s.kind
+    if k == "Requires": "requires"
+    elif k == "Ensures" and s.text == "alloc": "alloc"
+    elif k == "Ensures" and s.text == "stack": "stack"
+    elif k == "Ensures": "ensures"
+    elif k == "Invariant": "invariant"
+    elif k == "Decreases": "decreases"
+    elif k == "Trusted": "trusted"
+    else: ""
+
+fn late(kind: Str) -> bool:
+    kind == "ensures" or limits(kind) or kind == "decreases"
+
+# `ensures alloc` and `ensures stack`.
+fn limits(kind: Str) -> bool: kind == "alloc" or kind == "stack"
+
+fn comment(kind: Str) -> bool: kind == "Comment" or kind == "DocComment"
+
+# Whether a statement node is an expression (not `let`, an assignment, a
+# contract, a section or a jump).
+fn expression(kind: Str) -> bool:
+    let statements = [
+        "Let",
+        "Var",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Requires",
+        "Ensures",
+        "Invariant",
+        "Decreases",
+        "Trusted",
+        "Examples",
+        "Scope",
+        "Spawn",
+    ]
+    for k in statements:
+        if kind == k: return false
+    true
+
+fn checked(ctx: Str) -> Str:
+    var p = parse.Parser.new([])
+    check(&mut p, &[], ctx)
+    p.code

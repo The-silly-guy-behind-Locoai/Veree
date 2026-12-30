@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unknown_type.vr
+---
+--- stderr ---
+[V0101] Error: unknown type `u8`
+   ╭─[ err_unknown_type.vr:1:9 ]
+   │
+ 1 │ fn f(x: u8) -> u8: x
+   │         ─┬  
+   │          ╰── unknown_type
+   │ 
+   │ Help: phase 1 types are i32, i64, f64, bool, Str, (), [T], Option[T], Result[T, E] and your own types
+───╯
+[V0101] Error: unknown type `u8`
+   ╭─[ err_unknown_type.vr:1:16 ]
+   │
+ 1 │ fn f(x: u8) -> u8: x
+   │                ─┬  
+   │                 ╰── unknown_type
+   │ 
+   │ Help: phase 1 types are i32, i64, f64, bool, Str, (), [T], Option[T], Result[T, E] and your own types
+───╯
+--- exit code 1 ---

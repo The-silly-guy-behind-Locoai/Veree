@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_slop_wrapper.vr
+---
+--- stderr ---
+[V0156] Error: `rect_area` only passes its arguments to `area`, and is called once
+   ╭─[ err_slop_wrapper.vr:6:4 ]
+   │
+ 6 │ fn rect_area(w: i64, h: i64) -> i64: area(w, h)
+   │    ────┬────  
+   │        ╰────── one_use_wrapper
+   │ 
+   │ Help: call `area` where `rect_area` is called, and remove `rect_area`
+───╯
+--- exit code 1 ---

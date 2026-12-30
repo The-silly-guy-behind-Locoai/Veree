@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/memory.rs
+expression: got
+---
+76000
+exit 0

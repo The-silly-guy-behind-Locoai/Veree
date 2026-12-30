@@ -1,0 +1,313 @@
+module driver.targets
+
+# `veree build` for every target but C in the driver: a module for
+# Node.js or a page for the browser (selfhost/js, selfhost/web), a
+# WebAssembly module (selfhost/wasm), and native code, for a processor
+# or through LLVM (selfhost/native).
+
+use check.front
+use check.state
+use driver.building
+use driver.checking
+use driver.commands
+use driver.home
+use emit.covers
+use emit.gen
+use emit.text
+use js.script
+use native.assembly
+use native.step
+use wasm.program
+use web.page
+
+# `veree build --target js FILE`: the JavaScript module FILE.mjs, run with
+# `node FILE.mjs`.
+pub fn build_js(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, net, proc, rand:
+    var k = runnable(path, src)
+    let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
+    var g = emitter(&k)
+    g.erased = e.checks.clone()
+    script.generate(&k.c, &k.parsed, &mut g)
+    var lines = script.header(k.files[0].file.name)
+    for line in home.js_host(): lines.push(Untrusted(line))
+    for line in home.js_runtime(): lines.push(Untrusted(line))
+    for line in g.out: lines.push(line)
+    save("{path[0..path.len - 3]}.mjs", &lines)
+    print(building.built("{path[0..path.len - 3]}.mjs", &e))
+
+# `veree build --target wasm FILE`: the module FILE.wasm and its runner
+# FILE.wasm.mjs, run with `node FILE.wasm.mjs`. The module comes as hex
+# text, which `xxd -r -p` writes out as bytes.
+pub fn build_wasm(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, net, proc, rand:
+    var k = runnable(path, src)
+    let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
+    var g = emitter(&k)
+    g.erased = e.checks.clone()
+    let hex = program.generate(&k.c, &k.parsed, g)
+    let stem = path[0..path.len - 3]
+    let wasm = "{stem}.wasm"
+    save_hex(wasm, hex)
+    let runner = "{stem}.wasm.mjs"
+    var lines: [Untrusted[Str]] = []
+    for line in home.wasm_runner():
+        if line == "__HOST__":
+            for h in home.js_host(): lines.push(Untrusted(h))
+        else:
+            lines.push(Untrusted(fill(
+                fill(line, "__WASM__", base_name(wasm)),
+                "__RUNNER__",
+                base_name(runner),
+            )))
+    save(runner, &lines)
+    print(building.built(runner, &e))
+
+fn save_hex(wasm: Str, hex: [Str]):
+    # `xxd -r` writes into the file it is given without shortening it, so
+    # the file starts empty: an older, longer module leaves no tail.
+    match write_file(wasm, ""):
+        Ok(done): done
+        Err(why): commands.fail(Untrusted(why))
+    match run_program("xxd", ["-r", "-p", "-", wasm], "{Str.join(hex, "\n")}\n"):
+        Ok(exit):
+            if exit.code != 0:
+                commands.fail("xxd failed on {wasm}:\n{exit.err}")
+        Err(why): commands.fail(Untrusted(why))
+
+# `veree build --target wasi FILE`: the module FILE.wasm, which any WASI
+# runtime runs.
+pub fn build_wasi(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, net, proc, rand:
+    var k = runnable(path, src)
+    for i in 0..k.c.fns.len:
+        let f = k.c.fns[i].clone()
+        if f.owner.len == 0 and f.name == "main":
+            for e in k.c.effects[i]:
+                if e == "proc": refuse("run other programs", e)
+            for e in k.c.effects[i]:
+                if e == "net": refuse("use the network", e)
+    let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
+    var g = emitter(&k)
+    g.erased = e.checks.clone()
+    let wasm = "{path[0..path.len - 3]}.wasm"
+    save_hex(wasm, program.generate_wasi(&k.c, &k.parsed, g))
+    print(building.built(wasm, &e))
+
+fn refuse(what: Str, effect: Str):
+    commands.fail(Untrusted(
+        "a program built for WASI cannot {what} (effect `{effect}`)",
+    ))
+
+# `veree build --target native [--arch A] FILE`: the assembly FILE.s for
+# `arch` ("": this machine's processor), linked with the C host into the
+# program FILE. On macOS the C compiler links for either processor; on
+# Linux only for the machine's own.
+pub fn build_native(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+    arch: Str,
+) ! clock, diverge, fs, io, net, proc, rand:
+    let own = word_of("-m")
+    var host = ""
+    if own == "arm64" or own == "aarch64": host = "arm64"
+    elif own == "x86_64" or own == "amd64": host = "x86_64"
+    var chosen = arch
+    if arch.len == 0: chosen = host
+    if chosen.len == 0:
+        commands.fail(Untrusted(
+            "native code is made for arm64 and x86-64 only; use `--target c`",
+        ))
+    let mac = on_mac("native code is made")
+    if not mac and chosen != host:
+        commands.fail(Untrusted(
+            "native code for {chosen} is linked only on such a machine here; use `--target c`",
+        ))
+    var isa = step.Arm64
+    if chosen == "x86_64": isa = step.X86
+    var compiler = building.c_compiler([])
+    if mac: compiler = building.c_compiler(["-arch", chosen])
+    link_module(path, src, proved, &isa, mac, compiler)
+
+# `veree build --target llvm FILE`: the program in LLVM's language,
+# FILE.ll, which clang (`CLANG` if it is set) optimizes and links with
+# the C host into the program FILE.
+pub fn build_llvm(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+) ! clock, diverge, fs, io, net, proc, rand:
+    let mac = on_mac("LLVM code is linked")
+    let compiler = ["-c", "exec \"$\{CLANG:-clang\}\" \"$@\"", "sh"]
+    link_module(path, src, proved, &step.Llvm, mac, compiler)
+
+# Write the program's code for `isa` and link it with the C host, which
+# the C compiler (`sh` arguments that run it) reads on its input.
+fn link_module(
+    path: Str,
+    src: Untrusted[Str],
+    proved: bool,
+    isa: &step.Arch,
+    mac: bool,
+    compiler: [Str],
+):
+    var k = runnable(path, src)
+    let stem = path[0..path.len - 3]
+    var code_path = "{stem}.s"
+    if isa == step.Llvm: code_path = "{stem}.ll"
+    let e = building.erasure(&k, path, proved)
+    k = checking.trusting(k)
+    var g = emitter(&k)
+    g.erased = e.checks.clone()
+    let m = program.module_of(&k.c, &k.parsed, g)
+    var lines: [Untrusted[Str]] = []
+    for line in assembly.generate(&m, &isa, mac): lines.push(Untrusted(line))
+    save(code_path, &lines)
+    var host: [Str] = []
+    for line in home.runtime(): host.push(line)
+    for line in home.native_host(): host.push(line)
+    var args = compiler
+    for a in ["-O2", "-w", "-o", stem, "-x", "c", "-", "-x", "none", code_path]:
+        args.push(a)
+    args.push("-lm")
+    args.push("-lpthread")
+    match run_program("sh", args, "{Str.join(host, "\n")}\n"):
+        Ok(exit):
+            if exit.code == 0: print(building.built(stem, &e))
+            else: commands.fail("linking {code_path} failed:\n{exit.err}")
+        Err(why): commands.fail(Untrusted(why))
+
+# Whether this machine runs macOS, not Linux; the command ends on any
+# other, saying that `what` is so only on these.
+fn on_mac(what: Str) -> bool:
+    let os = word_of("-s")
+    if os != "Darwin" and os != "Linux":
+        commands.fail(Untrusted(
+            "{what} only on macOS and Linux; use `--target c`",
+        ))
+    os == "Darwin"
+
+# What `uname FLAG` prints, without the line break.
+fn word_of(flag: Str) -> Untrusted[Str]:
+    match run_program("uname", [flag], ""):
+        Ok(exit):
+            var out = exit.out
+            if out.len > 0 and out.byte(out.len - 1) == 10:
+                out = out[0..out.len - 1]
+            out
+        Err(e): Untrusted(e)
+
+# `line` with each `word` replaced by `with`.
+fn fill(line: Str, word: Str, with: Str) -> Str:
+    examples: fill("a __W__ b", "__W__", "x.wasm") == "a x.wasm b"
+    var out: [Str] = []
+    var from = 0
+    var i = 0
+    for i + word.len <= line.len:
+        decreases line.len - i
+        if line[i..i + word.len] == word:
+            out.push(line[from..i])
+            out.push(with)
+            i += word.len
+            from = i
+        else: i += 1
+    out.push(line[from..line.len])
+    Str.join(out, "")
+
+# The last part of a path.
+fn base_name(path: Str) -> Str:
+    examples: base_name("a/b/c.wasm") == "c.wasm"
+    var start = 0
+    for i in 0..path.len:
+        if path.byte(i) == 47: start = i + 1
+    path[start..path.len]
+
+# `veree build --target web FILE`: the page FILE.html, from the program's
+# views (one of them `App`).
+pub fn build_web(
+    path: Str,
+    src: Untrusted[Str],
+) ! clock, diverge, fs, io, net, proc, rand:
+    let whole = ready(path, src)
+    # A page keeps its checks; code at `@level proved` must still prove.
+    building.erasure(&whole, path, false)
+    let k = checking.trusting(whole)
+    var g = emitter(&k)
+    let name = k.files[0].file.file
+    var start = 0
+    for i in 0..name.len:
+        if name.byte(i) == 47: start = i + 1
+    var end = name.len
+    if end - start >= 3 and name[end - 3..end] == ".vr": end -= 3
+    match page.page(&k.c, &mut g, name[start..end]):
+        Ok(lines): write("{path[0..path.len - 3]}.html", &lines)
+        Err(e):
+            if e.len > 0:
+                var bad = k.clone()
+                bad.c.error("V0153", k.files[0].base, k.files[0].base)
+                checking.report(&bad)
+
+# The program checked, or the command ends with its errors.
+pub fn ready(
+    path: Str,
+    src: Untrusted[Str],
+) -> checking.Checked ! clock, diverge, fs, io, net, proc, rand:
+    let k = checking.checked_with(path, src, true)
+    if k.failed.len > 0: commands.fail(k.failed)
+    if k.c.diags.len > 0: checking.report(&k)
+    let more = covers.missing(&k.c)
+    if more.len > 0:
+        commands.fail("the compiler in Veree does not cover {more}")
+    k
+
+# The same for a target that starts at `main`.
+pub fn runnable(
+    path: Str,
+    src: Untrusted[Str],
+) -> checking.Checked ! clock, diverge, fs, io, net, proc, rand:
+    let k = ready(path, src)
+    checking.needs_main(&k)
+    k
+
+# The emitter's state for the program's files.
+pub fn emitter(k: &checking.Checked) -> gen.Gen:
+    examples:
+        emitter(&checking.Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+    emitter_of(&k.c, &k.files)
+
+pub fn emitter_of(c: &state.Checker, files: &[front.Given]) -> gen.Gen:
+    examples: emitter_of(&state.Checker.new(), &[]).files.len == 0
+    var g = gen.Gen.new(Untrusted(""), Untrusted(""), c.fns.clone())
+    if files.len > 0:
+        g = gen.Gen.new(files[0].text, files[0].file.file, c.fns.clone())
+    for f in files:
+        g.files.push(gen.Placed(
+            base: f.base,
+            file: f.file.file,
+            src: f.text,
+            starts: text.line_starts(f.text),
+        ))
+    g
+
+fn write(out: Str, lines: &[Untrusted[Str]]):
+    save(out, &lines)
+    print("built {out}")
+
+fn save(out: Str, lines: &[Untrusted[Str]]):
+    match write_file(out, "{Str.join(lines.clone(), "\n")}\n"):
+        Ok(done):
+            if done != (): ()
+        Err(e): commands.fail(Untrusted(e))

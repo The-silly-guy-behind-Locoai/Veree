@@ -1,0 +1,15 @@
+# A `pub fn` that prints must say `! io`; one that loops without
+# `decreases` must say `! diverge`. Effects reach callers through calls.
+fn shout(s: Str): print(s)
+
+pub fn greet(name: Str): shout("hello {name}")
+
+pub fn spin():
+    var n = 0
+    for:
+        n += 1
+        if n > 10: break
+
+fn main():
+    greet("ana")
+    spin()

@@ -1,0 +1,14 @@
+# A macro whose body makes a function value: each copy renames the
+# lambda's parameter and the local holding it, and calls the renamed local.
+
+macro shifted(xs, k):
+    let add = fn(x: i64) -> i64: x + k
+    for x in xs: print(add(x))
+
+fn apply(f: fn(i64) -> i64, x: i64) -> i64: f(x)
+
+fn main():
+    shifted!([1, 2], 10)
+    shifted!([3], 20)
+    let k = 5
+    print(apply(fn(x: i64) -> i64: x * k, 3))

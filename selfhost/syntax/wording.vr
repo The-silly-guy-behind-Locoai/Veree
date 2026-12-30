@@ -1,0 +1,127 @@
+module syntax.wording
+
+# Words for syntax errors, as veree-lexer and veree-parser write them: how
+# a token looks, and names in the casing they should have.
+
+# How a token looks in source: `name `x``, `a number`, `end of line`.
+pub fn describe(kind: Str, text: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        describe("Ident", Untrusted("x")) == "name `x`"
+        describe("Newline", Untrusted("")) == "end of line"
+        describe("Punct", Untrusted(")")) == "`)`"
+    if kind == "Ident": return "name `{text}`"
+    if kind == "Int" or kind == "Float": return Untrusted("a number")
+    if kind == "Str": return Untrusted("a string")
+    if kind == "Comment" or kind == "DocComment": return Untrusted("a comment")
+    if kind == "Newline": return Untrusted("end of line")
+    if kind == "Indent": return Untrusted("an indented block")
+    if kind == "Dedent": return Untrusted("the end of the block")
+    if kind == "Eof": return Untrusted("end of file")
+    "`{text}`"
+
+# A name from its first letter on: a suggested name starts with a letter,
+# so `_k` becomes `k`. Without one, `none` is the name.
+fn from_letter(s: Untrusted[Str], none: Str) -> Untrusted[Str]:
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if is_lower(b) or 65 <= b and b <= 90: return s[i..s.len]
+    Untrusted(none)
+
+# `maxOf` as `max_of`.
+pub fn snake(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        snake(Untrusted("maxOf")) == "max_of"
+        snake(Untrusted("_k")) == "k"
+        snake(Untrusted("_1")) == "x"
+    let s = from_letter(name, "x")
+    var out = Untrusted("")
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if b >= 65 and b <= 90:
+            let ends = out.len > 0 and out.byte(out.len - 1) == 95
+            if i > 0 and not ends: out = "{out}_"
+            out = "{out}{lower()[b - 65..b - 64]}"
+        else: out = "{out}{s[i..i + 1]}"
+    out
+
+# `point_set` as `PointSet`.
+pub fn pascal(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        pascal(Untrusted("point_set")) == "PointSet"
+        pascal(Untrusted("_1")) == "X"
+    let s = from_letter(name, "X")
+    var out = Untrusted("")
+    var up = true
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if b == 95: up = true
+        elif up and b >= 97 and b <= 122:
+            out = "{out}{upper()[b - 97..b - 96]}"
+            up = false
+        else:
+            out = "{out}{s[i..i + 1]}"
+            up = false
+    out
+
+fn lower() -> Str: "abcdefghijklmnopqrstuvwxyz"
+
+fn upper() -> Str: "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+# Whether a name is written in snake_case, like `max_len`.
+pub fn is_snake(s: Untrusted[Str]) -> bool:
+    examples:
+        is_snake(Untrusted("max_len"))
+        not is_snake(Untrusted("Point"))
+    if s.len == 0 or not is_lower(s.byte(0)): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (is_lower(c) or 48 <= c and c <= 57 or c == 95): return false
+    true
+
+# Whether a name is written in PascalCase, like `Point`.
+pub fn is_pascal(s: Untrusted[Str]) -> bool:
+    examples:
+        is_pascal(Untrusted("Point")) and not is_pascal(Untrusted("Big_point"))
+    if not is_upper(s): return false
+    for i in 0..s.len:
+        let c = s.byte(i)
+        if not (is_lower(c) or 65 <= c and c <= 90 or 48 <= c and c <= 57):
+            return false
+    true
+
+# Text with its ASCII capitals made lower case.
+pub fn lowered(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: lowered(Untrusted("Units")) == "units"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if 65 <= b and b <= 90:
+            out = "{out}{s[from..i]}{lower()[b - 65..b - 64]}"
+            from = i + 1
+    "{out}{s[from..s.len]}"
+
+# Whether a byte is a space, a tab or a line break.
+pub fn is_blank(b: i64) -> bool:
+    examples: is_blank(32)
+    b == 32 or b == 10 or b == 9 or b == 13
+
+# Text on one line: each run of spaces and line breaks is one space, and
+# there are none at the ends.
+pub fn collapsed(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: collapsed(Untrusted(" é ==\n    b ")) == "é == b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or is_blank(s.byte(i)):
+            if from < i and out.len > 0: out = "{out} {s[from..i]}"
+            elif from < i: out = s[from..i]
+            from = i + 1
+    out
+
+# Whether a name starts with a capital letter, like a type.
+pub fn is_upper(s: Untrusted[Str]) -> bool:
+    examples: is_upper(Untrusted("Point"))
+    s.len > 0 and 65 <= s.byte(0) and s.byte(0) <= 90
+
+fn is_lower(c: i64) -> bool: 97 <= c and c <= 122

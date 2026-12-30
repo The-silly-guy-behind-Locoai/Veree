@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/zero_names.vr
+---
+14
+not a safe path
+cannot run `echo`: failed

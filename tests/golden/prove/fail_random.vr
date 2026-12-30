@@ -1,0 +1,9 @@
+# The prover knows a random number lies in its range, and asks for the
+# range not to be empty.
+
+pub fn pick(n: i64) -> i64 ! rand:
+    requires 0 <= n <= 6
+    ensures 0 <= result < n
+    random(0, n)
+
+fn main(): print(pick(6))

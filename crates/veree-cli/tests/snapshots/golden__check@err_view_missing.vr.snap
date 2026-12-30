@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_missing.vr
+---
+--- stderr ---
+[V0153] Error: view `Badge` needs `count`
+   ╭─[ err_view_missing.vr:6:5 ]
+   │
+ 6 │     Badge(label: "Mail")
+   │     ──┬──  
+   │       ╰──── bad_view
+───╯
+--- exit code 1 ---

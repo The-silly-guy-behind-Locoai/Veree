@@ -1,0 +1,11 @@
+view App():
+    state count = 0
+    invariant 0 <= count <= 10
+    column(gap: 8):
+        text "Count: {count}"
+        row(gap: 8):
+            button "Increase" on click:
+                if count < 10: count += 1
+            button "Decrease" on click:
+                if count > 0: count -= 1
+            button "Reset" on click: count = 0

@@ -1,0 +1,12 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 152
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/search.vr
+---
+2 is at position 0
+19 is at position 7
+37 is at position 11
+1 is not a prime under 40
+20 is not a prime under 40
+40 is not a prime under 40

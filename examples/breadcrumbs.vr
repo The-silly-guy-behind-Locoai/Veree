@@ -1,0 +1,34 @@
+@level proved
+
+# Paths taken apart and put together again: the solver knows what
+# `Str.join` gives, and `text.split` promises that its parts, joined, are
+# the text they came from.
+
+use std.text
+
+## Where a page is: the names of the folders that hold it, `docs/api/net`.
+pub fn crumbs(path: Str) -> [Str]:
+    ensures result.len > 0
+    ensures Str.join(result, "/") == path
+    text.split(path, "/")
+
+## The path one folder down.
+pub fn below(path: Str, name: Str) -> Str:
+    ensures result == "{path}/{name}"
+    Str.join([path, name], "/")
+
+## A path as a page shows it. Showing it with `/` changes nothing.
+pub fn shown(path: Str, sep: Str) -> Str:
+    ensures sep == "/" implies result == path
+    Str.join(crumbs(path), sep)
+
+## A line under a title, as long as the title.
+pub fn underline(title: Str) -> Str:
+    ensures result.len == title.len
+    text.repeat("=", title.len)
+
+fn main():
+    let page = below("docs/api", "net")
+    print(shown(page, " > "))
+    print(underline(page))
+    for name in crumbs(page): print("- {name}")

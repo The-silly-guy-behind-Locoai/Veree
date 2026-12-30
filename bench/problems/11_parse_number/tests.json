@@ -1,0 +1,28 @@
+{
+  "tier": 2,
+  "functions": [
+    "parse_number"
+  ],
+  "cases": [
+    "parse_number(\"42\") == Ok(42)",
+    "parse_number(\"-7\") == Ok(-7)",
+    "parse_number(\"0\") == Ok(0)",
+    "parse_number(\"007\") == Ok(7)",
+    "parse_number(\"\") == Err(Empty)",
+    "parse_number(\"-\") == Err(Empty)",
+    "parse_number(\"12a\") == Err(BadChar(at: 2))",
+    "parse_number(\"--1\") == Err(BadChar(at: 1))",
+    "parse_number(\"a\") == Err(BadChar(at: 0))",
+    "parse_number(\"1 2\") == Err(BadChar(at: 1))",
+    "parse_number(\"-x\") == Err(BadChar(at: 1))",
+    "parse_number(\"999999999999999999\") == Ok(999999999999999999)",
+    "parse_number(\"-999999999999999999\") == Ok(-999999999999999999)",
+    "parse_number(\"1000000000000000000\") == Err(TooLong)",
+    "parse_number(\"0000000000000000001\") == Err(TooLong)",
+    "parse_number(\"1000000000000000000x\") == Err(BadChar(at: 19))"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

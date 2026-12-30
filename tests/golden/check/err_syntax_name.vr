@@ -1,0 +1,5 @@
+# `Syntax` is the built-in type of trees.
+type Syntax:
+    kind: Str
+
+fn main(): print(Syntax(kind: "Name").kind)

@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_unsafe_untrusted.vr
+---
+--- stderr ---
+[V0010] Error: an `unsafe:` block starts with what it promises: `trusted ensures`
+   ╭─[ err_unsafe_untrusted.vr:2:13 ]
+   │
+ 2 │     let n = unsafe:
+   │             ───┬──  
+   │                ╰──── unexpected_token
+   │ 
+   │ Help: write `trusted ensures cond` as its first line; the prover assumes it, and `veree trust` lists it
+───╯
+--- exit code 1 ---

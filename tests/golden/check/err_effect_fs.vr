@@ -1,0 +1,5 @@
+# A public function lists `fs` when it reads or writes files.
+pub fn save(text: Str) -> Result[(), Str]: write_file("notes.txt", text)
+
+fn main():
+    if save("hello") is Err: print("not saved")

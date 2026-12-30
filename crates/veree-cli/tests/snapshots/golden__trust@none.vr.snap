@@ -1,0 +1,11 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 298
+expression: "show(&veree_cli::trust(&load(path), false))"
+input_file: tests/golden/trust/none.vr
+---
+Trust report for none.vr
+
+Trusted without proof: nothing; every contract is checked or proved.
+
+Always trusted: the Veree compiler, the Z3 solver, and each target's C compiler or JavaScript engine.

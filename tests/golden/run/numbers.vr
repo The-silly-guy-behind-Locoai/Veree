@@ -1,0 +1,51 @@
+# Functions the prover shows stay within ±(2^53 - 1) run on JavaScript
+# numbers in `--proved` JavaScript builds; called with an argument
+# outside that range they run on BigInt as before. Each must print the
+# same as the interpreter.
+
+fn quotient(a: i64, b: i64) -> i64:
+    requires -1000000 <= a <= 1000000
+    requires 1 <= b <= 1000
+    let q = a / b
+    let r = a % b
+    if r < 0: q * 10 + r
+    else: q * 100 + r
+
+fn digits(n: i64) -> i64:
+    requires n >= 0
+    var left = n
+    var count = 1
+    for left >= 10:
+        invariant left >= 0
+        decreases left
+        left = left / 10
+        count += 1
+    count
+
+fn sum_odd_below(n: i64) -> i64:
+    requires 0 <= n <= 100000
+    var total = 0
+    for i in 0..n:
+        invariant 0 <= total <= i * i
+        if i % 2 == 0: continue
+        if i > 50000: break
+        total += i
+    total
+
+fn is_small(n: i64) -> bool:
+    requires -100 <= n <= 100
+    n * n < 50 and (n < -2 or n > 2)
+
+fn sign(n: i64) -> i64:
+    if n < 0: -1
+    elif n == 0: 0
+    else: 1
+
+fn main():
+    for a in [-17, -9, 0, 9, 17, 1000000]: print("{a} by 4: {quotient(a, 4)}")
+    print(
+        "digits: {digits(0)} {digits(99)} {digits(100)} {digits(9223372036854775807)}",
+    )
+    print("odd: {sum_odd_below(0)} {sum_odd_below(10)} {sum_odd_below(100000)}")
+    print("small: {is_small(-5)} {is_small(2)} {is_small(7)}")
+    print("sign: {sign(-9223372036854775807)} {sign(0)} {sign(42)}")

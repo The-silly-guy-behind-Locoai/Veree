@@ -1,0 +1,210 @@
+@level proved
+module std.markdown_links
+
+use std.markdown_text
+
+pub type Tail:
+    ok: bool
+    end: i64
+    u0: i64
+    u1: i64
+    t0: i64
+    t1: i64
+
+fn scan_limit() -> i64: 2000
+
+fn skip_space(t: Untrusted[Str], i: i64, limit: i64) -> i64:
+    requires 0 <= i and i <= limit and limit <= t.len
+    ensures i <= result and result <= limit
+    var j = i
+    for j < limit and markdown_text.is_space(t.byte(j)):
+        invariant i <= j <= limit
+        decreases limit - j
+        j += 1
+    j
+
+pub fn failed() -> Tail:
+    ensures not result.ok
+    Tail(ok: false, end: 0, u0: 0, u1: 0, t0: 0, t1: 0)
+
+# The tail of an inline link, `(address "title")`, starting at the `(` at
+# `at`. The address may be `<...>` or bare with balanced parentheses; the
+# title is in `"`, `'` or `(`. Nothing past `scan_limit` bytes is read.
+pub fn link_tail(t: Untrusted[Str], at: i64) -> Tail:
+    requires 0 <= at and at < t.len and t.len <= 1000000000
+    ensures result.ok implies at < result.end and result.end <= t.len
+    ensures (
+        result.ok
+        implies 0 <= result.u0 and result.u0 <= result.u1 and result.u1 <= t.len
+    )
+    ensures (
+        result.ok
+        implies 0 <= result.t0 and result.t0 <= result.t1 and result.t1 <= t.len
+    )
+    var limit = t.len
+    if limit > at + scan_limit(): limit = at + scan_limit()
+    let i = skip_space(t, at + 1, limit)
+    var u0 = i
+    var u1 = i
+    var j = i
+    if markdown_text.byte_at(t, i) == 60 and i < limit:
+        j = i + 1
+        u0 = j
+        var close_at = -1
+        for j < limit:
+            invariant i < j <= limit
+            invariant -1 <= close_at and close_at < limit
+            invariant close_at == -1 or i < close_at
+            decreases limit - j
+            let b = t.byte(j)
+            if b == 62:
+                close_at = j
+                j = limit
+            elif b == 10 or b == 60: return failed()
+            elif b == 92 and j + 1 < limit: j += 2
+            else: j += 1
+        if close_at < 0: return failed()
+        u1 = close_at
+        j = close_at + 1
+    else:
+        var depth = 0
+        for j < limit:
+            invariant i <= j <= limit
+            invariant 0 <= depth <= 32
+            decreases limit - j
+            let b = t.byte(j)
+            if b <= 32 or b == 127: break
+            if b == 40:
+                if depth >= 32: return failed()
+                depth += 1
+            elif b == 41:
+                if depth == 0: break
+                depth -= 1
+            if (
+                b == 92
+                and j + 1 < limit
+                and markdown_text.is_punct(t.byte(j + 1))
+            ): j += 2
+            else: j += 1
+        if depth != 0: return failed()
+        u1 = j
+    let k = skip_space(t, j, limit)
+    var t0 = 0
+    var t1 = 0
+    var e = k
+    let open = markdown_text.byte_at(t, k)
+    if k > j and k < limit and (open == 34 or open == 39 or open == 40):
+        var close = open
+        if open == 40: close = 41
+        var m = k + 1
+        t0 = m
+        var close_at = -1
+        for m < limit:
+            invariant k < m <= limit
+            invariant -1 <= close_at and close_at < limit
+            invariant close_at == -1 or k < close_at
+            decreases limit - m
+            let b = t.byte(m)
+            if b == close:
+                close_at = m
+                m = limit
+            elif b == 40 and open == 40: return failed()
+            elif b == 92 and m + 1 < limit: m += 2
+            else: m += 1
+        if close_at < 0: return failed()
+        t1 = close_at
+        e = skip_space(t, close_at + 1, limit)
+    if e < limit and t.byte(e) == 41 and t0 <= t1:
+        Tail(ok: true, end: e + 1, u0: u0, u1: u1, t0: t0, t1: t1)
+    else: failed()
+
+# The characters an email address may have before its `@`.
+fn mail_char(b: i64) -> bool:
+    (
+        markdown_text.is_alnum(b)
+        or (
+            b >= 0
+            and b < 128
+            and markdown_text.is_punct(b)
+            and b != 60
+            and b != 62
+            and b != 64
+            and b != 92
+            and b != 34
+            and b != 40
+            and b != 41
+            and b != 44
+            and b != 58
+            and b != 59
+            and b != 91
+            and b != 93
+        )
+    )
+
+# The autolink `<https://example.com>` or `<name@example.com>` that starts
+# at the `<` at `at`: `t0` is 1 for an address with a scheme, 2 for email.
+pub fn autolink(t: Untrusted[Str], at: i64) -> Tail:
+    requires 0 <= at and at < t.len and t.len <= 1000000000
+    ensures result.ok implies at + 1 < result.end and result.end <= t.len
+    ensures (
+        result.ok
+        implies (
+            result.u0 == at + 1
+            and result.u1 < result.end
+            and result.u0 <= result.u1
+        )
+    )
+    var limit = t.len
+    if limit > at + scan_limit(): limit = at + scan_limit()
+    var j = at + 1
+    var close_at = -1
+    var colon = -1
+    var ats = 0
+    var at_sign = -1
+    for j < limit:
+        invariant at < j <= limit
+        invariant -1 <= close_at and close_at < limit
+        invariant close_at == -1 or at < close_at
+        invariant -1 <= colon and colon < limit
+        invariant -1 <= at_sign and at_sign < limit
+        invariant 0 <= ats <= j
+        decreases limit - j
+        let b = t.byte(j)
+        if b == 62:
+            close_at = j
+            j = limit
+        elif b <= 32 or b == 60 or b == 127: return failed()
+        else:
+            if b == 58 and colon < 0: colon = j
+            if b == 64:
+                ats += 1
+                at_sign = j
+            j += 1
+    if close_at <= at + 1: return failed()
+    let end = close_at
+    if (
+        colon > at + 2
+        and colon - at <= 33
+        and markdown_text.is_alpha(t.byte(at + 1))
+    ):
+        for k in at + 2..colon:
+            invariant at + 2 <= k <= colon
+            let b = t.byte(k)
+            if not (markdown_text.is_alnum(b) or b == 43 or b == 46 or b == 45):
+                return failed()
+        return Tail(ok: true, end: end + 1, u0: at + 1, u1: end, t0: 1, t1: 0)
+    if colon < 0 and ats == 1 and at_sign > at + 1 and at_sign + 1 < end:
+        for k in at + 1..at_sign:
+            invariant at + 1 <= k <= at_sign
+            if not mail_char(t.byte(k)): return failed()
+        for k in at_sign + 1..end:
+            invariant at_sign + 1 <= k <= end
+            let b = t.byte(k)
+            if not (markdown_text.is_alnum(b) or b == 45 or b == 46):
+                return failed()
+        if (
+            not markdown_text.is_alnum(t.byte(at_sign + 1))
+            or not markdown_text.is_alnum(t.byte(end - 1))
+        ): return failed()
+        return Tail(ok: true, end: end + 1, u0: at + 1, u1: end, t0: 2, t1: 0)
+    failed()

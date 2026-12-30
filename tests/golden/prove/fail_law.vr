@@ -1,0 +1,16 @@
+# `flip` never turns the light on, so flipping an on light twice leaves
+# it off: the law fails for that one value.
+trait Toggle:
+    fn flip(a: Self) -> Self
+
+    law twice(a: Self): Self.flip(Self.flip(a)) == a
+
+type Light:
+    on: bool
+
+impl Toggle for Light:
+    fn flip(a: Light) -> Light:
+        if a.on: Light(on: false)
+        else: Light(on: false)
+
+fn main(): print(Light.flip(Light(on: true)).on)

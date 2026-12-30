@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/shopping.vr
+---
+usage: shopping.vr FILE [ITEM...]
+INSERT INTO list VALUES ( 'x''); DROP TABLE list; --' )

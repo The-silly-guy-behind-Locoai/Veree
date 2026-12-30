@@ -1,0 +1,6 @@
+# The divisor can be zero.
+fn share(total: i64, people: i64) -> i64:
+    requires total == 100 and 0 <= people <= 4
+    total / people
+
+fn main(): print(share(100, 4))

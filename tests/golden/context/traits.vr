@@ -1,0 +1,27 @@
+# The context of a generic function brings its bound's trait, laws
+# included, and the context of a type brings its methods.
+#
+# context: largest
+# context: Box
+
+trait Size:
+    fn size(self) -> i64
+
+    law nonnegative(a: Self): a.size() >= 0
+
+type Box:
+    width: i64
+
+impl Size for Box:
+    fn size(self) -> i64:
+        if self.width < 0: 0
+        else: self.width
+
+fn largest[T: Size](xs: [T]) -> i64:
+    requires xs.len > 0
+    var best = 0
+    for x in xs:
+        if x.size() > best: best = x.size()
+    best
+
+fn main(): print(largest([Box(width: 3), Box(width: 7)]))

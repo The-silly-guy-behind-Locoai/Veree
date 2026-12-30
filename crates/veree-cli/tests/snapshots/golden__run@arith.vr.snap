@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/arith.vr
+---
+5
+9
+-14
+-3
+1
+-3
+-1
+9223372036854775807
+-9223372036854775808
+10.0
+inf
+-inf
+NaN
+1.5
+0.3333333333333333
+1.0e20
+0.000012
+-0.0
+11
+false

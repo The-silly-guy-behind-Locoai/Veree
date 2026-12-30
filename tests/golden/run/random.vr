@@ -1,0 +1,31 @@
+# `random(lo, hi)` draws from the run's generator, seeded by `VEREE_SEED`,
+# and `now()` reads the clock, fake with `VEREE_CLOCK`. Tests use a fixed
+# seed and a fake clock, so this prints the same every time, and every
+# backend prints the same numbers.
+
+pub fn roll() -> i64 ! rand: random(1, 7)
+
+pub fn shuffle(xs: [i64]) -> [i64] ! rand:
+    var out = xs
+    for i in 0..out.len - 1:
+        let j = random(i, out.len)
+        let t = out[i]
+        out[i] = out[j]
+        out[j] = t
+    out
+
+fn show(xs: &[i64]) -> Str:
+    var parts: [Str] = []
+    for x in xs: parts.push("{x}")
+    Str.join(parts, " ")
+
+fn main():
+    var rolls: [i64] = []
+    for i in 0..10: rolls.push(roll())
+    print(show(&rolls))
+    let mixed = shuffle([1, 2, 3, 4, 5, 6, 7, 8])
+    print(show(&mixed))
+    print(random(-9223372036854775807, 9223372036854775807))
+    let start = now()
+    let later = now()
+    print("{later - start} ms between two readings")

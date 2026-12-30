@@ -1,0 +1,10 @@
+# A refinement may only call pure functions.
+fn loud(x: i64) -> bool:
+    print(x)
+    x > 0
+
+type Positive = i64 where loud(self)
+
+fn main():
+    let p: Positive = 1
+    print(p)

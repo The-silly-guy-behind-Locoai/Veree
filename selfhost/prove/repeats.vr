@@ -1,0 +1,90 @@
+module prove.repeats
+
+# A function without effects gives the same result for the same
+# arguments, as in crates/veree-prove/src/repeats.rs. Its calls are proved
+# one by one, each with a result of its own; from the second call on, the
+# solver is told that each result is what one function of the solver,
+# `call!K`, gives for the arguments.
+
+use check.state
+use prove.exec
+use prove.smt
+use prove.sorts
+
+# What the solver knows of the calls of function `callee`: one call,
+# with these arguments and this result, of which nothing is said yet, or
+# each call so far, `stated` with `call!K`.
+pub type Made:
+    callee: i64
+    args: [Untrusted[Str]]
+    result: Untrusted[Str]
+    stated: bool
+
+# Whether the solver knows a value of `t` by the value alone: it holds
+# no array and no cell, which are references.
+fn known(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples:
+        known(&state.Checker.new(), Untrusted("Option[Str]"))
+        not known(&state.Checker.new(), Untrusted("[i64]"))
+    let r = sorts.resolve(&c, t)
+    if r == "i32" or r == "i64" or r == "f64" or r == "bool": return true
+    if r == "Str" or r == "()": return true
+    if not sorts.is_datatype(&c, r) or sorts.reaches_array(&c, r): return false
+    for tag in 0..sorts.tags(&c, r):
+        for f in sorts.field_types(&c, r, tag):
+            if not known(&c, f): return false
+    true
+
+# The call of function `k` with `args` gave `result`.
+pub fn repeated(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    k: i64,
+    args: &[Untrusted[Str]],
+    result: Untrusted[Str],
+):
+    examples: true
+    if k >= c.effects.len or c.effects[k].len > 0 or args.len == 0: return
+    let f = c.fns[k].clone()
+    for m in f.modes:
+        if m == "mut": return
+    for t in f.params:
+        if not known(&c, t): return
+    if not known(&c, f.ret): return
+    # Under a binder the call is one for each value of the variable, which
+    # facts stated later could not name.
+    let free = exec.free(&x)
+    var at = -1
+    for i in 0..x.made.len:
+        if x.made[i].callee == k: at = i
+    if at < 0:
+        x.made.push(Made(
+            callee: k,
+            args: args.clone(),
+            result: result,
+            stated: false,
+        ))
+        if free: return
+        declare(&c, &mut x, k)
+        x.made[x.made.len - 1].stated = true
+    elif not x.made[at].stated:
+        let first = x.made[at].clone()
+        declare(&c, &mut x, k)
+        x.smt.send("(assert {fact(k, &first.args, first.result)})")
+        x.made[at].stated = true
+    let said = fact(k, &args, result)
+    if free: x.smt.send("(assert {said})")
+    else: exec.assume(&mut x, said)
+
+fn declare(c: &state.Checker, x: &mut exec.Exec, k: i64):
+    var all: [Untrusted[Str]] = []
+    for t in c.fns[k].params: all.push(sorts.sort(&c, t))
+    x.smt.send(
+        "(declare-fun call!{k} ({Str.join(all, " ")}) {sorts.sort(&c, c.fns[k].ret)})",
+    )
+
+fn fact(
+    k: i64,
+    args: &[Untrusted[Str]],
+    result: Untrusted[Str],
+) -> Untrusted[Str]: "(= {result} (call!{k} {Str.join(args.clone(), " ")}))"

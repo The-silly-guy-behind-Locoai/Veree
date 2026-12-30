@@ -1,0 +1,19 @@
+# Units are erased before proving: the proofs are about the numbers.
+
+type cents = unit
+
+type Price = i64[cents] where 0 <= self <= 100000000
+
+fn with_tax(p: Price, percent: i64) -> i64[cents]:
+    requires 0 <= percent <= 100
+    ensures result >= p
+    p + p * percent / 100
+
+fn travel(d: f64[m], v: f64[m/s]) -> f64[s]:
+    requires v > 0.0
+    d / v
+
+fn main():
+    let p: Price = 2500
+    print(with_tax(p, 8))
+    print(travel(100.0, 4.0))

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_files_path.vr
+---
+--- stderr ---
+[V0103] Error: the path: expected Str, found Untrusted[Str]
+   ╭─[ err_files_path.vr:5:29 ]
+   │
+ 5 │             match read_file(line):
+   │                             ──┬─  
+   │                               ╰─── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+--- exit code 1 ---

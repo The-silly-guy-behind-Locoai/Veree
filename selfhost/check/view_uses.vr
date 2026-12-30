@@ -1,0 +1,193 @@
+module check.view_uses
+
+# How views refer to each other: a view shown inside another (each of its
+# arguments a function of the names in scope there), the view a link goes
+# to, and a view's `invariant` lines, which only read its states.
+
+use check.closures
+use check.state
+use check.ui
+use check.view_fns
+use syntax.tree
+
+# A view: its qualified name and its parameters' names and types.
+pub type Sig:
+    key: Untrusted[Str]
+    names: [Untrusted[Str]]
+    types: [Untrusted[Str]]
+
+# The function made last from a view's code.
+pub fn last(c: &state.Checker) -> i64:
+    examples: last(&state.Checker.new()) == -1
+    c.views.len - 1
+
+# The functions of a view's `invariant` lines, which read its states
+# only: they are checked when a state changes, and a parameter can change
+# without that.
+pub fn invariants(
+    c: &mut state.Checker,
+    rules: &[tree.Node],
+    scope: &[view_fns.Named],
+) -> [i64]:
+    examples: kept(Untrusted("count")) == 1 and kept(Untrusted("limit")) == 0
+    var good: [tree.Node] = []
+    for e in rules:
+        var names: [tree.Node] = []
+        closures.free_names(&e, [], &mut names)
+        var bad = -1
+        for i in 0..names.len:
+            for s in scope:
+                if bad < 0 and not s.state and s.name == names[i].text: bad = i
+        if bad < 0: good.push(e.clone())
+        else:
+            let name = names[bad].clone()
+            c.say(
+                "V0153",
+                name.start,
+                name.end,
+                "an `invariant` of a view reads its states only, and `{name.text}` is a parameter",
+                Untrusted(
+                    "a parameter can change while the states stay; say what must hold of it with `requires`",
+                ),
+            )
+    var states: [view_fns.Named] = []
+    for s in scope:
+        if s.state: states.push(s)
+    var out: [i64] = []
+    for e in good:
+        view_fns.rule(&mut c, &states, &e)
+        out.push(last(&c))
+    out
+
+# `Other(a: e)`: each argument a function of the names in scope.
+pub fn view_use(
+    c: &mut state.Checker,
+    call: &tree.Node,
+    scope: &[view_fns.Named],
+    sigs: &[Sig],
+) -> ui.Node:
+    examples:
+        used(Untrusted("App")) == "App" and used(Untrusted("Other")) == "Other"
+    var made = ui.node("use")
+    made.start = call.start
+    made.end = call.end
+    if call.kind != "Call": return made
+    let callee = call.info[0].clone()
+    let key = ui.key(&mut c, &callee, &view_keys(&sigs))
+    if key.len == 0: return made
+    made.name = key
+    var index = -1
+    for i in 0..sigs.len:
+        if index < 0 and sigs[i].key == key: index = i
+    if index < 0:
+        c.say(
+            "V0153",
+            callee.start,
+            callee.end,
+            "there is no view named `{callee.text}`",
+            Untrusted(
+                "a view shows other views, declared with `view Name(...):`",
+            ),
+        )
+        return made
+    let s = sigs[index].clone()
+    var given: [bool] = []
+    for i in 0..s.names.len:
+        given.push(false)
+        made.fns.push(-1)
+    for a in call.kids:
+        if a.kind != "Arg":
+            c.say(
+                "V0153",
+                a.start,
+                a.end,
+                Untrusted("a view's arguments are named"),
+                "write `{callee.text}(name: value)`",
+            )
+            return made
+        var at = -1
+        for i in 0..s.names.len:
+            if s.names[i] == a.text: at = i
+        if at < 0:
+            let message = "view `{callee.text}` has no parameter `{a.text}`"
+            c.say(
+                "V0153",
+                a.info[0].start,
+                a.info[0].end,
+                message,
+                Untrusted(""),
+            )
+            return made
+        view_fns.view_fn(&mut c, &scope, &a.kids[0], s.types[at], "an argument")
+        made.fns[at] = last(&c)
+        given[at] = true
+    var missing: [Untrusted[Str]] = []
+    for i in 0..given.len:
+        if not given[i]: missing.push(s.names[i])
+    if missing.len > 0:
+        let message = "view `{callee.text}` needs `{Str.join(missing, "`, `")}`"
+        c.say("V0153", callee.start, callee.end, message, Untrusted(""))
+        return made
+    made
+
+fn view_keys(sigs: &[Sig]) -> [Untrusted[Str]]:
+    var keys: [Untrusted[Str]] = []
+    for s in sigs: keys.push(s.key)
+    keys
+
+# The view a link goes to, which has no parameters (else reported, and
+# the name is empty).
+pub fn link_target(
+    c: &mut state.Checker,
+    to: &tree.Node,
+    sigs: &[Sig],
+) -> Untrusted[Str]:
+    examples:
+        linked(Untrusted("App")) == "App" and linked(Untrusted("Other")) == ""
+    let key = ui.key(&mut c, &to, &view_keys(&sigs))
+    if key.len == 0: return key
+    for s in sigs:
+        if s.key == key:
+            if s.names.len == 0: return key
+            c.say(
+                "V0153",
+                to.start,
+                to.end,
+                "a link cannot go to `{to.text}`: it has parameters",
+                Untrusted(
+                    "a link shows a whole page, a view without parameters",
+                ),
+            )
+            return Untrusted("")
+    let message = "there is no view named `{to.text}`"
+    c.say("V0153", to.start, to.end, message, Untrusted(""))
+    Untrusted("")
+
+# How many functions an `invariant` that reads `name` makes, in a view
+# with parameter `limit` and state `count`.
+fn kept(name: Untrusted[Str]) -> i64:
+    var c = state.Checker.new()
+    var scope: [view_fns.Named] = []
+    for n in ["limit", "count"]:
+        scope.push(view_fns.Named(
+            name: Untrusted(n),
+            ty: Untrusted("bool"),
+            start: 0,
+            end: 1,
+            state: n == "count",
+        ))
+    invariants(&mut c, &[tree.node("Name", name)], &scope).len
+
+# The page of a program: a view `App` without parameters.
+fn app() -> [Sig]: [Sig(key: Untrusted("App"), names: [], types: [])]
+
+# The view shown by the line `name()`.
+fn used(name: Untrusted[Str]) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    var call = tree.node("Call", name)
+    call.info = [tree.node("Name", name)]
+    view_use(&mut c, &call, &[], &app()).name
+
+fn linked(name: Untrusted[Str]) -> Untrusted[Str]:
+    var c = state.Checker.new()
+    link_target(&mut c, &tree.node("To", name), &app())

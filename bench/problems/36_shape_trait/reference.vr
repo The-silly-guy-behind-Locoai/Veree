@@ -1,0 +1,41 @@
+trait Shape:
+    fn area(self) -> i64
+    fn name(self) -> Str
+
+type Square:
+    side: i64
+
+type Rect:
+    width: i64
+    height: i64
+
+impl Shape for Square:
+    fn area(self) -> i64:
+        self.side * self.side
+
+    fn name(self) -> Str:
+        "square"
+
+impl Shape for Rect:
+    fn area(self) -> i64:
+        self.width * self.height
+
+    fn name(self) -> Str:
+        "rect"
+
+fn describe[T: Shape](x: T) -> Str:
+    "{x.name()} with area {x.area()}"
+
+fn total_area[T: Shape](xs: &[T]) -> i64:
+    var total = 0
+    for x in xs: total += x.area()
+    total
+
+fn largest[T: Shape](xs: &[T]) -> Option[i64]:
+    var best: Option[i64] = None
+    for i in 0..xs.len:
+        match best:
+            None: best = Some(i)
+            Some(b):
+                if xs[i].area() > xs[b].area(): best = Some(i)
+    best

@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_invariant.vr
+---
+proved 5 of 8 checks
+--- stderr ---
+[V0300] Error: in `total`, could not prove that invariant holds when the loop starts: t == 0
+   ╭─[ fail_invariant.vr:7:9 ]
+   │
+ 7 │         invariant t == 0
+   │         ────────┬───────  
+   │                 ╰───────── not_proved
+   │ 
+   │ Help: it fails when n = 2; running `total(2)` traps: invariant failed: t == 0
+───╯
+[V0300] Error: in `total`, could not prove that invariant is preserved by each iteration: t == 0
+   ╭─[ fail_invariant.vr:7:9 ]
+   │
+ 7 │         invariant t == 0
+   │         ────────┬───────  
+   │                 ╰───────── not_proved
+   │ 
+   │ Help: it fails when n = 2; at the start of an iteration, t = 0, k = 0, i = 0; running `total(2)` traps: invariant failed: t == 0
+───╯
+[V0300] Error: in `total`, could not prove that invariant is preserved by each iteration: 0 <= k <= 0
+   ╭─[ fail_invariant.vr:8:9 ]
+   │
+ 8 │         invariant 0 <= k <= 0
+   │         ──────────┬──────────  
+   │                   ╰──────────── not_proved
+   │ 
+   │ Help: it fails when n = 2; at the start of an iteration, t = 0, k = 0, i = 0; running `total(2)` traps: invariant failed: t == 0
+───╯
+--- exit code 1 ---

@@ -1,0 +1,9 @@
+# Without `b % d == 0`, it does not follow.
+
+fn whole(a: i64, b: i64, d: i64) -> bool:
+    requires 7 <= a <= 7 and 4 <= b <= 4 and 3 <= d <= 3
+    requires a % b % d == 0
+    ensures result
+    a % d == 0
+
+fn main(): print(whole(7, 4, 3))

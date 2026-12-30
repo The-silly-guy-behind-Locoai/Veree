@@ -1,0 +1,117 @@
+module syntax.typedecl
+
+# `type` declarations: units, structs, distinct and refinement types,
+# and sum types with their variants.
+
+use syntax.code
+use syntax.items
+use syntax.lex
+use syntax.members
+use syntax.parse
+use syntax.tree
+use syntax.types
+use syntax.wording
+
+# `type`: a unit, a struct, a distinct or refinement type, or a sum type.
+pub fn type_decl(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: decl("type usd = unit\n") == "Unit"
+    let unit = p.kind(1) == "Ident" and p.text(2) == "=" and p.text(3) == "unit"
+    if unit and (p.kind(4) == "Newline" or p.kind(4) == "Eof"):
+        p.bump()
+        let named = p.named("a unit name")
+        # `m`, `kg`, and a single letter in any case.
+        if named.text.len > 1 and wording.is_upper(named.text):
+            let lower = wording.lowered(named.text)
+            p.say(
+                "V0012",
+                named.start,
+                named.end,
+                "unit names are lower case, like `{lower}`",
+                "rename `{named.text}` to `{lower}`",
+            )
+        var n = tree.node("Unit", named.text)
+        n.info = [named]
+        p.bump()
+        p.bump()
+        p.end_line()
+        return n
+    p.bump()
+    let named = p.type_named("a type name")
+    let first = p.pos
+    let name = "{named.text}{types.bounded_text(&mut p, "or")}"
+    if p.eat("Punct", ":"):
+        var n = tree.node("Struct", name)
+        n.info = [named]
+        members.members(&mut p, &mut n, "struct")
+        return n
+    # Only struct types have states: V0010 at the first one.
+    for i in first..p.pos:
+        if p.error.len == 0 and p.toks[i].text == ":" and i + 1 < p.toks.len:
+            p.say(
+                "V0010",
+                p.toks[i + 1].start,
+                p.toks[i + 1].end,
+                Untrusted("only struct types have states"),
+                Untrusted(
+                    "declare the fields after `:`, like `type Conn[S: Closed or Open]:`",
+                ),
+            )
+    p.expect("=")
+    if p.at("Ident", "distinct"):
+        p.bump()
+        let ty = types.type_node(&mut p)
+        let base = ty.text
+        var n = tree.node("Distinct", "{name} = {base}")
+        n.parts = [name, base]
+        n.info = [named, ty]
+        p.end_line()
+        return n
+    if line_has_where(&mut p):
+        let ty = types.type_node(&mut p)
+        let base = ty.text
+        p.bump()
+        let pred = tree.one("Where", Untrusted(""), code.expr(&mut p))
+        var n = tree.one("Refined", "{name} = {base}", pred)
+        n.parts = [name, base]
+        n.info = [named, ty]
+        p.end_line()
+        return n
+    var n = tree.node("Sum", name)
+    n.info = [named]
+    n.kids.push(variant(&mut p))
+    for p.eat("Keyword", "or"): n.kids.push(variant(&mut p))
+    p.end_line()
+    n
+
+fn line_has_where(p: &mut parse.Parser) -> bool:
+    var depth = 0
+    var i = 0
+    for:
+        let k = p.kind(i)
+        let t = p.text(i)
+        if k == "Newline" or k == "Eof": return false
+        if k == "Punct" and (t == "[" or t == "("): depth += 1
+        if k == "Punct" and (t == "]" or t == ")") and depth > 0: depth -= 1
+        if k == "Ident" and t == "where" and depth == 0: return true
+        i += 1
+
+# A variant; its info is the name, then each field (`Field` nodes).
+fn variant(p: &mut parse.Parser) -> tree.Node:
+    let name = p.type_named("a variant name")
+    var n = tree.node("Variant", name.text)
+    n.info = [name.clone()]
+    if not p.eat("Punct", "("): return n
+    var fields: [Untrusted[Str]] = []
+    for p.inside(")"):
+        let field = items.field_node(&mut p)
+        fields.push(field.text)
+        n.info.push(field)
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    n.text = "{name.text}({types.join(fields, ", ")})"
+    n
+
+# The kind of node the `type` line `src` gives.
+fn decl(src: Str) -> Str:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    type_decl(&mut p).kind

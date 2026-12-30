@@ -1,0 +1,41 @@
+# A ledger whose every runtime check is proved by `veree prove`: amounts
+# are bounded by contracts, so no sum can overflow and no index is out of
+# range.
+type Entry:
+    label: Str
+    cents: i64
+
+type Error = Overdrawn(short: i64) or TooLarge
+
+fn withdraw(balance: i64, cents: i64) -> Result[i64, Error]:
+    requires 0 <= balance <= 1000000000
+    requires 0 <= cents
+    ensures result is Ok implies 0 <= balance - cents
+    if cents > 1000000: return Err(TooLarge)
+    if cents > balance: return Err(Overdrawn(short: cents - balance))
+    Ok(balance - cents)
+
+fn total(entries: &[Entry]) -> i64:
+    requires entries.len <= 1000
+    requires forall i in 0..entries.len: 0 <= entries[i].cents <= 1000000
+    ensures 0 <= result <= entries.len * 1000000
+    var sum = 0
+    for i in 0..entries.len:
+        invariant 0 <= sum <= i * 1000000
+        sum += entries[i].cents
+    sum
+
+fn main():
+    let entries = [
+        Entry(label: "rent", cents: 90000),
+        Entry(label: "food", cents: 25000),
+        Entry(label: "books", cents: 4000),
+    ]
+    let spent = total(&entries)
+    print("spent {spent} cents on {entries.len} things")
+    match withdraw(100000, spent):
+        Ok(left): print("{left} cents left")
+        Err(e):
+            match e:
+                Overdrawn(short): print("short by {short} cents")
+                TooLarge: print("too large")

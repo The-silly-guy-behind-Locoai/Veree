@@ -1,0 +1,6 @@
+fn f(x: i64) -> i64:
+    let y = x
+    if y > 0:
+        let x = 2
+        print(x)
+    y

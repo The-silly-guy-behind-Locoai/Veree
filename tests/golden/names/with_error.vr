@@ -1,0 +1,10 @@
+# Names are found in a file that does not check yet: the error is in
+# another function.
+# names: 8:5
+# names: 10:5
+fn broken() -> i64: "text"
+
+fn total(xs: [i64]) -> i64:
+    var sum = 0
+    for x in xs: sum += x
+    sum

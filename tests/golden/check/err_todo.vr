@@ -1,0 +1,7 @@
+# `todo()` is allowed only at `@level sketch`.
+
+fn discount(total: i64) -> i64:
+    if total < 100: 0
+    else: todo()
+
+fn main(): print(discount(50))

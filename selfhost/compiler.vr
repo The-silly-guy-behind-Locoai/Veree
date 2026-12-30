@@ -1,0 +1,50 @@
+# The compiler in its own language, for the part of the language its
+# backend covers: read a program's files on standard input (see
+# `front.read_files`), check them with the checker in check/, and print
+# the program as C (emit/), to follow the runtime of crates/veree-codegen-c.
+# A program that the checker rejects prints `error: ` and the first
+# diagnostic's code; one that uses more than the checker or the backend
+# covers prints `outside: ` and what it uses.
+# crates/veree-cli/tests/selfhost.rs builds each program it compiles and
+# compares its run with the interpreter's.
+
+use check.front
+use check.state
+use emit.covers
+use emit.gen
+use emit.program
+use emit.text
+use syntax.tree
+
+fn main():
+    let files = front.read_files()
+    if files.len == 0:
+        print("error: syntax")
+        return
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let failed = front.parse_all(&mut c, &files, &mut parsed)
+    if failed == "syntax":
+        print("error: syntax")
+        return
+    if failed.len > 0:
+        print(failed)
+        return
+    front.check_all(&mut c, &parsed)
+    if c.diags.len > 0:
+        print("error: {c.diags[0].code}")
+        return
+    let more = covers.missing(&c)
+    if more.len > 0:
+        print("outside: {more}")
+        return
+    var g = gen.Gen.new(files[0].text, files[0].file.file, c.fns.clone())
+    for f in files:
+        g.files.push(gen.Placed(
+            base: f.base,
+            file: f.file.file,
+            src: f.text,
+            starts: text.line_starts(f.text),
+        ))
+    program.generate(&c, &parsed, &mut g)
+    for line in g.out: print(line)

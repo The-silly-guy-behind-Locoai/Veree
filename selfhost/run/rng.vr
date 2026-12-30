@@ -1,0 +1,65 @@
+module run.rng
+
+use run.word
+
+# The random numbers of property tests, the same as veree-interp's: a
+# 64-bit xorshift generator seeded by the function's name with FNV-1a.
+# Its words are run/word.vr's.
+
+pub type Rng:
+    hi: i64
+    lo: i64
+
+impl Rng:
+    # The generator for `seed`.
+    pub fn new(seed: Untrusted[Str]) -> Rng:
+        examples: Rng.new(Untrusted("f")).lo % 2 == 1
+        var hi = 3421674724
+        var lo = 2216829733
+        for i in 0..seed.len:
+            lo = word.xor32(lo, seed.byte(i))
+            let low = lo * 435
+            let top = (lo * 256 % word.whole() + hi * 435 + low / word.whole()) % word.whole()
+            hi = top
+            lo = low % word.whole()
+        if lo % 2 == 0: lo += 1
+        Rng(hi: hi, lo: lo)
+
+    fn next(&mut self):
+        var x = word.Word(hi: self.hi, lo: self.lo)
+        x = word.xor(x, word.shl(x, 13))
+        x = word.xor(x, word.shr(x, 7))
+        x = word.xor(x, word.shl(x, 17))
+        self.hi = x.hi
+        self.lo = x.lo
+
+    # The next number modulo `n` (at least 1, at most a few thousand).
+    pub fn below(&mut self, n: i64) -> i64:
+        examples: drawn() < 10
+        var m = n
+        if m < 1: m = 1
+        self.next()
+        (self.hi % m * (word.whole() % m) + self.lo % m) % m
+
+    # An integer in `lo..=hi`: mostly small, sometimes larger, and now
+    # and then an extreme, where overflows hide.
+    pub fn int(&mut self, lo: i64, hi: i64) -> i64:
+        examples: picked() <= 5
+        let kind = self.below(20)
+        var pick = 0
+        if kind == 0:
+            let ends = [lo, hi, lo + 1, hi - 1]
+            pick = ends[self.below(4)]
+        elif kind <= 4: pick = self.below(2001) - 1000
+        else: pick = self.below(41) - 20
+        if pick < lo: return lo
+        if pick > hi: return hi
+        pick
+
+fn drawn() -> i64:
+    var r = Rng.new(Untrusted("x"))
+    r.below(10)
+
+fn picked() -> i64:
+    var r = Rng.new(Untrusted("x"))
+    r.int(0, 5)

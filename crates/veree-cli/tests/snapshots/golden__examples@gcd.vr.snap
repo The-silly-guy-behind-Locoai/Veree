@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/gcd.vr
+---
+gcd(12, 18) = 6
+gcd(17, 5) = 1
+gcd(0, 9) = 9
+gcd(1071, 462) = 21
+gcd(0, 0) = 0

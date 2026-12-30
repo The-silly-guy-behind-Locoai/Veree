@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_holder.vr
+---
+--- stderr ---
+[V0138] Error: the field `first` holds a linear value, but `Batch` is not linear
+    ╭─[ err_linear_holder.vr:10:6 ]
+    │
+ 10 │ type Batch:
+    │      ──┬──  
+    │        ╰──── linear_value
+    │ 
+    │ Help: mark `Batch` with `@linear` too, so it is used up as well
+────╯
+--- exit code 1 ---

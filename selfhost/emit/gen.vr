@@ -1,0 +1,396 @@
+module emit.gen
+
+# The state of C generation for one function: the lines written so far,
+# the temporaries made, and how its locals are named.
+
+use check.state
+use check.ty
+use emit.drops
+use emit.text
+use emit.threads
+use emit.types
+
+pub type Gen:
+    src: Untrusted[Str]
+    file: Untrusted[Str]
+    starts: [i64]
+    # The program's files, when there are several: spans count from the
+    # program's start, and each file has its own lines.
+    files: [Placed]
+    fns: [state.Sig]
+    out: [Untrusted[Str]]
+    depth: i64
+    temps: i64
+    # The function's locals, and whether each is a `&mut` parameter,
+    # which C passes as a pointer.
+    locals: [state.Local]
+    lent: [bool]
+    # The program's types, for field names and distinct bases.
+    types: [state.TypeDef]
+    # Whether a contract reads `steps`: then calls and loop iterations
+    # are counted, except while a contract is checked.
+    steps: bool
+    # For JavaScript (selfhost/js): the program's constant strings, and,
+    # while a call lends `&mut` arguments, the structs already copied
+    # for it.
+    lits: [Untrusted[Str]]
+    lending: bool
+    owned: [Untrusted[Str]]
+    # The runtime checks proved and left out (`veree build --proved`), as
+    # prove/erase.vr names them, and the function being written.
+    erased: [Str]
+    owner: i64
+    # Freeing arrays (emit/drops.vr): the types that hold one; whether
+    # the function being written frees what it owns, by the scopes it is
+    # in; the locals to zero; and whether it is a refinement's predicate,
+    # which keeps what it is given. `reads` are the checker's.
+    dropped: [Untrusted[Str]]
+    frees: bool
+    scopes: [drops.Scope]
+    zeros: [drops.Zero]
+    # Bindings that are part of a value the code around them may free
+    # (emit/aliases.vr): moving one copies it.
+    shared: [i64]
+    # Freeing strings (emit/counts.vr): the types that hold one and own
+    # no array; the mark statements drain the pool to, the marks drained
+    # to so far, how many were named, and how often something was left to
+    # the pool; the locals the statement being written may change, and
+    # those the statements around it may; the last new value written that
+    # owns arrays (emit/news.vr).
+    counted: [Untrusted[Str]]
+    mark: Untrusted[Str]
+    drained: [Untrusted[Str]]
+    marks: i64
+    pooled: i64
+    disturbed: [i64]
+    outer: [i64]
+    news: drops.Lent
+    predicate: bool
+    reads: [i64]
+    # Tasks on threads (`veree build --threads`, emit/threads.vr).
+    threads: threads.Threads
+
+# A file of the program and the offset its spans start at.
+pub type Placed:
+    base: i64
+    file: Untrusted[Str]
+    src: Untrusted[Str]
+    starts: [i64]
+
+impl Gen:
+    pub fn new(
+        src: Untrusted[Str],
+        file: Untrusted[Str],
+        fns: [state.Sig],
+    ) -> Gen:
+        examples: Gen.new(Untrusted(""), Untrusted("a.vr"), []).temps == 0
+        Gen(
+            src: src,
+            file: file,
+            starts: text.line_starts(src),
+            files: [],
+            fns: fns,
+            out: [],
+            depth: 0,
+            temps: 0,
+            locals: [],
+            lent: [],
+            types: [],
+            steps: false,
+            lits: [],
+            lending: false,
+            owned: [],
+            erased: [],
+            owner: -1,
+            dropped: [],
+            frees: false,
+            scopes: [],
+            zeros: [],
+            shared: [],
+            counted: [],
+            mark: Untrusted("veree_mark"),
+            drained: [],
+            marks: 0,
+            pooled: 0,
+            disturbed: [],
+            outer: [],
+            news: drops.Lent(ty: Untrusted(""), value: Untrusted("")),
+            predicate: false,
+            reads: [],
+            threads: threads.none(),
+        )
+
+    # Whether the check of kind `kind` at the node from `start` to `end`
+    # stays in the program.
+    pub fn keeps(self, kind: Str, start: i64, end: i64) -> bool:
+        examples: Gen.new(Untrusted(""), Untrusted("a"), []).keeps("op", 0, 1)
+        let check = "{kind} {start} {end} {self.owner}"
+        for e in self.erased:
+            if e == check: return false
+        true
+
+    # Around a contract's code: work done there is not counted.
+    pub fn spec_begin(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("veree_spec++;"))
+
+    pub fn spec_end(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("veree_spec--;"))
+
+    # A step: a call starts, or a loop iteration does.
+    pub fn count_step(&mut self):
+        examples: counted() == 3
+        if self.steps: self.line(Untrusted("if (!veree_spec) veree_steps++;"))
+
+    # Write a line at the current depth.
+    pub fn line(&mut self, code: Untrusted[Str]):
+        examples: written() == "    x;"
+        var pad = Untrusted("")
+        for level in 0..self.depth: pad = "{pad}    "
+        self.out.push("{pad}{code}")
+
+    # Open a C block after `head`, or close one.
+    pub fn open(&mut self, head: Untrusted[Str]):
+        examples: opened() == 1
+        if head.len == 0: self.line(Untrusted("\{"))
+        else: self.line("{head} \{")
+        self.depth += 1
+
+    pub fn close(&mut self):
+        examples: closed() == 0
+        self.depth -= 1
+        self.line(Untrusted("\}"))
+
+    # A new temporary's name.
+    pub fn temp(&mut self) -> Untrusted[Str]:
+        examples: first_temp() == "t1"
+        self.temps += 1
+        Untrusted("t{self.temps}")
+
+    # Declare a temporary of Veree type `t` holding `value`.
+    pub fn bind(
+        &mut self,
+        t: Untrusted[Str],
+        value: Untrusted[Str],
+    ) -> Untrusted[Str]:
+        examples: bound() == "    int64_t t1 = 5;"
+        let name = self.temp()
+        self.line("{types.cname(t)} {name} = {value};")
+        name
+
+    # The C name of a local; a `&mut` parameter is read through its
+    # pointer.
+    pub fn local(self, id: i64) -> Untrusted[Str]:
+        examples: lent_local() == "(*n_0)"
+        let name = self.raw_local(id)
+        if self.lent[id]: return "(*{name})"
+        name
+
+    # The C name of a local as declared.
+    pub fn raw_local(self, id: i64) -> Untrusted[Str]:
+        examples: lent_local() == "(*n_0)"
+        "{self.locals[id].name}_{id}"
+
+    # A source location as a C string literal.
+    pub fn loc(self, offset: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("ab"), Untrusted("a.vr"), []).loc(1) == "\"a.vr:1:2\""
+        if self.files.len == 0:
+            return text.location(&self.src, &self.file, &self.starts, offset)
+        let f = self.files[self.placed(offset)].clone()
+        text.location(&f.src, &f.file, &f.starts, offset - f.base)
+
+    # `file:line:column` of a source offset.
+    pub fn place(self, offset: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("ab"), Untrusted("a.vr"), []).place(1) == "a.vr:1:2"
+        if self.files.len == 0:
+            return text.place_text(&self.src, &self.file, &self.starts, offset)
+        let f = self.files[self.placed(offset)].clone()
+        text.place_text(&f.src, &f.file, &f.starts, offset - f.base)
+
+    # The trap message of an `Assert` node: an `assert`, a `trusted
+    # ensures` line (flag), or the check at a recursive call that the
+    # function's measure goes down (text: the function's name).
+    pub fn failure(self, n: &state.TNode) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("x"), Untrusted("a.vr"), []).failure(&check_node()) == "assert failed: x"
+        let cond = n.kids[0].clone()
+        if n.text.len > 0:
+            let m = cond.kids[2].clone()
+            let what = self.text(m.start, m.end)
+            return "decreases of `{n.text}` failed: `{what}` did not stay at least 0 and go down at a recursive call"
+        if n.flag:
+            return "trusted ensures of an `unsafe` block failed: {self.text(cond.start, cond.end)}"
+        "assert failed: {self.text(cond.start, cond.end)}"
+
+    # The source text from `start` to `end`, as messages quote it.
+    pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted("a  < b"), Untrusted("a.vr"), []).text(0, 6) == "a < b"
+        if self.files.len == 0: return text.squash(self.src[start..end])
+        let f = self.files[self.placed(start)].clone()
+        text.squash(f.src[start - f.base..end - f.base])
+
+    # The file a span starting at `offset` is in.
+    pub fn placed(self, offset: i64) -> i64:
+        examples: Gen.new(Untrusted(""), Untrusted("a.vr"), []).placed(3) == 0
+        var at = 0
+        for i in 0..self.files.len:
+            if self.files[i].base <= offset: at = i
+        at
+
+    # The C name of function `k`, after `vb_` (its body) or `v_` (the
+    # wrapper that checks its contracts).
+    pub fn fn_name(self, k: i64) -> Untrusted[Str]:
+        examples: named() == "0_P_get"
+        let f = self.fns[k].clone()
+        if f.owner.len > 0:
+            return "{k}_{text.ident(f.owner)}_{text.ident(f.name)}"
+        "{k}_{text.ident(f.name)}"
+
+    # The base of a distinct type; any other type itself.
+    pub fn base(self, t: Untrusted[Str]) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).base(Untrusted("i64")) == "i64"
+        let e = types.erase(t)
+        for d in self.types:
+            if d.name == e and d.kind == "distinct": return d.base
+        e
+
+    # The C name of field `i` of struct type `t`.
+    pub fn field_name(self, t: Untrusted[Str], i: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).field_name(Untrusted("P"), 0) == "f_?"
+        for d in self.types:
+            if d.name == t and i < d.fields.len: return "f_{d.fields[i].name}"
+        Untrusted("f_?")
+
+    # Field `place` of variant `tag` of `s`, a value of type `t`.
+    pub fn variant_field(
+        self,
+        t: Untrusted[Str],
+        s: Untrusted[Str],
+        tag: i64,
+        place: i64,
+    ) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).variant_field(Untrusted("Option[i64]"), Untrusted("t1"), 1, 0) == "t1.value"
+        if t.len > 7 and t[0..7] == "Option[": return "{s}.value"
+        if t.len > 7 and t[0..7] == "Result[":
+            if tag == 0: return "{s}.ok"
+            return "{s}.err"
+        "{s}.u.v{tag}.{self.variant_field_name(t, tag, place)}"
+
+    # The types of the fields of variant `tag` of type `t`.
+    pub fn payload(self, t: Untrusted[Str], tag: i64) -> [Untrusted[Str]]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).payload(Untrusted("Option[i64]"), 1) == [Untrusted("i64")]
+        var out: [Untrusted[Str]] = []
+        if ty.wraps(t, "Option"):
+            if tag == 1: out.push(ty.first(t))
+            return out
+        if ty.wraps(t, "Result"):
+            if tag == 0: return [ty.first(t)]
+            return [ty.second(t)]
+        for d in self.types:
+            if d.name == t:
+                for f in d.variants[tag].fields: out.push(f.ty)
+        out
+
+    # The C name of field `place` of variant `tag` of sum type `t`.
+    pub fn variant_field_name(
+        self,
+        t: Untrusted[Str],
+        tag: i64,
+        place: i64,
+    ) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), []).variant_field_name(Untrusted("S"), 0, 0) == "f_?"
+        for d in self.types:
+            if d.name == t: return "f_{d.variants[tag].fields[place].name}"
+        Untrusted("f_?")
+
+    # The name of function `k` in messages: `f`, or `Type.f`.
+    pub fn shown(self, k: i64) -> Untrusted[Str]:
+        examples:
+            Gen.new(Untrusted(""), Untrusted("a.vr"), [sig()]).shown(0) == "P.get"
+        let f = self.fns[k].clone()
+        if f.owner.len > 0: return "{f.owner}.{f.name}"
+        f.name
+
+fn written() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.depth = 1
+    g.line(Untrusted("x;"))
+    g.out[0]
+
+fn opened() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.open(Untrusted("if (x)"))
+    g.depth
+
+fn closed() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.open(Untrusted("if (x)"))
+    g.close()
+    g.depth
+
+fn first_temp() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.temp()
+
+fn bound() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.depth = 1
+    g.bind(Untrusted("i64"), Untrusted("5"))
+    g.out[0]
+
+fn lent_local() -> Untrusted[Str]:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.locals.push(state.Local(
+        name: Untrusted("n"),
+        ty: Untrusted("i64"),
+        mutable: true,
+    ))
+    g.lent.push(true)
+    g.local(0)
+
+fn sig() -> state.Sig:
+    state.Sig(
+        name: Untrusted("get"),
+        owner: Untrusted("P"),
+        has_self: true,
+        params: [],
+        modes: [],
+        ret: Untrusted("i64"),
+        public: false,
+        start: 0,
+        end: 0,
+        known: true,
+        item: 0,
+        member: 0,
+        home: 0,
+        generics: [],
+        origin: -1,
+        args: [],
+        bounds: [],
+    )
+
+fn named() -> Untrusted[Str]:
+    let g = Gen.new(Untrusted(""), Untrusted("a.vr"), [sig()])
+    g.fn_name(0)
+
+fn counted() -> i64:
+    var g = Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    g.steps = true
+    g.spec_begin()
+    g.count_step()
+    g.spec_end()
+    g.out.len
+
+fn check_node() -> state.TNode:
+    var n = state.node("Assert", Untrusted("()"), 0, 1)
+    n.kids.push(state.node("Local", Untrusted("bool"), 0, 1))
+    n

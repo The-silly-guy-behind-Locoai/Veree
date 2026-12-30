@@ -1,0 +1,6 @@
+# `random` takes the lowest number and the number above the highest, and
+# `now` takes nothing.
+
+fn main():
+    print(random(5))
+    print(now(1))

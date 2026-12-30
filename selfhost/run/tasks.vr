@@ -1,0 +1,190 @@
+module run.tasks
+
+# Tasks, shared cells, locks and channels in the interpreter in Veree, as
+# veree-interp runs them: a task runs to completion where it is spawned,
+# except under the explorer (run/sched.vr), where each operation is an
+# event. A cell is a place in the heap holding one value, written as a
+# variant with tag -100 holding the place, so that copies of a value
+# share its cells; a lock is a cell holding whether it is held, a
+# channel a cell holding an array. The machine counts the locks the
+# running code holds.
+
+use check.state
+use run.arith
+use run.eval
+use run.sched
+use run.value
+
+# `Shared.new(v)`, `c.get()`, `c.set(v)`, `l.acquire()`, `l.release()`,
+# `ch.send(v)`, `ch.receive()`.
+pub fn task(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    var values: [value.Value] = []
+    for kid in n.kids:
+        values.push(eval.eval(&w, &mut m, &mut fr, &kid))
+        if m.flow > 0: return value.unit()
+    let op = n.text
+    if op == "new":
+        let e = sched.local(&mut m)
+        if e == 1: return sched.got(&m)
+        let at = place(&m.list([values[0].clone()]))
+        let made = value.Tag(tag: -100, items: [value.Num(n: at)])
+        if e == 2: sched.performed(&mut m, made.clone())
+        return made
+    let cell = cell_of(&values[0])
+    var p = sched.waiting("op", n.start, n.end)
+    p.op = op
+    p.cell = cell
+    let e = sched.event(&mut m, p)
+    if e == 3: return value.unit()
+    if e == 1:
+        let v = sched.got(&m)
+        if op == "receive": return m.deep(&v)
+        if op == "acquire": m.held += 1
+        if op == "release": m.held -= 1
+        return v
+    let v = operate(&w, &mut m, op, cell, &values, n.start)
+    if e == 2 and m.flow == 0:
+        let t = m.sched.task
+        if op == "acquire": sched.hold(&mut m.sched, cell, t)
+        if op == "release": sched.hold(&mut m.sched, cell, -1)
+        let kept = m.deep(&v)
+        sched.performed(&mut m, kept)
+    v
+
+# Operation `op` on the cell in heap place `cell`.
+fn operate(
+    w: &value.World,
+    m: &mut value.Machine,
+    op: Untrusted[Str],
+    cell: i64,
+    values: &[value.Value],
+    at: i64,
+) -> value.Value:
+    let now = m.heap[cell][0].clone()
+    if op == "get": return now
+    if op == "set":
+        m.heap[cell] = [values[1].clone()]
+        return value.unit()
+    if op == "acquire" or op == "release":
+        let taking = op == "acquire"
+        if value.flag_of(&now) == taking:
+            var said = "lock acquired again by the task that holds it"
+            if not taking:
+                said = "lock released by a task that does not hold it"
+            arith.trap(&w, &mut m, at, Untrusted(said))
+            return value.unit()
+        m.heap[cell] = [value.Flag(b: taking)]
+        if taking: m.held += 1
+        else: m.held -= 1
+        return value.unit()
+    let items = place(&now)
+    if op == "send":
+        m.heap[items].push(values[1].clone())
+        return value.unit()
+    if m.heap[items].len == 0: return value.Tag(tag: 0, items: [])
+    let first = m.heap[items][0].clone()
+    m.heap[items] = m.heap[items][1..m.heap[items].len]
+    value.Tag(tag: 1, items: [first])
+
+# `spawn:` runs its body now (under the explorer, it makes a task); it
+# may not start or end holding a lock.
+pub fn spawn(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) ! clock, diverge, io, net, proc, rand:
+    if m.held > 0:
+        arith.trap(&w, &mut m, n.start, Untrusted("spawn while holding a lock"))
+        return
+    let e = sched.event(&mut m, sched.waiting("spawn", n.start, n.end))
+    if e == 3: return
+    if e == 0:
+        eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return
+        if m.held > 0:
+            arith.trap(
+                &w,
+                &mut m,
+                n.start,
+                Untrusted("task ended holding a lock"),
+            )
+        return
+    var child = 0
+    if e == 1: child = value.int_of(&sched.got(&m))
+    else:
+        var copy: [value.Value] = []
+        for v in fr: copy.push(m.deep(&v))
+        m.sched.tasks.push(sched.Task(
+            main: false,
+            body: n.kids[0].clone(),
+            frame: copy,
+            spawned: n.start,
+            spawned_end: n.end,
+            log: [],
+            pending: sched.none(),
+            started: false,
+            finished: false,
+        ))
+        child = m.sched.tasks.len - 1
+        sched.performed(&mut m, value.Num(n: child))
+    let last = m.sched.scopes.len - 1
+    if last >= 0: m.sched.scopes[last].push(child)
+
+# `scope:`; under the explorer its end waits for the tasks spawned in it,
+# and so does a `return`, `break` or `continue` that leaves it.
+pub fn scope(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) ! clock, diverge, io, net, proc, rand:
+    if not m.sched.on:
+        eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+        return
+    m.sched.scopes.push([])
+    eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+    if m.flow > 3: return
+    let jump = m.flow
+    m.flow = 0
+    let last = m.sched.scopes.len - 1
+    let children = m.sched.scopes[last].clone()
+    m.sched.scopes = m.sched.scopes[0..last]
+    if children.len > 0:
+        var p = sched.waiting("join", n.start, n.end)
+        p.children = children
+        if sched.event(&mut m, p) == 2: sched.performed(&mut m, value.unit())
+    if m.flow == 0: m.flow = jump
+
+# The heap place of a cell.
+fn cell_of(v: &value.Value) -> i64:
+    examples: cell_of(&value.Tag(tag: -100, items: [value.Num(n: 3)])) == 3
+    match v:
+        Tag(tag, items):
+            if tag != -100: return -1
+            place(&items[0])
+        Num: -1
+        Real: -1
+        Flag: -1
+        Text: -1
+        Void: -1
+        Fields: -1
+        List: -1
+
+# The heap place of an array value, or the number a cell holds.
+fn place(v: &value.Value) -> i64:
+    examples: place(&value.List(id: 3)) == 3
+    match v:
+        List(id): id
+        Num(n): n
+        Real: -1
+        Flag: -1
+        Text: -1
+        Void: -1
+        Fields: -1
+        Tag: -1

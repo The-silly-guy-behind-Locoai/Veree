@@ -1,0 +1,35 @@
+# Linear types: every value is used up exactly once.
+
+@linear
+type Tx:
+    id: i64
+    log: Str
+
+impl Tx:
+    fn begin(id: i64) -> Tx: Tx(id: id, log: "")
+
+    fn commit(t: Tx) -> i64:
+        print("commit {t.id}: {t.log}")
+        t.id
+
+    fn rollback(t: Tx): print("rollback {t.id}")
+
+fn write(t: &mut Tx, s: Str): t.log = "{t.log}{s};"
+
+fn run(ok: bool) -> i64:
+    var t = Tx.begin(1)
+    write(&mut t, "a")
+    if ok: return Tx.commit(t)
+    Tx.rollback(t)
+    0
+
+fn maybe(n: i64) -> Option[Tx]:
+    if n > 0: return Some(Tx.begin(n))
+    None
+
+fn main():
+    print(run(true))
+    print(run(false))
+    match maybe(3):
+        Some(t): print(Tx.commit(t))
+        None: print("none")

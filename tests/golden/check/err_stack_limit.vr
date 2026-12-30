@@ -1,0 +1,35 @@
+type P:
+    x: i64
+    y: i64
+
+fn half(n: i64) -> i64:
+    ensures alloc 0
+    ensures stack <= 256  # small
+    n / 2
+
+fn sum(xs: &[i64]) -> i64:
+    ensures alloc 0
+    ensures stack <= 1000
+    var n = 0
+    for x in xs: n += half(x)
+    n
+
+fn dot(p: P) -> i64:
+    ensures stack <= 64
+    p.x * p.y
+
+fn down(n: i64) -> i64:
+    requires n >= 0
+    ensures stack <= 4000
+    if n == 0: 0
+    else: down(n - 1)
+
+fn say(n: i64):
+    ensures stack <= 4000
+    print(n)
+
+fn text(n: i64) -> Str:
+    ensures stack <= 4000
+    "{n}"
+
+fn main(): say(sum(&[1, 2]) + dot(P(x: 1, y: 2)) + down(3) + text(2).len)

@@ -1,0 +1,65 @@
+module prove.names
+
+# Names for long terms, as in crates/veree-prove/src/names.rs. A value is
+# the text of an SMT term, and `b.n += 1` writes the old `b` into the new
+# one more than once: after twenty such lines the text would fill the
+# memory. So a term that is long gets a name, which Z3 replaces by the
+# term again: what is asked stays the same formula.
+
+use check.state
+use prove.exec
+use prove.heap
+use prove.smt
+use prove.sorts
+
+# The longest text written out where it is used.
+fn longest() -> i64:
+    ensures result == 200
+    200
+
+pub type Name:
+    term: Untrusted[Str]
+    name: Untrusted[Str]
+
+# `term`, of `sort`, or its name if it is long. A term that may name the
+# variable of a `forall` stays as it is.
+pub fn named(
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    sort: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: long_name() == "v_1 v_1"
+    if term.len <= longest() or not exec.free(&x): return term
+    for n in x.names:
+        if n.term == term: return n.name
+    x.counter += 1
+    let name = Untrusted("v_{x.counter}")
+    x.smt.send("(define-fun {name} () {sort} {term})")
+    x.names.push(Name(term: term, name: name))
+    name
+
+fn long_name() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    var term = Untrusted("a")
+    for i in 0..8: term = "(+ {term} {term})"
+    let first = named(&mut x, term, Untrusted("Int"))
+    "{first} {named(&mut x, term, Untrusted("Int"))}"
+
+# Name what has become long in the state.
+pub fn name_state(c: &state.Checker, x: &mut exec.Exec):
+    examples: true
+    for i in 0..x.state.locals.len:
+        let v = x.state.locals[i]
+        if v.len > longest() and x.f >= 0:
+            let t = c.bodies[x.f].locals[i].ty
+            x.state.locals[i] = named(&mut x, v, sorts.sort(&c, t))
+    for i in 0..x.state.heap.len:
+        let v = x.state.heap[i]
+        if v.len > longest():
+            let sort = heap.heap_sort(x.heap_sorts[i])
+            x.state.heap[i] = named(&mut x, v, sort)
+    let ints = Untrusted("(Array Int Int)")
+    x.state.lens = named(&mut x, x.state.lens, ints)
+    let bools = Untrusted("(Array Int Bool)")
+    x.state.alloc = named(&mut x, x.state.alloc, bools)
+    x.state.steps = named(&mut x, x.state.steps, Untrusted("Int"))

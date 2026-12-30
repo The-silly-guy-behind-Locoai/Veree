@@ -1,0 +1,15 @@
+# A loop or a function has one measure.
+fn down(n: i64) -> i64:
+    requires n >= 0
+    decreases n
+    decreases n + 1
+    if n == 0: 0
+    else: down(n - 1)
+
+fn main():
+    var i = 0
+    for i < 10:
+        decreases 10 - i
+        decreases 20 - i
+        i += 1
+    print(down(i))

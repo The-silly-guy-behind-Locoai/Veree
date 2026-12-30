@@ -1,0 +1,51 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_borrows.vr
+---
+Struct Tally
+  Field n: i64
+Impl Tally
+  Fn add(&mut self, k: i64) -> ()
+    Block
+      Assign +=
+        Field n
+          Name self
+        Name k
+Fn sum(xs: &[i64]) -> i64
+  Block
+    Field len
+      Name xs
+Fn grow(xs: &mut [i64]) -> ()
+  Block
+    MethodCall push
+      Name xs
+      Int 1
+Fn main() -> ()
+  Block
+    Var xs
+      Array
+        Int 1
+    Call grow
+      Borrow mut
+        Name xs
+    Call print
+      Call sum
+        Borrow
+          Name xs
+--- fmt ---
+type Tally:
+    n: i64
+
+impl Tally:
+    fn add(&mut self, k: i64): self.n += k
+
+fn sum(xs: &[i64]) -> i64: xs.len
+
+fn grow(xs: &mut [i64]): xs.push(1)
+
+fn main():
+    var xs = [1]
+    grow(&mut xs)
+    print(sum(&xs))

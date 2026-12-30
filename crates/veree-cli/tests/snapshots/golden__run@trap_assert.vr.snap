@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_assert.vr
+---
+first assert passed
+--- stderr ---
+runtime error at trap_assert.vr:5:5: assert failed: x > 10
+--- exit code 101 ---

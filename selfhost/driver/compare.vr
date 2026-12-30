@@ -1,0 +1,118 @@
+module driver.compare
+
+# `veree diff OLD NEW` in the driver: both files must check; the specs of
+# their declarations are compared (selfhost/diff), and the questions
+# about changed contracts are appended to the new file and proved there
+# with the prover in Veree, as veree-cli's diff.rs does.
+use check.front
+use diff.ask
+use diff.report
+use diff.spec
+use driver.checking
+use driver.commands
+use fmt.layout
+use prove.prover
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+pub fn diff(
+    old_path: Str,
+    new_path: Str,
+) ! clock, diverge, fs, io, net, proc, rand:
+    let old_src = source(old_path)
+    let new_src = source(new_path)
+    let paths = [old_path, new_path]
+    let srcs = [old_src, new_src]
+    for i in 0..2:
+        let k = checking.checked_with(paths[i], srcs[i], false)
+        if k.failed.len > 0: commands.fail(k.failed)
+        if k.c.diags.len > 0: checking.report(&k)
+    let old_spec = spec.specs(&commands.parsed(old_path, old_src), old_src)
+    let new_spec = spec.specs(&commands.parsed(new_path, new_src), new_src)
+    let qs = ask.questions(&old_spec, &new_spec)
+    let answers = answer(new_path, new_src, &qs)
+    print(report.text(&report.compare(&old_spec, &new_spec, &qs, &answers)))
+
+# The items of a file as written, or none if it does not parse.
+pub fn items_of(text: Untrusted[Str]) -> [tree.Node] ! diverge:
+    examples: items_of(Untrusted("fn main(): ()\n")).len == 1
+    let lexed = lex.lexed(text)
+    var p = parse.Parser.new(lexed.toks.clone())
+    let nodes = items.file(&mut p)
+    if front.first_error(&lexed, &p, text).code.len > 0: return []
+    nodes
+
+fn source(path: Str) -> Untrusted[Str]:
+    match read_file(path):
+        Ok(src): src
+        Err(e):
+            commands.fail(Untrusted(e))
+            Untrusted("")
+
+# Answer the questions together, or, if they do not check together (an
+# old contract may name something the new file lacks), one at a time.
+pub fn answer(
+    path: Str,
+    src: Untrusted[Str],
+    qs: &[ask.Question],
+) -> [ask.Answer] ! clock, diverge, fs, io, net, proc, rand:
+    if qs.len == 0: return []
+    let together = answer_all(path, src, &qs)
+    if together.len == qs.len: return together
+    var out: [ask.Answer] = []
+    for q in qs:
+        let one = answer_all(path, src, &[q])
+        if one.len == 1: out.push(one[0])
+        else:
+            out.push(ask.Answer(
+                word: "unknown",
+                detail: Untrusted(
+                    "the old contract does not check in the new file",
+                ),
+            ))
+    out
+
+# The answers, or none when the file with the questions does not check.
+fn answer_all(
+    path: Str,
+    src: Untrusted[Str],
+    qs: &[ask.Question],
+) -> [ask.Answer]:
+    var text = src
+    for q in qs: text = "{text}\n{q.source}"
+    let nodes = items_of(text)
+    if nodes.len == 0: return []
+    let k = checking.checked_with(path, layout.file(nodes), false)
+    if k.failed.len > 0 or k.c.diags.len > 0: return []
+    var srcs: [Untrusted[Str]] = []
+    var bases: [i64] = []
+    for f in k.files:
+        srcs.push(f.text)
+        bases.push(f.base)
+    let goals = prover.prove(&k.c, srcs, bases, "veree_diff_")
+    var out: [ask.Answer] = []
+    for q in qs:
+        var f = -1
+        for i in 0..k.c.fns.len:
+            if k.c.fns[i].name == q.name: f = i
+        var a = ask.Answer(word: "unknown", detail: Untrusted("no proof goal"))
+        if f < 0:
+            a = ask.Answer(
+                word: "unknown",
+                detail: Untrusted("the question was not built"),
+            )
+        for g in goals:
+            let about_ensures = g.key.len >= 7 and g.key[0..7] == "ensures"
+            if g.function == f and about_ensures:
+                if g.status == "proved":
+                    a = ask.Answer(word: "holds", detail: Untrusted(""))
+                elif g.status == "failed":
+                    a = ask.Answer(word: "fails", detail: ask.example(g.inputs))
+                else:
+                    var why = Untrusted(g.why)
+                    if why.len == 0: why = Untrusted("the solver gave up")
+                    a = ask.Answer(word: "unknown", detail: why)
+        out.push(a)
+    out

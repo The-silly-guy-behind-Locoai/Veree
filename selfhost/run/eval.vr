@@ -1,0 +1,438 @@
+module run.eval
+
+# Expressions in the interpreter in Veree, in the order veree-interp
+# evaluates them. After each part, a `return`, `break` or `continue` that
+# ran inside it (the machine's `flow`) stops the rest.
+
+use check.state
+use run.arith
+use run.calls
+use run.sched
+use run.stmts
+use run.tasks
+use run.value
+
+pub fn eval(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    let k = n.kind
+    if k == "Int": return value.Num(n: arith.int_literal(n.text, n.flag))
+    if k == "Float": return value.Real(x: arith.float_literal(n.text))
+    if k == "Bool" and n.text.len > 0: return value.Flag(b: n.text == "true")
+    if k == "Bool": return value.Flag(b: w.g.text(n.start, n.end) == "true")
+    if k == "Unit": return value.unit()
+    if k == "Str": return value.Text(s: literal(n.text))
+    if k == "Local": return fr[n.local].clone()
+    if k == "Wrap" or k == "Unwrap":
+        return eval(&w, &mut m, &mut fr, &n.kids[0])
+    if k == "Interp": return interp(&w, &mut m, &mut fr, &n)
+    if k == "Print":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        let said = value.shown(&v)
+        let e = sched.event(&mut m, sched.waiting("print", n.start, n.end))
+        if e == 2:
+            m.sched.output.push("{said}\n")
+            sched.performed(&mut m, value.unit())
+        if e != 0: return value.unit()
+        if not m.quiet: print(said)
+        if m.tape.on: m.tape.printed.push("{said}\n")
+        return value.unit()
+    if k == "Not":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        return value.Flag(b: not value.flag_of(&v))
+    if k == "Neg":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        return arith.negate(&w, &mut m, w.g.base(n.ty), &v, n.start)
+    if k == "Convert":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        return arith.convert(w.g.base(n.ty), &v)
+    if k == "Arith":
+        let l = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        let r = eval(&w, &mut m, &mut fr, &n.kids[1])
+        if m.flow > 0: return value.unit()
+        return arith.arith(&w, &mut m, n.text, w.g.base(n.ty), &l, &r, n.start)
+    if k == "Compare":
+        let l = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        let r = eval(&w, &mut m, &mut fr, &n.kids[1])
+        let t = w.g.base(n.kids[0].ty)
+        return value.Flag(b: arith.compare(&m, n.text, t, &l, &r))
+    if k == "Chain": return chain(&w, &mut m, &mut fr, &n)
+    if k == "Logic": return logic(&w, &mut m, &mut fr, &n)
+    if k == "CtEq":
+        let a = eval(&w, &mut m, &mut fr, &n.kids[0])
+        let b = eval(&w, &mut m, &mut fr, &n.kids[1])
+        return value.Flag(b: m.same(&a, &b))
+    if k == "Forall" or k == "Exists":
+        return quantified(&w, &mut m, &mut fr, &n)
+    if k == "Random":
+        let lo = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+        let hi = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
+        if lo >= hi:
+            arith.trap(
+                &w,
+                &mut m,
+                n.start,
+                Untrusted("`random(lo, hi)` needs lo < hi"),
+            )
+            return value.unit()
+        return outside(&mut m, true, lo, hi)
+    if k == "Now": return outside(&mut m, false, 0, 0)
+    if k == "ReadLine":
+        let e = sched.event(&mut m, sched.waiting("read", n.start, n.end))
+        if e == 1: return sched.got(&m)
+        if e == 2: sched.performed(&mut m, value.none())
+        if e != 0: return value.none()
+        if m.quiet and not m.tape.fed: return value.none()
+        match m.tape.line():
+            Some(line): return value.some(value.Text(s: line))
+            None: return value.none()
+    if k == "Refine":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        calls.refine_check(&w, &mut m, n.ty, &v, n.start)
+        return v
+    if k == "Struct" or k == "Variant":
+        var items: [value.Value] = []
+        for kid in n.kids:
+            items.push(eval(&w, &mut m, &mut fr, &kid))
+            if m.flow > 0: return value.unit()
+        if k == "Struct": return value.Fields(items: items)
+        return value.Tag(tag: n.local, items: items)
+    if k == "Field":
+        let b = eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return value.unit()
+        return value.fields_of(&b)[n.local].clone()
+    if k == "Is":
+        let b = eval(&w, &mut m, &mut fr, &n.kids[0])
+        return value.Flag(b: value.tag_of(&b) == n.local)
+    if k == "Len":
+        let b = eval(&w, &mut m, &mut fr, &n.kids[0])
+        return value.Num(n: m.len(&b))
+    if k == "Index": return index(&w, &mut m, &mut fr, &n)
+    if k == "Slice": return slice(&w, &mut m, &mut fr, &n)
+    if k == "Array":
+        var items: [value.Value] = []
+        for kid in n.kids:
+            items.push(eval(&w, &mut m, &mut fr, &kid))
+            if m.flow > 0: return value.unit()
+        return m.list(items)
+    if k == "Push":
+        let a = eval(&w, &mut m, &mut fr, &n.kids[0])
+        let v = eval(&w, &mut m, &mut fr, &n.kids[1])
+        if m.flow > 0: return value.unit()
+        match a:
+            List(id): m.heap[id].push(v)
+            Num: ()
+            Real: ()
+            Flag: ()
+            Text: ()
+            Void: ()
+            Fields: ()
+            Tag: ()
+        return value.unit()
+    if k == "Pop":
+        let a = eval(&w, &mut m, &mut fr, &n.kids[0])
+        match a:
+            List(id):
+                match m.heap[id].pop():
+                    Some(v): return value.some(v)
+                    None: return value.none()
+            Num: ()
+            Real: ()
+            Flag: ()
+            Text: ()
+            Void: ()
+            Fields: ()
+            Tag: ()
+        return value.none()
+    if k == "Join":
+        let parts = eval(&w, &mut m, &mut fr, &n.kids[0])
+        let sep = eval(&w, &mut m, &mut fr, &n.kids[1])
+        let items = m.items(&parts)
+        var out = Untrusted("")
+        for i in 0..items.len:
+            if not m.spend(): return value.unit()
+            if i > 0: out = "{out}{value.text_of(&sep)}"
+            out = "{out}{value.text_of(&items[i])}"
+        return value.Text(s: out)
+    if k == "Clone":
+        let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+        return m.deep(&v)
+    if k == "TryInto":
+        let v = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+        let inner = n.ty[7..n.ty.len - 1]
+        if inner == "i32" and (v < -2147483648 or v > 2147483647):
+            return value.none()
+        return value.some(value.Num(n: v))
+    if k == "ParseInt":
+        let s = eval(&w, &mut m, &mut fr, &n.kids[0])
+        match value.text_of(&s).to_i64():
+            Some(v): return value.some(value.Num(n: v))
+            None: return value.none()
+    if k == "Near":
+        let a = value.real_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+        let b = value.real_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
+        let tol = value.real_of(&eval(&w, &mut m, &mut fr, &n.kids[2]))
+        return value.Flag(b: a.near(b, tol))
+    if k == "Byte": return byte(&w, &mut m, &mut fr, &n)
+    if k == "SafeText": return safe_text(&w, &mut m, &mut fr, &n)
+    if k == "Call": return calls.call(&w, &mut m, &mut fr, &n)
+    if k == "System": return calls.system(&w, &mut m, &mut fr, &n)
+    if k == "Task": return tasks.task(&w, &mut m, &mut fr, &n)
+    if k == "Steps":
+        var start = 0
+        if m.depth > 0 and m.depth <= m.starts.len:
+            start = m.starts[m.depth - 1]
+        return value.Num(n: m.done - start)
+    stmts.run(&w, &mut m, &mut fr, &n)
+
+# A string as the parser keeps it: in quotes, with escapes
+# (`syntax.chars.literal`).
+pub fn literal(kept: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        literal(Untrusted("\"a\\nb\"")) == "a\nb"
+        literal(Untrusted("\"say \\\"hi\\\"\"")) == "say \"hi\""
+    var out = Untrusted("")
+    let end = kept.len - 1
+    var from = 1
+    var i = 1
+    for i < end:
+        decreases end - i
+        if kept.byte(i) == 92:
+            let next = kept.byte(i + 1)
+            var esc = ""
+            if next == 110: esc = "\n"
+            elif next == 116: esc = "\t"
+            elif next == 114: esc = "\r"
+            elif next == 92: esc = "\\"
+            elif next == 34: esc = "\""
+            elif next == 39: esc = "'"
+            out = "{out}{kept[from..i]}{esc}"
+            i += 2
+            from = i
+        else: i += 1
+    "{out}{kept[from..end]}"
+
+fn interp(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    var out = Untrusted("")
+    for part in n.kids:
+        if part.kind == "Text": out = "{out}{literal(part.text)}"
+        else:
+            let v = eval(&w, &mut m, &mut fr, &part)
+            if m.flow > 0: return value.unit()
+            out = "{out}{value.shown(&v)}"
+    value.Text(s: out)
+
+# `a < b <= c`: each operand once, the next only while the comparisons
+# hold.
+fn chain(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let ops = words(n.text)
+    let t = w.g.base(n.kids[0].ty)
+    var left = eval(&w, &mut m, &mut fr, &n.kids[0])
+    for i in 0..ops.len:
+        let right = eval(&w, &mut m, &mut fr, &n.kids[i + 1])
+        if m.flow > 0: return value.unit()
+        if not arith.compare(&m, ops[i], t, &left, &right):
+            return value.Flag(b: false)
+        left = right
+    value.Flag(b: true)
+
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out.push(s[from..s.len])
+    out
+
+# `and`, `or` and `implies`: the right side runs only when needed.
+fn logic(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let l = value.flag_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+    if m.flow > 0: return value.unit()
+    if n.text == "and" and not l: return value.Flag(b: false)
+    if n.text == "or" and l: return value.Flag(b: true)
+    if n.text == "implies" and not l: return value.Flag(b: true)
+    eval(&w, &mut m, &mut fr, &n.kids[1])
+
+# `forall v in lo..hi: body` (or `exists`): stops at the first value that
+# decides the answer.
+fn quantified(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let all = n.kind == "Forall"
+    let lo = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+    let hi = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
+    for v in lo..hi:
+        if not m.spend(): return value.unit()
+        fr[n.locals[0]] = value.Num(n: v)
+        let b = value.flag_of(&eval(&w, &mut m, &mut fr, &n.kids[2]))
+        if m.flow > 0: return value.unit()
+        if all and not b: return value.Flag(b: false)
+        if not all and b: return value.Flag(b: true)
+    value.Flag(b: all)
+
+fn index(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let b = eval(&w, &mut m, &mut fr, &n.kids[0])
+    if m.flow > 0: return value.unit()
+    let i = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
+    if m.flow > 0: return value.unit()
+    let len = m.len(&b)
+    if i < 0 or i >= len:
+        arith.trap(
+            &w,
+            &mut m,
+            n.start,
+            Untrusted(
+                "index {i} is out of bounds for an array of length {len}",
+            ),
+        )
+        return value.unit()
+    m.at(&b, i)
+
+# `xs[lo..hi]`: a copy of part of an array, or part of a string.
+fn slice(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let b = eval(&w, &mut m, &mut fr, &n.kids[0])
+    if m.flow > 0: return value.unit()
+    let len = m.len(&b)
+    var next = 1
+    var lo = 0
+    if n.text[0..2] == "lo":
+        lo = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[next]))
+        next += 1
+    var hi = len
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        hi = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[next]))
+    if m.flow > 0: return value.unit()
+    let str = value.kind(&b) == 3
+    var what = "an array"
+    if str: what = "a string"
+    if lo < 0 or hi < lo or hi > len:
+        arith.trap(
+            &w,
+            &mut m,
+            n.start,
+            Untrusted(
+                "slice {lo}..{hi} is out of bounds for {what} of length {len}",
+            ),
+        )
+        return value.unit()
+    if str:
+        let s = value.text_of(&b)
+        if not boundary(s, lo) or not boundary(s, hi):
+            let msg = "slice {lo}..{hi} of a string does not fall on character boundaries"
+            arith.trap(&w, &mut m, n.start, Untrusted(msg))
+            return value.unit()
+        return value.Text(s: s[lo..hi])
+    let items = m.items(&b)
+    var out: [value.Value] = []
+    for i in lo..hi: out.push(m.deep(&items[i]))
+    m.list(out)
+
+# Whether byte offset `i` of `s` starts a character (or is the end).
+fn boundary(s: Untrusted[Str], i: i64) -> bool:
+    if i == 0 or i == s.len: return true
+    let b = s.byte(i)
+    b < 128 or b >= 192
+
+fn byte(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let s = value.text_of(&eval(&w, &mut m, &mut fr, &n.kids[0]))
+    let i = value.int_of(&eval(&w, &mut m, &mut fr, &n.kids[1]))
+    if i < 0 or i >= s.len:
+        arith.trap(
+            &w,
+            &mut m,
+            n.start,
+            Untrusted(
+                "byte {i} is out of bounds for a string of length {s.len}",
+            ),
+        )
+        return value.unit()
+    value.Num(n: s.byte(i))
+
+# Text made safe: escaped, quoted, or a path checked.
+fn safe_text(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let v = eval(&w, &mut m, &mut fr, &n.kids[0])
+    let op = n.text
+    if op == "from_bytes":
+        var bytes: [i64] = []
+        for item in m.items(&v): bytes.push(value.int_of(&item))
+        match Str.from_bytes(bytes):
+            Some(made): return value.some(value.Text(s: made))
+            None: return value.none()
+    let s = value.text_of(&v)
+    if op == "escape_html": return value.Text(s: Html.escape(s).raw)
+    if op == "quote_sql": return value.Text(s: Sql.quote(s).raw)
+    if op == "quote_shell": return value.Text(s: ShellArg.quote(s).raw)
+    match SafePath.check(s):
+        Some(p): value.some(value.Text(s: p.raw))
+        None: value.none()
+
+# A contract's expression: calls in it are not counted by `steps`.
+pub fn spec(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    m.spec += 1
+    let v = eval(&w, &mut m, &mut fr, &n)
+    m.spec -= 1
+    v
+
+# A random number in `lo..hi` (when `dice`), or the time. A task the
+# explorer runs again sees the ones it had.
+fn outside(m: &mut value.Machine, dice: bool, lo: i64, hi: i64) -> value.Value:
+    let e = sched.local(&mut m)
+    if e == 1: return sched.got(&m)
+    var n = 0
+    if dice: n = m.tape.random(lo, hi)
+    else: n = m.tape.now()
+    if e == 2: sched.performed(&mut m, value.Num(n: n))
+    value.Num(n: n)

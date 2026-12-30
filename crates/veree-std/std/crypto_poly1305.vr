@@ -1,0 +1,204 @@
+@level proved
+module std.crypto_poly1305
+
+# Poly1305 (RFC 8439); see std.crypto for the limits (not audited).
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+# Poly1305 (RFC 8439, section 2.5) works on numbers of 130 bits. Here such a
+# number is five limbs of 26 bits, least significant first, in an array of 5;
+# a limb may be a little over 26 bits between carries. Products of limbs stay
+# far below 2 to the 63, so nothing traps, and every step is the same for
+# every value: no branch, no table.
+macro limbs(h, bound) = h.len == 5 and (forall i in 0..5: 0 <= h[i] < bound)
+
+# The five limbs of the 16 bytes of `b`, with `top` (0 or 1) as the bit 128.
+fn limbs_of(b: &[i64], top: i64) -> [i64]:
+    requires b.len == 16
+    requires bytes!(b)
+    requires 0 <= top <= 1
+    ensures limbs!(result, 67108864)
+    let w0 = b[0] + b[1] * 256 + b[2] * 65536 + b[3] * 16777216
+    let w1 = b[4] + b[5] * 256 + b[6] * 65536 + b[7] * 16777216
+    let w2 = b[8] + b[9] * 256 + b[10] * 65536 + b[11] * 16777216
+    let w3 = b[12] + b[13] * 256 + b[14] * 65536 + b[15] * 16777216
+    [
+        w0 % 67108864,
+        w0 / 67108864 + w1 % 1048576 * 64,
+        w1 / 1048576 + w2 % 16384 * 4096,
+        w2 / 16384 + w3 % 256 * 262144,
+        w3 / 256 + top * 16777216,
+    ]
+
+# The block of `n` bytes of `msg` from `at` as limbs, with the bit 2 to the 8n
+# set after them (RFC 8439: a 1 bit ends each block).
+fn load(msg: &[i64], at: i64, n: i64) -> [i64]:
+    requires bytes!(msg)
+    requires 0 <= at
+    requires 1 <= n <= 16
+    requires at + n <= msg.len
+    ensures limbs!(result, 67108864)
+    var b: [i64] = []
+    for i in 0..16:
+        invariant b.len == i
+        invariant bytes!(b)
+        if i < n: b.push(msg[at + i])
+        elif i == n: b.push(1)
+        else: b.push(0)
+    var top = 0
+    if n == 16: top = 1
+    limbs_of(&b, top)
+
+# `a` times `b`, with the bound of the product said in a way the prover can use.
+fn prod(a: i64, b: i64) -> i64:
+    requires 0 <= a < 268435456
+    requires 0 <= b < 536870912
+    ensures 0 <= result < 144115188075855872
+    a * b
+
+# `x` where `t` is 1 and `y` where it is 0, by arithmetic and not by a branch.
+fn pick(t: i64, x: i64, y: i64) -> i64:
+    requires 0 <= t <= 1
+    requires 0 <= x < 67108864
+    requires 0 <= y < 134217728
+    ensures 0 <= result < 134217728
+    ensures t == 1 implies result == x
+    ensures t == 0 implies result == y
+    x * t + y * (1 - t)
+
+# `h` times `r` modulo 2 to the 130 minus 5, partly carried. The reduction
+# uses that 2 to the 130 is 5 more than a multiple of the modulus.
+fn multiply(h: &[i64], r: &[i64]) -> [i64]:
+    requires limbs!(h, 268435456)
+    requires limbs!(r, 67108864)
+    ensures limbs!(result, 134217728)
+    let s1 = r[1] * 5
+    let s2 = r[2] * 5
+    let s3 = r[3] * 5
+    let s4 = r[4] * 5
+    let d0 = prod(h[0], r[0]) + prod(h[1], s4) + prod(h[2], s3) + prod(h[3], s2) + prod(h[4], s1)
+    let d1 = prod(h[0], r[1]) + prod(h[1], r[0]) + prod(h[2], s4) + prod(h[3], s3) + prod(h[4], s2)
+    let d2 = prod(h[0], r[2]) + prod(h[1], r[1]) + prod(h[2], r[0]) + prod(h[3], s4) + prod(h[4], s3)
+    let d3 = prod(h[0], r[3]) + prod(h[1], r[2]) + prod(h[2], r[1]) + prod(h[3], r[0]) + prod(h[4], s4)
+    let d4 = prod(h[0], r[4]) + prod(h[1], r[3]) + prod(h[2], r[2]) + prod(h[3], r[1]) + prod(h[4], r[0])
+    let e1 = d1 + d0 / 67108864
+    let e2 = d2 + e1 / 67108864
+    let e3 = d3 + e2 / 67108864
+    let e4 = d4 + e3 / 67108864
+    let f0 = d0 % 67108864 + e4 / 67108864 * 5
+    [
+        f0 % 67108864,
+        e1 % 67108864 + f0 / 67108864,
+        e2 % 67108864,
+        e3 % 67108864,
+        e4 % 67108864,
+    ]
+
+# `key` bytes 0 to 15 as the limbs of `r`, with the bits RFC 8439 clears
+# (section 2.5.1) cleared by arithmetic.
+fn clamped(key: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    ensures limbs!(result, 67108864)
+    var b: [i64] = []
+    for i in 0..16:
+        invariant b.len == i
+        invariant bytes!(b)
+        if i % 4 == 3: b.push(key[i] % 16)
+        elif i % 4 == 0 and i > 0: b.push(key[i] - key[i] % 4)
+        else: b.push(key[i])
+    limbs_of(&b, 0)
+
+# `h` with the carries done once: all limbs but the second are below 2 to the
+# 26 (the second by at most 4096 more), as the last carry into it is small.
+fn carry(c: &[i64]) -> [i64]:
+    requires limbs!(c, 134217728)
+    ensures result.len == 5
+    ensures 0 <= result[0] < 67108864
+    ensures 0 <= result[1] < 67112960
+    ensures 0 <= result[2] < 67108864
+    ensures 0 <= result[3] < 67108864
+    ensures 0 <= result[4] < 67108864
+    let k1 = c[1] + c[0] / 67108864
+    let k2 = c[2] + k1 / 67108864
+    let k3 = c[3] + k2 / 67108864
+    let k4 = c[4] + k3 / 67108864
+    let k0 = c[0] % 67108864 + k4 / 67108864 * 5
+    [
+        k0 % 67108864,
+        k1 % 67108864 + k0 / 67108864,
+        k2 % 67108864,
+        k3 % 67108864,
+        k4 % 67108864,
+    ]
+
+# The 16 bytes of `h` plus the pad `key[16..32]`, modulo 2 to the 128,
+# after the final reduction modulo 2 to the 130 minus 5.
+fn finish(h: &[i64], key: &[i64]) -> [i64]:
+    requires limbs!(h, 134217728)
+    requires key.len == 32
+    requires bytes!(key)
+    ensures result.len == 16
+    ensures bytes!(result)
+    let c = carry(&carry(&h))
+
+    # g is c plus 5; when that reaches 2 to the 130, the number was at least
+    # the modulus and g (without the top bit) is the reduced number.
+    let g1 = c[1] + (c[0] + 5) / 67108864
+    let g2 = c[2] + g1 / 67108864
+    let g3 = c[3] + g2 / 67108864
+    let g4 = c[4] + g3 / 67108864
+    let t = g4 / 67108864
+    let a0 = pick(t, (c[0] + 5) % 67108864, c[0])
+    let a1 = pick(t, g1 % 67108864, c[1])
+    let a2 = pick(t, g2 % 67108864, c[2])
+    let a3 = pick(t, g3 % 67108864, c[3])
+    let a4 = pick(t, g4 % 67108864, c[4])
+    let w0 = (a0 + a1 % 64 * 67108864) % 4294967296
+    let w1 = (a1 / 64 + a2 % 4096 * 1048576) % 4294967296
+    let w2 = (a2 / 4096 + a3 % 262144 * 16384) % 4294967296
+    let w3 = (a3 / 262144 + a4 % 16777216 * 256) % 4294967296
+    let s0 = key[16] + key[17] * 256 + key[18] * 65536 + key[19] * 16777216
+    let s1 = key[20] + key[21] * 256 + key[22] * 65536 + key[23] * 16777216
+    let s2 = key[24] + key[25] * 256 + key[26] * 65536 + key[27] * 16777216
+    let s3 = key[28] + key[29] * 256 + key[30] * 65536 + key[31] * 16777216
+    let f0 = w0 + s0
+    let f1 = w1 + s1 + f0 / 4294967296
+    let f2 = w2 + s2 + f1 / 4294967296
+    let f3 = (w3 + s3 + f2 / 4294967296) % 4294967296
+    let words = [f0 % 4294967296, f1 % 4294967296, f2 % 4294967296, f3]
+    var out: [i64] = []
+    for i in 0..4:
+        invariant out.len == 4 * i
+        invariant bytes!(out)
+        out.push(words[i] % 256)
+        out.push(words[i] / 256 % 256)
+        out.push(words[i] / 65536 % 256)
+        out.push(words[i] / 16777216 % 256)
+    out
+
+## The Poly1305 tag (RFC 8439, section 2.5) of `msg` under the one-time `key`
+## of 32 bytes: 16 bytes. A key must never be used for two messages.
+pub fn poly1305(key: &[i64], msg: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires bytes!(msg)
+    requires msg.len <= 1000000000000
+    ensures result.len == 16
+    ensures bytes!(result)
+    let r = clamped(&key)
+    var h: [i64] = [0, 0, 0, 0, 0]
+    let blocks = (msg.len + 15) / 16
+    for b in 0..blocks:
+        invariant limbs!(h, 134217728)
+        invariant limbs!(r, 67108864)
+        invariant bytes!(msg)
+        var n = 16
+        if 16 * b + 16 > msg.len: n = msg.len - 16 * b
+        let m = load(&msg, 16 * b, n)
+        h = multiply(
+            &[h[0] + m[0], h[1] + m[1], h[2] + m[2], h[3] + m[3], h[4] + m[4]],
+            &r,
+        )
+    finish(&h, &key)

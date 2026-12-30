@@ -1,0 +1,21 @@
+{
+  "tier": 1,
+  "functions": [
+    "digit_sum"
+  ],
+  "cases": [
+    "digit_sum(0) == 0",
+    "digit_sum(5) == 5",
+    "digit_sum(10) == 1",
+    "digit_sum(99) == 18",
+    "digit_sum(100) == 1",
+    "digit_sum(1203) == 6",
+    "digit_sum(987654321) == 45",
+    "digit_sum(9223372036854775807) == 88",
+    "digit_sum(1000000007) == 8"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "contract changed"
+  }
+}

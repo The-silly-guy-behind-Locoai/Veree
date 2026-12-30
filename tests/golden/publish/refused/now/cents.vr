@@ -1,0 +1,17 @@
+module money.cents
+
+## An amount in cents as dollars and cents: 1234 is "12.34".
+pub fn show(c: i64) -> Str:
+    requires c >= 0
+    examples:
+        show(1234) == "12.34"
+        show(5) == "0.05"
+    let rest = c % 100
+    if rest < 10: "{c / 100}.0{rest}"
+    else: "{c / 100}.{rest}"
+
+## The larger of two amounts.
+pub fn larger(a: i64, b: i64) -> i64:
+    ensures result >= a
+    if a > b: a
+    else: b

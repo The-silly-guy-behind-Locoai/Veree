@@ -1,0 +1,28 @@
+type Queue[T]:
+    items: [T]
+    capacity: i64
+
+impl Queue[T]:
+    fn new(capacity: i64) -> Queue[T]:
+        Queue(items: [], capacity: capacity)
+
+    fn push(&mut self, x: T) -> bool:
+        if self.items.len >= self.capacity: false
+        else:
+            self.items.push(x)
+            true
+
+    fn pop(&mut self) -> Option[T]:
+        if self.items.len == 0: None
+        else:
+            let last = self.items[self.items.len - 1].clone()
+            self.items = self.items[0..self.items.len - 1]
+            Some(last)
+
+    fn len(self) -> i64:
+        self.items.len
+
+    fn drain(&mut self) -> [T]:
+        let all = self.items.clone()
+        self.items = []
+        all

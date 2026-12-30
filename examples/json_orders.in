@@ -1,0 +1,11 @@
+{
+  "customer": "Zoë \"Z\" Müller",
+  "orders": [
+    {"item": "café crème", "qty": 3, "cents": 450},
+    {"item": "tea\tfor two", "qty": 1, "cents": 9007199254740993},
+    {"item": "water", "qty": 12, "cents": 99, "note": "line\nbreak \u00e9"}
+  ],
+  "paid": true,
+  "rating": 4.5e0,
+  "coupon": null
+}

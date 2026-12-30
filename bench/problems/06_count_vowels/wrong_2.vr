@@ -1,0 +1,8 @@
+fn is_vowel(b: i64) -> bool:
+    b == 97 or b == 101 or b == 105 or b == 111 or b == 117 or b == 121 or b == 65 or b == 69 or b == 73 or b == 79 or b == 85 or b == 89
+
+fn count_vowels(s: Str) -> i64:
+    var n = 0
+    for i in 0..s.len:
+        if is_vowel(s.byte(i)): n += 1
+    n

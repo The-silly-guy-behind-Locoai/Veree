@@ -1,0 +1,28 @@
+# Structs are values: copying one copies its fields.
+type Point:
+    x: f64
+    y: f64
+
+type Rect:
+    corner: Point
+    width: f64
+    height: f64
+
+fn area(r: Rect) -> f64:
+    requires r.width >= 0.0 and r.height >= 0.0
+    r.width * r.height
+
+fn contains(r: Rect, p: Point) -> bool:
+    let inside_x = r.corner.x <= p.x <= r.corner.x + r.width
+    let inside_y = r.corner.y <= p.y <= r.corner.y + r.height
+    inside_x and inside_y
+
+fn main():
+    var r = Rect(corner: Point(x: 0.0, y: 0.0), width: 4.0, height: 2.5)
+    print("area: {area(r)}")
+    let p = Point(x: 3.0, y: 1.0)
+    print("contains (3, 1): {contains(r, p)}")
+    let before = r
+    r.corner.x += 5.0
+    print("moved corner: {r.corner.x}, copy kept: {before.corner.x}")
+    print("contains (3, 1) now: {contains(r, p)}")

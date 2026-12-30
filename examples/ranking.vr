@@ -1,0 +1,51 @@
+# Ranking a class with function values: the order to sort by and the test
+# a mark must pass are arguments, so one sort and one filter serve all.
+type Mark:
+    name: Str
+    score: i64
+
+fn sort_by[T](xs: [T], before: fn(T, T) -> bool) -> [T]:
+    var out: [T] = []
+    for x in xs:
+        var i = out.len
+        out.push(x)
+        for i > 0 and before(x, out[i - 1]):
+            out[i] = out[i - 1]
+            i -= 1
+        out[i] = x
+    out
+
+fn keep[T](xs: [T], wanted: fn(T) -> bool) -> [T]:
+    var out: [T] = []
+    for x in xs:
+        if wanted(x): out.push(x)
+    out
+
+fn total[T](xs: [T], amount: fn(T) -> i64) -> i64:
+    var sum = 0
+    for x in xs: sum += amount(x)
+    sum
+
+fn at_least(pass: i64) -> fn(Mark) -> bool: fn(r: Mark) -> bool: r.score >= pass
+
+fn by_score(a: Mark, b: Mark) -> bool: a.score > b.score
+
+fn show(title: Str, rs: [Mark]):
+    print(title)
+    for r in rs: print("  {r.name}: {r.score}")
+
+fn main():
+    let class = [
+        Mark(name: "Ada", score: 91),
+        Mark(name: "Bo", score: 58),
+        Mark(name: "Cy", score: 74),
+        Mark(name: "Di", score: 66),
+        Mark(name: "Ed", score: 83),
+    ]
+    show("by score", sort_by(class.clone(), by_score))
+    let later = fn(a: Mark, b: Mark) -> bool: a.name.byte(0) > b.name.byte(0)
+    show("by name, from the end", sort_by(class.clone(), later))
+    let passed = keep(class.clone(), at_least(70))
+    show("passed", passed.clone())
+    let points = total(passed.clone(), fn(r: Mark) -> i64: r.score)
+    print("{passed.len} passed, {points / passed.len} on average")

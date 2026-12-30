@@ -1,0 +1,152 @@
+module wasm.wasi
+
+# Programs for WASI: a module whose host functions make the system calls
+# themselves, as crates/veree-codegen-wasm/src/wasi.rs makes it. The host
+# comes compiled (driver/home.vr): its functions and data follow the
+# runtime's, and the program's follow them. A call has the index it has
+# in every module until `link` points it at the host or at the system.
+
+use driver.home
+use emit.gen
+use wasm.binary
+use wasm.instr
+use wasm.writer
+
+# The system calls, in the order of their indexes.
+pub fn calls() -> [Str]:
+    examples: calls().len == 13
+    [
+        "fd_write iiii i",
+        "fd_read iiii i",
+        "fd_close i i",
+        "proc_exit i -",
+        "args_sizes_get ii i",
+        "args_get ii i",
+        "environ_sizes_get ii i",
+        "environ_get ii i",
+        "clock_time_get ili i",
+        "random_get ii i",
+        "fd_prestat_get ii i",
+        "fd_prestat_dir_name iii i",
+        "path_open iiiiillii i",
+    ]
+
+# Where the indexes of system calls start until `link`.
+fn system() -> i64:
+    ensures result == 1000000
+    1000000
+
+# The function to call first, then the one for each host import.
+fn places() -> [i64]:
+    examples: places().len == binary.import_count() + 1
+    var out: [i64] = []
+    for line in home.wasi_places():
+        match line.to_i64():
+            Some(n): out.push(n)
+            None: out.push(0)
+    out
+
+# The function that gets the host ready, which the program calls first.
+pub fn first() -> i64:
+    examples: first() > binary.import_count()
+    places()[0]
+
+# Put the host into a module that has only the runtime so far.
+pub fn add(w: &mut writer.W):
+    examples: with_host() > 60
+    for line in home.wasi_layer():
+        w.funcs.push(binary.func_of(line))
+        w.ready.push(true)
+    for line in home.wasi_data():
+        for b in binary.unhex(line): w.data.push(b)
+
+fn with_host() -> i64:
+    var w = writer.new(gen.Gen.new(Untrusted(""), Untrusted("a.vr"), []))
+    add(&mut w)
+    w.funcs.len
+
+# Point every call at a function of the module or of the system.
+pub fn link(m: &mut binary.Module):
+    examples: linked() == 13
+    let host = places()
+    m.from = "wasi_snapshot_preview1"
+    m.needs = calls()
+    for i in 0..m.funcs.len: m.funcs[i].code = renumber(&m.funcs[i].code, &host)
+    for i in 0..m.export_funcs.len:
+        m.export_funcs[i] = place(m.export_funcs[i], &host)
+    # The buffer, where in it the input is and how much there is, the
+    # random numbers and whether they started, and the clock.
+    let types = [
+        instr.i32_ty(),
+        instr.i32_ty(),
+        instr.i32_ty(),
+        instr.i64_ty(),
+        instr.i32_ty(),
+        instr.i32_ty(),
+        instr.i64_ty(),
+    ]
+    for t in types:
+        m.global_types.push(t)
+        m.global_values.push(0)
+
+fn linked() -> i64:
+    var m = binary.empty()
+    link(&mut m)
+    m.needs.len
+
+fn place(f: i64, host: &[i64]) -> i64:
+    examples:
+        place(system() + 2, &places()) == 2
+        place(1000, &places()) == 988
+    if f >= system(): return f - system()
+    var own = f
+    if f < binary.import_count(): own = host[f + 1]
+    own - binary.import_count() + calls().len
+
+# `code` with every call's function given by `place`.
+fn renumber(code: &[i64], host: &[i64]) -> [i64]:
+    examples:
+        renumber(&[65, 16, 16, 232, 7, 11], &places()) == [65, 16, 16, 220, 7, 11]
+    var out: [i64] = []
+    var at = 0
+    for at < code.len:
+        decreases code.len - at
+        let next = after(&code, at)
+        if code[at] == 16:
+            var f = 0
+            var weight = 1
+            for i in at + 1..next:
+                f += code[i] % 128 * weight
+                weight *= 128
+            out.push(16)
+            instr.uleb(&mut out, place(f, &host))
+        else:
+            for i in at..next: out.push(code[i])
+        at = next
+    out
+
+# Where the instruction after the one at `at` starts.
+fn after(code: &[i64], at: i64) -> i64:
+    examples:
+        after(&[40, 2, 172, 2], 0) == 4
+        after(&[2, 64, 11], 0) == 2
+        after(&[66, 128, 1, 11], 0) == 3
+    let op = code[at]
+    # Block types, and the memory of `memory.size` and `memory.grow`.
+    if op >= 2 and op <= 4 or op == 63 or op == 64: at + 2
+    elif op == 12 or op == 13 or op == 16 or op >= 32 and op <= 36:
+        leb(&code, at + 1)
+    elif op == 65 or op == 66: leb(&code, at + 1)
+    elif op >= 40 and op <= 62:
+        # Loads and stores: the alignment, then the offset.
+        leb(&code, leb(&code, at + 1))
+    elif op == 68: at + 9
+    elif op == 252: at + 4
+    else: at + 1
+
+fn leb(code: &[i64], from: i64) -> i64:
+    var i = from
+    for code[i] >= 128:
+        decreases code.len - i
+        i += 1
+    i + 1

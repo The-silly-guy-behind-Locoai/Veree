@@ -1,0 +1,6 @@
+# Copies of generic functions must be finite.
+fn grow[T](x: T, n: i64) -> i64:
+    if n == 0: return 0
+    grow([x], n - 1)
+
+fn main(): print(grow(1, 3))

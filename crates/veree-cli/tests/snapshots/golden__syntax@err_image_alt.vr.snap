@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_image_alt.vr
+---
+--- stderr ---
+[V0010] Error: expected `alt:`, found end of line
+   ╭─[ err_image_alt.vr:4:22 ]
+   │
+ 4 │     image "photo.png"
+   │                      ┬  
+   │                      ╰── unexpected_token
+   │ 
+   │ Help: every image says what it shows: `image "cat.png" alt: "A cat"`
+───╯
+--- exit code 1 ---

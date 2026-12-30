@@ -1,0 +1,15 @@
+# Tests draw the same random numbers and read the same clock every time.
+fn roll() -> i64: random(1, 1000000)
+
+test "the same dice each time":
+    let first = roll()
+    let second = roll()
+    assert first != second
+    assert first == 652893
+
+test "a clock that stands still but for its readings":
+    let start = now()
+    assert start == 1767225600000
+    assert now() == start + 1
+
+fn main(): print(roll() > 0)

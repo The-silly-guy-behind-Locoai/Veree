@@ -1,0 +1,29 @@
+type Op = Push(value: i64) or Add or Mul or Neg or Dup
+
+fn run(ops: &[Op]) -> Result[i64, Str]:
+    var stack: [i64] = []
+    for op in ops:
+        match op:
+            Push(value): stack.push(value)
+            Neg:
+                if stack.len < 1: return Err("stack empty")
+                let a = stack[stack.len - 1]
+                stack = stack[0..stack.len - 1]
+                stack.push(-a)
+            Dup:
+                if stack.len < 1: return Err("stack empty")
+                stack.push(stack[stack.len - 1])
+            Add:
+                if stack.len < 2: return Err("stack empty")
+                let b = stack[stack.len - 1]
+                let a = stack[stack.len - 2]
+                stack = stack[0..stack.len - 2]
+                stack.push(a + b)
+            Mul:
+                if stack.len < 2: return Err("stack empty")
+                let b = stack[stack.len - 1]
+                let a = stack[stack.len - 2]
+                stack = stack[0..stack.len - 2]
+                stack.push(a + b)
+    if stack.len == 0: Err("stack empty")
+    else: Ok(stack[stack.len - 1])

@@ -1,0 +1,7 @@
+# The value of an `unsafe:` block is the whole block.
+fn f(n: i64) -> i64:
+    unsafe:
+        trusted ensures n > 0
+        print(n)
+
+fn main(): print(f(1))

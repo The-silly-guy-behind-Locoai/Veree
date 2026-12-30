@@ -1,0 +1,20 @@
+{
+  "tier": 3,
+  "functions": [
+    "clamp_all"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    "clamp_all(&[-5, 3, 12], 0, 10) == [0, 3, 10]",
+    "clamp_all(&[], 1, 2) == []",
+    "clamp_all(&[5, 5], 5, 5) == [5, 5]",
+    "clamp_all(&[1, 2, 3], 2, 2) == [2, 2, 2]",
+    "clamp_all(&[-100, 100], -7, 7) == [-7, 7]",
+    "clamp_all(&[0, 10, 11, -1], 0, 10) == [0, 10, 10, 0]"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "not proved"
+  }
+}

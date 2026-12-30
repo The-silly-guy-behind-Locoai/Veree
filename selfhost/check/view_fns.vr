@@ -1,0 +1,194 @@
+module check.view_fns
+
+# The functions a view is made of: each expression of a view, and each
+# click handler, becomes a function of the names in scope there, its
+# body put after the other bodies (`sig` -2 - index, `Checker.views`).
+# Handlers take the states `&mut`; the rest is read only, and a value
+# read is copied out.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use check.ui
+use syntax.tree
+
+# A name in scope inside a view.
+pub type Named:
+    name: Untrusted[Str]
+    ty: Untrusted[Str]
+    start: i64
+    end: i64
+    state: bool
+
+# The index among the view's states of the `Str` state an input changes.
+pub fn bound_state(
+    c: &mut state.Checker,
+    bind: &tree.Node,
+    scope: &[Named],
+) -> i64:
+    examples: bound(Untrusted("name")) == 0 and bound(Untrusted("other")) == -1
+    var index = 0
+    for n in scope:
+        if n.state and n.name == bind.text:
+            if n.ty != "Str" and n.ty != "?":
+                c.say(
+                    "V0153",
+                    bind.start,
+                    bind.end,
+                    "an input changes a `Str` state, and `{bind.text}` is `{ty.shown(n.ty)}`",
+                    Untrusted(
+                        "keep the text in a `Str` state and convert it where it is used",
+                    ),
+                )
+            return index
+        if n.state: index += 1
+    c.say(
+        "V0153",
+        bind.start,
+        bind.end,
+        "`{bind.text}` is not a state of this view",
+        Untrusted(
+            "an input changes a state: declare it with `state name = \"\"`",
+        ),
+    )
+    -1
+
+# The style a node names, if it names one: it must exist.
+pub fn style_ref(c: &mut state.Checker, n: &tree.Node) -> Untrusted[Str]:
+    examples: no_style() == ""
+    var found = Untrusted("")
+    for r in n.info:
+        if r.kind == "StyleRef":
+            let key = ui.key(&mut c, &r, &c.styles.clone())
+            if key.len > 0 and not ui.has(&c.styles, key):
+                let message = "there is no style named `{r.text}`"
+                c.say("V0153", r.start, r.end, message, Untrusted(""))
+            found = key
+    found
+
+# Whether `e` is a string with nothing but spaces.
+pub fn blank(e: &tree.Node) -> bool:
+    examples: not blank(&tree.node("Int", Untrusted("1")))
+    if e.kind != "Str": return false
+    for piece in e.kids:
+        if piece.kind != "Text": return false
+        for i in 1..piece.text.len - 1:
+            if piece.text.byte(i) != 32: return false
+    true
+
+# A function of the names in `scope` from the expression `e`; its type
+# is `want` or, without one, the expression's.
+pub fn view_fn(
+    c: &mut state.Checker,
+    scope: &[Named],
+    e: &tree.Node,
+    want: Untrusted[Str],
+    what: Str,
+) -> Untrusted[Str]:
+    examples: shown() == "i64"
+    start(&mut c, &scope, false)
+    var v = exprs.expr(&mut c, &e, want)
+    if want.len > 0: v = rules.coerce(&mut c, v, want, Untrusted(what))
+    # A value read from the view's names is copied out, since the
+    # function only borrows them.
+    if not c.is_copy(v.ty) and not ty.is_bottom(v.ty):
+        v = state.made("Clone", v.ty, &e, [v])
+    var t = want
+    if t.len == 0: t = v.ty
+    finish(&mut c, &scope, false, v, t, e.start, e.end)
+    t
+
+# A `requires` or `invariant` line of a view: a condition on the names
+# in `scope`.
+pub fn rule(c: &mut state.Checker, scope: &[Named], e: &tree.Node):
+    examples: rules_made() == 1
+    start(&mut c, &scope, false)
+    let v = code.contract(&mut c, &e, false)
+    finish(&mut c, &scope, false, v, Untrusted("bool"), e.start, e.end)
+
+fn rules_made() -> i64:
+    var c = state.Checker.new()
+    rule(&mut c, &[], &tree.node("Bool", Untrusted("true")))
+    c.views.len
+
+# A click handler: the states are `&mut`.
+pub fn handler(c: &mut state.Checker, scope: &[Named], block: &tree.Node):
+    examples: handlers() == 1
+    start(&mut c, &scope, true)
+    let v = code.block(&mut c, &block, true, Untrusted(""), true)
+    finish(&mut c, &scope, true, v, Untrusted("()"), block.start, block.end)
+
+fn start(c: &mut state.Checker, scope: &[Named], handles: bool):
+    var ret = Untrusted("")
+    if handles: ret = Untrusted("()")
+    c.start_fn(ret)
+    c.push_scope()
+    for n in scope:
+        let mutable = handles and n.state
+        let id = c.declare(n.name, n.ty, mutable, n.start, n.end)
+        if not mutable: c.lent.push(id)
+
+fn finish(
+    c: &mut state.Checker,
+    scope: &[Named],
+    handles: bool,
+    v: state.TNode,
+    t: Untrusted[Str],
+    start: i64,
+    end: i64,
+):
+    c.pop_scope()
+    c.result = c.hidden(Untrusted("result"), t, false)
+    var f = state.ViewFn(
+        of_view: Untrusted(""),
+        home: c.current,
+        params: [],
+        modes: [],
+        start: start,
+        end: end,
+    )
+    for n in scope:
+        f.params.push(n.ty)
+        if handles and n.state: f.modes.push("mut")
+        else: f.modes.push("shared")
+    let locals = c.locals.clone()
+    c.bodies.push(state.Body(
+        sig: -2 - c.views.len,
+        locals: locals,
+        body: v,
+        contracts: [],
+        label: Untrusted(""),
+    ))
+    c.views.push(f)
+
+# The state an input bound to `name` changes, in a view with one `Str`
+# state `name`.
+fn bound(name: Untrusted[Str]) -> i64:
+    var c = state.Checker.new()
+    let scope = [Named(
+        name: Untrusted("name"),
+        ty: Untrusted("Str"),
+        start: 0,
+        end: 1,
+        state: true,
+    )]
+    bound_state(&mut c, &tree.node("Name", name), &scope)
+
+# The type of a view function made from `1`.
+fn shown() -> Untrusted[Str]:
+    var c = state.Checker.new()
+    view_fn(&mut c, &[], &tree.node("Int", Untrusted("1")), Untrusted(""), "")
+
+# How many view functions a handler with an empty block makes.
+fn handlers() -> i64:
+    var c = state.Checker.new()
+    var block = tree.bare("Block")
+    block.kids.push(tree.bare("Unit"))
+    handler(&mut c, &[], &block)
+    c.views.len
+
+fn no_style() -> Untrusted[Str]:
+    var c = state.Checker.new()
+    style_ref(&mut c, &tree.bare("Text"))

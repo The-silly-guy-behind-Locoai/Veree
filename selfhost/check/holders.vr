@@ -1,0 +1,100 @@
+module check.holders
+
+# What a declared type holds: only a linear type may hold a linear value,
+# and no type may hold itself except through an array.
+
+use check.decls
+use check.state
+use check.ty
+
+# Only a linear type may hold a linear value (an Option or Result may
+# too), and no array may: dropping the holder would drop it.
+pub fn check_linear_holders(c: &mut state.Checker):
+    examples: decls.first_error("type P:\n    x: i64\n") == "ok"
+    for t in c.types.clone():
+        let template = t.params.len > 0 and t.origin < 0
+        if t.kind != "distinct" and not template:
+            var fields = t.fields.clone()
+            for v in t.variants:
+                for f in v.fields: fields.push(f)
+            let linear = c.is_linear(t.name)
+            var start = t.start
+            var end = t.end
+            var base = t.name
+            if t.origin >= 0:
+                start = c.types[t.origin].start
+                end = c.types[t.origin].end
+                base = c.types[t.origin].stem
+            for f in fields:
+                if linear_in_array(&c, f.ty):
+                    c.say(
+                        "V0138",
+                        start,
+                        end,
+                        "the field `{f.name}` is an array of linear values, but `{base}` is not linear",
+                        Untrusted(
+                            "an array can drop its elements; keep linear values in their own variables",
+                        ),
+                    )
+                elif not linear and c.is_linear(f.ty):
+                    c.say(
+                        "V0138",
+                        start,
+                        end,
+                        "the field `{f.name}` holds a linear value, but `{base}` is not linear",
+                        "mark `{base}` with `@linear` too, so it is used up as well",
+                    )
+
+# Whether `t` has an array of linear values somewhere.
+pub fn linear_in_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples: not linear_in_array(&state.Checker.new(), Untrusted("[i64]"))
+    if ty.is_array(t):
+        return c.is_linear(ty.elem(t)) or linear_in_array(&c, ty.elem(t))
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t):
+            if linear_in_array(&c, a): return true
+    false
+
+# V0119 for a type that holds itself directly, not through an array.
+pub fn check_recursion(c: &mut state.Checker, start: i64) ! diverge:
+    examples: decls.first_error("type T:\n    next: T\n") == "V0119"
+    var stack = contained(&c, start)
+    var seen: [i64] = []
+    for stack.len > 0:
+        let t = stack[stack.len - 1]
+        stack = stack[0..stack.len - 1]
+        if t == start:
+            let at = c.find_type(c.types[start].name)
+            let name = c.types[start].name
+            if at >= 0:
+                c.say(
+                    "V0119",
+                    c.types[at].start,
+                    c.types[at].end,
+                    "type `{ty.shown(name)}` contains itself, so it would have infinite size",
+                    Untrusted(
+                        "store the recursive part in an array, like `children: [Tree]`",
+                    ),
+                )
+            return
+        var known = false
+        for s in seen:
+            if s == t: known = true
+        if not known:
+            seen.push(t)
+            for inner in contained(&c, t): stack.push(inner)
+
+# The declared types stored directly, not through an array, in type `i`.
+fn contained(c: &state.Checker, i: i64) -> [i64]:
+    var out: [i64] = []
+    for f in c.types[i].fields: direct(&c, f.ty, &mut out)
+    for v in c.types[i].variants:
+        for f in v.fields: direct(&c, f.ty, &mut out)
+    out
+
+fn direct(c: &state.Checker, t: Untrusted[Str], out: &mut [i64]):
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"):
+        for a in ty.args(t): direct(&c, a, &mut out)
+        return
+    let i = c.find_type(t)
+    if i >= 0 and c.types[i].kind != "distinct": out.push(i)

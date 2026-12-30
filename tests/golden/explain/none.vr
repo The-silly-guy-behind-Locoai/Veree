@@ -1,0 +1,2 @@
+# A file without contracts.
+fn main(): print(1)

@@ -1,0 +1,6 @@
+fn half(n: i64) -> i64:
+    let m = n / 2
+    ensures stack <= 64
+    m
+
+fn main(): print(half(8))

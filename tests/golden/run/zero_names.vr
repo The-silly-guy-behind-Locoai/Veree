@@ -1,0 +1,14 @@
+# A name or an argument that holds a zero character names nothing: the
+# system would take it as ending there, and open or run something else.
+
+fn main():
+    match read_line():
+        Some(line):
+            print(line.len)
+            match SafePath.check(line):
+                Some(path): print("a path of {path.raw.len} bytes")
+                None: print("not a safe path")
+            match run_program("echo", [ShellArg.quote(line)], ""):
+                Ok(r): print("exit {r.code}")
+                Err(e): print(e)
+        None: print("no input")

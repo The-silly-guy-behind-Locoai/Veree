@@ -1,0 +1,7 @@
+module log.fmt
+
+pub fn tag(s: Str) -> Str:
+    examples: tag("a") == "[a]"
+    "[{s}]"
+
+pub fn line(s: Str) ! io: print("{tag("log")} {s}")

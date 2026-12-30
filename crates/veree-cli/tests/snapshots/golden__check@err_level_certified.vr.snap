@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_level_certified.vr
+---
+--- stderr ---
+[V0141] Error: `main` is at level `certified`, so it cannot call `std.math.abs`, which is only `proved`
+   ╭─[ err_level_certified.vr:6:18 ]
+   │
+ 6 │ fn main(): print(math.abs(-1))
+   │                  ──────┬─────  
+   │                        ╰─────── proof_level
+   │ 
+   │ Help: code calls only code at its own level or higher; raise `std.math.abs`'s module to `@level certified`
+───╯
+--- exit code 1 ---

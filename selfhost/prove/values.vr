@@ -1,0 +1,286 @@
+module prove.values
+
+# The values of a counterexample as Veree source text, as
+# crates/veree-prove/src/values.rs shows them, so that the failing call
+# can be written down and run. Each value is read from the model of the
+# goal that failed with `(get-value ...)`; arrays from the heap at the
+# function's entry.
+
+use check.state
+use check.ty
+use prove.exec
+use prove.model
+use prove.smt
+use prove.sorts
+use syntax.chars
+
+# What a failed goal shows: the parameters' values (`x = 5, xs = [1]`),
+# the values of loop variables at the start of an iteration, and the
+# failing call, or "" when it cannot be written.
+pub type Example:
+    inputs: Untrusted[Str]
+    iteration: Untrusted[Str]
+    call: Untrusted[Str]
+
+# The counterexample of the goal that just failed.
+pub fn counterexample(c: &state.Checker, x: &mut exec.Exec) -> Example ! proc:
+    examples: blank_example() == ""
+    x.exact = true
+    var shown: [Untrusted[Str]] = []
+    var parts: [Untrusted[Str]] = []
+    for i in x.inputs.clone():
+        let v = show(&c, &mut x, i.term, i.ty, 0)
+        shown.push(v)
+        parts.push("{i.name} = {v}")
+    let call = call_text(&c, &x, &shown)
+    var names: [Untrusted[Str]] = []
+    var vals: [Untrusted[Str]] = []
+    if x.iter_terms.len > 0:
+        let got = model.values(x.smt.value(Str.join(x.iter_terms.clone(), " ")))
+        for k in 0..x.iter_names.len:
+            var v = Untrusted("?")
+            if k < got.len: v = got[k]
+            # A local assigned by nested loops is shown once, innermost.
+            var keep_names: [Untrusted[Str]] = []
+            var keep_vals: [Untrusted[Str]] = []
+            for j in 0..names.len:
+                if names[j] != x.iter_names[k]:
+                    keep_names.push(names[j])
+                    keep_vals.push(vals[j])
+            names = keep_names
+            vals = keep_vals
+            names.push(x.iter_names[k])
+            vals.push(v)
+    var iteration: [Untrusted[Str]] = []
+    for j in 0..names.len: iteration.push("{names[j]} = {vals[j]}")
+    Example(
+        inputs: Str.join(parts, ", "),
+        iteration: Str.join(iteration, ", "),
+        call: call,
+    )
+
+# The value of `term`, of type `t` as written, in the current model.
+fn show(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    t: Untrusted[Str],
+    depth: i64,
+) -> Untrusted[Str]:
+    if depth > 4:
+        x.exact = false
+        return Untrusted("...")
+    # A type as written: a secret is shown wrapped.
+    if ty.wraps(t, "Secret"):
+        return "Secret({show(&c, &mut x, term, ty.first(t), depth)})"
+    if ty.wraps(t, "Untrusted"):
+        return "Untrusted({show(&c, &mut x, term, ty.first(t), depth)})"
+    let r = sorts.resolve(&c, t)
+    # What a cell holds is not modeled, so the call cannot be written.
+    if ty.wraps(r, "Shared"):
+        x.exact = false
+        if r != t: return Untrusted("a lock")
+        return Untrusted("a cell")
+    let i = c.find_type(t)
+    if i >= 0 and c.types[i].kind == "distinct":
+        let inner = show(&c, &mut x, term, c.types[i].base, depth)
+        # A refinement type's value is written as its base value.
+        if c.types[i].pred >= 0: return inner
+        return "{c.types[i].name}({inner})"
+    if ty.is_array(r): return array(&c, &mut x, term, ty.elem(t), depth)
+    if r == "Str": return text(&mut x, term)
+    if r == "f64":
+        let v = model.float(value_of(&mut x, term))
+        if v == "?" or v == "inf" or v == "-inf" or v == "NaN": x.exact = false
+        return v
+    if ty.wraps(r, "Option"):
+        if tag_of(&c, &mut x, term, r) == 0: return Untrusted("None")
+        let acc = sorts.accessors(&c, r, 1)
+        return "Some({show(&c, &mut x, "({acc[0]} {term})", inner_of(t, r, 0), depth + 1)})"
+    if ty.wraps(r, "Result"):
+        let tag = tag_of(&c, &mut x, term, r)
+        let acc = sorts.accessors(&c, r, tag)
+        var word = "Ok"
+        if tag == 1: word = "Err"
+        return "{word}({show(&c, &mut x, "({acc[0]} {term})", inner_of(t, r, tag), depth + 1)})"
+    let k = c.find_type(r)
+    if k >= 0 and c.types[k].kind == "struct":
+        let fields = fields_of(&c, r, 0, &mut x, term, depth)
+        return "{c.types[k].name}({fields})"
+    if k >= 0 and c.types[k].kind == "sum":
+        let tag = tag_of(&c, &mut x, term, r)
+        let v = c.types[k].variants[tag].clone()
+        if v.fields.len == 0: return v.name
+        return "{v.name}({fields_of(&c, r, tag, &mut x, term, depth)})"
+    value_of(&mut x, term)
+
+# Type argument `k` of an `Option` or `Result` as written when `t` is
+# one itself, else as resolved.
+fn inner_of(t: Untrusted[Str], r: Untrusted[Str], k: i64) -> Untrusted[Str]:
+    var whole = r
+    if ty.wraps(t, "Option") or ty.wraps(t, "Result"): whole = t
+    if k == 0: return ty.first(whole)
+    ty.second(whole)
+
+fn fields_of(
+    c: &state.Checker,
+    r: Untrusted[Str],
+    tag: i64,
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    depth: i64,
+) -> Untrusted[Str]:
+    let k = c.find_type(r)
+    var names: [Untrusted[Str]] = []
+    if c.types[k].kind == "struct":
+        for f in c.types[k].fields: names.push(f.name)
+    else:
+        for f in c.types[k].variants[tag].fields: names.push(f.name)
+    let types = sorts.field_types(&c, r, tag)
+    let acc = sorts.accessors(&c, r, tag)
+    var parts: [Untrusted[Str]] = []
+    for i in 0..types.len:
+        let v = show(&c, &mut x, "({acc[i]} {term})", types[i], depth + 1)
+        parts.push("{names[i]}: {v}")
+    Str.join(parts, ", ")
+
+# An array, read from the heap at the function's entry: its elements, or
+# its length when it is longer than 12.
+fn array(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    r: Untrusted[Str],
+    elem: Untrusted[Str],
+    depth: i64,
+) -> Untrusted[Str]:
+    if x.initial.lens.len == 0: return Untrusted("?")
+    let len = value_of(&mut x, "(select {x.initial.lens} {r})")
+    match model.int(len):
+        Some(n):
+            if n > 12:
+                x.exact = false
+                return Untrusted("(an array of length {n})")
+            let h = exec.heap_index(&x, sorts.heap_name(&c, elem))
+            if h < 0 or h >= x.initial.heap.len: return Untrusted("?")
+            let contents = x.initial.heap[h]
+            var items: [Untrusted[Str]] = []
+            for i in 0..n:
+                items.push(show(
+                    &c,
+                    &mut x,
+                    "(select (select {contents} {r}) {i})",
+                    elem,
+                    depth + 1,
+                ))
+            "[{Str.join(items, ", ")}]"
+        None: Untrusted("?")
+
+# A string: a literal of the program if the model makes it equal to one,
+# else text of the right length, with the bytes the model gives it in
+# programs that look into text.
+fn text(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
+    let v = value_of(&mut x, term)
+    for k in 0..x.string_names.len:
+        if value_of(&mut x, x.string_names[k]) == v:
+            return chars.literal(x.strings[k])
+    match model.int(value_of(&mut x, "(str_len {term})")):
+        Some(n):
+            if 0 <= n and n <= 40:
+                var terms: [Untrusted[Str]] = []
+                if x.reads_text:
+                    for k in 0..n: terms.push("(str_byte {term} {k})")
+                var got: [Untrusted[Str]] = []
+                if terms.len > 0:
+                    got = model.values(x.smt.value(Str.join(terms, " ")))
+                var a: [Str] = []
+                for k in 0..n:
+                    if k < got.len: a.push(shown_byte(got[k]))
+                    else: a.push("a")
+                return Untrusted("\"{Str.join(a, "")}\"")
+            x.exact = false
+            Untrusted("(a string of length {n})")
+        None:
+            x.exact = false
+            Untrusted("(a string of length -1)")
+
+# A byte of a string in a counterexample: `a` where the model gives none
+# that can stand in a literal by itself.
+fn shown_byte(value: Untrusted[Str]) -> Str:
+    examples:
+        shown_byte(Untrusted("111")) == "o"
+        shown_byte(Untrusted("10")) == "\\n"
+        shown_byte(Untrusted("0")) == "a"
+        shown_byte(Untrusted("34")) == "a"
+        shown_byte(Untrusted("126")) == "~"
+    # From the space (32) to `~` (126).
+    let ascii = " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz\{|\}~"
+    match model.int(value):
+        Some(b):
+            if b == 10: "\\n"
+            elif b == 9: "\\t"
+            elif b < 32 or b > 126: "a"
+            elif b == 34 or b == 92 or b == 123 or b == 125: "a"
+            else: ascii[b - 32..b - 31]
+        None: "a"
+
+# Which variant `term` is.
+fn tag_of(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    t: Untrusted[Str],
+) -> i64:
+    for tag in 0..sorts.tags(&c, t):
+        if value_of(&mut x, "((_ is {sorts.ctor(&c, t, tag)}) {term})") == "true":
+            return tag
+    0
+
+fn value_of(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
+    model.value(x.smt.value(term))
+
+# The failing call written as Veree source, if the function can be called
+# from `main` and every input could be written down; else "".
+pub fn call_text(
+    c: &state.Checker,
+    x: &exec.Exec,
+    values: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    examples:
+        call_text(&state.Checker.new(), &exec.new_exec(smt.Session.new()), &[]) == ""
+    let k = x.top
+    if not x.exact or k < 0 or k >= c.fns.len or c.view_at(k) >= 0:
+        return Untrusted("")
+    let f = c.fns[k].clone()
+    let b = c.bodies[k].clone()
+    let in_main_file = x.bases.len < 2 or f.start < x.bases[1]
+    var generic = false
+    for l in b.locals:
+        if ty.has_param(l.ty): generic = true
+    if not in_main_file or generic or f.name == "main": return Untrusted("")
+    var cut = f.name.len
+    for i in 0..f.name.len:
+        if f.name.byte(i) == 91 and cut == f.name.len: cut = i
+    let name = f.name[0..cut]
+    # A value lent with `&mut` needs a variable: set one up first.
+    var setup = Untrusted("")
+    var args: [Untrusted[Str]] = []
+    for i in 0..values.len:
+        let local = b.locals[i].name
+        var mode = "owned"
+        if i < f.modes.len: mode = f.modes[i]
+        if mode == "owned" or mode == "shared" and local == "self":
+            args.push(values[i])
+        elif mode == "shared": args.push("&{values[i]}")
+        else:
+            var v = local
+            if local == "self": v = Untrusted("it")
+            setup = "{setup}var {v} = {values[i]}\n"
+            if local == "self": args.push(v)
+            else: args.push("&mut {v}")
+    if values.len > 0 and b.locals[0].name == "self":
+        return "{setup}{args[0]}.{name}({Str.join(args[1..args.len], ", ")})"
+    "{setup}{name}({Str.join(args, ", ")})"
+
+fn blank_example() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    counterexample(&state.Checker.new(), &mut x).call

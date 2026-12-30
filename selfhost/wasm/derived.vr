@@ -1,0 +1,225 @@
+module wasm.derived
+
+# Functions made per type on first use, as crates/veree-codegen-wasm's
+# derived.rs makes them: structural equality `eq(a, b) -> i32` and deep
+# copy `clone(a) -> a`. A copy gets new arrays all the way down, so it
+# shares nothing with the original. Those that give memory back are in
+# wasm/moving.vr.
+
+use check.state
+use wasm.binary
+use wasm.instr
+use wasm.layout
+use wasm.moving
+use wasm.program
+use wasm.values
+use wasm.writer
+
+fn ptr() -> i64: instr.i32_ty()
+
+# Write the `kind` function for type `t` and define it at `index`.
+pub fn build(
+    c: &state.Checker,
+    w: &mut writer.W,
+    kind: Str,
+    t: Untrusted[Str],
+    index: i64,
+):
+    examples: program.built("fn main():\n    print([1] == [1])\n").len > 0
+    if kind == "eq": eq(&mut w, t)
+    elif kind == "size": moving.size(&c, &mut w, t)
+    elif kind == "move": moving.moved(&c, &mut w, t)
+    elif kind == "wipe": moving.wipe(&mut w)
+    else: clone(&c, &mut w, t)
+    w.define(index)
+
+# Compare the two values of type `t` on the stack.
+fn equal(w: &mut writer.W, t: Untrusted[Str]):
+    let b = w.g.base(t)
+    if b == "i64": w.code.op("i64.eq")
+    elif b == "f64": w.code.op("f64.eq")
+    elif b == "i32" or b == "bool": w.code.op("i32.eq")
+    elif b == "()" or b == "!" or b.len > 0 and b.byte(0) == 36:
+        w.code.op("drop")
+        w.code.op("drop")
+        w.code.i32_const(1)
+    elif b == "Str": w.code.call(binary.helper("str_eq"))
+    else:
+        let made = w.derived("eq", t)
+        w.code.call(made)
+
+# Return 0 unless the fields at `offset` of locals 0 and 1 are equal.
+fn require_eq(w: &mut writer.W, offset: i64, t: Untrusted[Str]):
+    for p in [0, 1]:
+        w.code.local_get(p)
+        w.code.load(w.slot(t), offset)
+    equal(&mut w, t)
+    return_zero_unless(&mut w)
+
+fn return_zero_unless(w: &mut writer.W):
+    w.code.op("i32.eqz")
+    w.code.if_(0)
+    w.code.i32_const(0)
+    w.code.op("return")
+    w.code.end()
+
+fn eq(w: &mut writer.W, t: Untrusted[Str]):
+    let v = w.slot(t)
+    w.begin([v, v], [instr.i32_ty()])
+    let b = w.g.base(t)
+    if b.len > 0 and b.byte(0) == 91:
+        let n = w.temp(instr.i32_ty())
+        let i = w.temp(instr.i32_ty())
+        let a = w.temp(ptr())
+        let d = w.temp(ptr())
+        let elem = layout.elem(&w.g, b)
+        w.code.local_get(0)
+        w.code.load(ptr(), 0)
+        w.code.local_tee(n)
+        w.code.local_get(1)
+        w.code.load(ptr(), 0)
+        w.code.op("i32.ne")
+        w.code.if_(0)
+        w.code.i32_const(0)
+        w.code.op("return")
+        w.code.end()
+        w.code.local_get(0)
+        w.code.load(ptr(), 8)
+        w.code.local_set(a)
+        w.code.local_get(1)
+        w.code.load(ptr(), 8)
+        w.code.local_set(d)
+        values.count_from_zero(&mut w, i, n)
+        for p in [a, d]:
+            w.code.local_get(p)
+            w.code.local_get(i)
+            w.code.i32_const(3)
+            w.code.op("i32.shl")
+            w.code.op("i32.add")
+            w.code.load(w.slot(elem), 0)
+        equal(&mut w, elem)
+        return_zero_unless(&mut w)
+        values.count_end(&mut w, i)
+        w.code.i32_const(1)
+    elif is_struct(&w, b):
+        let fields = layout.struct_fields(&w.g, b)
+        for i in 0..fields.len: require_eq(&mut w, 8 * i, fields[i])
+        w.code.i32_const(1)
+    elif layout.variant_count(&w.g, b) > 0:
+        let tag = w.temp(instr.i32_ty())
+        w.code.local_get(0)
+        w.code.load(instr.i32_ty(), 0)
+        w.code.local_tee(tag)
+        w.code.local_get(1)
+        w.code.load(instr.i32_ty(), 0)
+        w.code.op("i32.ne")
+        w.code.if_(0)
+        w.code.i32_const(0)
+        w.code.op("return")
+        w.code.end()
+        for k in 0..layout.variant_count(&w.g, b):
+            let types = layout.variant_fields(&w.g, b, k)
+            if types.len > 0:
+                w.code.local_get(tag)
+                w.code.i32_const(k)
+                w.code.op("i32.eq")
+                w.code.if_(0)
+                for j in 0..types.len: require_eq(&mut w, 8 + 8 * j, types[j])
+                w.code.end()
+        w.code.i32_const(1)
+    else:
+        w.code.local_get(0)
+        w.code.local_get(1)
+        equal(&mut w, b)
+
+fn is_struct(w: &writer.W, b: Untrusted[Str]) -> bool:
+    for d in w.g.types:
+        if d.name == b and d.kind == "struct": return true
+    false
+
+# Replace the value of type `t` on the stack by its deep copy.
+fn copy_value(c: &state.Checker, w: &mut writer.W, t: Untrusted[Str]):
+    if not c.is_copy(t):
+        let made = w.derived("clone", t)
+        w.code.call(made)
+
+# Copy box local 0 (`size` bytes) into local `r`, then deep-copy its
+# fields of `types` starting at `first`.
+fn copy_box(
+    c: &state.Checker,
+    w: &mut writer.W,
+    r: i64,
+    size: i64,
+    first: i64,
+    types: &[Untrusted[Str]],
+):
+    w.code.local_get(0)
+    w.code.i32_const(size)
+    w.code.call(binary.helper("copy"))
+    w.code.local_set(r)
+    for j in 0..types.len:
+        if not c.is_copy(types[j]):
+            let offset = first + 8 * j
+            let v = w.slot(types[j])
+            w.code.local_get(r)
+            w.code.local_get(r)
+            w.code.load(v, offset)
+            copy_value(&c, &mut w, types[j])
+            w.code.store(v, offset)
+
+fn clone(c: &state.Checker, w: &mut writer.W, t: Untrusted[Str]):
+    let v = w.slot(t)
+    w.begin([v], [v])
+    if c.is_copy(t):
+        w.code.local_get(0)
+        return
+    let b = w.g.base(t)
+    let r = w.temp(ptr())
+    if b.len > 0 and b.byte(0) == 91:
+        let n = w.temp(instr.i32_ty())
+        let i = w.temp(instr.i32_ty())
+        let elem = layout.elem(&w.g, b)
+        let ev = w.slot(elem)
+        w.code.local_get(0)
+        w.code.load(ptr(), 0)
+        w.code.local_tee(n)
+        w.code.call(binary.helper("new_array"))
+        w.code.local_set(r)
+        values.count_from_zero(&mut w, i, n)
+        for p in [r, 0]:
+            w.code.local_get(p)
+            w.code.load(ptr(), 8)
+            w.code.local_get(i)
+            w.code.i32_const(3)
+            w.code.op("i32.shl")
+            w.code.op("i32.add")
+        w.code.load(ev, 0)
+        copy_value(&c, &mut w, elem)
+        w.code.store(ev, 0)
+        values.count_end(&mut w, i)
+        w.code.local_get(r)
+    elif is_struct(&w, b):
+        let types = layout.struct_fields(&w.g, b)
+        copy_box(&c, &mut w, r, layout.struct_size(&w.g, b), 0, &types)
+        w.code.local_get(r)
+    elif layout.variant_count(&w.g, b) > 0:
+        # Each variant with fields is copied with its own size.
+        for k in 0..layout.variant_count(&w.g, b):
+            let types = layout.variant_fields(&w.g, b, k)
+            var all_copy = true
+            for one in types:
+                if not c.is_copy(one): all_copy = false
+            if not all_copy:
+                w.code.local_get(0)
+                w.code.load(instr.i32_ty(), 0)
+                w.code.i32_const(k)
+                w.code.op("i32.eq")
+                w.code.if_(0)
+                copy_box(&c, &mut w, r, 8 + 8 * types.len, 8, &types)
+                w.code.local_get(r)
+                w.code.op("return")
+                w.code.end()
+        w.code.local_get(0)
+    else:
+        w.code.local_get(0)
+        copy_value(&c, &mut w, b)

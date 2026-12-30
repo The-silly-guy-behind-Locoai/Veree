@@ -1,0 +1,59 @@
+# Borrows with `&` and `&mut`, `&mut self` methods, moves and `.clone()`.
+
+type Counter:
+    n: i64
+    log: [i64]
+
+impl Counter:
+    fn bump(&mut self, k: i64):
+        self.n += k
+        self.log.push(k)
+
+    fn total(self) -> i64: self.n
+
+fn sum(xs: &[i64]) -> i64:
+    var s = 0
+    for x in xs: s += x
+    s
+
+fn fill(xs: &mut [i64], n: i64):
+    for i in 0..n: xs.push(i)
+
+fn shift(p: &mut Counter): p.n += 100
+
+fn take(xs: [i64]) -> i64: xs.len
+
+type Pair:
+    a: i64
+    b: i64
+
+fn swap(x: &mut i64, y: &mut i64):
+    let t = x
+    x = y
+    y = t
+
+fn main():
+    var xs = [1, 2, 3]
+    print(sum(&xs))
+    fill(&mut xs, 2)
+    print(sum(&xs))
+    var c = Counter(n: 0, log: [])
+    c.bump(5)
+    c.bump(7)
+    shift(&mut c)
+    print("{c.total()} {c.log.len}")
+    let ys = xs.clone()
+    print(take(xs))
+    print(ys.len)
+    let grid = [[1, 2], [3]]
+    let part = grid[0..1]
+    print(part[0].len)
+    var pair = Pair(a: 1, b: 2)
+    swap(&mut pair.a, &mut pair.b)
+    print("{pair.a} {pair.b}")
+    var rows: [[i64]] = []
+    for r in 0..3:
+        var row: [i64] = []
+        fill(&mut row, r)
+        rows.push(row)
+    print(rows[2].len)

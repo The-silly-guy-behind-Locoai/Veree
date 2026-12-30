@@ -1,0 +1,24 @@
+# Claims about joined text that are false: each has one counterexample.
+
+# The separator does not follow the last part.
+fn trailing(a: Str) -> Str:
+    requires a == "x"
+    ensures result == "{a},"
+    Str.join([a], ",")
+
+# The separator comes between the parts.
+fn no_separator(sep: Str) -> Str:
+    requires sep == "+"
+    ensures result == "ab"
+    Str.join(["a", "b"], sep)
+
+# Parts cut in other places can give the same text, others do not.
+fn other_parts(a: Str) -> bool:
+    requires a.len == 1 and (a == "b" or a == "c")
+    ensures result
+    Str.join(["a", "b"], "") == Str.join(["a", a], "")
+
+fn main():
+    print(trailing("x"))
+    print(no_separator("+"))
+    print(other_parts("b"))

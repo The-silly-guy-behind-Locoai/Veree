@@ -1,0 +1,7 @@
+# A call through a bound passes the trait's arguments.
+trait Show:
+    fn show(self) -> Str
+
+fn describe[T: Show](x: T) -> Str: x.show(1)
+
+fn main(): ()

@@ -1,0 +1,7 @@
+# A generic function is not a value; a lambda can wrap a call of it.
+fn same[T](x: T) -> T: x
+
+fn main():
+    print(same(1))
+    let f = same
+    print(f(1))

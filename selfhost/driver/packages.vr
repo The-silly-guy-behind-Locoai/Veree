@@ -1,0 +1,278 @@
+module driver.packages
+
+# Packages, as crates/veree-cli/src/packages.rs finds them: the program's
+# `veree.toml` and those of its dependencies, read before any module. They
+# decide where a module path leads (`log.fmt` is `fmt.vr` in the folder
+# of dependency `log`) and which packages each package may use (its own
+# dependencies only); after checking, whether each dependency keeps to
+# the effects its user allowed.
+
+use driver.manifest
+
+# A package: the program's own (`own`, no name) or a dependency, its
+# folder relative to the main file's (`/` between parts, no `.` parts),
+# and its manifest.
+pub type Package:
+    own: bool
+    name: Untrusted[Str]
+    dir: Untrusted[Str]
+    text: Untrusted[Str]
+    manifest: manifest.Manifest
+
+# An error in package `pkg`'s manifest, at `start..end` in its text.
+pub type Wrong:
+    pkg: i64
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+
+pub type Packages:
+    list: [Package]
+    errors: [Wrong]
+
+# Where a module is: its package (empty for the program's own) and its
+# file, relative to the main file's folder; `ok` false if it may not be
+# used from where it is.
+pub type Located:
+    ok: bool
+    package: Untrusted[Str]
+    rel: Untrusted[Str]
+    # Why it was not found.
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+
+fn missing(message: Untrusted[Str], hint: Untrusted[Str]) -> Located:
+    Located(
+        ok: false,
+        package: Untrusted(""),
+        rel: Untrusted(""),
+        message: message,
+        hint: hint,
+    )
+
+fn found(package: Untrusted[Str], rel: Untrusted[Str]) -> Located:
+    Located(
+        ok: true,
+        package: package,
+        rel: rel,
+        message: Untrusted(""),
+        hint: Untrusted(""),
+    )
+
+# The manifests reachable from `dir/veree.toml`; none without that file.
+pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
+    examples: read_packages("/nowhere/at/all").list.len == 0
+    var p = Packages(list: [], errors: [])
+    match open(dir, Untrusted("veree.toml")):
+        Ok(text): add(&mut p, true, Untrusted(""), Untrusted(""), text)
+        Err(e):
+            if e.len >= 0: return p
+    var i = 0
+    for i < p.list.len:
+        let deps = p.list[i].manifest.deps.clone()
+        for d in deps:
+            let sub = normal(join(p.list[i].dir, d.path))
+            var known = -1
+            for k in 0..p.list.len:
+                if not p.list[k].own and p.list[k].name == d.name: known = k
+            if known >= 0:
+                if p.list[known].dir != sub:
+                    p.errors.push(Wrong(
+                        pkg: i,
+                        start: d.start,
+                        end: d.end,
+                        message: "two dependencies are called `{d.name}`: {p.list[known].dir} and {sub}",
+                    ))
+            else:
+                match open(dir, join(sub, Untrusted("veree.toml"))):
+                    Ok(text):
+                        let j = add(&mut p, false, d.name, sub, text)
+                        let m = p.list[j].manifest.clone()
+                        if m.ok and m.name != d.name:
+                            p.errors.push(Wrong(
+                                pkg: i,
+                                start: d.start,
+                                end: d.end,
+                                message: "the package in {d.path} is called `{m.name}`, not `{d.name}`",
+                            ))
+                    Err(e):
+                        if e.len >= 0:
+                            p.errors.push(Wrong(
+                                pkg: i,
+                                start: d.start,
+                                end: d.end,
+                                message: "dependency `{d.name}` has no veree.toml in {d.path}",
+                            ))
+        i += 1
+    p
+
+fn add(
+    p: &mut Packages,
+    own: bool,
+    name: Untrusted[Str],
+    dir: Untrusted[Str],
+    text: Untrusted[Str],
+) -> i64:
+    let i = p.list.len
+    let m = manifest.parse(text)
+    if not m.ok:
+        p.errors.push(Wrong(
+            pkg: i,
+            start: m.start,
+            end: m.end,
+            message: m.message,
+        ))
+    p.list.push(Package(
+        own: own,
+        name: name,
+        dir: dir,
+        text: text,
+        manifest: m,
+    ))
+    i
+
+# The package called `name`, or with `name` empty the program's own; -1
+# if there is none.
+pub fn package(p: &Packages, name: Untrusted[Str]) -> i64:
+    examples: package(&Packages(list: [], errors: []), Untrusted("a")) == -1
+    for i in 0..p.list.len:
+        let k = p.list[i].clone()
+        if (
+            name.len == 0 and k.own
+            or name.len > 0 and not k.own and k.name == name
+        ): return i
+    -1
+
+# Where module `path`, used from a file of package `from` (empty for the
+# program's own), lives.
+pub fn locate(
+    p: &Packages,
+    from: Untrusted[Str],
+    path: Untrusted[Str],
+) -> Located:
+    examples:
+        locate(&Packages(list: [], errors: []), Untrusted(""), Untrusted("a.b")).rel == "a/b.vr"
+    var first = path
+    var rest = Untrusted("")
+    for i in 0..path.len:
+        if rest.len == 0 and first.len == path.len and path.byte(i) == 46:
+            first = path[0..i]
+            rest = path[i + 1..path.len]
+    let here = package(&p, from)
+    var deps: [Untrusted[Str]] = []
+    if here >= 0 and p.list[here].manifest.ok:
+        for d in p.list[here].manifest.deps: deps.push(d.name)
+    # The program's own package is reachable by its name too.
+    var me = from
+    if from.len == 0 and here >= 0 and p.list[here].manifest.ok:
+        me = p.list[here].manifest.name
+    var target = -1
+    if me.len > 0 and me == first: target = here
+    elif has(&deps, first): target = package(&p, first)
+    if target >= 0:
+        if rest.len == 0:
+            return missing(
+                "`{path}` is a package, not a module",
+                "use one of its modules: `use {path}.NAME`",
+            )
+        let pkg = p.list[target].clone()
+        let rel = "{join(pkg.dir, slashed(rest))}.vr"
+        return found(pkg.name, rel)
+    var place = Untrusted("this program")
+    if from.len > 0: place = "package `{from}`"
+    if package(&p, first) >= 0:
+        return missing(
+            "{place} does not list `{first}` as a dependency",
+            "add `{first}` under `[deps]` in its veree.toml",
+        )
+    if from.len > 0:
+        return missing(
+            "package `{from}` can use only its own modules and its dependencies",
+            "name a module `{from}.NAME`, or add a dependency to its veree.toml",
+        )
+    found(Untrusted(""), "{slashed(path)}.vr")
+
+# The manifest's file name, as diagnostics show it.
+pub fn manifest_name(k: &Package) -> Untrusted[Str]:
+    examples:
+        manifest_name(&Package(own: true, name: Untrusted(""), dir: Untrusted(""), text: Untrusted(""), manifest: manifest.parse(Untrusted("")))) == "veree.toml"
+    join(k.dir, Untrusted("veree.toml"))
+
+# Read `rel`, a path from the main file's folder `dir` that may start
+# with `..` parts: those go up from `dir`, and the rest must be a safe
+# path.
+pub fn open(
+    dir: Str,
+    rel: Untrusted[Str],
+) -> Result[Untrusted[Str], Str] ! diverge, fs:
+    match place(dir, rel):
+        Some(path): read_file(path)
+        None: Err("not a path to a file in a folder")
+
+# The path of `rel` from folder `dir`: each leading `../` goes up from
+# `dir`, and the rest must be a safe path; `None` if it is not one.
+pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[SafePath] ! diverge:
+    var at = dir
+    var rest = rel
+    for rest.len >= 3 and rest[0..3] == "../":
+        at = up(at)
+        rest = rest[3..rest.len]
+    match SafePath.check(rest):
+        Some(safe): Some("{at}/{safe}")
+        None: None
+
+# The folder above `dir`.
+fn up(dir: Str) -> Str:
+    examples: up("a/b") == "a"
+    if dir == ".": return ".."
+    if dir == ".." or dir.len > 2 and dir[dir.len - 3..dir.len] == "/..":
+        return "{dir}/.."
+    var cut = -1
+    for i in 0..dir.len:
+        if dir.byte(i) == 47: cut = i
+    if cut < 0: return "."
+    if cut == 0: return "/"
+    dir[0..cut]
+
+fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    for y in xs:
+        if y == x: return true
+    false
+
+fn join(a: Untrusted[Str], b: Untrusted[Str]) -> Untrusted[Str]:
+    examples: join(Untrusted(""), Untrusted("b")) == "b"
+    if a.len == 0: return b
+    if b.len == 0: return a
+    "{a}/{b}"
+
+fn slashed(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: slashed(Untrusted("a.b")) == "a/b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 46:
+            out = "{out}{path[from..i]}/"
+            from = i + 1
+    "{out}{path[from..path.len]}"
+
+# `a/./b/../c` as `a/c`; leading `..` parts stay.
+pub fn normal(p: Untrusted[Str]) -> Untrusted[Str]:
+    examples: normal(Untrusted("../libs/./x/../log")) == "../libs/log"
+    var parts: [Untrusted[Str]] = []
+    var n = 0
+    var from = 0
+    for i in 0..p.len + 1:
+        if i == p.len or p.byte(i) == 47:
+            let part = p[from..i]
+            from = i + 1
+            if part.len > 0 and part != ".":
+                if part == ".." and n > 0 and parts[n - 1] != "..": n -= 1
+                else:
+                    if n < parts.len: parts[n] = part
+                    else: parts.push(part)
+                    n += 1
+    var out = Untrusted("")
+    for i in 0..n:
+        if i > 0: out = "{out}/"
+        out = "{out}{parts[i]}"
+    out

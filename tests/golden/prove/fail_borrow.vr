@@ -1,0 +1,9 @@
+fn bump(n: &mut i64):
+    requires n == 5
+    ensures n == old(n) + 1
+    n += 2
+
+fn main():
+    var n = 5
+    bump(&mut n)
+    print(n)

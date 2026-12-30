@@ -1,0 +1,109 @@
+module syntax.tree
+
+# The syntax tree the parser builds: every node is what it is (`kind`),
+# its text (a name, an operator, a written-out type) and the nodes inside
+# it. It prints as `veree ast` does, one line per node.
+
+pub type Node:
+    kind: Str
+    text: Untrusted[Str]
+    kids: [Node]
+    # Whether a blank line comes before it in the source.
+    blank: bool
+    # The comment that belongs to it, as the formatter prints it: after a
+    # statement, member or `use` line; after the `:` of a block or a
+    # declaration; or, for a comment, the comment itself.
+    note: Untrusted[Str]
+    # The pieces a declaration's header is printed from.
+    parts: [Untrusted[Str]]
+    # Where it is in the source, or -1 for lines `veree ast --spans` gives
+    # no span.
+    start: i64
+    end: i64
+    # What later stages need and the dump does not show: the names and
+    # types of a declaration, with their spans (see syntax.types).
+    info: [Node]
+
+# A node and everything in it moved `base` bytes later, for a file
+# that starts at `base` in its program. Nodes without a span keep -1.
+pub fn shift(n: Node, base: i64) -> Node:
+    examples: shift(node("Name", Untrusted("x")), 3).start == -1
+    var out = n
+    if out.start >= 0:
+        out.start += base
+        out.end += base
+    shift_all(&mut out.kids, base)
+    shift_all(&mut out.info, base)
+    out
+
+# Each of `nodes` moved out, last first, and back in: a copy of each node
+# at every level above it would add up.
+fn shift_all(nodes: &mut [Node], base: i64):
+    var turned: [Node] = []
+    for nodes.len > 0:
+        decreases nodes.len
+        match nodes.pop():
+            Some(n): turned.push(shift(n, base))
+            None: ()
+    for turned.len > 0:
+        decreases turned.len
+        match turned.pop():
+            Some(n): nodes.push(n)
+            None: ()
+
+# Whether `n` or a node under it is of kind `kind`.
+pub fn has_kind(n: &Node, kind: Str) -> bool:
+    examples: has_kind(&one("Not", Untrusted(""), bare("Quote")), "Quote")
+    if n.kind == kind: return true
+    for k in n.kids:
+        if has_kind(&k, kind): return true
+    false
+
+pub fn node(kind: Str, text: Untrusted[Str]) -> Node:
+    examples: node("Name", Untrusted("x")).kids.len == 0
+    Node(
+        kind: kind,
+        text: text,
+        kids: [],
+        blank: false,
+        note: Untrusted(""),
+        parts: [],
+        start: -1,
+        end: -1,
+        info: [],
+    )
+
+# A node with no text, such as `Block`.
+pub fn bare(kind: Str) -> Node:
+    examples: bare("Block").text.len == 0
+    node(kind, Untrusted(""))
+
+# A node with one child.
+pub fn one(kind: Str, text: Untrusted[Str], kid: Node) -> Node:
+    examples: one("Neg", Untrusted(""), bare("Unit")).kids.len == 1
+    var n = node(kind, text)
+    n.kids.push(kid)
+    n
+
+# A node with two children.
+pub fn pair(kind: Str, text: Untrusted[Str], a: Node, b: Node) -> Node:
+    examples:
+        pair("Binary", Untrusted("+"), bare("Unit"), bare("Unit")).kids.len == 2
+    var n = node(kind, text)
+    n.kids.push(a)
+    n.kids.push(b)
+    n
+
+# Print a node and, indented below it, its children.
+pub fn print_tree(n: &Node, pad: Str, spans: bool) ! io:
+    var line = Untrusted("{pad}{n.kind}")
+    if n.text.len > 0: line = "{line} {n.text}"
+    if spans and n.start >= 0: line = "{line} @{n.start}..{n.end}"
+    print(line)
+    for k in n.kids: print_tree(&k, "{pad}  ", spans)
+
+# Whether a line of a view of this kind comes before what the view
+# shows.
+pub fn leads_view(kind: Str) -> bool:
+    examples: leads_view("State") and not leads_view("Text")
+    kind == "State" or kind == "Requires" or kind == "Invariant"

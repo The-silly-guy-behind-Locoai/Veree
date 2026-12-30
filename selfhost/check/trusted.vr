@@ -1,0 +1,74 @@
+module check.trusted
+
+# `unsafe:` blocks. The leading `trusted ensures` lines say what the
+# block promises about its value, `result`. The block becomes what
+# every backend runs: `let result = body`, one marked `assert` per line,
+# then `result`. Nothing may leave it early, since its lines are checked
+# where it ends: `return` is V0158, and an enclosing loop is out of
+# reach of `break`.
+
+use check.code
+use check.state
+use syntax.tree
+
+pub fn unsafe_block(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples:
+        code.first_code("fn f() -> i64:\n    unsafe:\n        trusted ensures result > 0\n        1\n") == "ok"
+        code.first_code("fn f() -> i64:\n    unsafe:\n        trusted ensures result > 0\n        return 1\n") == "V0158"
+    let block = e.kids[0].clone()
+    var lines: [tree.Node] = []
+    var start = block.kids.len
+    for j in 0..block.kids.len:
+        let k = block.kids[j].kind
+        let skip = k == "Comment" or k == "DocComment"
+        if start < block.kids.len or skip: ()
+        elif k == "Trusted": lines.push(block.kids[j].clone())
+        else: start = j
+    let loops = c.loops.clone()
+    c.loops = []
+    c.unsafe_depth += 1
+    let rest = block.kids[start..block.kids.len]
+    let inner = code.stmts(
+        &mut c,
+        rest,
+        discard,
+        hint,
+        false,
+        block.start,
+        block.end,
+    )
+    c.unsafe_depth -= 1
+    c.loops = loops
+    let t = inner.ty
+    let result = c.hidden(Untrusted("result"), t, false)
+    let saved = c.result
+    c.result = result
+    var asserts: [state.TNode] = []
+    for line in lines:
+        var a = state.node("Assert", Untrusted("()"), line.start, line.end)
+        a.flag = true
+        a.kids.push(code.contract(&mut c, &line.kids[0], true))
+        asserts.push(a)
+    c.result = saved
+    # The prover knows the block by its text.
+    var out = state.node("Block", t, e.start, e.end)
+    out.text = Untrusted("unsafe")
+    if t == "()" or t == "!":
+        out.kids.push(inner)
+        for a in asserts: out.kids.push(a.clone())
+        return out
+    var keep = state.node("Let", Untrusted("()"), e.start, e.end)
+    keep.local = result
+    keep.kids.push(inner)
+    out.kids.push(keep)
+    for a in asserts: out.kids.push(a.clone())
+    var value = state.node("Local", t, e.start, e.end)
+    value.local = result
+    value.places = c.read()
+    out.kids.push(value)
+    out

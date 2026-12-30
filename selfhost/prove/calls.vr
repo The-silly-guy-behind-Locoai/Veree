@@ -1,0 +1,290 @@
+module prove.calls
+
+# Calls, proved modularly as crates/veree-prove/src/calls.rs proves them:
+# the callee's `requires` is a goal at the call; afterwards its
+# `ensures` is assumed about a fresh result, and the arrays its
+# arguments reach are forgotten. A small callee (no `ensures`, no loop,
+# no `return`) runs in place instead. Its body is proved on its own.
+
+use check.state
+use prove.control
+use prove.exec
+use prove.exprs
+use prove.heap
+use prove.obligations
+use prove.repeats
+use prove.sorts
+use prove.text
+use prove.views
+
+# How deeply callee contracts that call other functions are read.
+fn max_depth() -> i64:
+    examples: max_depth() == 2
+    2
+
+# A new value of type `t`, within the type's range.
+pub fn fresh_ty(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    t: Untrusted[Str],
+    hint: Untrusted[Str],
+) -> Untrusted[Str] ! proc:
+    let v = exec.fresh(&mut x, sorts.sort(&c, t), hint)
+    typed(&c, &mut x, v, t)
+    v
+
+# Assume what the type of a value read from somewhere unknown
+# guarantees: an integer is in range, an array exists, a refinement
+# type's predicate holds.
+pub fn typed(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+    t: Untrusted[Str],
+) ! proc:
+    let fact = refinement_fact(&c, &mut x, t, v)
+    exec.assume(&mut x, fact)
+    let r = sorts.resolve(&c, t)
+    if r.len > 1 and r.byte(0) == 91 and x.state.alloc.len > 0:
+        exec.assume(&mut x, "(select {x.state.alloc} {v})")
+    if r == "Str": text.whole(&mut x, v)
+    if r == "i32" or r == "i64":
+        let range = sorts.int_range(&c, r)
+        exec.assume(&mut x, "(and (<= {range[0]} {v}) (<= {v} {range[1]}))")
+
+# The hidden local of function `k` that holds its result.
+pub fn result_local(c: &state.Checker, k: i64) -> i64:
+    examples: result_local(&state.Checker.new(), -1) == -1
+    if k < 0 or c.view_at(k) >= 0: return -1
+    let b = c.bodies[k].clone()
+    for i in c.fns[k].params.len..b.locals.len:
+        if b.locals[i].name == "result": return i
+    -1
+
+pub fn call(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let k = n.local
+    let f = c.fns[k].clone()
+    var values: [Untrusted[Str]] = []
+    for a in n.kids:
+        let v = exprs.run(&c, &mut x, &a)
+        if v.len == 0: return v
+        values.push(v)
+    # The callee can change the arrays its arguments reach, except those it
+    # is only shown (`&T`), and no others.
+    var roots: [Untrusted[Str]] = []
+    var listed = true
+    if not x.keeps[k]:
+        for i in 0..n.kids.len:
+            if f.modes[i] == "shared": continue
+            let more = heap.roots_of(&c, values[i], n.kids[i].ty)
+            if more.len == 1 and more[0] == "?": listed = false
+            else:
+                for r in more: roots.push(r)
+    if not listed: roots = [Untrusted("?")]
+    # Arrays the callee may leave in a `&mut` parameter: its own, and
+    # those moved into the call; any other is new.
+    var kept: [[Untrusted[Str]]] = []
+    var moved: [Untrusted[Str]] = []
+    for i in 0..n.kids.len:
+        let refs = heap.direct_refs(&c, values[i], n.kids[i].ty)
+        if i < f.modes.len and f.modes[i] == "owned":
+            for r in refs: moved.push(r)
+        kept.push(refs)
+    let alloc_before = x.state.alloc
+    let steps_before = x.state.steps
+    var start = steps_before
+    if x.spec == 0: start = "(+ {steps_before} 1)"
+    let saved_base = x.steps_base
+    x.steps_base = start
+    x.state.steps = start
+    let saved_f = x.f
+    let saved_locals = x.state.locals.clone()
+    x.state.locals = []
+    x.f = k
+    for i in 0..values.len: exec.set_local(&mut x, i, values[i])
+    let b = c.bodies[k].clone()
+    for line in b.contracts:
+        if line.kind == "Requires":
+            let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            if v.len > 0:
+                let cond = line.kids[0].clone()
+                obligations.goal_on(
+                    &c,
+                    &mut x,
+                    "contract {cond.start} {cond.end} {k}",
+                    v,
+                    n.start,
+                    n.end,
+                    Untrusted("requires {k} {line.start}"),
+                    "`requires` of `{exec.shown_name(&c, k)}` holds: {exec.said(&x, cond.start, cond.end)}",
+                )
+                exec.assume(&mut x, v)
+    let saved_goals = x.goals_on
+    x.goals_on = false
+    for line in b.contracts:
+        if line.kind == "Old":
+            let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            if v.len > 0: exec.set_local(&mut x, line.local, v)
+    # `&mut` parameters that are not arrays: their final values go back
+    # to the caller's places.
+    var lent: [i64] = []
+    for i in 0..f.params.len:
+        let arr = f.params[i].len > 1 and f.params[i].byte(0) == 91
+        if i < f.modes.len and f.modes[i] == "mut" and not arr: lent.push(i)
+    var finals: [Untrusted[Str]] = []
+    var result = Untrusted("")
+    if x.inlinable[k] and x.depth < max_depth():
+        # Run the body in place: its checks are proved with it.
+        x.depth += 1
+        let v = exprs.run(&c, &mut x, &b.body)
+        x.depth -= 1
+        for i in lent: finals.push(exec.local(&x, i))
+        if v.len > 0 and f.ret == "()": result = Untrusted("0")
+        elif v.len > 0: result = v
+        else: result = fresh_ty(&c, &mut x, f.ret, f.name)
+    else:
+        heap.havoc_arrays(&mut x, &roots, &roots)
+        let s = exec.fresh(&mut x, Untrusted("Int"), "{f.name}_steps")
+        exec.assume(&mut x, "(>= {s} 0)")
+        x.state.steps = "(+ {start} {s})"
+        result = fresh_ty(&c, &mut x, f.ret, "{f.name}_result")
+        exec.set_local(&mut x, result_local(&c, k), result)
+        repeats.repeated(&c, &mut x, k, &values, result)
+        # The arrays it gives are new, or came with what it was given to
+        # keep or to change.
+        var all_listed = true
+        var own: [Untrusted[Str]] = []
+        for i in 0..n.kids.len:
+            if f.modes[i] != "shared":
+                let more = heap.roots_of(&c, values[i], n.kids[i].ty)
+                if more.len == 1 and more[0] == "?": all_listed = false
+                for o in kept[i]: own.push(o)
+        if all_listed:
+            for r in heap.direct_refs(&c, result, f.ret):
+                var same = Untrusted("")
+                for o in own: same = "{same} (= {r} {o})"
+                exec.assume(
+                    &mut x,
+                    "(or (not (select {alloc_before} {r})){same})",
+                )
+        for i in lent:
+            let t = b.locals[i].ty
+            let v = fresh_ty(&c, &mut x, t, b.locals[i].name)
+            let fresh = heap.direct_refs(&c, v, t)
+            for j in 0..fresh.len:
+                let r = fresh[j]
+                var same = Untrusted("")
+                for o in kept[i]: same = "{same} (= {r} {o})"
+                for o in moved: same = "{same} (= {r} {o})"
+                exec.assume(
+                    &mut x,
+                    "(or (not (select {alloc_before} {r})){same})",
+                )
+                for o in fresh[0..j]: exec.assume(&mut x, "(not (= {r} {o}))")
+            exec.set_local(&mut x, i, v)
+            finals.push(v)
+        if x.depth < max_depth():
+            x.depth += 1
+            for line in b.contracts:
+                if line.kind == "Ensures":
+                    let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
+                    exec.assume(&mut x, v)
+            x.depth -= 1
+    x.goals_on = saved_goals
+    x.f = saved_f
+    x.state.locals = saved_locals
+    x.steps_base = saved_base
+    if x.spec > 0: x.state.steps = steps_before
+    for j in 0..lent.len:
+        var arg = n.kids[lent[j]].clone()
+        if arg.kind == "Unwrap": arg = arg.kids[0].clone()
+        let place = control.place(&c, &mut x, &arg)
+        if place.missing: return Untrusted("")
+        control.write(&c, &mut x, &place, finals[j])
+    result
+
+# What the predicate of refinement type `t` says about `v`, run in
+# place, or "" when `t` is not a refinement type.
+pub fn refinement_fact(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    t: Untrusted[Str],
+    v: Untrusted[Str],
+) -> Untrusted[Str] ! proc:
+    let p = c.refined(t)
+    if p < 0 or x.depth > max_depth() + 2: return Untrusted("")
+    let saved_f = x.f
+    let saved_locals = x.state.locals.clone()
+    let saved_goals = x.goals_on
+    x.state.locals = []
+    x.f = p
+    x.goals_on = false
+    exec.set_local(&mut x, 0, v)
+    x.depth += 1
+    let fact = exprs.run(&c, &mut x, &c.bodies[p].body)
+    x.depth -= 1
+    x.goals_on = saved_goals
+    x.f = saved_f
+    x.state.locals = saved_locals
+    fact
+
+# Goal: `v`, about to be stored as refinement type `t`, meets its
+# predicate.
+pub fn refine_goal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    t: Untrusted[Str],
+    v: Untrusted[Str],
+    start: i64,
+    end: i64,
+) ! proc:
+    let fact = refinement_fact(&c, &mut x, t, v)
+    if fact.len > 0:
+        var said = Untrusted("")
+        let i = c.find_type(t)
+        if i >= 0 and c.types[i].pred >= 0:
+            let p = c.fns[c.types[i].pred].clone()
+            said = exec.said(&x, p.start, p.end)
+        obligations.goal_on(
+            &c,
+            &mut x,
+            "refine {start} {end} {x.f}",
+            fact,
+            start,
+            end,
+            "refine {t}",
+            "the refinement of `{t}` holds: {said}",
+        )
+
+# Goals: every `ensures` of the function being proved holds when it
+# returns `v`; for a click handler, that its view's invariants hold
+# again.
+pub fn check_ensures(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+) ! proc:
+    let top = x.top
+    if x.clicked >= 0:
+        views.kept_by_click(&c, &mut x)
+        return
+    exec.set_local(&mut x, result_local(&c, top), v)
+    for line in c.bodies[top].contracts:
+        if line.kind == "Ensures":
+            let t = exprs.spec_exec(&c, &mut x, &line.kids[0])
+            if t.len > 0:
+                let cond = line.kids[0].clone()
+                obligations.clause(
+                    &c,
+                    &mut x,
+                    "contract {cond.start} {cond.end} {top}",
+                    t,
+                    line.start,
+                    line.end,
+                    Untrusted("ensures {cond.start}"),
+                    "`ensures` holds: {exec.said(&x, cond.start, cond.end)}",
+                )

@@ -1,0 +1,47 @@
+# Code macros on trees: `Syntax` values are the parser's tree, and
+# `quote:` writes one as code, with `{x}` putting a tree in.
+
+# `twice!(e)` adds `e` to itself; the tree keeps `e` grouped.
+macro fn twice(e: Syntax) -> Syntax:
+    quote: {e} + {e}
+
+# `repeat!(n, body)` writes the statement `body` n times, for a literal n.
+macro fn repeat(n: Syntax, body: Syntax) -> Syntax:
+    let count = match n.text.to_i64():
+        Some(v): v
+        None: 0
+    var lines: [Syntax] = []
+    for i in 0..count: lines.push(body.clone())
+    Syntax(kind: "Block", text: "", kids: lines)
+
+# `checked!(x, lo, hi)` prints whether `x` lies in `lo..hi`, with a block.
+macro fn checked(x: Syntax, lo: Syntax, hi: Syntax) -> Syntax:
+    quote:
+        if {lo} <= {x} < {hi}: print("in range")
+        else: print("out of range")
+
+# A macro may look at the tree: `swap!(a - b)` turns `a - b` into `b - a`.
+macro fn swap(e: Syntax) -> Syntax:
+    if e.kind == "Binary" and e.kids.len == 2:
+        let left = e.kids[0].clone()
+        let right = e.kids[1].clone()
+        return Syntax(kind: e.kind, text: e.text, kids: [right, left])
+    e
+
+# Trees are values in any function too.
+fn depth(t: &Syntax) -> i64:
+    var deepest = 0
+    for k in t.kids:
+        let d = depth(&k)
+        if d > deepest: deepest = d
+    deepest + 1
+
+fn main():
+    let a = 4
+    print(twice!(a + 1) * 2)
+    repeat!(2, print("hi"))
+    checked!(a, 0, 10)
+    checked!(a * 3, 0, 10)
+    print(swap!(10 - a))
+    let t = quote: f(a, [1, 2 * 3])
+    print("{t.kind} {t.text}: depth {depth(&t)}")

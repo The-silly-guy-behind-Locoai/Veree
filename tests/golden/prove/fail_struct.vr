@@ -1,0 +1,11 @@
+# Counterexamples show structs and arrays as Veree values.
+type Box:
+    items: [i64]
+    limit: i64
+
+fn last(b: Box) -> i64:
+    requires b.limit == 2 and b.items.len <= b.limit
+    requires forall j in 0..b.items.len: b.items[j] == 4
+    b.items[b.items.len - 1]
+
+fn main(): print(last(Box(items: [4], limit: 2)))

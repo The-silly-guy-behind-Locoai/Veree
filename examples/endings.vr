@@ -1,0 +1,28 @@
+@level proved
+
+# Change the ending of file names. The prover knows that a text is whole
+# characters, so cutting off an ending that was found is always safe,
+# whatever language the name is in.
+
+use std.text
+
+# `name` with the ending `from` replaced by `to`, if it has it.
+fn renamed(name: Str, from: Str, to: Str) -> Str:
+    ensures result == name or result.len == name.len - from.len + to.len
+    if text.ends_with(name, from):
+        let stem = name[..name.len - from.len]
+        "{stem}{to}"
+    else: name
+
+# What follows `prefix` in `line`, or nothing. The contract asks what the
+# code asks: the same question has the same answer.
+fn after(line: Str, prefix: Str) -> Str:
+    ensures text.starts_with(line, prefix) implies "{prefix}{result}" == line
+    ensures not text.starts_with(line, prefix) implies result == ""
+    if text.starts_with(line, prefix): line[prefix.len..]
+    else: ""
+
+fn main():
+    for name in ["main.vr", "café.vr", "日本語.vr", "notes.txt"]:
+        print("{name} -> {renamed(name, ".vr", ".html")}")
+    print(after("größe: 42", "größe: "))

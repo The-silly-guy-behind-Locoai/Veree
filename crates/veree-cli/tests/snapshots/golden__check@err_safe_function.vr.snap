@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_safe_function.vr
+---
+--- stderr ---
+[V0121] Error: `Html` has no function `quote`
+   ╭─[ err_safe_function.vr:2:45 ]
+   │
+ 2 │ fn page(name: Untrusted[Str]) -> Html: Html.quote(name)
+   │                                             ──┬──  
+   │                                               ╰──── invalid_call
+   │ 
+   │ Help: write `Html.escape(x)`
+───╯
+--- exit code 1 ---

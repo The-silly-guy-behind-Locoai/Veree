@@ -1,0 +1,10 @@
+# Views and styles of a module are used through its alias, and only the
+# `pub` ones; a module has no theme of its own.
+
+use mods.panels
+
+view App():
+    column(gap: 4, style: panels.quiet):
+        panels.Inner()
+        text "loud" style: panels.loud
+        text "nowhere" style: other.loud

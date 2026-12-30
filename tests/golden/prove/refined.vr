@@ -1,0 +1,15 @@
+# Refinements are facts the prover knows: `head` needs no `requires` for
+# its index, and `scale` cannot overflow.
+type NonEmpty = [i64] where self.len > 0
+
+type Small = i64 where -1000 <= self <= 1000
+
+fn head(xs: NonEmpty) -> i64: xs[0]
+
+fn scale(s: Small) -> Small:
+    if s > 10 or s < -10: s
+    else: s * 100
+
+fn main():
+    print(head([1, 2]))
+    print(scale(7))

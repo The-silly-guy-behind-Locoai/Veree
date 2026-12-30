@@ -1,0 +1,632 @@
+module syntax.lex
+
+# The Veree lexer, written in Veree: indentation as Indent and Dedent, line
+# breaks ignored inside brackets, comments kept, and strings split into
+# text and interpolated code. It handles files the Rust lexer accepts.
+#
+# The source comes from outside, so it is `Untrusted[Str]`: it is sliced,
+# compared, measured and printed, and read byte by byte.
+
+use syntax.chars
+
+# One token. `kind` is Ident, Int, Float, Str, Comment, DocComment,
+# Keyword, Punct, Newline, Indent, Dedent or Eof; the parts of a string
+# are tokens of kind Text (its text as Rust's debug format writes it,
+# without the quotes) and Code (the tokens of `{...}` in `parts`). A
+# comment's `text` is in quotes, as the debug format writes it, and `raw`
+# is the text itself. `line` counts from 0.
+pub type Token:
+    kind: Str
+    text: Untrusted[Str]
+    raw: Untrusted[Str]
+    start: i64
+    end: i64
+    line: i64
+    parts: [Token]
+
+# A syntax error: its code, span and words.
+pub type Fault:
+    code: Str
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+
+type Lexer:
+    src: Untrusted[Str]
+    pos: i64
+    end: i64
+    # Inside `{...}` of a string: no layout, no line breaks.
+    inner: bool
+    # How many `(` and `[` are open; line breaks inside are ignored.
+    depth: i64
+    indents: [i64]
+    at_line_start: bool
+    toks: [Token]
+    # The line of offset `counted`, to number tokens' lines.
+    line: i64
+    counted: i64
+    # The first error by place: its code and span; no code if none.
+    code: Str
+    err_start: i64
+    err_end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+    # Every error, in the order found.
+    faults: [Fault]
+
+# What lexing a file gives: its tokens, its first error by place (a
+# code such as V0001 and a span), or no code, and every error in the
+# order veree-lexer finds them.
+pub type Lexed:
+    toks: [Token]
+    code: Str
+    start: i64
+    end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+    faults: [Fault]
+
+impl Lexer:
+    fn new(src: Untrusted[Str], start: i64, end: i64, inner: bool) -> Lexer:
+        Lexer(
+            src: src,
+            pos: start,
+            end: end,
+            inner: inner,
+            depth: 0,
+            indents: [0],
+            at_line_start: not inner,
+            toks: [],
+            line: 0,
+            counted: 0,
+            code: "",
+            err_start: 0,
+            err_end: 0,
+            message: Untrusted(""),
+            hint: Untrusted(""),
+            faults: [],
+        )
+
+    # Record an error, keeping the first by place, as veree-lexer's
+    # diagnostics are sorted.
+    fn error(
+        &mut self,
+        code: Str,
+        start: i64,
+        end: i64,
+        message: Untrusted[Str],
+        hint: Untrusted[Str],
+    ):
+        let earlier = (
+            start < self.err_start
+            or start == self.err_start and end < self.err_end
+        )
+        self.faults.push(Fault(
+            code: code,
+            start: start,
+            end: end,
+            message: message,
+            hint: hint,
+        ))
+        if self.code.len == 0 or earlier:
+            self.code = code
+            self.err_start = start
+            self.err_end = end
+            self.message = message
+            self.hint = hint
+
+    # The byte `ahead` places on, or 0 past the end.
+    fn peek(self, ahead: i64) -> i64:
+        let i = self.pos + ahead
+        if 0 <= i and i < self.end and i < self.src.len: self.src.byte(i)
+        else: 0
+
+    fn emit(&mut self, kind: Str, start: i64, end: i64, text: Untrusted[Str]):
+        self.add(kind, start, end, text, empty(), [])
+
+    fn add(
+        &mut self,
+        kind: Str,
+        start: i64,
+        end: i64,
+        text: Untrusted[Str],
+        raw: Untrusted[Str],
+        parts: [Token],
+    ):
+        let line = self.line_of(start)
+        let t = Token(
+            kind: kind,
+            text: text,
+            raw: raw,
+            start: start,
+            end: end,
+            line: line,
+            parts: parts,
+        )
+        self.toks.push(t)
+
+    # The line an offset is on: newlines are counted from the last offset
+    # asked for, or from the start for an earlier one.
+    fn line_of(&mut self, at: i64) -> i64:
+        if at < self.counted:
+            self.line = 0
+            self.counted = 0
+        for self.counted < at and self.counted < self.src.len:
+            decreases at - self.counted
+            if self.src.byte(self.counted) == 10: self.line += 1
+            self.counted += 1
+        self.line
+
+    fn top(self) -> i64:
+        if self.indents.len > 0: self.indents[self.indents.len - 1]
+        else: 0
+
+    fn run(&mut self):
+        for:
+            if self.at_line_start and self.depth == 0: self.line_start()
+            if self.pos >= self.end: break
+            self.next_token()
+        if not self.inner:
+            let n = self.toks.len
+            if n > 0 and self.toks[n - 1].kind != "Newline":
+                self.emit("Newline", self.end, self.end, empty())
+            for self.indents.len > 1:
+                decreases self.indents.len
+                drop_last(&mut self.indents)
+                self.emit("Dedent", self.end, self.end, empty())
+            self.emit("Eof", self.end, self.end, empty())
+
+    # Indentation at the start of a line; blank lines are skipped.
+    fn line_start(&mut self):
+        for:
+            let line_begin = self.pos
+            var width = 0
+            for (
+                self.pos < self.end
+                and (self.peek(0) == 32 or self.peek(0) == 9)
+            ):
+                decreases self.end - self.pos
+                if self.peek(0) == 9:
+                    self.error(
+                        "V0001",
+                        self.pos,
+                        self.pos + 1,
+                        Untrusted("tab character in indentation"),
+                        Untrusted(
+                            "indent with 4 spaces per level; tabs are not allowed",
+                        ),
+                    )
+                    width += 4
+                else: width += 1
+                self.pos += 1
+            let c = self.peek(0)
+            if self.pos >= self.end: return
+            if c == 10:
+                self.pos += 1
+                continue
+            if c == 13 and self.peek(1) == 10:
+                self.pos += 2
+                continue
+            if c == 35:
+                # A comment line closes the blocks it is dedented out of.
+                self.dedent_to(width, line_begin, true)
+                self.at_line_start = false
+                return
+            if width > self.top():
+                if width != self.top() + 4:
+                    self.error(
+                        "V0002",
+                        line_begin,
+                        self.pos,
+                        Untrusted(
+                            "indented by {width - self.top()} spaces; expected 4",
+                        ),
+                        Untrusted(
+                            "each block is indented by exactly 4 spaces more than its header",
+                        ),
+                    )
+                self.indents.push(width)
+                self.emit("Indent", line_begin, self.pos, empty())
+            else: self.dedent_to(width, line_begin, false)
+            self.at_line_start = false
+            return
+
+    # Close the blocks a line is dedented out of; a line that matches no
+    # enclosing block is an error, except a comment line (`lenient`).
+    fn dedent_to(&mut self, width: i64, line_begin: i64, lenient: bool):
+        for self.top() > width and self.indents.len > 0:
+            decreases self.indents.len
+            drop_last(&mut self.indents)
+            self.emit("Dedent", line_begin, line_begin, empty())
+        if self.top() != width and not lenient:
+            self.error(
+                "V0002",
+                line_begin,
+                self.pos,
+                Untrusted(
+                    "this line's indentation does not match any enclosing block",
+                ),
+                Untrusted(
+                    "indent with multiples of 4 spaces, matching an outer block",
+                ),
+            )
+
+    fn next_token(&mut self):
+        let start = self.pos
+        let c = self.peek(0)
+        if c == 32: self.pos += 1
+        elif c == 9:
+            self.error(
+                "V0001",
+                start,
+                start + 1,
+                Untrusted("tab character"),
+                Untrusted("use spaces, not tabs"),
+            )
+            self.pos += 1
+        elif c == 13 and self.peek(1) == 10: self.pos += 1
+        elif c == 10:
+            self.pos += 1
+            if self.depth == 0 and not self.inner:
+                self.emit("Newline", start, start + 1, empty())
+                self.at_line_start = true
+        elif c == 35: self.comment()
+        elif chars.is_digit(c): self.number()
+        elif c == 34: self.string()
+        elif chars.is_alpha(c) or c == 95: self.word()
+        else: self.punct()
+
+    # A zero character in a string or a comment is an error, as it is
+    # anywhere else: C, a program's arguments and Z3 end a text there.
+    fn no_zero(&mut self, at: i64):
+        if self.src.byte(at) == 0:
+            let message = Untrusted("unexpected character `\\u\{0\}`")
+            self.error("V0003", at, at + 1, message, Untrusted(""))
+
+    fn comment(&mut self):
+        let start = self.pos
+        let doc = self.peek(1) == 35
+        for self.pos < self.end and self.peek(0) != 10 and self.peek(0) != 13:
+            decreases self.end - self.pos
+            self.no_zero(self.pos)
+            self.pos += 1
+        if self.depth > 0 or self.inner:
+            return self.error(
+                "V0016",
+                start,
+                self.pos,
+                Untrusted("comment inside brackets"),
+                Untrusted(
+                    "put the comment on its own line before the statement",
+                ),
+            )
+        var lo = start + 1
+        if doc: lo = start + 2
+        var hi = self.pos
+        for hi > lo and chars.is_space(self.src.byte(hi - 1)):
+            decreases hi - lo
+            hi -= 1
+        if lo < hi and self.src.byte(lo) == 32: lo += 1
+        let raw = self.src[lo..hi]
+        if doc:
+            self.add("DocComment", start, self.pos, chars.debug(raw), raw, [])
+        else: self.add("Comment", start, self.pos, chars.debug(raw), raw, [])
+
+    fn word(&mut self):
+        let start = self.pos
+        for (
+            chars.is_alpha(self.peek(0))
+            or chars.is_digit(self.peek(0))
+            or self.peek(0) == 95
+        ):
+            decreases self.end - self.pos
+            self.pos += 1
+        let text = self.src[start..self.pos]
+        # Veree has no string prefixes like `f"..."`.
+        let prefixes = ["f", "r", "b", "rb", "br", "fr", "rf"]
+        if self.peek(0) == 34:
+            for p in prefixes:
+                if text == p:
+                    return self.error(
+                        "V0003",
+                        start,
+                        self.pos,
+                        "Veree has no string prefixes like `{text}\"...\"`",
+                        Untrusted(
+                            "every string can interpolate: write \"\{x\}\"",
+                        ),
+                    )
+        if text == "_": self.emit("Punct", start, self.pos, text)
+        elif chars.is_keyword(text): self.emit("Keyword", start, self.pos, text)
+        else: self.emit("Ident", start, self.pos, text)
+
+    fn number(&mut self):
+        let start = self.pos
+        self.skip_digits()
+        var float = false
+        if self.peek(0) == 46 and chars.is_digit(self.peek(1)):
+            float = true
+            self.pos += 1
+            self.skip_digits()
+        if self.peek(0) == 101 or self.peek(0) == 69:
+            var after = 1
+            if self.peek(1) == 43 or self.peek(1) == 45: after = 2
+            if chars.is_digit(self.peek(after)):
+                float = true
+                self.pos += after
+                self.skip_digits()
+        let text = self.src[start..self.pos]
+        let bad_start = self.pos
+        if chars.is_alpha(self.peek(0)) or self.peek(0) == 95:
+            # A suffix, or an underscore.
+            for (
+                chars.is_alpha(self.peek(0))
+                or chars.is_digit(self.peek(0))
+                or self.peek(0) == 95
+            ):
+                decreases self.end - self.pos
+                self.pos += 1
+            return self.error(
+                "V0006",
+                start,
+                self.pos,
+                "unexpected `{self.src[bad_start..self.pos]}` after number",
+                Untrusted(
+                    "numbers have no suffixes or underscores; the type comes from context",
+                ),
+            )
+        if not chars.number_fits(text, float):
+            var message = "integer literal is too large"
+            if float: message = "float literal is too large"
+            var hint = ""
+            if chars.leading_zero(text):
+                message = "number with a leading zero"
+                hint = "remove the leading zeros"
+            return self.error(
+                "V0006",
+                start,
+                self.pos,
+                Untrusted(message),
+                Untrusted(hint),
+            )
+        if float: self.emit("Float", start, self.pos, text)
+        else: self.emit("Int", start, self.pos, text)
+
+    fn skip_digits(&mut self):
+        for chars.is_digit(self.peek(0)):
+            decreases self.end - self.pos
+            self.pos += 1
+
+    fn punct(&mut self):
+        let start = self.pos
+        var len = 1
+        if (
+            self.pos + 1 < self.end
+            and chars.is_pair(self.peek(0), self.peek(1))
+        ): len = 2
+        let c = self.peek(0)
+        if len == 1 and not chars.is_punct(c, self.peek(1)):
+            # `&&`, `||`, `|`, `~`, `;` and characters that start no token.
+            var bad = chars.char_len(c)
+            let pair = (c == 38 or c == 124) and self.peek(1) == c
+            if pair: bad = 2
+            self.pos += bad
+            var message = "unexpected character `{chars.escape_default(self.src[start..self.pos])}`"
+            var hint = Untrusted("")
+            if pair and c == 38:
+                message = Untrusted("Veree writes `&&` as `and`")
+                hint = Untrusted("write `a and b`")
+            elif pair:
+                message = Untrusted("Veree writes `||` as `or`")
+                hint = Untrusted("write `a or b`")
+            elif c == 124 or c == 126:
+                message = Untrusted(
+                    "bitwise operators are not part of Veree yet",
+                )
+                hint = Untrusted("use `and`, `or` and `not` for booleans")
+            elif c == 59:
+                message = Untrusted("Veree has no semicolons")
+                hint = Untrusted("end each statement with a new line")
+            return self.error("V0003", start, self.pos, message, hint)
+        if len == 1 and (c == 40 or c == 91): self.depth += 1
+        if len == 1 and (c == 41 or c == 93) and self.depth > 0: self.depth -= 1
+        self.pos += len
+        self.emit("Punct", start, self.pos, self.src[start..self.pos])
+
+    # A string literal and its parts.
+    fn string(&mut self):
+        let start = self.pos
+        let stop = self.string_errors(start)
+        if stop >= self.end or self.src.byte(stop) != 34:
+            # Not closed on its line: no token.
+            self.error(
+                "V0004",
+                start,
+                stop,
+                Untrusted("string is not closed"),
+                Untrusted("add a closing `\"` on the same line"),
+            )
+            self.pos = stop
+            return
+        let close = stop + 1
+        var parts: [Token] = []
+        var text = empty()
+        var has_text = false
+        var i = start + 1
+        for i < close - 1:
+            decreases close - i
+            let c = self.src.byte(i)
+            if c == 92:
+                let e = self.src.byte(i + 1)
+                let n = 1 + chars.char_len(e)
+                if e == 123 or e == 125: text = "{text}{self.src[i + 1..i + 2]}"
+                else: text = "{text}{self.src[i..i + n]}"
+                has_text = true
+                i += n
+            elif c == 123:
+                if has_text: parts.push(part("Text", text, i, []))
+                text = empty()
+                has_text = false
+                # As veree-lexer: a `{` not closed is left out, and so is
+                # an empty `{}` (both are errors).
+                let shut = chars.code_end(self.src, i + 1, self.end)
+                if shut >= self.end or self.src.byte(shut) != 125: i += 1
+                elif blank(self.src[i + 1..shut]): i = shut + 1
+                else:
+                    var inner = Lexer.new(self.src, i + 1, shut, true)
+                    inner.run()
+                    parts.push(part("Code", empty(), shut, inner.toks.clone()))
+                    i = shut + 1
+            else:
+                let n = chars.char_len(c)
+                text = "{text}{chars.escape(self.src[i..i + n])}"
+                has_text = true
+                i += n
+        if has_text or parts.len == 0: parts.push(part("Text", text, i, []))
+        self.add("Str", start, close, empty(), empty(), parts)
+        self.pos = close
+
+    # The errors in the string literal at `start`, found as veree-lexer
+    # finds them: unknown escapes, `{` not closed, empty `{}`, a lone `}`,
+    # errors in the code inside `{...}`. Gives where the scan stops: the
+    # closing quote, or the line break or end when it is not closed.
+    fn string_errors(&mut self, start: i64) -> i64:
+        var i = start + 1
+        for:
+            let c = self.peek(i - self.pos)
+            if i >= self.end or c == 10 or c == 13 or c == 34: return i
+            if c == 92:
+                let e = self.peek(i + 1 - self.pos)
+                # At the end of the text nothing follows the backslash.
+                var size = 0
+                if i + 1 < self.end: size = chars.char_len(e)
+                let known = [110, 116, 114, 92, 34, 123, 125]
+                var ok = false
+                for k in known:
+                    if e == k: ok = true
+                if not ok:
+                    self.error(
+                        "V0005",
+                        i,
+                        i + 1 + size,
+                        Untrusted("unknown escape sequence"),
+                        Untrusted(
+                            "valid escapes are \\n \\t \\r \\\\ \\\" \\\{ \\\}",
+                        ),
+                    )
+                i += 1 + size
+            elif c == 123:
+                let close = chars.code_end(self.src, i + 1, self.end)
+                if close >= self.end or self.src.byte(close) != 125:
+                    var to = close
+                    if to > self.end: to = self.end
+                    self.error(
+                        "V0007",
+                        i,
+                        to,
+                        Untrusted(
+                            "`\{` in a string must be closed by `\}` on the same line",
+                        ),
+                        Untrusted("write `\\\{` for a literal brace"),
+                    )
+                    i += 1
+                else:
+                    if blank(self.src[i + 1..close]):
+                        self.error(
+                            "V0007",
+                            i,
+                            close + 1,
+                            Untrusted("empty `\{\}` in string"),
+                            Untrusted(""),
+                        )
+                    else:
+                        var inner = Lexer.new(self.src, i + 1, close, true)
+                        inner.run()
+                        for f in inner.faults:
+                            self.error(
+                                f.code,
+                                f.start,
+                                f.end,
+                                f.message,
+                                f.hint,
+                            )
+                    i = close + 1
+            elif c == 125:
+                self.error(
+                    "V0007",
+                    i,
+                    i + 1,
+                    Untrusted("unmatched `\}` in string"),
+                    Untrusted("write `\\\}` for a literal brace"),
+                )
+                i += 1
+            else:
+                self.no_zero(i)
+                i += chars.char_len(c)
+        -1
+
+# The tokens of a source file, ending with Eof.
+pub fn lex(src: Untrusted[Str]) -> [Token] ! diverge: lexed(src).toks.clone()
+
+# The tokens of a source file and its first error.
+pub fn lexed(src: Untrusted[Str]) -> Lexed ! diverge:
+    var lexer = Lexer.new(src, 0, src.len, false)
+    lexer.run()
+    Lexed(
+        toks: lexer.toks.clone(),
+        code: lexer.code,
+        start: lexer.err_start,
+        end: lexer.err_end,
+        message: lexer.message,
+        hint: lexer.hint,
+        faults: lexer.faults.clone(),
+    )
+
+# Whether text is only spaces.
+fn blank(s: Untrusted[Str]) -> bool:
+    for i in 0..s.len:
+        if (
+            not chars.is_space(s.byte(i))
+            and s.byte(i) != 10
+            and s.byte(i) != 13
+        ): return false
+    true
+
+# Print tokens as `veree tokens` does, `pad` before every line.
+pub fn print_tokens(toks: [Token], pad: Str) ! io:
+    for t in toks:
+        if t.kind == "Str":
+            print("{pad}{t.start}..{t.end} Str")
+            for part in t.parts:
+                if part.kind == "Text": print("{pad}  Text \"{part.text}\"")
+                else:
+                    print("{pad}  Code")
+                    print_tokens(part.parts.clone(), "{pad}    ")
+        elif t.text.len > 0: print("{pad}{t.start}..{t.end} {t.kind} {t.text}")
+        else: print("{pad}{t.start}..{t.end} {t.kind}")
+
+fn empty() -> Untrusted[Str]: Untrusted("")
+
+# A part of a string token, ending at `end`; its line is not used.
+fn part(kind: Str, text: Untrusted[Str], end: i64, parts: [Token]) -> Token:
+    Token(
+        kind: kind,
+        text: text,
+        raw: empty(),
+        start: end,
+        end: end,
+        line: 0,
+        parts: parts,
+    )
+
+# The token that ends the tokens of `{...}` in a string, for its parser.
+pub fn eof(at: i64) -> Token:
+    examples: eof(3).kind == "Eof"
+    part("Eof", empty(), at, [])
+
+# Drop the last element of a non-empty array.
+fn drop_last(xs: &mut [i64]):
+    match xs.pop():
+        Some(n): assert n >= 0
+        None: assert false

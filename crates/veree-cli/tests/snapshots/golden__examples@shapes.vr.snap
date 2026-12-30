@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/shapes.vr
+---
+circle: 3.141592653589793
+square: 9.0
+triangle: 10.0
+total area: 22.141592653589793
+code 1: circle with area 12.566370614359172
+code 2: square with area 4.0
+code 3: triangle with area 2.0
+code 4: error: unknown shape code 4
+error: size must be positive, got -1.0

@@ -1,0 +1,4 @@
+fn main():
+    let d: f64[m] = 120.0
+    let t: f64[s] = 9.5
+    print(d < t)

@@ -1,0 +1,24 @@
+# A call that is wrong is reported once: neither the `&` in it nor a type
+# made of it is another error, but an unknown name inside it is. Of two
+# functions with one name, calls mean the first.
+fn sum(xs: &[i64], more: i64) -> i64: xs.len + more
+
+fn last[T](xs: &[T], d: T) -> T:
+    if xs.len == 0: return d
+    xs[xs.len - 1].clone()
+
+fn last(n: i64) -> i64: n
+
+fn some() -> Option[i64]: Some(last())
+
+fn main():
+    let xs = [1, 2]
+    print(sum(&xs))
+    print(sum(&xs, 1, lost))
+    print(last(&xs))
+    print(last(&xs, 3))
+    missing(&xs)
+    let f = fn(n: i64) -> i64: n
+    print(f(1, lost))
+    let made: [Str] = [last(1)]
+    print(made.len)

@@ -1,0 +1,27 @@
+# The standard library's collections: `Map[K, V]` and `Set[T]`, generic
+# types written in Veree. `get` gives a copy, so a value that holds an
+# array stays with the map.
+
+use std.collections
+use std.text
+
+fn main():
+    var counts: collections.Map[Str, i64] = collections.Map.new()
+    for word in text.split("the cat saw the other cat", " "):
+        let n = counts.get_or(word, 0)
+        counts.set(word, n + 1)
+    for word in counts.keys(): print("{word}: {counts.get_or(word, 0)}")
+    counts.remove("saw")
+    print("{counts.len()} words after removing one")
+    var groups: collections.Map[bool, [i64]] = collections.Map.new()
+    for x in 1..7:
+        var group = groups.get_or(x % 2 == 0, [])
+        group.push(x)
+        groups.set(x % 2 == 0, group)
+    match groups.get(true):
+        Some(evens): print("{evens.len} even, the last {evens[evens.len - 1]}")
+        None: print("no evens")
+    var seen: collections.Set[i64] = collections.Set.new()
+    for x in [3, 1, 3, 2, 1]: seen.add(x)
+    seen.remove(2)
+    print("{seen.len()} distinct, has 3: {seen.has(3)}, has 2: {seen.has(2)}")

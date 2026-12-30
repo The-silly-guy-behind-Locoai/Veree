@@ -1,0 +1,16 @@
+# A module of views and styles for err_view_module.vr: some private, and
+# a theme, which only the main file may have.
+
+module mods.panels
+
+theme:
+    accent: "#123456"
+
+style quiet:
+    italic: true
+
+pub style loud:
+    bold: true
+
+view Inner():
+    text "inside" style: quiet

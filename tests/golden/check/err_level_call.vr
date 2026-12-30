@@ -1,0 +1,5 @@
+@level proved
+
+use mods.loose
+
+fn main(): print(loose.double(4))

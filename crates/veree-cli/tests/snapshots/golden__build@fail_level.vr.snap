@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 228
+expression: shown
+input_file: tests/golden/build/fail_level.vr
+---
+--- stderr ---
+[V0300] Error: in `half`, could not prove that the divisor `n` is not zero
+   ╭─[ fail_level.vr:5:25 ]
+   │
+ 5 │ fn half(n: i64) -> i64: 100 / n
+   │                         ───┬───  
+   │                            ╰───── not_proved
+   │ 
+   │ Help: it fails when n = 0; this function is at `@level proved`, so the build needs every check in it proved
+───╯
+--- exit code 1 ---

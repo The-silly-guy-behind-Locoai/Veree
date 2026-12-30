@@ -1,0 +1,3 @@
+@sealed
+type Tx:
+    id: i64

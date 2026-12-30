@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_trusted.vr
+---
+4
+--- stderr ---
+runtime error at trap_trusted.vr:6:9: trusted ensures of an `unsafe` block failed: result * 2 == x
+--- exit code 101 ---

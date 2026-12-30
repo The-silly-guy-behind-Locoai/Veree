@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_level_unknown.vr
+---
+--- stderr ---
+[V0141] Error: unknown proof level `strict`
+   ╭─[ err_level_unknown.vr:1:8 ]
+   │
+ 1 │ @level strict
+   │        ───┬──  
+   │           ╰──── proof_level
+   │ 
+   │ Help: the levels are `sketch`, `checked`, `proved` and `certified`
+───╯
+--- exit code 1 ---

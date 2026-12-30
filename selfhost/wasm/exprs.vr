@@ -1,0 +1,312 @@
+module wasm.exprs
+
+# Expressions as WebAssembly, as crates/veree-codegen-wasm/src/exprs.rs
+# writes them: `expr` leaves the value of an expression on the stack
+# (nothing for `!`, after which the stack is unreachable), evaluating
+# left to right as the interpreter does.
+
+use check.state
+use run.arith
+use run.eval
+use wasm.binary
+use wasm.decimal
+use wasm.instr
+use wasm.layout
+use wasm.outside
+use wasm.places
+use wasm.program
+use wasm.stmts
+use wasm.values
+use wasm.writer
+
+pub fn expr(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    let k = n.kind
+    if k == "Int":
+        let v = arith.int_literal(n.text, n.flag)
+        if w.val(n.ty) == instr.i64_ty(): w.code.i64_const(v)
+        else: w.code.i32_const(v)
+    elif k == "Float":
+        w.code.bytes.push(68)
+        for b in decimal.bits(n.text): w.code.bytes.push(b)
+    elif k == "Bool":
+        var t = n.text
+        if t.len == 0: t = w.g.text(n.start, n.end)
+        if t == "true": w.code.i32_const(1)
+        else: w.code.i32_const(0)
+    elif k == "Str":
+        let text = w.str(eval.literal(n.text))
+        w.code.i32_const(text)
+    elif k == "Unit": w.code.i32_const(0)
+    elif k == "Local": w.get(n.local)
+    elif k == "Call": places.call(&c, &mut w, &n)
+    elif k == "Print":
+        values.text_of(&c, &mut w, &n.kids[0])
+        w.code.call(0)
+        w.code.i32_const(0)
+    elif k == "Neg":
+        expr(&c, &mut w, &n.kids[0])
+        neg(&mut w, w.g.base(n.ty), n.start, w.g.keeps("op", n.start, n.end))
+    elif k == "Not":
+        expr(&c, &mut w, &n.kids[0])
+        w.code.op("i32.eqz")
+    elif k == "Arith":
+        expr(&c, &mut w, &n.kids[0])
+        expr(&c, &mut w, &n.kids[1])
+        let keep = w.g.keeps("op", n.start, n.end)
+        arith_op(&mut w, n.text, w.g.base(n.ty), n.start, keep)
+    elif k == "Compare":
+        expr(&c, &mut w, &n.kids[0])
+        expr(&c, &mut w, &n.kids[1])
+        compare(&mut w, n.text, n.kids[0].ty)
+    elif k == "Chain": chain(&c, &mut w, &n)
+    elif k == "Logic": logic(&c, &mut w, &n)
+    elif k == "Len":
+        expr(&c, &mut w, &n.kids[0])
+        w.code.load(instr.i32_ty(), 0)
+        w.code.op("i64.extend_i32_u")
+    elif k == "Is":
+        expr(&c, &mut w, &n.kids[0])
+        w.code.load(instr.i32_ty(), 0)
+        w.code.i32_const(n.local)
+        w.code.op("i32.eq")
+    elif k == "Field":
+        let fields = layout.struct_fields(&w.g, n.kids[0].ty)
+        expr(&c, &mut w, &n.kids[0])
+        var v = instr.i32_ty()
+        if n.local < fields.len: v = w.slot(fields[n.local])
+        w.code.load(v, 8 * n.local)
+    elif k == "Wrap" or k == "Unwrap": expr(&c, &mut w, &n.kids[0])
+    elif k == "Near":
+        expr(&c, &mut w, &n.kids[0])
+        expr(&c, &mut w, &n.kids[1])
+        w.code.op("f64.sub")
+        w.code.op("f64.abs")
+        expr(&c, &mut w, &n.kids[2])
+        w.code.op("f64.le")
+    elif k == "Steps":
+        w.code.global_get(2)
+        w.code.local_get(w.start)
+        w.code.op("i64.sub")
+    elif k == "Clone":
+        expr(&c, &mut w, &n.kids[0])
+        let made = w.derived("clone", n.ty)
+        w.code.call(made)
+    elif k == "Refine":
+        expr(&c, &mut w, &n.kids[0])
+        if w.g.keeps("refine", n.start, n.end):
+            let t = w.stash(w.slot(n.ty))
+            refine_check(&mut w, n.ty, t, n.start)
+            w.code.local_get(t)
+    elif k == "Convert":
+        let from = w.val(n.kids[0].ty)
+        expr(&c, &mut w, &n.kids[0])
+        convert(&mut w, from, w.val(n.ty))
+    elif k == "TryInto": try_into(&c, &mut w, &n)
+    elif values.makes(k): values.value(&c, &mut w, &n)
+    elif k == "Scope": expr(&c, &mut w, &n.kids[0])
+    elif k == "Spawn": outside.spawn(&c, &mut w, &n)
+    else: stmts.stmt(&c, &mut w, &n)
+    if n.ty == "!": w.code.op("unreachable")
+
+# Emit `n` where a value of type `want` is expected: a value left by an
+# expression used as a `()` statement is dropped.
+pub fn expr_as(
+    c: &state.Checker,
+    w: &mut writer.W,
+    n: &state.TNode,
+    want: Untrusted[Str],
+):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    expr(&c, &mut w, &n)
+    if n.ty == "!" or n.ty == want: return
+    if want == "()":
+        w.code.op("drop")
+        w.code.i32_const(0)
+    elif want == "!":
+        w.code.op("drop")
+        w.code.op("unreachable")
+
+# `-x` for the operand on the stack, checked for integers unless
+# `keep` is false (proved in range).
+fn neg(w: &mut writer.W, t: Untrusted[Str], at: i64, keep: bool):
+    if t == "f64":
+        w.code.op("f64.neg")
+        return
+    if not keep:
+        let v = w.slot(t)
+        let x = w.stash(v)
+        var p = "i64"
+        if v == instr.i32_ty():
+            p = "i32"
+            w.code.i32_const(0)
+        else: w.code.i64_const(0)
+        w.code.local_get(x)
+        w.code.op("{p}.sub")
+        return
+    let l = w.loc(at)
+    w.code.i32_const(l)
+    if w.slot(t) == instr.i32_ty(): w.code.call(binary.helper("neg32"))
+    else: w.code.call(binary.helper("neg"))
+
+# `l op r` for the operands on the stack; integer traps are checked at
+# `at` unless `keep` is false (proved in range).
+pub fn arith_op(
+    w: &mut writer.W,
+    op: Untrusted[Str],
+    t: Untrusted[Str],
+    at: i64,
+    keep: bool,
+):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    var name = "rem"
+    if op == "+": name = "add"
+    elif op == "-": name = "sub"
+    elif op == "*": name = "mul"
+    elif op == "/": name = "div"
+    if t == "f64":
+        if name == "rem": w.code.call(4)
+        else: w.code.op("f64.{name}")
+        return
+    if not keep:
+        var p = "i64"
+        if w.slot(t) == instr.i32_ty(): p = "i32"
+        if name == "div" or name == "rem": w.code.op("{p}.{name}_s")
+        else: w.code.op("{p}.{name}")
+        return
+    let l = w.loc(at)
+    w.code.i32_const(l)
+    if w.slot(t) == instr.i32_ty(): w.code.call(binary.helper("{name}32"))
+    else: w.code.call(binary.helper(name))
+
+# Compare the two operands on the stack: numbers, bool and `()` with
+# instructions, everything else with the type's equality function.
+pub fn compare(w: &mut writer.W, op: Untrusted[Str], operand: Untrusted[Str]):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    let b = w.g.base(operand)
+    var prefix = ""
+    if b == "i64": prefix = "i64"
+    elif b == "f64": prefix = "f64"
+    elif b == "i32" or b == "bool" or b == "()": prefix = "i32"
+    if prefix.len == 0:
+        let made = w.derived("eq", operand)
+        w.code.call(made)
+        if op == "!=": w.code.op("i32.eqz")
+        return
+    var sign = "_s"
+    if prefix == "f64": sign = ""
+    if op == "==": w.code.op("{prefix}.eq")
+    elif op == "!=": w.code.op("{prefix}.ne")
+    elif op == "<": w.code.op("{prefix}.lt{sign}")
+    elif op == "<=": w.code.op("{prefix}.le{sign}")
+    elif op == ">": w.code.op("{prefix}.gt{sign}")
+    else: w.code.op("{prefix}.ge{sign}")
+
+# `a < b <= c`: later operands are evaluated only while the chain holds,
+# and each operand only once.
+fn chain(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let ops = words(n.text)
+    let operand = n.kids[0].ty
+    let v = w.slot(operand)
+    let result = w.temp(instr.i32_ty())
+    w.code.i32_const(0)
+    w.code.local_set(result)
+    expr(&c, &mut w, &n.kids[0])
+    var left = w.stash(v)
+    for i in 0..ops.len:
+        expr(&c, &mut w, &n.kids[i + 1])
+        let right = w.stash(v)
+        w.code.local_get(left)
+        w.code.local_get(right)
+        compare(&mut w, ops[i], operand)
+        w.if_(0)
+        left = right
+    w.code.i32_const(1)
+    w.code.local_set(result)
+    for i in 0..ops.len: w.end()
+    w.code.local_get(result)
+
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("< <=")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or s.byte(i) == 32:
+            if i > from: out.push(s[from..i])
+            from = i + 1
+    out
+
+# `and`, `or` and `implies`: the right side runs only when needed.
+fn logic(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    expr(&c, &mut w, &n.kids[0])
+    w.if_(instr.i32_ty())
+    if n.text == "or": w.code.i32_const(1)
+    else: expr(&c, &mut w, &n.kids[1])
+    w.code.else_()
+    if n.text == "and": w.code.i32_const(0)
+    elif n.text == "or": expr(&c, &mut w, &n.kids[1])
+    else: w.code.i32_const(1)
+    w.end()
+
+# Convert the number on the stack between value types.
+fn convert(w: &mut writer.W, from: i64, to: i64):
+    let i32 = instr.i32_ty()
+    let i64 = instr.i64_ty()
+    let f64 = instr.f64_ty()
+    if from == i32 and to == i64: w.code.op("i64.extend_i32_s")
+    elif from == i32 and to == f64: w.code.op("f64.convert_i32_s")
+    elif from == i64 and to == f64: w.code.op("f64.convert_i64_s")
+    elif from == i64 and to == i32: w.code.op("i32.wrap_i64")
+
+# `x.try_into[T]()`: `Some` if the value fits in `T`.
+fn try_into(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let inner = layout.type_args(w.g.base(n.ty))[0]
+    let from = w.val(n.kids[0].ty)
+    expr(&c, &mut w, &n.kids[0])
+    var slot = from
+    if slot == 0: slot = instr.i32_ty()
+    let x = w.stash(slot)
+    let fits = w.temp(instr.i32_ty())
+    if w.g.base(inner) == "i32" and from == instr.i64_ty():
+        w.code.local_get(x)
+        w.code.i64_const(-2147483648)
+        w.code.op("i64.ge_s")
+        w.code.local_get(x)
+        w.code.i64_const(2147483647)
+        w.code.op("i64.le_s")
+        w.code.op("i32.and")
+    else: w.code.i32_const(1)
+    w.code.local_set(fits)
+    w.code.local_get(x)
+    let to = w.val(inner)
+    convert(&mut w, from, to)
+    let value = w.stash(w.slot(inner))
+    option(&mut w, fits, value, inner)
+
+# Push a new `Option` box: the tag from i32 local `tag`, the value from
+# local `value` (stored either way; read only for `Some`).
+pub fn option(w: &mut writer.W, tag: i64, value: i64, inner: Untrusted[Str]):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    let p = w.alloc(16)
+    w.code.local_get(p)
+    w.code.local_get(tag)
+    w.code.store(instr.i32_ty(), 0)
+    w.code.local_get(p)
+    w.code.local_get(value)
+    w.code.store(w.slot(inner), 8)
+    w.code.local_get(p)
+
+# Check the value in local `t` against the predicate of refinement type
+# `ty`, if it is one, with the interpreter's message.
+pub fn refine_check(w: &mut writer.W, ty: Untrusted[Str], t: i64, at: i64):
+    examples: program.built("fn main():\n    print(1 + 2 < 4)\n").len > 0
+    var k = -1
+    for d in w.g.types:
+        if d.name == ty: k = d.pred
+    if k < 0: return
+    let said = w.g.text(w.g.fns[k].start, w.g.fns[k].end)
+    let l = w.loc(at)
+    w.code.i32_const(l)
+    w.code.local_get(t)
+    w.code.call(w.wrappers[k])
+    w.check(at, "refinement of `{ty}` failed: {said}")

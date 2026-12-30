@@ -1,0 +1,17 @@
+# Only files in the folders the program was given can be reached: the
+# test gives it one, its own.
+fn show(path: Str):
+    match read_file(path):
+        Ok(text): print("{path}: {text}")
+        Err(why): print(why)
+
+fn main():
+    match write_file("note.txt", "héllo"):
+        Ok: print("written")
+        Err(why): print(why)
+    show("note.txt")
+    show("./note.txt")
+    show("missing.txt")
+    show("missing/note.txt")
+    show("/etc/hosts")
+    show("../note.txt")

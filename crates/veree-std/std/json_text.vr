@@ -1,0 +1,165 @@
+@level proved
+module std.json_text
+
+use std.text
+
+# Strings for std.json: reading one with its escapes decoded and writing one
+# quoted. Programs use `std.json`, not this module.
+
+# The text of a string, the place after it, and `why` when it is wrong.
+pub type Piece:
+    text: Untrusted[Str]
+    at: i64
+    why: Str
+
+## The string whose opening quote is at `at`, escapes decoded.
+pub fn read_string(s: Untrusted[Str], at: i64) -> Piece:
+    requires 0 <= at < s.len and s.byte(at) == 34
+    ensures 0 <= result.at <= s.len
+    examples:
+        read_string(Untrusted("\"a\\nb\" x"), 0).at == 6
+        read_string(Untrusted("\"open"), 0).why.len > 0
+    var parts: [Untrusted[Str]] = []
+    var start = at + 1
+    var i = at + 1
+    for i < s.len:
+        invariant at < start <= i <= s.len
+        invariant s.byte(start - 1) < 128
+        decreases s.len - i
+        let b = s.byte(i)
+        if b == 34:
+            parts.push(s[start..i])
+            return Piece(text: Str.join(parts, ""), at: i + 1, why: "")
+        if b == 92:
+            parts.push(s[start..i])
+            let e = escape(s, i)
+            if e.why.len > 0:
+                return Piece(text: Untrusted(""), at: i, why: e.why)
+            parts.push(e.text)
+            i = e.at
+            start = i
+        elif b < 32:
+            return Piece(
+                text: Untrusted(""),
+                at: i,
+                why: "a control character must be written as an escape",
+            )
+        else: i += 1
+    Piece(
+        text: Untrusted(""),
+        at: s.len,
+        why: "the string has no closing quote",
+    )
+
+# What an escape stands for, the place after it, and `why` when it is wrong.
+type Escape:
+    text: Untrusted[Str]
+    at: i64
+    why: Str
+
+fn bad_escape(at: i64, why: Str) -> Escape:
+    Escape(text: Untrusted(""), at: at, why: why)
+
+# The escape that stands for one character and ends before `end`.
+fn one(part: Str, end: i64) -> Escape:
+    ensures result.at == end and result.why.len == 0
+    Escape(text: Untrusted(part), at: end, why: "")
+
+# The escape for the character numbered `code`, which ends before `end`.
+fn numbered(code: i64, at: i64, end: i64) -> Escape:
+    ensures result.why.len == 0 implies result.at == end
+    match text.character(code):
+        Some(made): Escape(text: made, at: end, why: "")
+        None: bad_escape(at, "there is no character with this code")
+
+## The escape that starts with the backslash at `at`.
+fn escape(s: Untrusted[Str], at: i64) -> Escape:
+    requires 0 <= at < s.len and s.byte(at) == 92
+    ensures at < result.at <= s.len or result.why.len > 0
+    ensures result.why.len == 0 implies s.byte(result.at - 1) < 128
+    if at + 1 >= s.len: return bad_escape(at, "the text ends inside an escape")
+    let e = s.byte(at + 1)
+    if e == 34: return one("\"", at + 2)
+    if e == 92: return one("\\", at + 2)
+    if e == 47: return one("/", at + 2)
+    if e == 98: return numbered(8, at, at + 2)
+    if e == 102: return numbered(12, at, at + 2)
+    if e == 110: return one("\n", at + 2)
+    if e == 114: return one("\r", at + 2)
+    if e == 116: return one("\t", at + 2)
+    if e != 117:
+        return bad_escape(
+            at,
+            "an escape must be one of \\\" \\\\ \\/ \\b \\f \\n \\r \\t or \\u and four hex digits",
+        )
+    let cp = hex4(s, at + 2)
+    if cp < 0: return bad_escape(at, "\\u needs four hex digits")
+    if 56320 <= cp < 57344:
+        return bad_escape(at, "a low surrogate without a high one")
+    var code = cp
+    var end = at + 6
+    if 55296 <= cp < 56320:
+        var low = -1
+        if at + 12 <= s.len and s.byte(at + 6) == 92 and s.byte(at + 7) == 117:
+            low = hex4(s, at + 8)
+        if not 56320 <= low < 57344:
+            return bad_escape(
+                at,
+                "a high surrogate must be followed by a low one",
+            )
+        code = 65536 + (cp - 55296) * 1024 + (low - 56320)
+        end = at + 12
+    numbered(code, at, end)
+
+## The value of the four hex digits at `at`, or -1.
+fn hex4(s: Untrusted[Str], at: i64) -> i64:
+    requires 0 <= at <= s.len
+    ensures -1 <= result <= 65535
+    ensures result >= 0 implies at + 4 <= s.len and s.byte(at + 3) < 128
+    if s.len - at < 4: return -1
+    let a = hex_digit(s.byte(at))
+    let b = hex_digit(s.byte(at + 1))
+    let c = hex_digit(s.byte(at + 2))
+    let d = hex_digit(s.byte(at + 3))
+    if a < 0 or b < 0 or c < 0 or d < 0: return -1
+    ((a * 16 + b) * 16 + c) * 16 + d
+
+fn hex_digit(b: i64) -> i64:
+    ensures -1 <= result <= 15
+    ensures result >= 0 implies b < 128
+    if 48 <= b <= 57: b - 48
+    elif 65 <= b <= 70: b - 55
+    elif 97 <= b <= 102: b - 87
+    else: -1
+
+## `s` in quotes, with `"`, `\` and the control characters escaped.
+pub fn quote(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: quote(Untrusted("a\"b")) == "\"a\\\"b\""
+    var parts: [Untrusted[Str]] = [Untrusted("\"")]
+    var start = 0
+    for i in 0..s.len:
+        invariant 0 <= start <= i
+        invariant start == 0 or s.byte(start - 1) < 128
+        let b = s.byte(i)
+        if b == 34 or b == 92 or b < 32:
+            parts.push(s[start..i])
+            parts.push(Untrusted(escaped(b)))
+            start = i + 1
+    parts.push(s[start..])
+    parts.push(Untrusted("\""))
+    Str.join(parts, "")
+
+## The escape for the byte `b` (`"`, `\` or below 32).
+fn escaped(b: i64) -> Str:
+    requires b == 34 or b == 92 or 0 <= b < 32
+    if b == 34: return "\\\""
+    if b == 92: return "\\\\"
+    if b == 8: return "\\b"
+    if b == 9: return "\\t"
+    if b == 10: return "\\n"
+    if b == 12: return "\\f"
+    if b == 13: return "\\r"
+    let digits = "0123456789abcdef"
+    let high = digits[b / 16..b / 16 + 1]
+    let low = digits[b % 16..b % 16 + 1]
+    "\\u00{high}{low}"

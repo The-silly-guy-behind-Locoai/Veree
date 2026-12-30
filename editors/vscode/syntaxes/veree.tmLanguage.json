@@ -1,0 +1,422 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Veree",
+  "scopeName": "source.veree",
+  "fileTypes": [
+    "vr"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#attributes"
+    },
+    {
+      "include": "#definitions"
+    },
+    {
+      "include": "#effects"
+    },
+    {
+      "include": "#measures"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#view-lines"
+    },
+    {
+      "include": "#view-arguments"
+    },
+    {
+      "include": "#line-words"
+    },
+    {
+      "include": "#keywords"
+    },
+    {
+      "include": "#constants"
+    },
+    {
+      "include": "#types"
+    },
+    {
+      "include": "#macro-calls"
+    },
+    {
+      "include": "#function-calls"
+    },
+    {
+      "include": "#operators"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.veree",
+          "match": "##.*$"
+        },
+        {
+          "name": "comment.line.number-sign.veree",
+          "match": "#.*$"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.veree",
+      "begin": "\"",
+      "end": "\"|$",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.begin.veree"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.string.end.veree"
+        }
+      },
+      "patterns": [
+        {
+          "name": "constant.character.escape.veree",
+          "match": "\\\\[ntr\\\\\"{}]"
+        },
+        {
+          "name": "invalid.illegal.escape.veree",
+          "match": "\\\\."
+        },
+        {
+          "name": "invalid.illegal.brace.veree",
+          "match": "\\}"
+        },
+        {
+          "name": "meta.interpolation.veree",
+          "begin": "\\{",
+          "end": "\\}",
+          "beginCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.begin.veree"
+            }
+          },
+          "endCaptures": {
+            "0": {
+              "name": "punctuation.section.interpolation.end.veree"
+            }
+          },
+          "patterns": [
+            {
+              "include": "$self"
+            }
+          ]
+        }
+      ]
+    },
+    "attributes": {
+      "patterns": [
+        {
+          "match": "(@)(level)\\s+(sketch|checked|proved|certified)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.attribute.veree"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.veree"
+            },
+            "3": {
+              "name": "constant.language.level.veree"
+            }
+          }
+        },
+        {
+          "match": "(@)(linear|must_use)\\b",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.attribute.veree"
+            },
+            "2": {
+              "name": "entity.other.attribute-name.veree"
+            }
+          }
+        },
+        {
+          "match": "(@)([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.attribute.veree"
+            },
+            "2": {
+              "name": "invalid.illegal.attribute.veree"
+            }
+          }
+        }
+      ]
+    },
+    "definitions": {
+      "patterns": [
+        {
+          "match": "\\b(macro)\\s+(fn)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.macro.veree"
+            },
+            "2": {
+              "name": "storage.type.function.veree"
+            },
+            "3": {
+              "name": "entity.name.function.veree"
+            }
+          }
+        },
+        {
+          "match": "\\b(macro)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.macro.veree"
+            },
+            "2": {
+              "name": "entity.name.function.macro.veree"
+            }
+          }
+        },
+        {
+          "match": "\\b(fn)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.function.veree"
+            },
+            "2": {
+              "name": "entity.name.function.veree"
+            }
+          }
+        },
+        {
+          "match": "\\b(type|trait|view)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.veree"
+            },
+            "2": {
+              "name": "entity.name.type.veree"
+            }
+          }
+        },
+        {
+          "match": "^\\s*(style)\\s+([a-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": {
+              "name": "storage.type.style.veree"
+            },
+            "2": {
+              "name": "entity.name.type.style.veree"
+            }
+          }
+        }
+      ]
+    },
+    "effects": {
+      "match": "(?<![!=<>])(!)(?!=)\\s*([a-z]+(?:\\s*,\\s*[a-z]+)*)(?=\\s*:)",
+      "captures": {
+        "1": {
+          "name": "keyword.operator.effect.veree"
+        },
+        "2": {
+          "patterns": [
+            {
+              "include": "#effect-name"
+            }
+          ]
+        }
+      }
+    },
+    "effect-name": {
+      "name": "support.constant.effect.veree",
+      "match": "\\b(clock|diverge|fs|io|net|proc|rand|task)\\b"
+    },
+    "measures": {
+      "match": "\\b(f64|i64|i32)(\\[)([A-Za-z_][A-Za-z0-9_/*^. -]*)(\\])",
+      "captures": {
+        "1": {
+          "name": "support.type.builtin.veree"
+        },
+        "2": {
+          "name": "punctuation.definition.unit.begin.veree"
+        },
+        "3": {
+          "name": "entity.name.type.unit.veree"
+        },
+        "4": {
+          "name": "punctuation.definition.unit.end.veree"
+        }
+      }
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.float.veree",
+          "match": "\\b\\d+\\.\\d+(?:[eE][+-]?\\d+)?\\b|\\b\\d+[eE][+-]?\\d+\\b"
+        },
+        {
+          "name": "constant.numeric.integer.veree",
+          "match": "\\b\\d+\\b"
+        }
+      ]
+    },
+    "view-lines": {
+      "match": "^\\s*(text|button|input|image|link|column|row)\\b(?=\\s*[(\"A-Za-z_])",
+      "captures": {
+        "1": {
+          "name": "keyword.other.view.veree"
+        }
+      },
+      "comment": "Only at the start of a line, so `x.text` is not a view word."
+    },
+    "view-arguments": {
+      "patterns": [
+        {
+          "match": "\\b(on)\\s+(click)\\b",
+          "captures": {
+            "1": {
+              "name": "keyword.other.view.veree"
+            },
+            "2": {
+              "name": "keyword.other.view.veree"
+            }
+          }
+        },
+        {
+          "name": "keyword.other.view.veree",
+          "match": "\\b(bind|alt|gap|to)(?=:)"
+        }
+      ]
+    },
+    "line-words": {
+      "name": "keyword.other.contextual.veree",
+      "match": "^\\s*(examples|state|style|theme|scope|spawn|quote)\\b(?!\\s*(?:=|\\+=|-=|\\.|\\())"
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.veree",
+          "match": "\\b(if|elif|else|match|for|in|return|break|continue)\\b"
+        },
+        {
+          "name": "keyword.declaration.veree",
+          "match": "\\b(fn|type|trait|impl|module|use|pub|let|var|view)\\b"
+        },
+        {
+          "name": "keyword.operator.word.veree",
+          "match": "\\b(and|or|not|is)\\b"
+        },
+        {
+          "name": "keyword.contract.veree",
+          "match": "\\b(requires|ensures|invariant|decreases|lemma|law|ghost|by|test|assert|unsafe)\\b"
+        },
+        {
+          "name": "keyword.contract.contextual.veree",
+          "match": "\\b(result|old|forall|exists|implies|trusted|stack|steps|alloc)\\b"
+        },
+        {
+          "name": "keyword.other.contextual.veree",
+          "match": "\\b(distinct|unit|where|macro)\\b"
+        },
+        {
+          "name": "storage.modifier.veree",
+          "match": "(?<=&)\\s*\\b(mut)\\b"
+        }
+      ]
+    },
+    "constants": {
+      "patterns": [
+        {
+          "name": "constant.language.boolean.veree",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "constant.language.option.veree",
+          "match": "\\b(None)\\b"
+        },
+        {
+          "name": "support.function.constructor.veree",
+          "match": "\\b(Some|Ok|Err)\\b"
+        },
+        {
+          "name": "variable.language.self.veree",
+          "match": "\\bself\\b"
+        },
+        {
+          "name": "variable.language.wildcard.veree",
+          "match": "(?<![A-Za-z0-9_])_(?![A-Za-z0-9_])"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "support.type.builtin.veree",
+          "match": "\\b(i32|i64|f64|bool|Str|Option|Result|Secret|Untrusted|Html|Sql|ShellArg|SafePath|Shared|Channel|Lock|Exit|Syntax|Self)\\b"
+        },
+        {
+          "name": "entity.name.type.veree",
+          "match": "\\b[A-Z][A-Za-z0-9]*\\b"
+        }
+      ]
+    },
+    "macro-calls": {
+      "match": "\\b([a-z_][A-Za-z0-9_]*)(!)(?=\\()",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.macro.veree"
+        },
+        "2": {
+          "name": "punctuation.definition.macro.veree"
+        }
+      }
+    },
+    "function-calls": {
+      "patterns": [
+        {
+          "name": "support.function.builtin.veree",
+          "match": "\\b(print|todo|random|now|program_args|read_file|write_file|run_program|exchange|exchange_tls|open_port|open_port_tls|next_request|read_request|send_reply|eprint|exit)\\b(?=\\s*\\()"
+        },
+        {
+          "name": "entity.name.function.call.veree",
+          "match": "\\b[a-z_][A-Za-z0-9_]*(?=\\s*\\()"
+        }
+      ]
+    },
+    "operators": {
+      "patterns": [
+        {
+          "name": "keyword.operator.arrow.veree",
+          "match": "->"
+        },
+        {
+          "name": "keyword.operator.range.veree",
+          "match": "\\.\\."
+        },
+        {
+          "name": "keyword.operator.comparison.veree",
+          "match": "==|!=|<=|>=|<|>"
+        },
+        {
+          "name": "keyword.operator.assignment.veree",
+          "match": "\\+=|-=|\\*=|/=|%=|="
+        },
+        {
+          "name": "keyword.operator.arithmetic.veree",
+          "match": "\\+\\+|--|[-+*/%^]"
+        },
+        {
+          "name": "keyword.operator.other.veree",
+          "match": "[&?]"
+        }
+      ]
+    }
+  }
+}

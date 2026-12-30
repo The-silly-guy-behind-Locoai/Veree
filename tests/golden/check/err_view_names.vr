@@ -1,0 +1,15 @@
+# Views, styles and links refer to things that exist, in the right form.
+
+view Greeting(name: Str):
+    text "Hello, {name}"
+
+view App():
+    state count = 0
+    column:
+        Greeting(who: "Ana")
+        Greeting(name: count)
+        Missing(x: 1)
+        text "Count" style: loud
+        link "Greet" to: Greeting
+        for c in count: text "{c}"
+        text count

@@ -1,0 +1,8 @@
+# A path from outside must be checked before it is used.
+fn main():
+    match read_line():
+        Some(line):
+            match read_file(line):
+                Ok(text): print(text)
+                Err(e): print(e)
+        None: ()

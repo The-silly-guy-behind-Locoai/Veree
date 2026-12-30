@@ -1,0 +1,69 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_net_server.vr
+---
+--- stderr ---
+[V0102] Error: `open_port` is a built-in function
+   ╭─[ err_net_server.vr:3:4 ]
+   │
+ 3 │ fn open_port(): print("mine")
+   │    ────┬────  
+   │        ╰────── duplicate_definition
+───╯
+[V0103] Error: the address: expected Str, found Untrusted[Str]
+   ╭─[ err_net_server.vr:7:37 ]
+   │
+ 7 │         Some(line): print(open_port(line) is Ok)
+   │                                     ──┬─  
+   │                                       ╰─── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+[V0103] Error: the port's number: expected i64, found Str
+   ╭─[ err_net_server.vr:9:24 ]
+   │
+ 9 │     print(next_request("1") is Ok)
+   │                        ─┬─  
+   │                         ╰─── type_mismatch
+───╯
+[V0103] Error: the connection's number: expected i64, found bool
+    ╭─[ err_net_server.vr:10:24 ]
+    │
+ 10 │     print(read_request(true).len)
+    │                        ──┬─  
+    │                          ╰─── type_mismatch
+────╯
+[V0103] Error: the reply: expected Str, found i64
+    ╭─[ err_net_server.vr:11:25 ]
+    │
+ 11 │     print(send_reply(1, 2) is Ok)
+    │                         ┬  
+    │                         ╰── type_mismatch
+────╯
+[V0104] Error: `exchange_tls` takes 2 argument(s), found 1
+    ╭─[ err_net_server.vr:12:11 ]
+    │
+ 12 │     print(exchange_tls("a:443") is Ok)
+    │           ──────────┬──────────  
+    │                     ╰──────────── wrong_argument_count
+────╯
+[V0103] Error: the declared type: expected Str, found Untrusted[Str]
+    ╭─[ err_net_server.vr:13:21 ]
+    │
+ 13 │     let text: Str = read_request(1)
+    │                     ───────┬───────  
+    │                            ╰───────── type_mismatch
+    │ 
+    │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+────╯
+[V0112] Error: this Result is ignored
+    ╭─[ err_net_server.vr:14:5 ]
+    │
+ 14 │     send_reply(1, text)
+    │     ─────────┬─────────  
+    │              ╰─────────── unused_result
+    │ 
+    │ Help: handle it with `match`, or bind it with `let` and use it; Option and Result values must not be dropped
+────╯
+--- exit code 1 ---

@@ -1,0 +1,7 @@
+# `i` may equal the length.
+fn get(xs: [i64], i: i64) -> i64:
+    requires xs.len == 2 and (forall j in 0..xs.len: xs[j] == 7)
+    requires 0 <= i <= xs.len
+    xs[i]
+
+fn main(): print(get([7, 7], 1))

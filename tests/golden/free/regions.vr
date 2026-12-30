@@ -1,0 +1,108 @@
+# What WebAssembly and native code must keep while they give memory back:
+# all that is reached after a call or an iteration, and what a loop or a
+# `match` still reads although its value was replaced.
+
+type Tree = Leaf or Node(kids: [Tree], name: Str)
+
+type Shelf:
+    rows: [[Str]]
+    label: Str
+    best: Option[Str]
+
+impl Shelf:
+    fn add(&mut self, i: i64):
+        self.rows.push(["row {i}", "{self.label}"])
+        self.label = "{self.label}{i % 10}"
+        if i % 3 == 0: self.best = Some("best {i}")
+
+    fn reset(&mut self) -> i64:
+        let n = self.rows.len
+        for i in 0..5: self.rows.push(["lost {i}"])
+        self.rows = [["fresh"]]
+        n
+
+fn grow(depth: i64) -> Tree:
+    if depth == 0: return Leaf
+    var kids: [Tree] = []
+    for i in 0..depth: kids.push(grow(depth - 1))
+    Node(kids: kids, name: "n{depth}")
+
+fn names(t: &Tree) -> Str:
+    match t:
+        Leaf: "."
+        Node(kids, name):
+            var out = name
+            for k in kids: out = "{out}{names(&k)}"
+            out
+
+# The loop reads the old rows after the shelf got new ones, and after
+# the buffer they had grown into went.
+fn read_while_replaced(s: Shelf) -> Str:
+    var shelf = s
+    var out = ""
+    for row in shelf.rows:
+        if out.len == 0: print("replaced {shelf.reset()}")
+        for i in 0..3: out = "{out}{row[0]}{i} "
+        if out.len > 60: break
+    out
+
+# A jump out of a `match` whose value the arm replaced.
+fn leave_early(start: Option[[Str]]) -> Str:
+    var held = start
+    for i in 0..4:
+        match held:
+            Some(words):
+                held = Some(["next {i}"])
+                for j in 0..3: print("{words[0]} {j}")
+                if i == 1: continue
+                if i == 2: return "{words[0]} at {i}"
+            None: held = Some(["first"])
+    "none"
+
+fn squares(n: i64) -> [[i64]]:
+    var out: [[i64]] = []
+    for i in 0..n:
+        var row: [i64] = []
+        for j in 0..i: row.push(i * j)
+        out.push(row)
+    out
+
+fn swap(a: &mut Str, b: &mut Str):
+    let t = "{a}"
+    a = "{b}"
+    b = t
+
+# Over 4 GB in all, more than WebAssembly can address: `last` is built
+# anew each time, and `kept` grows now and then.
+fn long_run() -> Str:
+    var page = "0123456789"
+    for i in 0..13: page = "{page}{page}"
+    var last = ""
+    var kept: [Str] = []
+    for i in 0..27000:
+        let draft = "{i} {page}"
+        last = "{draft}."
+        if i % 9000 == 0: kept.push("{last.len}")
+    "{last[0..7]} {last.len} {Str.join(kept, " ")}"
+
+fn main():
+    var shelf = Shelf(rows: [], label: "x", best: None)
+    # 28 fill the buffer of the rows, so that one more needs a new one.
+    for i in 0..28: shelf.add(i)
+    print("{shelf.rows.len} {shelf.rows[27][0]} {shelf.rows[27][1]}")
+    match shelf.best:
+        Some(b): print(b)
+        None: print("no best")
+    print(read_while_replaced(shelf))
+    print(leave_early(None))
+    print(names(&grow(4)))
+    var sum = 0
+    for row in squares(30):
+        for x in row: sum += x
+    print("{sum}")
+    var a = "left"
+    var b = "right"
+    for i in 0..3:
+        swap(&mut a, &mut b)
+        print("{i} {a} {b}")
+    print(long_run())

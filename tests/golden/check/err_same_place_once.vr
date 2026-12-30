@@ -1,0 +1,20 @@
+# One place, one report: the last argument meets both others, and the
+# value moves on both ways round the loop.
+type P:
+    a: i64
+    xs: [i64]
+
+fn change(a: &mut i64, p: &mut P, b: &mut i64):
+    a += p.xs.len
+    b += 1
+
+fn keep(p: P) -> i64: p.xs.len
+
+fn main():
+    var p = P(a: 1, xs: [1])
+    change(&mut p.a, &mut p, &mut p.a)
+    let q = P(a: 1, xs: [1])
+    for i in 0..4:
+        print(keep(q))
+        if i > 1: continue
+        print(i)

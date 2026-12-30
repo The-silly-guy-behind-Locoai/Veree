@@ -1,0 +1,16 @@
+# With the lock held from the read to the write, no update is lost: every
+# order prints 2.
+
+pub fn bump(c: Shared[i64], guard: Lock) ! task:
+    guard.acquire()
+    let n = c.get()
+    c.set(n + 1)
+    guard.release()
+
+fn main():
+    let c = Shared.new(0)
+    let guard = Lock.new()
+    scope:
+        spawn: bump(c, guard)
+        spawn: bump(c, guard)
+    print(c.get())

@@ -1,0 +1,356 @@
+module export.lean
+
+# `veree export --lean`: a program's pure functions as Lean 4 definitions
+# and their contracts as theorems, as crates/veree-export writes them.
+
+use check.state
+use check.ty
+use emit.program
+use emit.types
+use export.body
+use export.fragment
+use export.sums
+use export.terms
+use prove.exec
+
+# One declaration of the file: `def`, `lemma` or `theorem`, the function
+# it comes from, what it says, and its text before and after `:=`.
+pub type Part:
+    kind: Str
+    function: Untrusted[Str]
+    what: Untrusted[Str]
+    head: Untrusted[Str]
+    body: Untrusted[Str]
+
+# The parts of the file, and the functions left out (in the order of the
+# source) with the reason for each.
+pub type Export:
+    structures: [Untrusted[Str]]
+    parts: [Part]
+    skipped: [i64]
+    reasons: [Untrusted[Str]]
+    namespace: Untrusted[Str]
+
+# The file and the line each part starts on.
+pub type Rendered:
+    text: Untrusted[Str]
+    starts: [i64]
+
+# The export of every function that has a Lean form, in the namespace
+# `namespace`; `srcs` and `bases` are the program's files.
+pub fn export(
+    c: &state.Checker,
+    srcs: [Untrusted[Str]],
+    bases: [i64],
+    namespace: Untrusted[Str],
+) -> Export:
+    examples:
+        export(&state.Checker.new(), [], [], Untrusted("a")).parts.len == 0
+    let places = by_place(&c)
+    var why: [Untrusted[Str]] = []
+    for k in 0..c.fns.len: why.push(Untrusted(""))
+    var candidates: [i64] = []
+    for k in places:
+        let r = fragment.reason(&c, k)
+        let code = c.bodies[k].body.clone()
+        let unmeasured = (
+            fragment.calls(&code, k)
+            and fragment.measure(&code).kind.len == 0
+        )
+        if r.len > 0: why[k] = r
+        elif unmeasured:
+            why[k] = Untrusted("it calls itself and has no `decreases`")
+        else: candidates.push(k)
+    # A function goes out only if every function it calls does; callees
+    # come first.
+    var order: [i64] = []
+    var grew = true
+    for grew:
+        decreases candidates.len - order.len
+        let before = order.len
+        for k in candidates:
+            if fragment.has(&order, k) or why[k].len > 0: continue
+            let calls = fragment.callees(&c, k)
+            var bad = -1
+            for g in calls:
+                if bad < 0 and g < why.len and why[g].len > 0: bad = g
+            if bad >= 0:
+                why[k] = "it calls `{exec.shown_name(&c, bad)}`, which is left out"
+            else:
+                var ready = true
+                for g in calls:
+                    if not fragment.has(&order, g): ready = false
+                if ready: order.push(k)
+        grew = order.len > before and order.len < candidates.len
+    for k in candidates:
+        if not fragment.has(&order, k) and why[k].len == 0:
+            why[k] = Untrusted("it calls functions that call it back")
+    var w = terms.new_writer(srcs, bases)
+    var parts: [Part] = []
+    # The helpers with lemmas of each function, for the proofs of the
+    # functions that call it.
+    var lemma_of: [[Untrusted[Str]]] = []
+    for k in 0..c.fns.len: lemma_of.push([])
+    for k in order:
+        w.k = k
+        w.locals = c.bodies[k].locals.clone()
+        w.sub_ids = []
+        w.sub_texts = []
+        w.helpers = []
+        w.loops = 0
+        let name = exec.shown_name(&c, k)
+        let def = definition(&c, &mut w)
+        for h in w.helpers:
+            parts.push(split("def", name, h.name, h.def))
+            if h.has_lemma:
+                parts.push(Part(
+                    kind: "lemma",
+                    function: name,
+                    what: Untrusted("its loop keeps its invariants"),
+                    head: h.head,
+                    body: h.proof,
+                ))
+        parts.push(split("def", name, name, def))
+        var used: [Untrusted[Str]] = []
+        for h in w.helpers:
+            if h.has_lemma: used.push(h.name)
+        let calls = fragment.callees(&c, k)
+        for g in calls:
+            for l in lemma_of[g]: used.push(l)
+        lemma_of[k] = used.clone()
+        var unfolds: [Untrusted[Str]] = []
+        for g in calls: unfolds.push(terms.ident(exec.shown_name(&c, g)))
+        var count = 0
+        for line in c.bodies[k].contracts:
+            if line.kind == "Ensures":
+                count += 1
+                let said = theorem(
+                    &c,
+                    &mut w,
+                    count,
+                    &line.kids[0],
+                    &used,
+                    &unfolds,
+                )
+                let cond = line.kids[0].clone()
+                parts.push(Part(
+                    kind: "theorem",
+                    function: name,
+                    what: "ensures {terms.source(&w, cond.start, cond.end)}",
+                    head: said[0],
+                    body: said[1],
+                ))
+    var skipped: [i64] = []
+    var reasons: [Untrusted[Str]] = []
+    for k in places:
+        if why[k].len > 0:
+            skipped.push(k)
+            reasons.push(why[k])
+    var used: [Untrusted[Str]] = []
+    for k in order:
+        for l in c.bodies[k].locals: fragment.types_in(&c, l.ty, &mut used)
+        fragment.types_in(&c, c.fns[k].ret, &mut used)
+        for want in ["Requires", "Ensures"]:
+            for line in c.bodies[k].contracts:
+                if line.kind == want: node_types(&c, &line.kids[0], &mut used)
+        node_types(&c, &c.bodies[k].body, &mut used)
+    var structures: [Untrusted[Str]] = []
+    for t in fragment.in_order(&c, &used):
+        structures.push(sums.declaration(&c, t))
+    Export(
+        structures: structures,
+        parts: parts,
+        skipped: skipped,
+        reasons: reasons,
+        namespace: terms.ident(namespace),
+    )
+
+# The struct and sum types of `n` and the nodes under it, added to
+# `out`.
+fn node_types(c: &state.Checker, n: &state.TNode, out: &mut [Untrusted[Str]]):
+    fragment.types_in(&c, n.ty, &mut out)
+    for kid in n.kids: node_types(&c, &kid, &mut out)
+
+# The functions with bodies, generic templates left out, in the order of
+# the source; copies of a generic function share its place and go by
+# name.
+fn by_place(c: &state.Checker) -> [i64]:
+    var out: [i64] = []
+    for k in 0..c.fns.len:
+        let skipped = (
+            k >= c.bodies.len
+            or c.fns[k].generics.len > 0
+            or c.is_dispatch(k)
+        )
+        if skipped: continue
+        var at = out.len
+        for i in 0..out.len:
+            if at == out.len and earlier(&c, k, out[i]): at = i
+        var next: [i64] = []
+        for i in 0..out.len:
+            if i == at: next.push(k)
+            next.push(out[i])
+        if at == out.len: next.push(k)
+        out = next
+    out
+
+fn earlier(c: &state.Checker, a: i64, b: i64) -> bool:
+    if c.fns[a].start != c.fns[b].start: return c.fns[a].start < c.fns[b].start
+    fragment.before(exec.shown_name(&c, a), exec.shown_name(&c, b))
+
+# A declaration's text cut at its first ` :=`.
+fn split(
+    kind: Str,
+    function: Untrusted[Str],
+    what: Untrusted[Str],
+    text: Untrusted[Str],
+) -> Part:
+    var at = text.len
+    for i in 0..text.len - 2:
+        let here = text.byte(i) == 32 and text.byte(i + 1) == 58
+        if at == text.len and here and text.byte(i + 2) == 61: at = i
+    Part(
+        kind: kind,
+        function: function,
+        what: what,
+        head: text[0..at],
+        body: text[at + 3..text.len],
+    )
+
+# The function as a Lean `def`.
+fn definition(c: &state.Checker, w: &mut terms.W) -> Untrusted[Str]:
+    let k = w.k
+    let binders = binders_of(&c, &w)
+    let ret = terms.ty(&c, c.fns[k].ret)
+    let l = body.lines(&c, &mut w, &c.bodies[k].body, false, &[])
+    var out = "def {terms.ident(exec.shown_name(&c, k))} {binders} : {ret} :=\n"
+    for line in l.lets: out = "{out}  {line}\n"
+    out = "{out}  {l.value}"
+    let m = fragment.measure(&c.bodies[k].body)
+    if m.kind.len > 0:
+        let v = terms.val(&c, &mut w, &m)
+        out = "{out}\ntermination_by ({v}).toNat\ndecreasing_by all_goals (try simp_wf); omega"
+    out
+
+fn binders_of(c: &state.Checker, w: &terms.W) -> Untrusted[Str]:
+    var parts: [Untrusted[Str]] = []
+    for i in 0..c.fns[w.k].params.len:
+        let l = w.locals[i]
+        parts.push("({terms.ident(l.name)} : {terms.ty(&c, l.ty)})")
+    body.joined(&parts, " ")
+
+# Theorem `count`: the function meets `ensures cond` when its `requires`
+# hold; its proof unfolds the function and those it calls and uses the
+# lemmas of the loops in them.
+fn theorem(
+    c: &state.Checker,
+    w: &mut terms.W,
+    count: i64,
+    cond: &state.TNode,
+    lemmas: &[Untrusted[Str]],
+    unfolds: &[Untrusted[Str]],
+) -> [Untrusted[Str]]:
+    let k = w.k
+    let f = c.fns[k].clone()
+    let b = c.bodies[k].clone()
+    let name = terms.ident(exec.shown_name(&c, k))
+    var call = name
+    for i in 0..f.params.len: call = "{call} {terms.ident(b.locals[i].name)}"
+    var hyps = Untrusted("")
+    var j = 0
+    for line in b.contracts:
+        if line.kind == "Requires":
+            j += 1
+            hyps = "{hyps} (h{j} : {terms.prop(&c, &mut w, &line.kids[0])})"
+    let result = program.result_local(&b, f.params.len)
+    terms.set(&mut w, result, "({call})")
+    for line in b.contracts:
+        if line.kind == "Old":
+            let v = terms.val(&c, &mut w, &line.kids[0])
+            terms.set(&mut w, line.local, v)
+    let goal = terms.prop(&c, &mut w, &cond)
+    terms.unset(&mut w, result)
+    let plain = dotless(exec.shown_name(&c, k))
+    let head = "theorem {plain}_ensures_{count} {binders_of(&c, &w)}{hyps} :\n    {goal}"
+    var proof = Untrusted("by\n")
+    if fragment.calls(&b.body, k):
+        # Induction along the recursion.
+        if j > 0:
+            var hs = Untrusted("h1")
+            for i in 2..j + 1: hs = "{hs} h{i}"
+            proof = "{proof}  revert {hs}\n"
+        proof = "{proof}  fun_induction {call}\n  all_goals\n    intros\n"
+        proof = "{proof}{specs(&lemmas, Untrusted("    "))}"
+        for u in unfolds: proof = "{proof}    try unfold {u} at *\n"
+        return ["{head}", "{proof}    veree_close"]
+    # A struct parameter as its fields; a sum type's or an Option's as
+    # one case per variant, each proved alike.
+    var split = false
+    for i in 0..f.params.len:
+        let t = types.erase(b.locals[i].ty)
+        let cased = sums.type_def(&c, t) >= 0 or ty.wraps(t, "Option")
+        if cased:
+            var each = Untrusted("")
+            if split: each = Untrusted("all_goals ")
+            proof = "{proof}  {each}cases {terms.ident(b.locals[i].name)}\n"
+            if fragment.struct_def(&c, t) < 0: split = true
+    var indent = Untrusted("  ")
+    if split:
+        proof = "{proof}  all_goals\n"
+        indent = Untrusted("    ")
+    proof = "{proof}{indent}unfold {name}\n{specs(&lemmas, indent)}"
+    for u in unfolds: proof = "{proof}{indent}try unfold {u} at *\n"
+    ["{head}", "{proof}{indent}veree_close"]
+
+# The lemmas of the loops, for the calls of their helpers that the
+# unfolded body makes (`veree_specs`).
+fn specs(lemmas: &[Untrusted[Str]], indent: Untrusted[Str]) -> Untrusted[Str]:
+    if lemmas.len == 0: return Untrusted("")
+    "{indent}try dsimp only\n{indent}veree_specs\n"
+
+# Theorem names are flat: `money.tax.tax` gives `money_tax_tax`.
+pub fn dotless(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: dotless(Untrusted("a.b")) == "a_b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..name.len + 1:
+        if i == name.len or name.byte(i) == 46:
+            if from == 0: out = name[0..i]
+            else: out = "{out}_{name[from..i]}"
+            from = i + 1
+    out
+
+# The file, with `sorry` as the proof of each part in `unproved`, after
+# the lines `prelude` (home.lean_prelude()).
+pub fn render(
+    e: &Export,
+    file: Untrusted[Str],
+    unproved: &[i64],
+    prelude: &[Str],
+) -> Rendered:
+    examples:
+        render(&Export(structures: [], parts: [], skipped: [], reasons: [], namespace: Untrusted("a")), Untrusted("a.vr"), &[], &[]).starts.len == 0
+    var out = "import Lean\n\n-- Written by `veree export --lean {file}`: the pure functions of the program\n-- and their contracts. Integers are `Int`: that no step overflows is proved\n-- by Veree's prover, not here.\n\nset_option linter.unusedVariables false\n\n"
+    for line in prelude: out = "{out}{line}\n"
+    out = "{out}\nnamespace {e.namespace}\n"
+    for s in e.structures: out = "{out}\n{s}\n"
+    var starts: [i64] = []
+    var lines = newlines(out)
+    for i in 0..e.parts.len:
+        let p = e.parts[i]
+        var piece = Untrusted("")
+        if fragment.has(&unproved, i):
+            piece = "\n-- Lean could not re-check this proof.\n{p.head} := by\n  sorry\n"
+        elif p.body.len > 0 and p.body.byte(0) == 10:
+            piece = "\n{p.head} :={p.body}\n"
+        else: piece = "\n{p.head} := {p.body}\n"
+        starts.push(lines + 2)
+        lines += newlines(piece)
+        out = "{out}{piece}"
+    Rendered(text: "{out}\nend {e.namespace}\n", starts: starts)
+
+fn newlines(s: Untrusted[Str]) -> i64:
+    var n = 0
+    for i in 0..s.len:
+        if s.byte(i) == 10: n += 1
+    n

@@ -1,0 +1,9 @@
+use std.text
+
+fn sum_fields(line: Str) -> Result[i64, Str]:
+    var total = 0
+    for raw in text.split(line, ","):
+        match raw.to_i64():
+            Some(n): total += n
+            None: return Err("bad number: {raw}")
+    Ok(total)

@@ -1,0 +1,10 @@
+# A call that breaks the callee's `requires`.
+fn root(x: i64) -> i64:
+    requires x >= 0
+    x
+
+fn caller(y: i64) -> i64:
+    requires -1 <= y <= 0
+    root(y)
+
+fn main(): print(caller(0))

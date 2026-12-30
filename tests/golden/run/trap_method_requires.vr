@@ -1,0 +1,12 @@
+type Meter:
+    value: i64
+
+impl Meter:
+    fn add(self, n: i64) -> Meter:
+        requires n >= 0
+        Meter(value: self.value + n)
+
+fn main():
+    let m = Meter(value: 1)
+    print(m.add(2).value)
+    print(m.add(-5).value)

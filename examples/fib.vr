@@ -1,0 +1,28 @@
+# Fibonacci numbers, recursively and with a loop. `decreases` states why
+# each ends: the recursion's argument and the loop's counter go down.
+# `veree export --lean fib.vr` proves `ensures` of `fib` again in Lean, by
+# induction along the recursion.
+fn fib(n: i64) -> i64:
+    requires 0 <= n <= 20
+    ensures result >= 0
+    decreases n
+    if n < 2: n
+    else: fib(n - 1) + fib(n - 2)
+
+fn fib_fast(n: i64) -> i64:
+    requires n >= 0
+    var a: i64 = 0
+    var b: i64 = 1
+    var left = n
+    for left > 0:
+        invariant left >= 0
+        decreases left
+        let next = a + b
+        a = b
+        b = next
+        left -= 1
+    a
+
+fn main():
+    for n in 0..11: print("fib({n}) = {fib(n)}")
+    print("fib(90) = {fib_fast(90)}")

@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_invariant.vr
+---
+--- stderr ---
+runtime error at trap_invariant.vr:4:9: invariant failed: total < 6
+--- exit code 101 ---

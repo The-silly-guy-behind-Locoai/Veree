@@ -1,0 +1,165 @@
+module native.arm_num
+
+# Numeric instructions on AArch64, as
+# crates/veree-codegen-native/src/arm/num.rs writes them. Comparisons of
+# floats use conditions that are false when either operand is NaN, as
+# WebAssembly requires (`mi` for less than, `ls` for at most). Division
+# never traps here: the code generator checks for zero and overflow
+# before it divides.
+
+use native.asm
+use wasm.instr
+
+# The operands of one instruction, and where its result goes.
+pub type Places:
+    x: i64
+    y: i64
+    to: i64
+
+# The code for numeric instruction `name`.
+pub fn num(a: &mut asm.Asm, name: Str, p: &Places):
+    examples: written("i32.add")[2] == "    add w9, w9, w10"
+    let i32 = instr.i32_ty()
+    let i64 = instr.i64_ty()
+    let f64 = instr.f64_ty()
+    if name == "i32.eqz":
+        unary(&mut a, &p, i32, i32, &["cmp w9, #0", "cset w9, eq"])
+    elif name == "i64.eqz":
+        unary(&mut a, &p, i64, i32, &["cmp x9, #0", "cset w9, eq"])
+    elif condition(name).len > 0:
+        let cond = condition(name)
+        if name[0..3] == "i32":
+            binary(&mut a, &p, i32, i32, &["cmp w9, w10", "cset w9, {cond}"])
+        elif name[0..3] == "i64":
+            binary(&mut a, &p, i64, i32, &["cmp x9, x10", "cset w9, {cond}"])
+        else: binary(&mut a, &p, f64, i32, &["fcmp d0, d1", "cset w9, {cond}"])
+    elif name == "i32.add": binary(&mut a, &p, i32, i32, &["add w9, w9, w10"])
+    elif name == "i32.sub": binary(&mut a, &p, i32, i32, &["sub w9, w9, w10"])
+    elif name == "i32.mul": binary(&mut a, &p, i32, i32, &["mul w9, w9, w10"])
+    elif name == "i32.div_s":
+        binary(&mut a, &p, i32, i32, &["sdiv w9, w9, w10"])
+    elif name == "i32.rem_s":
+        binary(
+            &mut a,
+            &p,
+            i32,
+            i32,
+            &["sdiv w11, w9, w10", "msub w9, w11, w10, w9"],
+        )
+    elif name == "i32.and": binary(&mut a, &p, i32, i32, &["and w9, w9, w10"])
+    elif name == "i32.or": binary(&mut a, &p, i32, i32, &["orr w9, w9, w10"])
+    elif name == "i32.xor": binary(&mut a, &p, i32, i32, &["eor w9, w9, w10"])
+    elif name == "i32.shl": binary(&mut a, &p, i32, i32, &["lsl w9, w9, w10"])
+    elif name == "i32.shr_u": binary(&mut a, &p, i32, i32, &["lsr w9, w9, w10"])
+    elif name == "i64.add": binary(&mut a, &p, i64, i64, &["add x9, x9, x10"])
+    elif name == "i64.sub": binary(&mut a, &p, i64, i64, &["sub x9, x9, x10"])
+    elif name == "i64.mul": binary(&mut a, &p, i64, i64, &["mul x9, x9, x10"])
+    elif name == "i64.div_s":
+        binary(&mut a, &p, i64, i64, &["sdiv x9, x9, x10"])
+    elif name == "i64.div_u":
+        binary(&mut a, &p, i64, i64, &["udiv x9, x9, x10"])
+    elif name == "i64.rem_s":
+        binary(
+            &mut a,
+            &p,
+            i64,
+            i64,
+            &["sdiv x11, x9, x10", "msub x9, x11, x10, x9"],
+        )
+    elif name == "i64.rem_u":
+        binary(
+            &mut a,
+            &p,
+            i64,
+            i64,
+            &["udiv x11, x9, x10", "msub x9, x11, x10, x9"],
+        )
+    elif name == "i64.and": binary(&mut a, &p, i64, i64, &["and x9, x9, x10"])
+    elif name == "i64.xor": binary(&mut a, &p, i64, i64, &["eor x9, x9, x10"])
+    elif name == "f64.abs": unary(&mut a, &p, f64, f64, &["fabs d0, d0"])
+    elif name == "f64.neg": unary(&mut a, &p, f64, f64, &["fneg d0, d0"])
+    elif name == "f64.add": binary(&mut a, &p, f64, f64, &["fadd d0, d0, d1"])
+    elif name == "f64.sub": binary(&mut a, &p, f64, f64, &["fsub d0, d0, d1"])
+    elif name == "f64.mul": binary(&mut a, &p, f64, f64, &["fmul d0, d0, d1"])
+    elif name == "f64.div": binary(&mut a, &p, f64, f64, &["fdiv d0, d0, d1"])
+    elif name == "i64.extend_i32_s":
+        unary(&mut a, &p, i32, i64, &["sxtw x9, w9"])
+    elif name == "i64.extend_i32_u": unary(&mut a, &p, i32, i64, &[])
+    elif name == "f64.convert_i32_s":
+        unary(&mut a, &p, i32, f64, &["scvtf d0, w9"])
+    elif name == "f64.convert_i64_s":
+        unary(&mut a, &p, i64, f64, &["scvtf d0, x9"])
+    # i32.wrap_i64: the low 4 bytes of an i64 slot are already the i32.
+
+fn written(name: Str) -> [Str]:
+    var a = asm.Asm.new(false)
+    num(&mut a, name, &Places(x: 0, y: 8, to: 0))
+    a.lines.clone()
+
+# Load the value of type `ty` in frame place `at` into scratch register
+# `n` (w or x `n`, or d `n - 9` for floats).
+pub fn load(a: &mut asm.Asm, ty: i64, at: i64, n: i64):
+    examples: moved(true) == "    ldr w9, [sp, #16]"
+    if ty == instr.i32_ty(): a.mem("ldr", "w{n}", "sp", at, 4)
+    elif ty == instr.i64_ty(): a.mem("ldr", "x{n}", "sp", at, 8)
+    else: a.mem("ldr", "d{n - 9}", "sp", at, 8)
+
+pub fn store(a: &mut asm.Asm, ty: i64, at: i64, n: i64):
+    examples: moved(false) == "    str w9, [sp, #16]"
+    if ty == instr.i32_ty(): a.mem("str", "w{n}", "sp", at, 4)
+    elif ty == instr.i64_ty(): a.mem("str", "x{n}", "sp", at, 8)
+    else: a.mem("str", "d{n - 9}", "sp", at, 8)
+
+fn moved(loaded: bool) -> Str:
+    var a = asm.Asm.new(false)
+    if loaded: load(&mut a, instr.i32_ty(), 16, 9)
+    else: store(&mut a, instr.i32_ty(), 16, 9)
+    a.lines[0]
+
+# Run `ops` on two values of type `v` (in 9 and 10, the result in 9),
+# giving one of type `out`.
+fn binary(a: &mut asm.Asm, p: &Places, v: i64, out: i64, ops: &[Str]):
+    load(&mut a, v, p.x, 9)
+    load(&mut a, v, p.y, 10)
+    for o in ops: a.ins(o)
+    store(&mut a, out, p.to, 9)
+
+fn unary(a: &mut asm.Asm, p: &Places, v: i64, out: i64, ops: &[Str]):
+    load(&mut a, v, p.x, 9)
+    for o in ops: a.ins(o)
+    store(&mut a, out, p.to, 9)
+
+# The condition `cset` tests after a comparison, or "".
+fn condition(name: Str) -> Str:
+    examples: condition("f64.lt") == "mi"
+    let ops = [
+        "eq",
+        "ne",
+        "lt_s",
+        "gt_s",
+        "gt_u",
+        "le_s",
+        "ge_s",
+        "lt",
+        "gt",
+        "le",
+        "ge",
+    ]
+    let conds = [
+        "eq",
+        "ne",
+        "lt",
+        "gt",
+        "hi",
+        "le",
+        "ge",
+        "mi",
+        "gt",
+        "ls",
+        "ge",
+    ]
+    if name.len < 5: return ""
+    let rest = name[4..name.len]
+    for i in 0..ops.len:
+        if ops[i] == rest: return conds[i]
+    ""

@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_quote_inline.vr
+---
+--- stderr ---
+[V0015] Error: a block written on its header line cannot contain `if`, `match`, `for`, `unsafe` or `quote`
+   ╭─[ err_quote_inline.vr:2:22 ]
+   │
+ 2 │ fn tree() -> Syntax: quote: 1 + 2
+   │                      ──┬──  
+   │                        ╰──── block_expression_position
+   │ 
+   │ Help: move the block to its own indented lines
+───╯
+--- exit code 1 ---

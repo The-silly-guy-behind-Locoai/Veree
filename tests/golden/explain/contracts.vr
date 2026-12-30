@@ -1,0 +1,53 @@
+# Every template of `veree explain`: comparisons, chains, and/or/not,
+# implies, `is`, quantifiers, `old`, `result` and its fields, loops and
+# assertions.
+type Shape = Circle(r: i64) or Square(side: i64)
+
+type Range:
+    lo: i64
+    hi: i64
+
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    ensures result == old(x) or result == lo or result == hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn widen(r: Range, amount: i64) -> Range:
+    requires 0 <= amount < 1000 and -1000 < r.lo <= r.hi < 1000
+    ensures result.lo == r.lo - amount and result.hi == r.hi + amount
+    Range(lo: r.lo - amount, hi: r.hi + amount)
+
+fn find(xs: [i64], key: i64) -> Option[i64]:
+    ensures result is None implies (forall i in 0..xs.len: xs[i] != key)
+    ensures not result is None implies (exists i in 0..xs.len: xs[i] == key)
+    for i in 0..xs.len:
+        invariant forall j in 0..i: xs[j] != key
+        if xs[i] == key: return Some(i)
+    None
+
+fn big(s: Shape) -> bool:
+    requires s is Circle
+    ensures result != false or true
+    match s:
+        Circle(r): r > 10
+        Square(side): side > 10
+
+fn countdown(n: i64) -> i64:
+    requires n >= 0
+    var i = n
+    for i > 0:
+        invariant 0 <= i <= n
+        decreases i
+        i -= 1
+    assert i == 0
+    i
+
+fn main():
+    print(clamp(15, 0, 10))
+    print(widen(Range(lo: 1, hi: 2), 3).hi)
+    print(find([4, 5], 5) is Some)
+    print(big(Circle(r: 11)))
+    print(countdown(3))

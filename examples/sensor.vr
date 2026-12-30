@@ -1,0 +1,21 @@
+# Two temperature sensors measure the same room. Floats compare with a
+# tolerance, never with `==`, and the readings carry their unit.
+
+type Reading:
+    room: Str
+    a: f64[K]
+    b: f64[K]
+
+# The sensors agree when they differ by at most half a kelvin.
+fn agree(r: Reading) -> bool: r.a.near(r.b, 0.5)
+
+fn report(r: Reading) -> Str:
+    if agree(r): "{r.room}: {(r.a + r.b) / 2.0}"
+    else: "{r.room}: sensors disagree ({r.a} and {r.b})"
+
+fn main():
+    let readings = [
+        Reading(room: "kitchen", a: 294.25, b: 294.5),
+        Reading(room: "attic", a: 301.0, b: 297.5),
+    ]
+    for r in readings: print(report(r))

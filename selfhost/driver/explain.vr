@@ -1,0 +1,387 @@
+module driver.explain
+
+# `veree explain`: every contract of a checked program as a plain English
+# sentence, from the same templates as veree-explain, read off the syntax
+# trees (the checker's signatures give the functions, their order and
+# their modes).
+
+use check.front
+use check.state
+use check.ty
+use driver.phrases
+use driver.tools
+use syntax.tree
+
+# What a sentence reads from: the program's files, and whether `result`
+# is the value of an `unsafe:` block (in its `trusted ensures` lines).
+type Ctx:
+    files: [front.Given]
+    parsed: [[tree.Node]]
+    in_unsafe: bool
+    # Whether some struct has a field `raw`; otherwise `x.raw` is the
+    # value of a distinct type or measure, which reads as `x` itself.
+    raw_field: bool
+
+pub fn explain(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Untrusted[Str] ! diverge:
+    examples:
+        explain(&state.Checker.new(), &[], &[]) == "no contracts to explain\n"
+    var raw_field = false
+    for t in c.types:
+        for f in t.fields:
+            if f.name == "raw": raw_field = true
+    var x = Ctx(
+        files: files.clone(),
+        parsed: parsed.clone(),
+        in_unsafe: false,
+        raw_field: raw_field,
+    )
+    var parts: [Untrusted[Str]] = []
+    # Refinement types first: the fact each adds to its base type.
+    for file in parsed:
+        for item in file:
+            if item.kind == "Refined" and item.kids.len > 0:
+                let fact = sentence(&x, &item.kids[0].kids[0])
+                parts.push(
+                    "type {item.info[0].text}\n  Is: any {ty.plain(item.info[1].text)} where {fact}.\n",
+                )
+    # Trait laws, once per trait that has an `impl`.
+    var said: [Untrusted[Str]] = []
+    for imp in c.impls:
+        let trait_name = phrases.before_for(imp)
+        for file in parsed:
+            for item in file:
+                if item.kind == "Trait" and item.text == trait_name:
+                    for rule in item.kids:
+                        let key = "{trait_name} {rule.text}"
+                        if rule.kind == "Law" and not phrases.has(&said, key):
+                            said.push(key)
+                            let every = phrases.join(&param_names(&rule), "and")
+                            let fact = sentence(&x, &rule.kids[0])
+                            parts.push(
+                                "law {rule.info[0].text} of {trait_name}\n  For every {every}: {fact}.\n",
+                            )
+    for m in 0..parsed.len:
+        for item in parsed[m]:
+            if item.kind == "View":
+                var lines = Untrusted("")
+                for kid in item.kids:
+                    if kid.kind == "Requires":
+                        lines = "{lines}  Needs: {sentence(&x, &kid.kids[0])}.\n"
+                    if kid.kind == "Invariant":
+                        lines = "{lines}  Keeps: {sentence(&x, &kid.kids[0])}.\n"
+                if lines.len > 0:
+                    let names = phrases.join_plain(&param_names(&item), ", ")
+                    let key = c.key_in(m, item.info[0].text)
+                    parts.push("view {key}({names})\n{lines}")
+    var seen: [Untrusted[Str]] = []
+    for s in c.fns:
+        let template = s.generics.len > 0 and s.origin < 0
+        if not template and s.home >= 0 and s.item >= 0:
+            var at = s.clone()
+            if s.origin >= 0: at = c.fns[s.origin].clone()
+            let name = display(&s)
+            if not phrases.has(&seen, name):
+                seen.push(name)
+                var item = parsed[at.home][at.item].clone()
+                if at.member >= 0: item = item.kids[at.member].clone()
+                let lines = fn_lines(&mut x, &item, &s)
+                if lines.len > 0:
+                    var text = "{name}({phrases.join_plain(&param_names(&item), ", ")})\n"
+                    for l in lines: text = "{text}  {l}\n"
+                    parts.push(text)
+    if parts.len == 0: return Untrusted("no contracts to explain\n")
+    var out = parts[0]
+    for i in 1..parts.len: out = "{out}\n{parts[i]}"
+    out
+
+# The lines that explain one function.
+fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    if f.kids.len == 0: return out
+    let body = f.kids[0].clone()
+    var alloc = false
+    var stack = Untrusted("")
+    for st in body.kids:
+        if st.kind == "Requires":
+            out.push("Needs: {sentence(&x, &st.kids[0])}.")
+    for st in body.kids:
+        if st.kind == "Ensures" and st.text == "alloc": alloc = true
+        elif st.kind == "Ensures" and st.text == "stack":
+            stack = st.kids[0].text
+        elif st.kind == "Ensures":
+            out.push("Promises: {sentence(&x, &st.kids[0])}.")
+    if alloc:
+        out.push(Untrusted(
+            "Promises: it allocates no memory, and neither does anything it calls.",
+        ))
+    if stack.len > 0:
+        out.push(
+            "Promises: in native code, a call takes at most {stack} bytes of the stack.",
+        )
+    for st in body.kids:
+        if st.kind == "Decreases":
+            let t = term(&x, &st.kids[0])
+            out.push(
+                "Ends: {t} goes down at every call it makes of itself, and never below 0.",
+            )
+    # Examples are listed by the name written in their function's head
+    # (`f`, `Type.f`), so only the main file's match a function's name.
+    let name = display(&s)
+    for file in x.parsed:
+        for item in file:
+            if item.kind == "Fn" or item.kind == "Pub Fn":
+                if item.info[0].text == name: examples(&x, &item, &mut out)
+            if item.kind == "Impl":
+                for m in item.kids:
+                    let both = m.kind == "Fn" or m.kind == "Pub Fn"
+                    if both and "{item.info[0].text}.{m.info[0].text}" == name:
+                        examples(&x, &m, &mut out)
+    body_lines(&mut x, &body, &mut out)
+    # What a call may change, said only beside a contract.
+    var changed: [Untrusted[Str]] = []
+    let names = param_names(&f)
+    for i in 0..s.modes.len:
+        if s.modes[i] == "mut" and i < names.len: changed.push(names[i])
+    if out.len > 0 and changed.len > 0:
+        var with = ["Changes: {phrases.join(&changed, "and")}."]
+        for l in out: with.push(l)
+        return with
+    out
+
+# The lines of a function's `examples:`.
+fn examples(x: &Ctx, f: &tree.Node, out: &mut [Untrusted[Str]]):
+    for st in f.kids[0].kids:
+        if st.kind == "Examples":
+            for e in st.kids[0].kids:
+                if e.kind != "Comment" and e.kind != "DocComment":
+                    out.push("For example: `{statement(&x, e.start, e.end)}`.")
+
+# A function's name as veree-explain prints it.
+fn display(s: &state.Sig) -> Untrusted[Str]:
+    if s.owner.len > 0: return phrases.template_name("{s.owner}.{s.name}")
+    phrases.template_name(s.name)
+
+# Loop contracts and assertions, in source order; an `unsafe:` block's
+# `trusted ensures` lines after its body, as the block runs them.
+fn body_lines(x: &mut Ctx, n: &tree.Node, out: &mut [Untrusted[Str]]):
+    if n.kind == "Unsafe" and n.kids.len > 0:
+        for st in n.kids[0].kids:
+            if st.kind != "Trusted": body_lines(&mut x, &st, &mut out)
+        for st in n.kids[0].kids:
+            if st.kind == "Trusted": body_lines(&mut x, &st, &mut out)
+        return
+    if n.kind == "For" and n.kids.len > 0:
+        let at = tools.place(&x.files, n.start)
+        let body = n.kids[n.kids.len - 1].clone()
+        for st in body.kids:
+            if st.kind == "Invariant":
+                let fact = sentence(&x, &st.kids[0])
+                out.push(
+                    "The loop at {at} keeps this true each time its body starts: {fact}.",
+                )
+        for st in body.kids:
+            if st.kind == "Decreases":
+                let t = term(&x, &st.kids[0])
+                out.push(
+                    "The loop at {at} ends: {t} goes down each time and never below 0.",
+                )
+    if n.kind == "Assert":
+        let at = tools.place(&x.files, n.start)
+        out.push("At {at}, asserts that {sentence(&x, &n.kids[0])}.")
+    if n.kind == "Trusted":
+        let at = tools.place(&x.files, n.start)
+        x.in_unsafe = true
+        let fact = sentence(&x, &n.kids[0])
+        x.in_unsafe = false
+        out.push(
+            "At {at}, trusts without proof that {fact} (checked when it runs).",
+        )
+    if n.kind == "Requires" or n.kind == "Ensures" or n.kind == "Examples":
+        return
+    for k in n.kids: body_lines(&mut x, &k, &mut out)
+
+# A condition as a clause of a sentence.
+fn sentence(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Block" and n.kids.len == 1: return sentence(&x, &n.kids[0])
+    if k == "Bool": return n.text
+    if k == "Binary" and phrases.verb(n.text).len > 0:
+        return "{term(&x, &n.kids[0])} {phrases.verb(n.text)} {term(&x, &n.kids[1])}"
+    if k == "Chain": return chain(&x, &n)
+    if k == "Binary" and n.text == "and":
+        return phrases.join(&flatten(&x, &n, "and"), "and")
+    if k == "Binary" and n.text == "or":
+        return "either {phrases.join(&flatten(&x, &n, "or"), "or")}"
+    if k == "Binary" and n.text == "implies":
+        return "if {sentence(&x, &n.kids[0])}, then {sentence(&x, &n.kids[1])}"
+    if k == "Not":
+        let a = n.kids[0].clone()
+        if a.kind == "Is":
+            return "{term(&x, &a.kids[0])} is not {phrases.variant(a.text)}"
+        return "it is not true that {sentence(&x, &a)}"
+    if k == "Is": return "{term(&x, &n.kids[0])} is {phrases.variant(n.text)}"
+    if k == "MethodCall" and n.text == "ct_eq" and n.kids.len == 2:
+        return "{term(&x, &n.kids[0])} equals {term(&x, &n.kids[1])} (compared in constant time)"
+    if k == "MethodCall" and n.text == "near" and n.kids.len == 3:
+        let a = term(&x, &n.kids[0])
+        return "{a} is within {term(&x, &n.kids[2])} of {term(&x, &n.kids[1])}"
+    if k == "Forall" or k == "Exists":
+        let name = n.info[0].text
+        let lo = n.kids[0].clone()
+        let hi = n.kids[1].clone()
+        var range = "{name} from {term(&x, &lo)} up to {term(&x, &hi)} (not included)"
+        if lo.kind == "Int" and lo.text == "0" and is_len(&hi):
+            range = "index {name} of {term(&x, &hi.kids[0])}"
+        var which = "some"
+        if k == "Forall": which = "every"
+        return "for {which} {range}, {sentence(&x, &n.kids[2])}"
+    let field = k == "Field" and not is_len(&n)
+    let old = k == "Call" and n.text == "old" and n.kids.len == 1
+    if k == "Name" and local(&n) or field or old:
+        return "{term(&x, &n)} is true"
+    "{code(&x, &n)} holds"
+
+# `a <= b < c` and longer chains.
+fn chain(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
+    var t: [Untrusted[Str]] = []
+    for k in n.kids: t.push(term(&x, &k))
+    let ops = phrases.words(n.text)
+    if ops.len == 2:
+        if ops[0] == "<=" and ops[1] == "<=":
+            return "{t[1]} is between {t[0]} and {t[2]}, inclusive"
+        if ops[0] == "<=" and ops[1] == "<":
+            return "{t[1]} is at least {t[0]} and less than {t[2]}"
+        if ops[0] == "<" and ops[1] == "<":
+            return "{t[1]} is strictly between {t[0]} and {t[2]}"
+        if ops[0] == "<" and ops[1] == "<=":
+            return "{t[1]} is greater than {t[0]} and at most {t[2]}"
+    var out = "{t[0]} {phrases.verb(ops[0])} {t[1]}"
+    for i in 1..ops.len: out = "{out}, which {phrases.verb(ops[i])} {t[i + 1]}"
+    out
+
+# The operands of a run of `and` (or of `or`), as clauses.
+fn flatten(x: &Ctx, n: &tree.Node, op: Str) -> [Untrusted[Str]]:
+    if n.kind == "Binary" and n.text == op:
+        var v = flatten(&x, &n.kids[0], op)
+        for s in flatten(&x, &n.kids[1], op): v.push(s)
+        return v
+    [sentence(&x, &n)]
+
+# Whether a name is a local: not `steps`, not a variant.
+fn local(n: &tree.Node) -> bool:
+    let upper = n.text.len > 0 and n.text.byte(0) >= 65 and n.text.byte(0) <= 90
+    n.text != "steps" and not upper
+
+fn is_len(n: &tree.Node) -> bool:
+    n.kind == "Field" and n.text == "len" and n.kids.len == 1
+
+# A value as a noun phrase.
+fn term(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
+    let k = n.kind
+    if k == "Name" and n.text == "result":
+        if x.in_unsafe: return Untrusted("the `unsafe` block's value")
+        return Untrusted("the result")
+    if k == "Name" and n.text == "steps":
+        return Untrusted("the work done (loop iterations and calls)")
+    if k == "Call" and n.text == "old" and n.kids.len == 1:
+        return "{term(&x, &n.kids[0])} on entry"
+    if is_len(&n): return "the length of {term(&x, &n.kids[0])}"
+    if k == "Binary" and (n.text == "+" or n.text == "-"):
+        let a = term(&x, &n.kids[0])
+        let b = term(&x, &n.kids[1])
+        if phrases.plain(a) and phrases.plain(b):
+            var word = "minus"
+            if n.text == "+": word = "plus"
+            return "{a} {word} {b}"
+    let of_result = (
+        n.kids.len == 1
+        and n.kids[0].kind == "Name"
+        and n.kids[0].text == "result"
+    )
+    if k == "Field" and n.text == "raw" and n.kids.len == 1 and not x.raw_field:
+        return term(&x, &n.kids[0])
+    if k == "Field" and of_result and not x.in_unsafe:
+        return "the result's {n.text}"
+    code(&x, &n)
+
+# The source text of an expression: plain if it is a simple name, field
+# or element (`xs[j]`), in backticks otherwise.
+fn code(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
+    let text = phrases.squeeze(source(&x, n.start, n.end))
+    var simple = true
+    for i in 0..text.len:
+        let b = text.byte(i)
+        let word = (
+            b >= 48 and b <= 57
+            or b >= 65 and b <= 90
+            or b >= 97 and b <= 122
+            or b >= 128
+        )
+        if not (word or b == 95 or b == 46 or b == 91 or b == 93 or b == 45):
+            simple = false
+    if simple: return text
+    "`{text}`"
+
+# An example line's text as veree-check keeps it: with the parentheses
+# around a line written over several, runs of white space as one space
+# (inside strings too).
+fn statement(x: &Ctx, start: i64, end: i64) -> Untrusted[Str]:
+    var from = start
+    var to = end
+    var more = true
+    for more:
+        let a = skip(&x, from, -1)
+        let b = skip(&x, to, 1)
+        more = (
+            a >= 0
+            and b >= 0
+            and byte_at(&x, a) == 40
+            and byte_at(&x, b) == 41
+        )
+        if more:
+            from = a
+            to = b + 1
+    phrases.squeeze(source(&x, from, to))
+
+# The place of the first character that is not white space, going back
+# from before `at` (`step` -1) or forward from `at` (1); -1 if none.
+fn skip(x: &Ctx, at: i64, step: i64) -> i64:
+    var i = at
+    if step < 0: i = at - 1
+    for i >= 0:
+        let c = byte_at(&x, i)
+        if c < 0: return -1
+        if c != 32 and c != 10: return i
+        i += step
+    -1
+
+# The byte at place `at` of the program; -1 outside its files.
+fn byte_at(x: &Ctx, at: i64) -> i64:
+    var f = 0
+    for i in 0..x.files.len:
+        if x.files[i].base <= at: f = i
+    let local = at - x.files[f].base
+    if local < 0 or local >= x.files[f].text.len: return -1
+    x.files[f].text.byte(local)
+
+# The program's text from `start` to `end`.
+fn source(x: &Ctx, start: i64, end: i64) -> Untrusted[Str]:
+    var f = 0
+    for i in 0..x.files.len:
+        if x.files[i].base <= start: f = i
+    let base = x.files[f].base
+    let text = x.files[f].text
+    if start < base or end - base > text.len or start > end:
+        return Untrusted("?")
+    text[start - base..end - base]
+
+# The names of a declaration's parameters (`self` too).
+fn param_names(n: &tree.Node) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    for p in n.info:
+        if p.kind == "Param": out.push(p.info[0].text)
+    out

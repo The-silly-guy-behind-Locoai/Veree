@@ -1,0 +1,241 @@
+module check.system
+
+# Files, programs and the command line, checked as veree-check does:
+# `program_args()` gives `[Str]` (effect `io`), `read_file(path)` gives
+# `Result[Untrusted[Str], Str]` and `write_file(path, text)`
+# `Result[(), Str]` (effect `fs`), and `run_program(name, args, input)`
+# gives `Result[Exit, Str]` (effect `proc`), `exchange(address, data)`
+# and the other functions of the network give text or numbers from it
+# (effect `net`); `eprint(x)` prints any value
+# `print` takes on the error output and `exit(code)` ends the program
+# (effect `io`). A path is a `Str` or a
+# `SafePath`; the text written and the input given may come from
+# outside. `Exit` is a struct made on first use. A call is a `System`
+# node whose text is the function's name.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use check.units
+use syntax.tree
+
+# Whether `name` is one of the functions.
+pub fn is_system(name: Untrusted[Str]) -> bool:
+    examples: is_system(Untrusted("read_file"))
+    let names = [
+        "program_args",
+        "read_file",
+        "write_file",
+        "run_program",
+        "exchange",
+        "exchange_tls",
+        "open_port",
+        "open_port_tls",
+        "next_request",
+        "read_request",
+        "send_reply",
+        "eprint",
+        "exit",
+    ]
+    for n in names:
+        if name == n: return true
+    false
+
+# The effect a call of the function has.
+pub fn effect_of(name: Untrusted[Str]) -> Str:
+    examples: effect_of(Untrusted("run_program")) == "proc"
+    if name == "program_args" or name == "eprint" or name == "exit": return "io"
+    if name == "run_program": return "proc"
+    if name == "read_file" or name == "write_file": return "fs"
+    "net"
+
+# The struct `Exit { code: i64, out: Untrusted[Str], err: Untrusted[Str] }`.
+pub fn exit_type(c: &mut state.Checker) -> Untrusted[Str]:
+    examples: exit_made() == 1
+    let name = Untrusted("Exit")
+    if c.find_type(name) >= 0: return name
+    let text = Untrusted("Untrusted[Str]")
+    c.types.push(state.TypeDef(
+        kind: "struct",
+        name: name,
+        fields: [
+            state.Field(name: Untrusted("code"), ty: Untrusted("i64")),
+            state.Field(name: Untrusted("out"), ty: text),
+            state.Field(name: Untrusted("err"), ty: text),
+        ],
+        variants: [],
+        base: Untrusted(""),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+# The struct of trees, `Syntax { kind: Str, text: Str, kids: [Syntax] }`:
+# the parser's tree as `veree ast` prints it, one node a line.
+pub fn syntax_type(c: &mut state.Checker) -> Untrusted[Str]:
+    examples: syntax_made() == 1
+    let name = Untrusted("Syntax")
+    if c.find_type(name) >= 0: return name
+    let text = Untrusted("Str")
+    c.types.push(state.TypeDef(
+        kind: "struct",
+        name: name,
+        fields: [
+            state.Field(name: Untrusted("kind"), ty: text),
+            state.Field(name: Untrusted("text"), ty: text),
+            state.Field(name: Untrusted("kids"), ty: Untrusted("[Syntax]")),
+        ],
+        variants: [],
+        base: Untrusted(""),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: true,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: name,
+    ))
+    name
+
+fn syntax_made() -> i64:
+    var c = state.Checker.new()
+    syntax_type(&mut c)
+    syntax_type(&mut c)
+    c.types.len
+
+fn exit_made() -> i64:
+    var c = state.Checker.new()
+    exit_type(&mut c)
+    exit_type(&mut c)
+    c.types.len
+
+pub fn call(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    examples:
+        code.first_code("fn f() -> i64:\n    program_args().len\n") == "ok"
+    let name = e.text
+    var count = 1
+    if name == "program_args": count = 0
+    if name == "eprint" or name == "exit": count = 1
+    if (
+        name == "write_file"
+        or name == "exchange"
+        or name == "exchange_tls"
+        or name == "send_reply"
+    ): count = 2
+    if name == "run_program" or name == "open_port_tls": count = 3
+    if not rules.positional(&mut c, &e, count):
+        return state.error_node(e.start, e.end)
+    var kids: [state.TNode] = []
+    var t = Untrusted("[Str]")
+    if name == "read_file":
+        kids.push(path(&mut c, &e.kids[0]))
+        t = Untrusted("Result[Untrusted[Str], Str]")
+    elif name == "write_file":
+        kids.push(path(&mut c, &e.kids[0]))
+        kids.push(outside_text(&mut c, &e.kids[1], "the text written"))
+        t = Untrusted("Result[(), Str]")
+    elif name == "run_program":
+        let program = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
+        rules.require(
+            &mut c,
+            &program,
+            Untrusted("Str"),
+            Untrusted("the program's name"),
+        )
+        let list = exprs.expr(&mut c, &e.kids[1], Untrusted("[Str]"))
+        if list.ty != "[ShellArg]":
+            rules.require(
+                &mut c,
+                &list,
+                Untrusted("[Str]"),
+                Untrusted("the program's arguments"),
+            )
+        kids.push(program)
+        kids.push(list)
+        kids.push(outside_text(&mut c, &e.kids[2], "the program's input"))
+        t = "Result[{exit_type(&mut c)}, Str]"
+    elif (
+        name == "exchange"
+        or name == "exchange_tls"
+        or name == "open_port"
+        or name == "open_port_tls"
+    ):
+        let address = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
+        rules.require(
+            &mut c,
+            &address,
+            Untrusted("Str"),
+            Untrusted("the address"),
+        )
+        kids.push(address)
+        t = Untrusted("Result[i64, Str]")
+        if name == "open_port_tls":
+            kids.push(outside_text(&mut c, &e.kids[1], "the certificate"))
+            kids.push(outside_text(&mut c, &e.kids[2], "the key"))
+        elif name != "open_port":
+            kids.push(outside_text(&mut c, &e.kids[1], "the data sent"))
+            t = Untrusted("Result[Untrusted[Str], Str]")
+    elif name == "next_request":
+        kids.push(number(&mut c, &e.kids[0], "the port's number"))
+        t = Untrusted("Result[i64, Str]")
+    elif name == "read_request":
+        kids.push(number(&mut c, &e.kids[0], "the connection's number"))
+        t = Untrusted("Untrusted[Str]")
+    elif name == "send_reply":
+        kids.push(number(&mut c, &e.kids[0], "the connection's number"))
+        kids.push(outside_text(&mut c, &e.kids[1], "the reply"))
+        t = Untrusted("Result[(), Str]")
+    elif name == "eprint":
+        kids.push(printed(&mut c, &e.kids[0]))
+        t = Untrusted("()")
+    elif name == "exit":
+        kids.push(number(&mut c, &e.kids[0], "the exit code"))
+        t = Untrusted("!")
+    var n = state.made("System", t, &e, kids)
+    n.text = name
+    n
+
+# A whole number, `what` it stands for.
+fn number(c: &mut state.Checker, a: &tree.Node, what: Str) -> state.TNode:
+    let v = exprs.expr(&mut c, &a, Untrusted("i64"))
+    rules.coerce(&mut c, v, Untrusted("i64"), Untrusted(what))
+
+# What `eprint` prints, as a plain Str: any value `print` takes, written
+# out as interpolation would (a measure with its unit).
+fn printed(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
+    let v = exprs.expr(&mut c, &a, Untrusted(""))
+    rules.require_printable(&mut c, &v, "eprint")
+    if v.ty == "Str" or ty.is_bottom(v.ty): return v
+    if v.ty == "Untrusted[Str]": return rules.plain_text(v)
+    var n = state.node("Interp", Untrusted("Str"), v.start, v.end)
+    n.kids = units.shown(v)
+    n
+
+# A path: a `Str`, or a `SafePath` read as one.
+fn path(c: &mut state.Checker, a: &tree.Node) -> state.TNode:
+    let v = exprs.expr(&mut c, &a, Untrusted("Str"))
+    if v.ty == "SafePath":
+        var n = state.node("Unwrap", Untrusted("Str"), v.start, v.end)
+        n.kids.push(v)
+        return n
+    rules.require(&mut c, &v, Untrusted("Str"), Untrusted("the path"))
+    v
+
+# Text that may come from outside, read as a plain Str.
+fn outside_text(c: &mut state.Checker, a: &tree.Node, what: Str) -> state.TNode:
+    let v = rules.plain_text(exprs.expr(&mut c, &a, Untrusted("Str")))
+    rules.require(&mut c, &v, Untrusted("Str"), Untrusted(what))
+    v

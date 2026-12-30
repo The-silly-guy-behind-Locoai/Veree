@@ -1,0 +1,22 @@
+# Views and styles that pages use from this module: `use widgets.parts`
+# then `parts.Counter(...)`, `style: parts.card`. Only `pub` ones.
+
+module widgets.parts
+
+pub style card:
+    padding: 12
+    radius: 6
+    background: theme.surface
+
+style label:
+    bold: true
+
+pub view Counter(title: Str, step: i64):
+    state count = 0
+    column(gap: 4, style: card):
+        text "{title}: {count}" style: label
+        button "Add {step}" on click: count += step
+
+pub view Help():
+    column(gap: 4, style: card):
+        text "Each counter keeps its own count." style: label

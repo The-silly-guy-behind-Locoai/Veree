@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/memory.rs
+expression: printed
+---
+a
+2
+b
+1
+2
+8
+2
+4
+leaf
+7
+2
+1
+exit 0

@@ -1,0 +1,4 @@
+# A private function's effects are inferred, so it does not write them.
+fn log(s: Str) ! io: print(s)
+
+fn main(): log("hi")

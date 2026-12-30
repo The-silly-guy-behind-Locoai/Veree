@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/json/err_not_tree.json
+---
+--- stderr ---
+error: err_not_tree.json: not a Veree tree: unknown variant `Function`, expected one of `Level`, `Module`, `Use`, `Fn`, `Struct`, `Sum`, `Distinct`, `Unit`, `Trait`, `Impl`, `Style`, `Theme`, `View`, `Test`, `Macro`, `Comment`
+--- exit code 1 ---

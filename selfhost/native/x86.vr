@@ -1,0 +1,156 @@
+module native.x86
+
+# x86-64: the registers and instructions of each step (native/step.vr),
+# as crates/veree-codegen-native/src/x86.rs writes them, in Intel syntax.
+# rdi points at a generated function's arguments, rax (xmm0 for floats)
+# returns its result; rax, rcx, rdx and xmm0, xmm1 are scratch; r15 holds
+# the base of linear memory and r14 the address of the globals, both
+# callee-saved in C. C functions are called with the System V
+# convention, which macOS and Linux share.
+
+use native.asm
+use native.step
+use native.x86_num
+use wasm.instr
+
+pub fn function(a: &mut asm.Asm, b: &step.Body):
+    examples: written()[1] == "Lf3:"
+    a.ins(".p2align 4")
+    a.label(b.name)
+    a.ins("push rbp")
+    a.ins("mov rbp, rsp")
+    a.ins("sub rsp, {b.frame}")
+    for i in 0..b.params:
+        a.ins("mov rax, qword ptr [rdi + {8 * i}]")
+        a.ins("mov {x86_num.q(8 * i)}, rax")
+    if b.params < b.total:
+        a.ins("xor eax, eax")
+        for i in b.params..b.total: a.ins("mov {x86_num.q(8 * i)}, rax")
+    for s in b.steps: write(&mut a, &s)
+    a.ins("mov rsp, rbp")
+    a.ins("pop rbp")
+    a.ins("ret")
+
+fn written() -> [Str]:
+    var a = asm.Asm.new(true)
+    let steps = [step.Trap]
+    function(
+        &mut a,
+        &step.Body(name: "Lf3", params: 0, total: 0, frame: 16, steps: steps),
+    )
+    a.lines.clone()
+
+fn write(a: &mut asm.Asm, s: &step.Step):
+    match s:
+        Label(name): a.label(name)
+        Copy(from, to):
+            a.ins("mov rax, {x86_num.q(from)}")
+            a.ins("mov {x86_num.q(to)}, rax")
+        Jump(label): a.ins("jmp {label}")
+        Zero(at, label):
+            a.ins("cmp {x86_num.d(at)}, 0")
+            a.ins("je {label}")
+        Trap: a.ins("ud2")
+        Give(ty, at):
+            if ty == instr.f64_ty(): a.ins("movsd xmm0, {x86_num.q(at)}")
+            else: a.ins("mov rax, {x86_num.q(at)}")
+        Take(ty, at):
+            if ty == instr.f64_ty(): a.ins("movsd {x86_num.q(at)}, xmm0")
+            elif ty == instr.i32_ty(): a.ins("mov {x86_num.d(at)}, eax")
+            else: a.ins("mov {x86_num.q(at)}, rax")
+        GetGlobal(index, to):
+            a.ins("mov rax, qword ptr [r14 + {8 * index}]")
+            a.ins("mov {x86_num.q(to)}, rax")
+        SetGlobal(index, from):
+            a.ins("mov rax, {x86_num.q(from)}")
+            a.ins("mov qword ptr [r14 + {8 * index}], rax")
+        Const(ty, parts, to):
+            if ty == instr.i32_ty():
+                a.ins("mov {x86_num.d(to)}, {step.signed(&parts)}")
+            else:
+                a.ins("mov rax, {step.signed(&parts)}")
+                a.ins("mov {x86_num.q(to)}, rax")
+        Load(ty, at, offset, to):
+            # A 32-bit move clears the upper half: the address is unsigned.
+            a.ins("mov eax, {x86_num.d(at)}")
+            let from = memory(&mut a, ty, offset)
+            if ty == 0: a.ins("movzx ecx, {from}")
+            else: a.ins("mov {moving(ty)}, {from}")
+            a.ins("mov {slot(ty, to)}, {moving(ty)}")
+        Store(ty, at, offset, from):
+            a.ins("mov eax, {x86_num.d(at)}")
+            # An offset past 31 bits goes through rcx, so it comes first.
+            let to = memory(&mut a, ty, offset)
+            a.ins("mov {moving(ty)}, {slot(ty, from)}")
+            var reg = moving(ty)
+            if ty == 0: reg = "cl"
+            a.ins("mov {to}, {reg}")
+        Call(label, args, count):
+            if count >= 0: a.ins("lea rdi, [rsp + {args}]")
+            a.ins("call {label}")
+        Host(name, params, args, result):
+            if result >= 0: arguments(&mut a, &params, args)
+            a.ins("call {a.sym(name)}")
+        Num(name, x, y, to): x86_num.num(&mut a, name, x, y, to)
+
+# The register a value of type `ty` passes through on its way to or from
+# linear memory, and its place in the frame.
+fn moving(ty: i64) -> Str:
+    examples: moving(0) == "ecx"
+    if ty == 0 or ty == instr.i32_ty(): return "ecx"
+    "rcx"
+
+fn slot(ty: i64, at: i64) -> Str:
+    examples: slot(0, 8) == "dword ptr [rsp + 8]"
+    if ty == 0 or ty == instr.i32_ty(): return x86_num.d(at)
+    x86_num.q(at)
+
+# The linear memory operand at the address in rax plus `offset`.
+fn memory(a: &mut asm.Asm, ty: i64, offset: i64) -> Str:
+    var size = "qword"
+    if ty == 0: size = "byte"
+    elif ty == instr.i32_ty(): size = "dword"
+    if offset < 2147483648: return "{size} ptr [r15 + rax + {offset}]"
+    a.ins("mov ecx, {offset}")
+    a.ins("add rax, rcx")
+    "{size} ptr [r15 + rax]"
+
+# The arguments of a C function, from the slots at `args`.
+fn arguments(a: &mut asm.Asm, params: &[i64], args: i64):
+    let halves = ["edi", "esi", "edx", "ecx", "r8d", "r9d"]
+    let wholes = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"]
+    var ints = 0
+    var floats = 0
+    for i in 0..params.len:
+        let at = args + 8 * i
+        if params[i] == instr.f64_ty():
+            a.ins("movsd xmm{floats}, {x86_num.q(at)}")
+            floats += 1
+        else:
+            if params[i] == instr.i32_ty():
+                a.ins("mov {halves[ints]}, {x86_num.d(at)}")
+            else: a.ins("mov {wholes[ints]}, {x86_num.q(at)}")
+            ints += 1
+
+# A C-callable entry `name(mem, globals[, n])` into the function at
+# `label`. Three pushes and 16 bytes keep the stack 16-byte aligned.
+pub fn entry(a: &mut asm.Asm, name: Str, label: Str, with_arg: bool):
+    examples: entered()[0] == "    .globl _main"
+    let sym = a.sym(name)
+    a.ins(".globl {sym}")
+    a.ins(".p2align 4")
+    a.label(sym)
+    for r in ["push rbp", "mov rbp, rsp", "push r14", "push r15"]: a.ins(r)
+    a.ins("mov r15, rdi")
+    a.ins("mov r14, rsi")
+    a.ins("sub rsp, 16")
+    if with_arg: a.ins("mov dword ptr [rsp], edx")
+    a.ins("mov rdi, rsp")
+    a.ins("call {label}")
+    a.ins("add rsp, 16")
+    for r in ["pop r15", "pop r14", "pop rbp", "ret"]: a.ins(r)
+
+fn entered() -> [Str]:
+    var a = asm.Asm.new(true)
+    entry(&mut a, "main", "Lf1", false)
+    a.lines.clone()

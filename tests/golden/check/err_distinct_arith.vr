@@ -1,0 +1,3 @@
+type Meters = distinct f64
+
+fn add(a: Meters, b: Meters) -> Meters: a + b

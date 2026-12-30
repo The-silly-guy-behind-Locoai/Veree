@@ -1,0 +1,220 @@
+module prove.walk
+
+# What code can change, as crates/veree-prove/src/walk.rs finds it: the
+# locals a loop body assigns and the arrays it touches; which functions
+# leave every existing array alone; which a call can run in place.
+
+use check.state
+use prove.sorts
+
+# The locals a body assigns (the root of each assignment target, and of
+# each place lent as `&mut`: the call writes it back); those of them that
+# it lends, and those whose arrays it can replace by others; whether it
+# can move an array it did not make into a call, which can leave it in
+# something lent; the array-valued expressions whose arrays it can change, and whether it
+# can make arrays.
+pub type Effects:
+    assigned: [i64]
+    lent: [i64]
+    replaced: [i64]
+    moves: bool
+    touched: [state.TNode]
+    # Those of them whose length it can change.
+    resized: [state.TNode]
+    allocates: bool
+
+pub fn no_effects() -> Effects:
+    examples: no_effects().assigned.len == 0
+    Effects(
+        assigned: [],
+        lent: [],
+        replaced: [],
+        moves: false,
+        touched: [],
+        resized: [],
+        allocates: false,
+    )
+
+# Whether the arrays `l` holds are those it held before, or made by the
+# code since.
+pub fn keeps_own(fx: &Effects, l: i64) -> bool:
+    examples: keeps_own(&no_effects(), 0)
+    for r in fx.replaced:
+        if r == l: return false
+    not fx.moves or not lends(&fx, l)
+
+pub fn lends(fx: &Effects, l: i64) -> bool:
+    examples: not lends(&no_effects(), 0)
+    for r in fx.lent:
+        if r == l: return true
+    false
+
+pub fn effects(
+    c: &state.Checker,
+    keeps: &[bool],
+    n: &state.TNode,
+    fx: &mut Effects,
+):
+    examples: effects_of(&state.error_node(0, 0)) == 0
+    let k = n.kind
+    if k == "Assign":
+        let l = assigned(&n.kids[0], &mut fx)
+        if l >= 0 and sorts.reaches_array(&c, n.kids[0].ty): fx.replaced.push(l)
+    elif k == "Push" or k == "Pop":
+        fx.touched.push(n.kids[0].clone())
+        fx.resized.push(n.kids[0].clone())
+    elif k == "Array" or k == "Slice": fx.allocates = true
+    elif k == "Call":
+        fx.allocates = true
+        let f = c.fns[n.local].clone()
+        for i in 0..n.kids.len:
+            let a = n.kids[i].clone()
+            let mode = f.modes[i]
+            # An array changes in the heap, and stays the same array.
+            let is_array = f.params[i].len > 0 and f.params[i].byte(0) == 91
+            if mode == "mut" and not is_array:
+                let l = assigned(&a, &mut fx)
+                if l >= 0: fx.lent.push(l)
+            let made = (
+                a.kind == "Array"
+                or a.kind == "Slice"
+                or a.kind == "Clone"
+                or a.kind == "Call"
+            )
+            if mode == "owned" and not made and sorts.reaches_array(&c, a.ty):
+                fx.moves = true
+        if n.local >= keeps.len or not keeps[n.local]:
+            # None changes what it is only shown (`&T`).
+            for i in 0..n.kids.len:
+                let a = n.kids[i].clone()
+                if f.modes[i] != "shared" and sorts.reaches_array(&c, a.ty):
+                    fx.touched.push(a.clone())
+                    fx.resized.push(a)
+    for kid in n.kids: effects(&c, &keeps, &kid, &mut fx)
+
+# Code that changes `place` changes the local it is in, which this
+# gives, or the array (-1).
+fn assigned(place: &state.TNode, fx: &mut Effects) -> i64:
+    if place.kind == "Local":
+        for l in fx.assigned:
+            if l == place.local: return l
+        fx.assigned.push(place.local)
+        return place.local
+    if place.kind == "Field" or place.kind == "Unwrap":
+        return assigned(&place.kids[0], &mut fx)
+    if place.kind == "Index": fx.touched.push(place.kids[0].clone())
+    -1
+
+# Whether running `n` can change a local or an array.
+pub fn changes(c: &state.Checker, keeps: &[bool], n: &state.TNode) -> bool:
+    examples: not changes(&state.Checker.new(), &[], &state.error_node(0, 0))
+    var fx = no_effects()
+    effects(&c, &keeps, &n, &mut fx)
+    fx.assigned.len > 0 or fx.touched.len > 0
+
+fn effects_of(n: &state.TNode) -> i64:
+    var fx = no_effects()
+    effects(&state.Checker.new(), &[], &n, &mut fx)
+    fx.assigned.len
+
+# Which functions leave every array that existed before the call as it
+# was: they change only arrays they made (a local that only ever holds
+# an array literal or a slice), and call only such functions.
+pub fn keeps_arrays(c: &state.Checker) -> [bool]:
+    examples: keeps_arrays(&state.Checker.new()).len == 0
+    var keeps: [bool] = []
+    for f in c.fns: keeps.push(true)
+    var changed = true
+    for changed:
+        decreases count(&keeps)
+        changed = false
+        for k in 0..c.fns.len:
+            if keeps[k] and k < c.bodies.len and not body_keeps(&c, k, &keeps):
+                keeps[k] = false
+                changed = true
+    keeps
+
+fn count(keeps: &[bool]) -> i64:
+    examples: count(&[true, false]) == 1
+    var n = 0
+    for k in keeps:
+        if k: n += 1
+    n
+
+fn all_nodes(n: &state.TNode, out: &mut [state.TNode]):
+    out.push(n.clone())
+    for k in n.kids: all_nodes(&k, &mut out)
+
+fn fresh_value(n: &state.TNode) -> bool:
+    examples: not fresh_value(&state.error_node(0, 0))
+    n.kind == "Array" or n.kind == "Slice"
+
+fn body_keeps(c: &state.Checker, k: i64, keeps: &[bool]) -> bool:
+    let b = c.bodies[k].clone()
+    var owned: [bool] = []
+    for i in 0..b.locals.len: owned.push(i >= c.fns[k].params.len)
+    var all: [state.TNode] = []
+    all_nodes(&b.body, &mut all)
+    for e in all:
+        if e.kind == "Let" and not fresh_value(&e.kids[0]):
+            disown(&mut owned, e.local)
+        elif (
+            e.kind == "Assign"
+            and e.kids[0].kind == "Local"
+            and not fresh_value(&e.kids[1])
+        ): disown(&mut owned, e.kids[0].local)
+        elif e.kind == "Loop" and (e.text == "each" or e.text == "range"):
+            disown(&mut owned, e.locals[0])
+        elif e.kind == "Match":
+            for arm in e.kids[1..e.kids.len]:
+                for l in arm.locals: disown(&mut owned, l)
+    for e in all:
+        if e.kind == "Push" or e.kind == "Pop":
+            if not own(&owned, &e.kids[0]): return false
+        elif e.kind == "Assign":
+            var place = e.kids[0].clone()
+            if place.kind == "Index":
+                if not own(&owned, &place.kids[0]): return false
+            elif place.kind == "Field":
+                # A field of an array element changes that array.
+                for place.kind == "Field":
+                    decreases place.end - place.start
+                    place = place.kids[0].clone()
+                if place.kind == "Index" and not own(&owned, &place.kids[0]):
+                    return false
+        elif e.kind == "Call":
+            if e.local >= keeps.len or not keeps[e.local]: return false
+    true
+
+fn disown(owned: &mut [bool], l: i64):
+    examples: true
+    if l >= 0 and l < owned.len: owned[l] = false
+
+fn own(owned: &[bool], e: &state.TNode) -> bool:
+    examples: not own(&[], &state.error_node(0, 0))
+    (
+        e.kind == "Local"
+        and e.local >= 0
+        and e.local < owned.len
+        and owned[e.local]
+    )
+
+# Which functions a call can run in place: no `ensures`, and a body
+# with no loop and no `return`.
+pub fn inlinable(c: &state.Checker) -> [bool]:
+    examples: inlinable(&state.Checker.new()).len == 0
+    var out: [bool] = []
+    for k in 0..c.fns.len:
+        var ok = k < c.bodies.len
+        if ok:
+            for line in c.bodies[k].contracts:
+                if line.kind == "Ensures": ok = false
+            if ok: ok = not has_loop(&c.bodies[k].body)
+        out.push(ok)
+    out
+
+fn has_loop(n: &state.TNode) -> bool:
+    if n.kind == "Loop" or n.kind == "Return": return true
+    for k in n.kids:
+        if has_loop(&k): return true
+    false

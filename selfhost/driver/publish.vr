@@ -1,0 +1,334 @@
+module driver.publish
+
+# `veree publish FOLDER` in the driver, as veree-cli's publish.rs: the
+# package's public specs are compared with the last release (kept in
+# `.veree/release/` inside the package) the way `veree diff` compares two
+# files, which names the smallest version bump the changes allow. A
+# `veree.toml` still at the released version gets that bump; a version
+# that is too small is refused. Publishing then records the package as
+# the new release. Folders are listed, made and removed by `find`,
+# `mkdir` and `rm`.
+
+use diff.ask
+use diff.report
+use diff.spec
+use driver.checking
+use driver.commands
+use driver.compare
+use driver.manifest
+use syntax.chars
+use syntax.types
+
+pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
+    var dir = folder
+    if dir == "veree.toml": dir = "."
+    elif in_folder(Untrusted(dir)): dir = dir[0..dir.len - in_a_folder().len]
+    var text = Untrusted("")
+    match read_file("{dir}/veree.toml"):
+        Ok(t): text = t
+        Err(e):
+            if e.len >= 0: commands.fail(Untrusted("{dir} has no veree.toml"))
+    let m = manifest.parse(text)
+    if not m.ok: commands.fail("veree.toml: {m.message}")
+    let files = vr_files(dir)
+    if files.len == 0: commands.fail("package `{m.name}` has no .vr files")
+    var current: [Untrusted[Str]] = []
+    for rel in files:
+        let src = read(dir, rel)
+        let k = checking.checked_with(path_of(dir, rel), src, true)
+        if k.failed.len > 0: commands.fail(k.failed)
+        if k.c.diags.len > 0: checking.report(&k)
+        current.push(src)
+    let release = "{dir}/{release_dir()}"
+    var released = manifest.parse(Untrusted(""))
+    match read_file("{release}/veree.toml"):
+        Ok(t): released = manifest.parse(t)
+        Err(e): released.ok = e.len < 0
+    if not released.ok:
+        finish(dir, &files, &current, text)
+        print("published {m.name} {m.version} (first release)")
+        return
+    let changes = compare_all(dir, &files, &current)
+    let said = changes.said
+    let bump = changes.bump
+    let old = version(released.version)
+    let now = version(m.version)
+    let needed = bumped(old, bump)
+    let name = m.name
+    var chosen = now
+    if less(now, old):
+        commands.fail(
+            "veree.toml says {name} {m.version}, older than the release {shown(old)}",
+        )
+    if bump == 0 and now == old:
+        commands.fail("nothing changed since {name} {shown(old)}")
+    if now == old: chosen = needed
+    elif less(now, needed):
+        # The report ends with a line break of its own.
+        if said.len > 0: print(said[0..said.len - 1])
+        eprint(
+            "error: veree.toml says {name} {m.version}, but the changes need a {report.bump_name(bump)} bump from {shown(old)}: at least {shown(needed)}",
+        )
+        eprint(
+            "  set `version = \"{shown(needed)}\"`, or leave it at {shown(old)} and `veree publish` picks it",
+        )
+        exit(1)
+    var written = text
+    if chosen != now:
+        written = replace_once(
+            text,
+            "version = \"{m.version}\"",
+            Untrusted("version = \"{shown(chosen)}\""),
+        )
+    var why = Untrusted("no spec or code changes")
+    if bump > 0:
+        why = Untrusted(
+            "the changes need a {report.bump_name(bump)} bump from {shown(old)}",
+        )
+    finish(dir, &files, &current, written)
+    print("{said}published {name} {shown(chosen)}: {why}")
+
+fn release_dir() -> Str: ".veree/release"
+
+# The path of file `rel` of the package in `dir`, for the loader.
+fn path_of(dir: Str, rel: Untrusted[Str]) -> Str:
+    let own = chars.own(rel)
+    if own.len == 0: commands.fail("cannot read {dir}/{rel}: name it in ASCII")
+    "{dir}/{own}"
+
+fn read(dir: Str, rel: Untrusted[Str]) -> Untrusted[Str]:
+    match SafePath.check(rel):
+        Some(safe):
+            match read_file("{dir}/{safe}"):
+                Ok(t): return t
+                Err(e): commands.fail("cannot read {dir}/{rel}: {e}")
+        None: commands.fail("cannot read {dir}/{rel}")
+    Untrusted("")
+
+type Version:
+    major: i64
+    minor: i64
+    patch: i64
+
+# A version `1.2.3` as its three numbers.
+fn version(text: Untrusted[Str]) -> Version:
+    examples: version(Untrusted("1.20.3")).minor == 20
+    var n: [i64] = [0, 0, 0]
+    var k = 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b == 46: k += 1
+        elif k < 3: n[k] = n[k] * 10 + b - 48
+    Version(major: n[0], minor: n[1], patch: n[2])
+
+fn shown(v: Version) -> Str:
+    examples: shown(Version(major: 1, minor: 2, patch: 3)) == "1.2.3"
+    "{v.major}.{v.minor}.{v.patch}"
+
+fn less(a: Version, b: Version) -> bool:
+    examples:
+        less(
+            Version(major: 1, minor: 2, patch: 3),
+            Version(major: 1, minor: 3, patch: 0),
+        )
+    if a.major != b.major: return a.major < b.major
+    if a.minor != b.minor: return a.minor < b.minor
+    a.patch < b.patch
+
+fn bumped(v: Version, bump: i64) -> Version:
+    examples: bumped(Version(major: 1, minor: 2, patch: 3), 2).patch == 0
+    if bump == 3: Version(major: v.major + 1, minor: 0, patch: 0)
+    elif bump == 2: Version(major: v.major, minor: v.minor + 1, patch: 0)
+    elif bump == 1: Version(major: v.major, minor: v.minor, patch: v.patch + 1)
+    else: v
+
+fn replace_once(
+    text: Untrusted[Str],
+    old: Untrusted[Str],
+    new: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        replace_once(Untrusted("a = 1"), Untrusted("1"), Untrusted("2")) == "a = 2"
+    for i in 0..text.len - old.len + 1:
+        if text[i..i + old.len] == old:
+            return "{text[0..i]}{new}{text[i + old.len..text.len]}"
+    text
+
+# Every file's changes since the release, and the largest bump.
+fn compare_all(
+    dir: Str,
+    files: &[Untrusted[Str]],
+    current: &[Untrusted[Str]],
+) -> Changes:
+    let release = "{dir}/{release_dir()}"
+    var names = files.clone()
+    for rel in vr_files(release):
+        var known = false
+        for n in names:
+            if n == rel: known = true
+        if not known: names.push(rel)
+    names = types.sorted(names)
+    var out: [Untrusted[Str]] = []
+    var bump = 0
+    for name in names:
+        var old = Untrusted("")
+        var had = false
+        match SafePath.check(name):
+            Some(safe):
+                match read_file("{release}/{safe}"):
+                    Ok(t):
+                        old = t
+                        had = true
+                    Err(e): had = e.len < 0
+            None: ()
+        var at = -1
+        for i in 0..files.len:
+            if files[i] == name: at = i
+        var same = had and at >= 0
+        if same: same = old == current[at]
+        if not same:
+            var new = Untrusted("")
+            if at >= 0: new = current[at]
+            let old_spec = specs(old, had)
+            let new_spec = specs(new, at >= 0)
+            var r = report.compare(&old_spec, &new_spec, &[], &[])
+            if at >= 0:
+                let qs = ask.questions(&old_spec, &new_spec)
+                let answers = compare.answer(path_of(dir, name), new, &qs)
+                r = report.compare(&old_spec, &new_spec, &qs, &answers)
+            var what = ""
+            if not had: what = " (new file)"
+            elif at < 0: what = " (file removed)"
+            out.push("{name}{what}:")
+            let lines = report.text(&r)
+            var from = 0
+            for i in 0..lines.len + 1:
+                if i == lines.len or lines.byte(i) == 10:
+                    out.push("  {lines[from..i]}")
+                    from = i + 1
+            if r.bump > bump: bump = r.bump
+    var said = Untrusted("")
+    for line in out: said = "{said}{line}\n"
+    Changes(said: said, bump: bump)
+
+# The changes since the release, as the report prints them, and the
+# largest bump they need.
+type Changes:
+    said: Untrusted[Str]
+    bump: i64
+
+fn specs(text: Untrusted[Str], present: bool) -> spec.Spec:
+    if not present: return spec.Spec(fns: [], types: [])
+    spec.specs(&compare.items_of(text), text)
+
+# Write the manifest and record the files as the release.
+fn finish(
+    dir: Str,
+    files: &[Untrusted[Str]],
+    current: &[Untrusted[Str]],
+    manifest_text: Untrusted[Str],
+):
+    let release = "{dir}/{release_dir()}"
+    var ok = written("{dir}/veree.toml", manifest_text)
+    if ok: ok = done(run_program("rm", ["-rf", release], ""))
+    for i in 0..files.len:
+        match SafePath.check(files[i]):
+            Some(safe):
+                let path = "{release}/{safe}"
+                let up = ShellArg.quote(parent(path.raw))
+                let make = [ShellArg("-c"), "mkdir -p {up}"]
+                if ok: ok = done(run_program("sh", make, ""))
+                if ok:
+                    match write_file(path, current[i]):
+                        Ok: ()
+                        Err: ok = false
+            None: ok = false
+    if ok: ok = written("{release}/veree.toml", manifest_text)
+    if not ok:
+        commands.fail(Untrusted("cannot record the release in {release}"))
+
+fn parent(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: parent(Untrusted("a/b/c.vr")) == "a/b"
+    var end = 0
+    for i in 0..path.len:
+        if path.byte(i) == 47: end = i
+    path[0..end]
+
+fn written(path: Str, text: Untrusted[Str]) -> bool:
+    match write_file(path, text):
+        Ok(d): d == ()
+        Err(e): e.len < 0
+
+fn done(r: Result[Exit, Str]) -> bool:
+    match r:
+        Ok(d): d.code == 0
+        Err(e): e.len < 0
+
+# The package's .vr files, relative to `root`: not in `.veree`, and not in
+# a folder that is a package of its own; in the order of Rust's paths
+# (component by component).
+fn vr_files(root: Str) -> [Untrusted[Str]]:
+    var listed = Untrusted("")
+    match run_program("find", [root, "-name", "*.vr", "-o", "-name", "veree.toml"], ""):
+        Ok(d):
+            if d.code == 0: listed = d.out
+        Err(e):
+            if e.len >= 0: return []
+    var paths: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..listed.len:
+        if listed.byte(i) == 10:
+            let p = listed[from..i]
+            from = i + 1
+            if p.len > root.len + 1: paths.push(p[root.len + 1..p.len])
+    # The folders below the root that hold a manifest.
+    var packages: [Untrusted[Str]] = []
+    for p in paths:
+        # With its `/`, so that only paths below it start with it.
+        if in_folder(p): packages.push(p[0..p.len - in_a_folder().len + 1])
+    var keys: [Untrusted[Str]] = []
+    for p in paths:
+        var keep = p.len > 3 and p[p.len - 3..p.len] == ".vr"
+        if keep and has("/{p}", "/.veree/"): keep = false
+        for pkg in packages:
+            if keep and p.len > pkg.len and p[0..pkg.len] == pkg: keep = false
+        if keep:
+            # Insertion in order.
+            var at = keys.len
+            for i in 0..keys.len:
+                if at == keys.len and path_less(p, keys[i]): at = i
+            var next: [Untrusted[Str]] = []
+            for i in 0..at: next.push(keys[i])
+            next.push(p)
+            for i in at..keys.len: next.push(keys[i])
+            keys = next
+    keys
+
+fn has(text: Untrusted[Str], part: Str) -> bool:
+    examples: has(Untrusted("a/.veree/b"), "/.veree/")
+    for i in 0..text.len - part.len + 1:
+        if text[i..i + part.len] == part: return true
+    false
+
+# Whether path `a` comes before `b` as Rust orders paths: component by
+# component, so a separator sorts before every other byte.
+fn path_less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    examples: path_less(Untrusted("a/b.vr"), Untrusted("a.vr"))
+    for i in 0..a.len:
+        if i >= b.len: return false
+        var x = a.byte(i)
+        var y = b.byte(i)
+        if x == 47: x = 0
+        if y == 47: y = 0
+        if x != y: return x < y
+    a.len < b.len
+
+# How the path of a manifest in a folder ends.
+fn in_a_folder() -> Str: "/veree.toml"
+
+fn in_folder(path: Untrusted[Str]) -> bool:
+    examples:
+        in_folder(Untrusted("a/veree.toml"))
+        not in_folder(Untrusted("veree.toml"))
+    let end = in_a_folder()
+    path.len > end.len and path[path.len - end.len..path.len] == end

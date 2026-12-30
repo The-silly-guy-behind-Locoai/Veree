@@ -1,0 +1,106 @@
+module driver.phrases
+
+# Words and lists for the sentences of `veree explain`.
+
+# How to say that a value is a variant.
+pub fn variant(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: variant(Untrusted("Some")) == "Some value"
+    var bare = name
+    for i in 0..name.len:
+        if name.byte(i) == 46: bare = name[i + 1..name.len]
+    if bare == "None": Untrusted("None")
+    elif bare == "Some": Untrusted("Some value")
+    elif bare == "Ok": Untrusted("Ok")
+    elif bare == "Err": Untrusted("an error (Err)")
+    else: "a {bare}"
+
+pub fn plain(t: Untrusted[Str]) -> bool:
+    examples: plain(Untrusted("the result")) and not plain(Untrusted("`a + b`"))
+    for i in 0..t.len:
+        if t.byte(i) == 96: return false
+    true
+
+# Runs of white space as one space, none at the ends.
+pub fn squeeze(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: squeeze(Untrusted(" a \n  ñ ")) == "a ñ"
+    var out = Untrusted("")
+    var from = -1
+    for i in 0..s.len + 1:
+        let gap = (
+            i == s.len
+            or s.byte(i) == 32
+            or s.byte(i) == 10
+            or s.byte(i) == 9
+            or s.byte(i) == 13
+        )
+        if gap and from >= 0:
+            if out.len > 0: out = "{out} "
+            out = "{out}{s[from..i]}"
+            from = -1
+        elif not gap and from < 0: from = i
+    out
+
+# `Queue.put[Str]` as `Queue.put`, `first[i64]` as `first`.
+pub fn template_name(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: template_name(Untrusted("Queue[$T].put[Str]")) == "Queue.put"
+    var out = Untrusted("")
+    var depth = 0
+    for i in 0..name.len:
+        let b = name.byte(i)
+        if b == 91: depth += 1
+        elif b == 93: depth -= 1
+        elif depth == 0: out = "{out}{name[i..i + 1]}"
+    out
+
+# `Show for Point` as `Show`.
+pub fn before_for(imp: Untrusted[Str]) -> Untrusted[Str]:
+    examples: before_for(Untrusted("Show for Point")) == "Show"
+    for i in 0..imp.len - 4:
+        if imp[i..i + 5] == " for ": return imp[0..i]
+    imp
+
+pub fn verb(op: Untrusted[Str]) -> Str:
+    examples: verb(Untrusted("<=")) == "is at most"
+    if op == "==": "equals"
+    elif op == "!=": "does not equal"
+    elif op == "<": "is less than"
+    elif op == "<=": "is at most"
+    elif op == ">": "is greater than"
+    elif op == ">=": "is at least"
+    else: ""
+
+pub fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("a  b")) == [Untrusted("a"), Untrusted("b")]
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len + 1:
+        if i == s.len or s.byte(i) == 32:
+            if i > from: out.push(s[from..i])
+            from = i + 1
+    out
+
+pub fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    examples: has(&[Untrusted("a")], Untrusted("a"))
+    for y in xs:
+        if y == x: return true
+    false
+
+# `a`, `a and b`, `a, b and c`; with `or`, `a, b, or c`.
+pub fn join(parts: &[Untrusted[Str]], word: Str) -> Untrusted[Str]:
+    examples:
+        join(&[Untrusted("a"), Untrusted("b"), Untrusted("c")], "or") == "a, b, or c"
+    if parts.len == 0: return Untrusted("")
+    if parts.len == 1: return parts[0]
+    if parts.len == 2: return "{parts[0]} {word} {parts[1]}"
+    var init = parts[0]
+    for i in 1..parts.len - 1: init = "{init}, {parts[i]}"
+    if word == "or": return "{init}, or {parts[parts.len - 1]}"
+    "{init} {word} {parts[parts.len - 1]}"
+
+pub fn join_plain(parts: &[Untrusted[Str]], sep: Str) -> Untrusted[Str]:
+    examples: join_plain(&[Untrusted("a"), Untrusted("b")], "; ") == "a; b"
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: out = "{out}{sep}"
+        out = "{out}{parts[i]}"
+    out

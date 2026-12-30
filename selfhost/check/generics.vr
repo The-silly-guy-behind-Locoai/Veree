@@ -1,0 +1,365 @@
+module check.generics
+
+# Generic types and functions, by copying, as veree-check does them. A
+# generic body is checked once with its type parameters open (`$T`); that
+# check reports its errors. Each use with type arguments gets its own
+# type (`Pair[i64, Str]`) or function (`first[i64]`), checked again with
+# the parameters standing for the arguments, so later passes and the
+# backend see only concrete types. Type arguments of a call or a
+# constructor come from its arguments and from the type expected.
+
+use check.bodies
+use check.code
+use check.state
+use check.ty
+use syntax.tree
+
+# Copies of generic types may nest this deep; copies of generic
+# functions number at most `MOST_FNS`.
+fn deepest() -> i64: 64
+
+fn most_fns() -> i64: 2000
+
+# The open form of type parameters: `$T` for `T`.
+pub fn open(names: &[Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples: open(&[Untrusted("T")])[0] == "$T"
+    var out: [Untrusted[Str]] = []
+    for n in names: out.push("${n}")
+    out
+
+# `t` with each parameter `$name` of `names` replaced by its value, and
+# the copies of generic types it names made.
+pub fn subst(
+    c: &mut state.Checker,
+    t: Untrusted[Str],
+    names: &[Untrusted[Str]],
+    values: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    examples: replaced() == "[Option[i64]]"
+    var out = Untrusted("")
+    var i = 0
+    for i < t.len:
+        decreases t.len - i
+        if t.byte(i) == 36:
+            var j = i + 1
+            for j < t.len and word_byte(t.byte(j)):
+                decreases t.len - j
+                j += 1
+            let name = t[i + 1..j]
+            var found = -1
+            for k in 0..names.len:
+                if names[k] == name and k < values.len: found = k
+            if found >= 0: out = "{out}{values[found]}"
+            else: out = "{out}{t[i..j]}"
+            i = j
+        else:
+            out = "{out}{t[i..i + 1]}"
+            i += 1
+    ensure(&mut c, out)
+    out
+
+fn word_byte(b: i64) -> bool:
+    (
+        b >= 48 and b <= 57
+        or b >= 65 and b <= 90
+        or b >= 97 and b <= 122
+        or b == 95
+    )
+
+fn replaced() -> Untrusted[Str]:
+    var c = state.Checker.new()
+    subst(
+        &mut c,
+        Untrusted("[Option[$T]]"),
+        &[Untrusted("T")],
+        &[Untrusted("i64")],
+    )
+
+# Match `pat`, which mentions the parameters `names`, against `actual`,
+# binding parameters in `bound` (empty for one not bound yet). False if
+# they cannot match.
+pub fn unify(
+    pat: Untrusted[Str],
+    actual: Untrusted[Str],
+    names: &[Untrusted[Str]],
+    bound: &mut [Untrusted[Str]],
+) -> bool:
+    examples: unified() == "Str"
+    if ty.is_bottom(actual): return true
+    if pat.len > 0 and pat.byte(0) == 36:
+        var at = -1
+        for k in 0..names.len:
+            if names[k] == pat[1..pat.len]: at = k
+        if at < 0: return pat == actual
+        if bound[at].len == 0:
+            bound[at] = actual
+            return true
+        return bound[at] == actual
+    if not ty.has_param(pat): return pat == actual
+    if ty.is_fn(pat):
+        if not ty.is_fn(actual): return false
+        let ps = ty.fn_params(pat)
+        let xs = ty.fn_params(actual)
+        if ps.len != xs.len: return false
+        var all = unify(ty.fn_ret(pat), ty.fn_ret(actual), &names, &mut bound)
+        for k in 0..ps.len:
+            if not unify(ps[k], xs[k], &names, &mut bound): all = false
+        return all
+    if ty.is_array(pat):
+        if not ty.is_array(actual): return false
+        return unify(ty.elem(pat), ty.elem(actual), &names, &mut bound)
+    if ty.is_array(actual) or ty.stem(pat) != ty.stem(actual): return false
+    let ps = ty.args(pat)
+    let xs = ty.args(actual)
+    if ps.len != xs.len: return false
+    var all = true
+    for k in 0..ps.len:
+        if not unify(ps[k], xs[k], &names, &mut bound): all = false
+    all
+
+fn unified() -> Untrusted[Str]:
+    var bound = [Untrusted("")]
+    unify(
+        Untrusted("Pair[i64, [$T]]"),
+        Untrusted("Pair[i64, [Str]]"),
+        &[Untrusted("T")],
+        &mut bound,
+    )
+    bound[0]
+
+# Whether every parameter of `names` that `t` mentions is bound.
+pub fn all_bound(
+    t: Untrusted[Str],
+    names: &[Untrusted[Str]],
+    bound: &[Untrusted[Str]],
+) -> bool:
+    examples:
+        all_bound(Untrusted("[$T]"), &[Untrusted("T")], &[Untrusted("")]) == false
+    for k in 0..names.len:
+        if bound[k].len == 0 and mentions(t, names[k]): return false
+    true
+
+fn mentions(t: Untrusted[Str], name: Untrusted[Str]) -> bool:
+    let word = "${name}"
+    for i in 0..t.len:
+        let end = i + word.len
+        if end <= t.len and t[i..end] == word:
+            if end == t.len or not word_byte(t.byte(end)): return true
+    false
+
+# Make the copies of generic types that `t` names.
+pub fn ensure(c: &mut state.Checker, t: Untrusted[Str]):
+    examples: ensured() == 2
+    if ty.is_array(t):
+        ensure(&mut c, ty.elem(t))
+        return
+    if ty.is_fn(t):
+        for p in ty.fn_params(t): ensure(&mut c, p)
+        ensure(&mut c, ty.fn_ret(t))
+        return
+    let s = ty.stem(t)
+    if s.len == t.len: return
+    let args = ty.args(t)
+    for a in args: ensure(&mut c, a)
+    let g = c.find_generic(s)
+    if g >= 0: instance(&mut c, g, &args)
+
+fn ensured() -> i64:
+    var c = state.Checker.new()
+    c.types.push(state.TypeDef(
+        kind: "struct",
+        name: Untrusted("Box[$T]"),
+        fields: [state.Field(name: Untrusted("item"), ty: Untrusted("$T"))],
+        variants: [],
+        base: Untrusted("?"),
+        start: 0,
+        end: 0,
+        known: true,
+        pred: -1,
+        home: 0,
+        public: false,
+        params: [Untrusted("T")],
+        args: [Untrusted("$T")],
+        origin: 0,
+        stem: Untrusted("Box"),
+    ))
+    c.types_ready = true
+    ensure(&mut c, Untrusted("Option[Box[i64]]"))
+    c.types.len
+
+# The copy of generic type `g` for `args`, made on first use: once every
+# generic type has its fields, it gets its own at once.
+pub fn instance(
+    c: &mut state.Checker,
+    g: i64,
+    args: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    examples: ensured() == 2
+    let d = c.types[g].clone()
+    var joined = Untrusted("")
+    for i in 0..args.len:
+        if i > 0: joined = "{joined}, {args[i]}"
+        else: joined = args[i]
+    let name = "{d.stem}[{joined}]"
+    if c.find_type(name) >= 0: return name
+    if c.type_depth >= deepest():
+        if c.too_deep < 0: c.too_deep = g
+        return Untrusted("?")
+    var variants: [state.Variant] = []
+    for v in d.variants: variants.push(state.Variant(name: v.name, fields: []))
+    c.types.push(state.TypeDef(
+        kind: d.kind,
+        name: name,
+        fields: [],
+        variants: variants,
+        base: Untrusted("?"),
+        start: d.start,
+        end: d.end,
+        known: true,
+        pred: -1,
+        home: d.home,
+        public: d.public,
+        params: d.params.clone(),
+        args: args.clone(),
+        origin: g,
+        stem: d.stem,
+    ))
+    if c.types_ready: fill(&mut c, c.types.len - 1)
+    name
+
+# The fields of copy `i`: its generic type's, with the arguments put in.
+fn fill(c: &mut state.Checker, i: i64):
+    let d = c.types[i].clone()
+    let g = c.types[d.origin].clone()
+    c.type_depth += 1
+    var fields: [state.Field] = []
+    for f in g.fields:
+        let t = subst(&mut c, f.ty, &d.params, &d.args)
+        fields.push(state.Field(name: f.name, ty: t))
+    c.types[i].fields = fields
+    for tag in 0..g.variants.len:
+        var vf: [state.Field] = []
+        for f in g.variants[tag].fields:
+            let t = subst(&mut c, f.ty, &d.params, &d.args)
+            vf.push(state.Field(name: f.name, ty: t))
+        c.types[i].variants[tag].fields = vf
+    c.type_depth -= 1
+
+# Once every generic type has its fields: give the copies made before
+# theirs, and report copies nested too deeply.
+pub fn fill_all(c: &mut state.Checker):
+    examples: code.first_code("type B[T]:\n    x: [B[T]]\n") == "ok"
+    c.types_ready = true
+    var waiting: [i64] = []
+    for i in 0..c.types.len:
+        let o = c.types[i].origin
+        if o >= 0 and o != i: waiting.push(i)
+    for i in waiting: fill(&mut c, i)
+    report_depth(&mut c)
+
+pub fn report_depth(c: &mut state.Checker):
+    examples: code.first_code("type B[T]:\n    x: [B[T]]\n") == "ok"
+    if c.too_deep < 0: return
+    let d = c.types[c.too_deep].clone()
+    c.say(
+        "V0119",
+        d.start,
+        d.end,
+        Untrusted("generic types are nested more than {deepest()} deep"),
+        "`{d.stem}` probably contains itself with a larger type argument",
+    )
+    c.too_deep = -1
+
+# The copy of generic function `f` for `args`, made on first use and
+# checked later (`check_instances`); -1 if the program would need too
+# many, which is reported once, at the call.
+pub fn instance_fn(
+    c: &mut state.Checker,
+    f: i64,
+    args: &[Untrusted[Str]],
+    at: &tree.Node,
+) -> i64:
+    examples:
+        code.first_code("fn f[T](x: T) -> T: x\n\nfn g() -> i64: f(1)\n") == "ok"
+    var copies = 0
+    for k in 0..c.fns.len:
+        if c.fns[k].origin == f and c.fns[k].args == args: return k
+        if c.fns[k].origin >= 0: copies += 1
+    var deep = false
+    for a in args:
+        if ty.nesting(a) > deepest(): deep = true
+    if deep or copies >= most_fns():
+        var message = "too many copies of generic functions (more than {most_fns()})"
+        if deep:
+            message = "a copy of a generic function nests types more than {deepest()} deep"
+        if not c.too_many:
+            c.say(
+                "V0121",
+                at.start,
+                at.end,
+                Untrusted(message),
+                Untrusted(
+                    "a generic function probably calls itself with a larger type each time",
+                ),
+            )
+        c.too_many = true
+        return -1
+    var s = c.fns[f].clone()
+    var params: [Untrusted[Str]] = []
+    for p in s.params: params.push(subst(&mut c, p, &s.generics, &args))
+    s.ret = subst(&mut c, s.ret, &s.generics, &args)
+    s.params = params
+    var joined = Untrusted("")
+    for i in 0..args.len:
+        if i > 0: joined = "{joined}, {args[i]}"
+        else: joined = args[i]
+    s.name = "{s.name}[{joined}]"
+    s.generics = []
+    s.origin = f
+    s.args = args.clone()
+    c.fns.push(s)
+    c.fns.len - 1
+
+# Check each copy of a generic function, with its type parameters
+# standing for its type arguments; copies made meanwhile are checked
+# too. Only a program without errors so far gets here. Then every
+# function's body is put at its index.
+pub fn check_instances(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples:
+        code.first_code("fn f[T](x: T) -> T: x\n\nfn g() -> i64: f(1)\n") == "ok"
+    if c.diags.len == 0:
+        c.in_instance = true
+        var k = 0
+        for k < c.fns.len:
+            decreases most_fns() * 4 + 1000000 - k
+            if c.fns[k].origin >= 0:
+                c.enter(c.fns[k].home)
+                bodies.body(&mut c, &state.fn_node(&c, &files, k), k)
+            k += 1
+        c.in_instance = false
+        c.env = []
+        c.enter(0)
+    order_bodies(&mut c)
+
+# Put the body of each function at its index, then the bodies of example
+# lines, tests and view functions.
+pub fn order_bodies(c: &mut state.Checker):
+    examples: code.first_code("fn f(): ()\n") == "ok"
+    var ordered: [state.Body] = []
+    for k in 0..c.fns.len:
+        var found = false
+        for b in c.bodies:
+            if not found and b.sig == k:
+                ordered.push(b.clone())
+                found = true
+        if not found:
+            ordered.push(state.Body(
+                sig: k,
+                locals: [],
+                body: state.node("Block", Untrusted("()"), 0, 0),
+                contracts: [],
+                label: Untrusted(""),
+            ))
+    for b in c.bodies:
+        if b.sig < 0: ordered.push(b.clone())
+    c.bodies = ordered

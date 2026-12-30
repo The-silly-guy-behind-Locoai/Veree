@@ -1,0 +1,139 @@
+{
+  "tier": 5,
+  "kind": "page",
+  "functions": [
+    "Progress",
+    "App"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    {
+      "actions": [],
+      "expect": [
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Next"
+      ],
+      "expect": [
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Next",
+        "click Next"
+      ],
+      "expect": [
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ],
+        [
+          "Step 3 of 3",
+          "100%",
+          "Back",
+          "Finished"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Next",
+        "click Next",
+        "click Back"
+      ],
+      "expect": [
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ],
+        [
+          "Step 3 of 3",
+          "100%",
+          "Back",
+          "Finished"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Next",
+        "click Back",
+        "click Next",
+        "click Next"
+      ],
+      "expect": [
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ],
+        [
+          "Step 1 of 3",
+          "33%",
+          "Next"
+        ],
+        [
+          "Step 2 of 3",
+          "66%",
+          "Back",
+          "Next"
+        ],
+        [
+          "Step 3 of 3",
+          "100%",
+          "Back",
+          "Finished"
+        ]
+      ]
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "contract changed"
+  }
+}

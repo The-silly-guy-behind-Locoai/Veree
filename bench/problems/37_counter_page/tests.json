@@ -1,0 +1,261 @@
+{
+  "tier": 5,
+  "kind": "page",
+  "functions": [
+    "App"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    {
+      "actions": [],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Increase",
+        "click Increase",
+        "click Decrease"
+      ],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 2",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Decrease",
+        "click Decrease"
+      ],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase"
+      ],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 2",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 3",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 4",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 5",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 6",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 7",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 8",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 9",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 10",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 10",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 10",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Increase",
+        "click Reset",
+        "click Increase"
+      ],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 2",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 3",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 4",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Increase",
+        "click Decrease"
+      ],
+      "expect": [
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 1",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ],
+        [
+          "Count: 0",
+          "Increase",
+          "Decrease",
+          "Reset"
+        ]
+      ]
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

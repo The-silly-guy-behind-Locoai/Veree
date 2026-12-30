@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 176
+expression: shown
+input_file: tests/golden/package/strict/main.vr
+---
+--- stderr ---
+[V0145] Error: package `log` 1.0.0 uses the effect `io`, which veree.toml does not allow
+   ╭─[ veree.toml:6:1 ]
+   │
+ 6 │ log = { path = "../libs/log" }
+   │ ───────────────┬──────────────  
+   │                ╰──────────────── effect_not_allowed
+   │ 
+   │ Help: if that is expected, run `veree approve log io` in this folder
+───╯
+--- exit code 1 ---

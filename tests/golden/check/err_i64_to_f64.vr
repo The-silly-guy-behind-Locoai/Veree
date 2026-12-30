@@ -1,0 +1,4 @@
+# An i64 becomes an f64 through an i32, which always fits.
+fn half(n: i64) -> f64: f64(n) / 2.0
+
+fn main(): print(half(3))

@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/memory.rs
+expression: printed
+---
+last ₇
+200 texts, 200 bad, the first ₀
+exit 0

@@ -1,0 +1,1 @@
+fn reset(xs: &mut [i64]): xs = []

@@ -1,0 +1,427 @@
+module syntax.parse
+
+# The parser's reading position over the tokens, and the helpers every
+# part of the parser uses. The first error is kept; after it every token
+# reads as Eof, so every loop of the parser ends.
+
+use syntax.lex
+use syntax.tree
+use syntax.wording
+
+pub type Parser:
+    toks: [lex.Token]
+    pos: i64
+    error: Untrusted[Str]
+    # The first error's code (as veree-parser gives it) and span.
+    code: Str
+    err_start: i64
+    err_end: i64
+    message: Untrusted[Str]
+    hint: Untrusted[Str]
+    # The line of the last token read other than a line break, indentation
+    # or the end, or -1 before the first; and where that token ends.
+    last_line: i64
+    last_end: i64
+    # How many `quote:` blocks the parser is in: `{x}` is read there.
+    quotes: i64
+    # Where the parser was at the first error, and the errors of the items
+    # before (see `recover`).
+    err_pos: i64
+    faults: [lex.Fault]
+
+impl Parser:
+    pub fn new(toks: [lex.Token]) -> Parser:
+        examples: of("x\n").kind(0) == "Ident"
+        Parser(
+            toks: toks,
+            pos: 0,
+            error: Untrusted(""),
+            code: "",
+            err_start: 0,
+            err_end: 0,
+            message: Untrusted(""),
+            hint: Untrusted(""),
+            last_line: -1,
+            last_end: 0,
+            quotes: 0,
+            err_pos: 0,
+            faults: [],
+        )
+
+    # The kind of the token `n` places ahead.
+    pub fn kind(self, n: i64) -> Str:
+        examples: of("x = 1\n").kind(1) == "Punct"
+        let i = self.pos + n
+        if self.error.len > 0 or i >= self.toks.len: "Eof"
+        else: self.toks[i].kind
+
+    # The text of the token `n` places ahead.
+    pub fn text(self, n: i64) -> Untrusted[Str]:
+        examples: of("x = 1\n").text(2) == "1"
+        let i = self.pos + n
+        if self.error.len > 0 or i >= self.toks.len: Untrusted("")
+        else: self.toks[i].text
+
+    # The kind of the token before this one.
+    pub fn prev_kind(self) -> Str:
+        examples: of("x\n").prev_kind() == "Eof"
+        if self.pos == 0 or self.pos > self.toks.len: "Eof"
+        else: self.toks[self.pos - 1].kind
+
+    # The parts of the string token here.
+    pub fn parts(self) -> [lex.Token]:
+        examples: of("\"a\{b\}\"\n").parts().len == 2
+        if self.pos < self.toks.len: self.toks[self.pos].parts.clone()
+        else: []
+
+    # Whether the next token has this kind and text.
+    pub fn at(self, kind: Str, text: Str) -> bool:
+        examples: of("fn f\n").at("Keyword", "fn")
+        self.kind(0) == kind and self.text(0) == text
+
+    pub fn at_line_end(self) -> bool:
+        examples: of("# note\n").at_line_end()
+        let k = self.kind(0)
+        (
+            k == "Newline"
+            or k == "Comment"
+            or k == "DocComment"
+            or k == "Dedent"
+            or k == "Eof"
+        )
+
+    pub fn bump(&mut self):
+        examples: bumped("x y\n").text(0) == "y"
+        let k = self.kind(0)
+        let layout = (
+            k == "Newline"
+            or k == "Indent"
+            or k == "Dedent"
+            or k == "Eof"
+        )
+        if not layout and self.pos < self.toks.len:
+            self.last_line = self.toks[self.pos].line
+            self.last_end = self.toks[self.pos].end
+        if self.pos < self.toks.len - 1: self.pos += 1
+
+    # Where a node starts: the next token, which `spanned` reads back.
+    pub fn mark(self) -> i64:
+        examples: of("x\n").mark() == 0
+        if self.pos < self.toks.len: self.pos
+        else: self.toks.len - 1
+
+    # `n`, spanning from the token `mark` gave to the end of the last
+    # token read.
+    pub fn spanned(self, n: tree.Node, mark: i64) -> tree.Node:
+        examples: span_end("x y\n") == 1
+        var out = n
+        out.start = self.toks[mark].start
+        out.end = self.last_end
+        if out.end < out.start: out.end = out.start
+        out
+
+    # Whether a blank line separates the next token from the last one read.
+    pub fn blank_before(self) -> bool:
+        examples: bumped("x\n\ny\n").blank_before() == false
+        if self.last_line < 0 or self.pos >= self.toks.len: return false
+        self.toks[self.pos].line > self.last_line + 1
+
+    pub fn eat(&mut self, kind: Str, text: Str) -> bool:
+        examples: eats("( x\n", "(")
+        if self.at(kind, text):
+            self.bump()
+            return true
+        false
+
+    pub fn expect(&mut self, punct: Str):
+        examples: expects(") x\n", ")").error.len == 0
+        if not self.eat("Punct", punct): self.fail("`{punct}`")
+
+    # Record the first error: what was expected, and what was found; its
+    # span is the token found (V0010, unexpected token).
+    pub fn fail(&mut self, what: Str):
+        examples: failed("x\n").message == "expected a test, found name `x`"
+        let k = self.kind(0)
+        var hint = ""
+        if k == "Newline" and what == "an expression":
+            hint = "to continue an expression on the next line, wrap it in parentheses"
+        if k == "Indent":
+            hint = "this line is indented more than the line before it"
+        if self.at("Punct", "_") and what == "an expression":
+            hint = "`_` is only a pattern of `match`; a loop variable needs a name, also where nothing reads it"
+        let literal = k == "Int" or k == "Float" or k == "Str"
+        if literal and what.len > 9 and what[0..9] == "a pattern":
+            hint = "`match` takes apart sum types, `Option` and `Result`; compare numbers, text and `bool` with `if` and `elif`"
+        self.fail_hint(what, hint)
+
+    # Like `fail`, with words that say how to fix it.
+    pub fn fail_hint(&mut self, what: Str, hint: Str):
+        examples: failed("x\n").hint == ""
+        if self.error.len > 0: return
+        let at = if self.pos < self.toks.len: self.toks[self.pos].start
+        else: 0
+        var end = at
+        if self.pos < self.toks.len: end = self.toks[self.pos].end
+        let found = wording.describe(self.kind(0), self.text(0))
+        self.say(
+            "V0010",
+            at,
+            end,
+            "expected {what}, found {found}",
+            Untrusted(hint),
+        )
+
+    # Record the first error with its code, span and words.
+    pub fn say(
+        &mut self,
+        code: Str,
+        start: i64,
+        end: i64,
+        message: Untrusted[Str],
+        hint: Untrusted[Str],
+    ):
+        examples: failed_at("x\n").code == "V0012"
+        if self.error.len == 0:
+            self.err_pos = self.pos
+            self.error = Untrusted("error at {start}: {code}")
+            self.code = code
+            self.err_start = start
+            self.err_end = end
+            self.message = message
+            self.hint = hint
+
+    # `say` at the token here.
+    pub fn say_here(
+        &mut self,
+        code: Str,
+        message: Untrusted[Str],
+        hint: Untrusted[Str],
+    ):
+        examples: failed_here("x\n").code == "V0013"
+        let s = self.start()
+        let e = self.end()
+        self.say(code, s, e, message, hint)
+
+    # Record the first error with its code and span.
+    pub fn fail_at(&mut self, code: Str, start: i64, end: i64):
+        examples: failed_at("x\n").code == "V0012"
+        self.say(code, start, end, Untrusted(""), Untrusted(""))
+
+    # Where the token here starts, and ends.
+    pub fn start(self) -> i64:
+        examples: of("x y\n").start() == 0
+        if self.pos < self.toks.len: self.toks[self.pos].start
+        else: 0
+
+    pub fn end(self) -> i64:
+        examples: of("x y\n").end() == 1
+        if self.pos < self.toks.len: self.toks[self.pos].end
+        else: 0
+
+    # Whether a list goes on: `close` is not here, and nothing failed. At
+    # the end of the file the next item is what is missing, as in Rust.
+    pub fn inside(self, close: Str) -> bool:
+        examples:
+            of("x y\n").inside(")")
+            not of(") y\n").inside(")")
+        not self.at("Punct", close) and self.error.len == 0
+
+    # Fail with `code` at the token here.
+    pub fn fail_here(&mut self, code: Str):
+        examples: failed_here("x\n").code == "V0013"
+        let s = self.start()
+        let e = self.end()
+        self.fail_at(code, s, e)
+
+    # A name: any identifier (a keyword is V0013).
+    # A name; `what` says what is expected, for the error.
+    pub fn name(&mut self, what: Str) -> Untrusted[Str]:
+        examples: first_name("x y\n") == "x"
+        if self.kind(0) == "Keyword":
+            self.say_here(
+                "V0013",
+                "`{self.text(0)}` is a keyword and cannot be used as a name",
+                Untrusted("choose a different name"),
+            )
+            return Untrusted("?")
+        if self.kind(0) != "Ident":
+            self.fail(what)
+            return Untrusted("?")
+        let t = self.text(0)
+        self.bump()
+        t
+
+    # A comment here, as a node, or nothing.
+    pub fn comment(&mut self) -> Option[tree.Node]:
+        examples: comment_at("# a\n")
+        let k = self.kind(0)
+        if k != "Comment" and k != "DocComment": return None
+        var c = tree.node(k, self.text(0))
+        c.start = self.toks[self.pos].start
+        c.end = self.toks[self.pos].end
+        c.blank = self.blank_before()
+        c.note = self.note()
+        Some(c)
+
+    # A name written in snake_case, like a function's or a variable's
+    # (V0012 if not).
+    pub fn value_name(&mut self, what: Str) -> Untrusted[Str]:
+        examples: read_cased("max_len\n", true) == "max_len"
+        self.cased(true, what)
+
+    # A name written in PascalCase, like a type's or a variant's.
+    pub fn type_name(&mut self, what: Str) -> Untrusted[Str]:
+        examples: read_cased("Point\n", false) == "Point"
+        self.cased(false, what)
+
+    fn cased(&mut self, snake: bool, what: Str) -> Untrusted[Str]:
+        let s = self.start()
+        let e = self.end()
+        let t = self.name(what)
+        if self.error.len > 0: return t
+        if snake and not wording.is_snake(t):
+            self.say(
+                "V0012",
+                s,
+                e,
+                "`{t}` must be written in snake_case",
+                "rename it to `{wording.snake(t)}`",
+            )
+        if not snake and not wording.is_pascal(t):
+            let to = wording.pascal(t)
+            self.say(
+                "V0012",
+                s,
+                e,
+                "type and variant names must be PascalCase, like `{to}`",
+                "rename `{t}` to `{to}`",
+            )
+        t
+
+    # `value_name` and `type_name` as `Name` nodes with their spans.
+    pub fn value_named(&mut self, what: Str) -> tree.Node:
+        examples: read_cased("Ab\n", true) == "V0012"
+        let m = self.mark()
+        let text = self.value_name(what)
+        self.spanned(tree.node("Name", text), m)
+
+    pub fn type_named(&mut self, what: Str) -> tree.Node:
+        examples: read_cased("ab\n", false) == "V0012"
+        let m = self.mark()
+        let text = self.type_name(what)
+        self.spanned(tree.node("Name", text), m)
+
+    # A name as a `Name` node with its span.
+    pub fn named(&mut self, what: Str) -> tree.Node:
+        examples: first_named("ab\n").end == 2
+        let m = self.mark()
+        let text = self.name(what)
+        self.spanned(tree.node("Name", text), m)
+
+    # The comment here as the formatter prints it, `# text`, passing over
+    # it; or nothing.
+    pub fn note(&mut self) -> Untrusted[Str]:
+        examples: skipped("# a\nx\n") == "# a"
+        let k = self.kind(0)
+        if k != "Comment" and k != "DocComment": return Untrusted("")
+        var marker = "#"
+        if k == "DocComment": marker = "##"
+        let raw = self.toks[self.pos].raw
+        self.bump()
+        if raw.len == 0: return Untrusted(marker)
+        "{marker} {raw}"
+
+    # The end of a line: a comment, which is returned as `note` gives it,
+    # then a line break.
+    pub fn end_line(&mut self) -> Untrusted[Str]:
+        examples: ended("# a\nx\n").text(0) == "x"
+        let note = self.note()
+        let k = self.kind(0)
+        if k == "Newline": self.bump()
+        elif k != "Eof" and k != "Dedent": self.fail("end of line")
+        note
+
+    # The comment lines before a block's first indented line, added to
+    # `out`.
+    pub fn leading(&mut self, out: &mut [tree.Node]) ! diverge:
+        examples: comment_lines("# a\n# b\nx\n") == 2
+        for:
+            match self.comment():
+                Some(c): out.push(c)
+                None: break
+            let after = self.end_line()
+            assert after.len == 0
+
+fn of(src: Str) -> Parser: Parser.new(lex.lex(Untrusted(src)))
+
+fn bumped(src: Str) -> Parser:
+    var p = of(src)
+    p.bump()
+    p
+
+fn eats(src: Str, punct: Str) -> bool:
+    var p = of(src)
+    p.eat("Punct", punct)
+
+fn expects(src: Str, punct: Str) -> Parser:
+    var p = of(src)
+    p.expect(punct)
+    p
+
+fn first_name(src: Str) -> Untrusted[Str]:
+    var p = of(src)
+    p.name("a name")
+
+fn first_named(src: Str) -> tree.Node:
+    var p = of(src)
+    p.named("a name")
+
+fn comment_at(src: Str) -> bool:
+    var p = of(src)
+    p.comment() is Some
+
+fn ended(src: Str) -> Parser:
+    var p = of(src)
+    let note = p.end_line()
+    assert note.len > 0
+    p
+
+fn skipped(src: Str) -> Untrusted[Str]:
+    var p = of(src)
+    p.note()
+
+fn comment_lines(src: Str) -> i64:
+    var p = of(src)
+    var out: [tree.Node] = []
+    p.leading(&mut out)
+    out.len
+
+fn span_end(src: Str) -> i64:
+    var p = of(src)
+    p.bump()
+    p.spanned(tree.bare("Name"), 0).end
+
+# The name `src` starts with, read as a value or type name; the error
+# code instead when its casing is wrong.
+fn read_cased(src: Str, snake: bool) -> Untrusted[Str]:
+    var p = of(src)
+    var t = Untrusted("")
+    if snake: t = p.value_named("a name").text
+    else: t = p.type_named("a name").text
+    if p.code.len > 0: return Untrusted(p.code)
+    t
+
+fn failed_here(src: Str) -> Parser:
+    var p = of(src)
+    p.fail_here("V0013")
+    p
+
+fn failed_at(src: Str) -> Parser:
+    var p = of(src)
+    p.fail_at("V0012", 0, 1)
+    p
+
+fn failed(src: Str) -> Parser:
+    var p = of(src)
+    p.fail("a test")
+    p

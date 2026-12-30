@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/log_lines.vr
+---
+WARN on day 18: disk at 91%
+skipped: 2026-12-19 INFO: all well
+ERROR on day 20: no space left
+skipped: 2026-12-21 WARNING: x

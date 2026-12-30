@@ -1,0 +1,150 @@
+module check.places
+
+# Places a change or a borrow reaches: they must start at a `var` (or a
+# `&mut` parameter), and an argument's `&` or `&mut` must match the
+# parameter it is passed to.
+
+use check.state
+use check.tasks
+use check.ty
+use syntax.tree
+
+# The place `target` changes must start at a `var` (or a `&mut`
+# parameter); `what` is the change, such as `assign to`.
+pub fn check_mutable(c: &mut state.Checker, target: &tree.Node, what: Str):
+    examples: unchanged() == 1
+    var e = target.clone()
+    for e.kind == "Field" or e.kind == "Index":
+        decreases e.end - e.start
+        e = e.kids[0].clone()
+    if e.kind != "Name": return
+    let local = c.lookup(e.text)
+    # A task changes nothing of the code that spawns it.
+    if local >= 0 and tasks.outside_task(&c, local):
+        c.say(
+            "V0149",
+            target.start,
+            target.end,
+            "a task cannot {what} `{e.text}`, a variable of the code that spawns it",
+            Untrusted(
+                "tasks change shared values through a cell: `let total = Shared.new(0)` before `scope:`, then `total.set(...)` in the task",
+            ),
+        )
+        return
+    if local >= 0 and not c.locals[local].mutable:
+        var hint = Untrusted(
+            "only variables declared with `var` can be changed",
+        )
+        if c.is_param(local):
+            hint = "parameters cannot be changed: take it as `&mut` to change the caller's value, or copy it first: `var {e.text}_copy = {e.text}`"
+        c.say(
+            "V0105",
+            target.start,
+            target.end,
+            "cannot {what} `{e.text}`: it is not `var`",
+            hint,
+        )
+
+# The refined value that `v` reads as its base, or `v` itself.
+pub fn refined_place(c: &state.Checker, v: &state.TNode) -> state.TNode:
+    examples:
+        refined_place(&state.Checker.new(), &state.error_node(0, 1)).end == 1
+    if v.kind == "Unwrap" and c.refined(v.kids[0].ty) >= 0: v.kids[0].clone()
+    else: v.clone()
+
+# A change of the array `t`, or of the place `t` inside one: the
+# predicate of a refined array is about all of it, so its parts do not
+# change where nothing would check it.
+pub fn check_whole(c: &mut state.Checker, t: &state.TNode):
+    examples: unchanged() == 1
+    if t.kind == "Index" or t.kind == "Field":
+        check_whole(&mut c, &t.kids[0])
+        return
+    if t.kind != "Unwrap" or c.refined(t.kids[0].ty) < 0: return
+    let place = t.kids[0].clone()
+    let text = c.text(place.start, place.end)
+    c.say(
+        "V0105",
+        place.start,
+        place.end,
+        "cannot change part of `{text}`: `{ty.shown(place.ty)}` says something about the whole array",
+        "change a copy and assign it, which checks it: `var next = {text}.clone()`, the change, then `{text} = next`",
+    )
+
+# `&mut x` lends a variable or one of its fields, which must be `var`.
+pub fn lend_mut(c: &mut state.Checker, place: &tree.Node):
+    examples: unchanged() == 1
+    var e = place.clone()
+    for e.kind == "Field":
+        decreases e.end - e.start
+        e = e.kids[0].clone()
+    if e.kind != "Name":
+        c.say(
+            "V0136",
+            place.start,
+            place.end,
+            Untrusted("a mutable borrow lends a variable or one of its fields"),
+            Untrusted("put the value in a `var` first"),
+        )
+        return
+    check_mutable(&mut c, &place, "lend with `&mut` the variable")
+
+# The expression to check for an argument passed as `mode`, after
+# reporting a missing or extra `&`.
+pub fn argument(
+    c: &mut state.Checker,
+    a: &tree.Node,
+    mode: Str,
+    fname: Untrusted[Str],
+) -> tree.Node:
+    examples: unchanged() == 1
+    let borrow = a.kind == "Borrow"
+    if borrow and a.text == "" and mode == "shared": return a.kids[0].clone()
+    if borrow and a.text == "mut" and mode == "mut":
+        lend_mut(&mut c, &a.kids[0])
+        return a.kids[0].clone()
+    if not borrow and mode == "owned": return a.clone()
+    let text = c.text(a.start, a.end)
+    var message = "`{fname}` changes this argument"
+    var hint = "write `&mut {text}`, lending a `var`"
+    if borrow:
+        let inner = c.text(a.kids[0].start, a.kids[0].end)
+        hint = "write `&mut {inner}`"
+        if mode == "owned":
+            message = "`{fname}` takes this argument by value, not borrowed"
+            hint = Untrusted(
+                "remove the `&`: the value is copied, or moved if it holds an array",
+            )
+        elif mode == "shared":
+            message = "`{fname}` borrows this argument without changing it"
+            hint = "write `&{inner}`"
+    elif mode == "shared":
+        message = "`{fname}` borrows this argument"
+        hint = "write `&{text}`"
+    c.say("V0136", a.start, a.end, message, hint)
+    if borrow: a.kids[0].clone()
+    else: a.clone()
+
+# A borrowed array parameter keeps its identity: it is not replaced.
+pub fn check_not_lent(c: &mut state.Checker, t: &state.TNode):
+    examples: unchanged() == 1
+    if t.kind != "Local": return
+    for l in c.lent:
+        if l == t.local and ty.is_array(c.locals[l].ty):
+            c.say(
+                "V0136",
+                t.start,
+                t.end,
+                "cannot replace the borrowed array `{c.locals[l].name}`",
+                Untrusted(
+                    "a borrowed array's elements can change and it can grow or shrink, but it cannot be swapped for another array",
+                ),
+            )
+
+fn unchanged() -> i64:
+    var c = state.Checker.new()
+    c.start_fn(Untrusted("()"))
+    c.push_scope()
+    c.declare(Untrusted("x"), Untrusted("i64"), false, 0, 1)
+    check_mutable(&mut c, &tree.node("Name", Untrusted("x")), "assign to")
+    c.diags.len

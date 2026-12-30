@@ -1,0 +1,22 @@
+type Point:
+    x: i32
+    y: i32
+
+type Line:
+    start: Point
+    end: Point
+
+fn length_squared(l: Line) -> i32:
+    let dx = l.end.x - l.start.x
+    let dy = l.end.y - l.start.y
+    dx * dx + dy * dy
+
+fn main():
+    var a = Point(x: 1, y: 2)
+    let b = a
+    a.x = 10
+    print("a = ({a.x}, {a.y}), b = ({b.x}, {b.y})")
+    var l = Line(start: Point(x: 0, y: 0), end: Point(x: 3, y: 4))
+    print(length_squared(l))
+    l.end.y += 4
+    print(l.end.y)

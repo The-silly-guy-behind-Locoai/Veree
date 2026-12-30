@@ -1,0 +1,6 @@
+fn bmi_class(weight_kg: f64, height_m: f64) -> Str:
+    let bmi = weight_kg / (height_m * height_m)
+    if bmi < 18.5: "underweight"
+    elif bmi < 25.0: "normal"
+    elif bmi < 30.0: "overweight"
+    else: "obese"

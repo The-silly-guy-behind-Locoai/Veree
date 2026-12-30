@@ -1,0 +1,7 @@
+# A value holding an array leaves the task that sends it.
+
+fn main():
+    let out: Channel[[i64]] = Channel.new()
+    let xs = [1, 2, 3]
+    out.send(xs)
+    print(xs.len)

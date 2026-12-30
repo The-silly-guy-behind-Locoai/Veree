@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_trap.vr
+---
+--- stderr ---
+[V0160] Error: `short!` stopped: runtime error at err_code_macro_trap.vr:3:5: assert failed: e.len < 4
+   ╭─[ err_code_macro_trap.vr:6:18 ]
+   │
+ 6 │ fn main(): print(short!(123456))
+   │                  ───────┬──────  
+   │                         ╰──────── bad_macro
+───╯
+--- exit code 1 ---

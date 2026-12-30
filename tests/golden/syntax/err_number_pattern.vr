@@ -1,0 +1,12 @@
+# `match` takes apart sum types; numbers and text are compared with `if`.
+fn name(n: i64) -> Str:
+    match n:
+        0: "none"
+        _: "some"
+
+fn size(s: Str) -> i64:
+    match s:
+        "a": 1
+        _: 0
+
+fn main(): print(name(size("a")))

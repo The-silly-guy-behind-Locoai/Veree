@@ -1,0 +1,65 @@
+module check.held
+
+# The operands of a call, an index and the like are looked at together,
+# once all are evaluated. So where one is a place with an array in it, or
+# one lent with `&mut`, none after it changes or takes that place on the
+# way: `show(&b.xs, change(&mut b))` has no one meaning. As `steady` in
+# crates/veree-check/src/ownership/places.rs.
+
+use check.flows
+use check.front
+use check.state
+
+pub fn steady(c: &mut state.Checker, p: &flows.Pass, n: &state.TNode):
+    examples:
+        front.first_code("fn f(xs: &mut [i64]) -> i64: xs.len\n\nfn g(a: &[i64], b: i64) -> i64: a.len + b\n\nfn main():\n    var xs = [1]\n    print(g(&xs, f(&mut xs)))\n") == "V0136"
+    let k = n.kind
+    if (
+        k != "Call"
+        and k != "Push"
+        and k != "Index"
+        and k != "Slice"
+        and k != "Join"
+        and k != "Compare"
+        and k != "Chain"
+        and k != "CallValue"
+        and k != "Task"
+    ): return
+    for i in 1..n.kids.len:
+        var name = Untrusted("")
+        for j in 0..i:
+            let lent = k == "Call" and c.fns[n.local].modes[j] == "mut"
+            if name.len == 0 and (lent or not c.is_copy(n.kids[j].ty)):
+                let place = flows.path(&p, &n.kids[j])
+                if place.len > 0 and changes(&c, &p, &n.kids[i], &place):
+                    name = p.locals[place[0]].name
+        if name.len > 0:
+            c.say(
+                "V0136",
+                n.kids[i].start,
+                n.kids[i].end,
+                "this changes or takes `{name}`, which is already in use to its left",
+                Untrusted("do this first, with `let`, and use its result here"),
+            )
+
+# Whether running `n` changes, lends with `&mut` or takes a place that
+# overlaps `place`.
+fn changes(
+    c: &state.Checker,
+    p: &flows.Pass,
+    n: &state.TNode,
+    place: &[i64],
+) -> bool:
+    let k = n.kind
+    if k == "Local" and n.places.len > 0 and c.reads[n.places[0]] != -2:
+        if flows.overlap(&flows.path(&p, &n), &place): return true
+    if k == "Pop" or k == "Push" or k == "Assign":
+        if flows.overlap(&flows.path(&p, &n.kids[0]), &place): return true
+    if k == "Call":
+        for i in 0..n.kids.len:
+            if c.fns[n.local].modes[i] == "mut":
+                if flows.overlap(&flows.path(&p, &n.kids[i]), &place):
+                    return true
+    for kid in n.kids:
+        if changes(&c, &p, &kid, &place): return true
+    false

@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_overflow.vr
+---
+proved 1 of 2 checks
+--- stderr ---
+[V0300] Error: in `next`, could not prove that `x + 1` stays within i32
+   ╭─[ fail_overflow.vr:4:5 ]
+   │
+ 4 │     x + 1
+   │     ──┬──  
+   │       ╰──── not_proved
+   │ 
+   │ Help: it fails when x = 2147483647; running `next(2147483647)` traps: integer overflow in `+` (i32)
+───╯
+--- exit code 1 ---

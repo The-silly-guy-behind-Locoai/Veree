@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/orders.vr
+---
+shipped order 7 for 1649 cents
+order 8 is empty

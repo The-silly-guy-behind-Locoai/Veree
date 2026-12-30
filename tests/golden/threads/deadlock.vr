@@ -1,0 +1,22 @@
+# Two tasks take two locks in opposite orders, each waiting until the
+# other holds its first: on threads both then wait for good, which the
+# runtime reports. (Run inline, the first task would wait for the second
+# forever, so this program is only built with `--threads`.)
+
+fn take(first: Lock, second: Lock, mine: Shared[bool], theirs: Shared[bool]):
+    first.acquire()
+    mine.set(true)
+    for not theirs.get(): assert true
+    second.acquire()
+    second.release()
+    first.release()
+
+fn main():
+    let a = Lock.new()
+    let b = Lock.new()
+    let ready_a = Shared.new(false)
+    let ready_b = Shared.new(false)
+    scope:
+        spawn: take(a, b, ready_a, ready_b)
+        spawn: take(b, a, ready_b, ready_a)
+    print("done")

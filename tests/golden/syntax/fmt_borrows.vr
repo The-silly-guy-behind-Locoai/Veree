@@ -1,0 +1,13 @@
+type Tally:
+    n: i64
+impl Tally:
+    fn add( &mut   self, k: i64 ):
+        self.n+=k
+fn sum(xs:&[i64])->i64:
+    xs.len
+fn grow(xs : & mut [i64]):
+    xs.push(1)
+fn main():
+    var xs=[1]
+    grow(& mut xs)
+    print(sum(& xs))

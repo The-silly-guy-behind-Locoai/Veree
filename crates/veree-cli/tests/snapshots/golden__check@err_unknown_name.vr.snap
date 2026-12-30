@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unknown_name.vr
+---
+--- stderr ---
+[V0100] Error: unknown name `cnt`
+   ╭─[ err_unknown_name.vr:1:18 ]
+   │
+ 1 │ fn main(): print(cnt)
+   │                  ─┬─  
+   │                   ╰─── unknown_name
+   │ 
+   │ Help: declare it with `let` or `var` first
+───╯
+--- exit code 1 ---

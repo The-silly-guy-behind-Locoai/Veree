@@ -1,0 +1,32 @@
+module calc.sums
+
+use calc.atoms
+
+# Products added and taken away, left to right.
+pub fn sum(c: &mut atoms.Cursor) -> i64:
+    examples:
+        value("1+2*3") == 7
+        value("8-2-1") == 5
+    var v = product(&mut c)
+    for atoms.peek(&c) == 43 or atoms.peek(&c) == 45:
+        decreases c.text.len - c.at
+        let plus = atoms.peek(&c) == 43
+        c.at += 1
+        let p = product(&mut c)
+        if plus: v += p
+        else: v -= p
+    v
+
+# The sum `text` holds.
+pub fn value(text: Str) -> i64:
+    examples: value("(1+1)*4") == 8
+    var c = atoms.Cursor(text: text, at: 0)
+    sum(&mut c)
+
+fn product(c: &mut atoms.Cursor) -> i64:
+    var v = atoms.atom(&mut c)
+    for atoms.peek(&c) == 42:
+        decreases c.text.len - c.at
+        c.at += 1
+        v *= atoms.atom(&mut c)
+    v

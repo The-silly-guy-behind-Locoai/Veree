@@ -1,0 +1,66 @@
+# Maps and sets with enough in them to be hashed, with keys of every
+# kind, and `x.hash()`: equal values have equal hashes.
+
+use std.collections
+
+type Point:
+    x: i64
+    y: i32
+
+type UserId = distinct Str
+
+type Shape = Circle(center: Point) or Label(text: Str, lines: [Str]) or Empty
+
+type Tree:
+    value: i64
+    kids: [Tree]
+
+fn numbers():
+    var squares: collections.Map[i64, i64] = collections.Map.new()
+    for i in -500..500: squares.set(i * 1024, i * i)
+    print("{squares.len()} squares, {squares.get_or(-7168, 0)}")
+    for i in -500..500:
+        if i % 3 != 0: squares.set(i * 1024, 0)
+    squares.remove(3072)
+    print("{squares.len()} left, {squares.has(3072)}, {squares.has(4096)}")
+    print("{squares.get_or(6144, -1)}, {squares.get_or(4096, -1)}")
+    let keys = squares.keys()
+    print("{keys[0]} .. {keys[keys.len - 1]}")
+
+fn points():
+    var seen: collections.Set[Point] = collections.Set.new()
+    let rows: [i32] = [0, 1, 2, 3, 4, 0, 1]
+    for x in 0..12:
+        for y in rows: seen.add(Point(x: x % 7, y: y))
+    print("{seen.len()} points, {seen.has(Point(x: 6, y: 4))}")
+    print("{seen.has(Point(x: 4, y: 6))}")
+
+fn names():
+    var ages: collections.Map[UserId, Option[i64]] = collections.Map.new()
+    for i in 0..40: ages.set(UserId("user{i}"), Some(i))
+    ages.set(UserId("user7"), None)
+    match ages.get(UserId("user7")):
+        Some(age): print("user7 has an age: {age is Some}")
+        None: print("no user7")
+    print("{ages.get(UserId("user40")) is None}")
+
+fn same():
+    let a = Label(text: "ab", lines: ["c", ""])
+    let b = Label(text: Str.join(["a", "b"], ""), lines: ["c", ""])
+    print("{a == b} {a.hash() == b.hash()}")
+    let c = Label(text: "ab", lines: ["", "c"])
+    let d = Circle(center: Point(x: 1, y: 2))
+    print("{a.hash() == c.hash()} {d.hash() == Empty.hash()}")
+    let leaf = Tree(value: 1, kids: [])
+    let tree = Tree(value: 1, kids: [leaf.clone(), leaf.clone()])
+    print("{leaf.hash() == tree.hash()} {tree.hash() == tree.clone().hash()}")
+    let number = -5
+    let empty = ""
+    let word = "veree"
+    print("{number.hash()} {empty.hash()} {word.hash()} {true.hash()}")
+
+fn main():
+    numbers()
+    points()
+    names()
+    same()

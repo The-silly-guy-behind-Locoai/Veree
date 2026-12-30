@@ -1,0 +1,37 @@
+@level proved
+
+# Proved by Z3 when built; `veree export --lean sums.vr` writes sums.lean,
+# where Lean re-checks the same contracts with its own kernel.
+
+## The sum of 0, 1, ..., n - 1.
+fn triangle(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures result >= 0
+    ensures 2 * result == n * (n - 1)
+    var total = 0
+    for i in 0..n:
+        invariant 2 * total == i * (i - 1)
+        invariant total >= 0
+        total += i
+    total
+
+## How many times `step` fits in `x`, and what is left over.
+fn fits(x: i64, step: i64) -> i64:
+    requires 0 <= x <= 1000000 and 1 <= step <= 1000
+    ensures result >= 0
+    ensures result * step <= x
+    ensures x - result * step < step
+    var left = x
+    var count = 0
+    for left >= step:
+        invariant 0 <= left <= x
+        invariant count * step + left == x
+        invariant count >= 0
+        decreases left
+        left -= step
+        count += 1
+    count
+
+fn main():
+    for n in [0, 1, 10, 1000]: print("triangle({n}) = {triangle(n)}")
+    print("17 holds 5 {fits(17, 5)} times")

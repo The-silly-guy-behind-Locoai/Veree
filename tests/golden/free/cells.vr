@@ -1,0 +1,53 @@
+# Cells, locks and channels are freed when no place keeps them: not a
+# local, a field, an element, another cell or a task.
+
+type Counter:
+    name: Str
+    hits: Shared[i64]
+
+fn counter(name: Str) -> Counter: Counter(name: "<{name}>", hits: Shared.new(0))
+
+fn bump(c: Counter) -> i64:
+    c.hits.set(c.hits.get() + 1)
+    c.hits.get()
+
+fn main():
+    # A cell in a struct, copied and kept in an array.
+    let a = counter("a")
+    let b = a
+    var all = [a, counter("b")]
+    all[1] = b
+    for c in all: bump(c)
+    print("{a.name} {a.hits.get()}")
+    # A new cell that nothing keeps.
+    print(Shared.new(7).get())
+    print(bump(counter("gone")))
+    # A cell in a cell, replaced; text in a cell.
+    let inner = Shared.new("one {a.name}")
+    let outer = Shared.new(inner)
+    outer.get().set("two {a.name}")
+    print(inner.get())
+    outer.set(Shared.new("three {a.name}"))
+    print("{inner.get()} {outer.get().get()}")
+    # A channel that ends with something in it, its elements own arrays.
+    let jobs: Channel[[Str]] = Channel.new()
+    scope:
+        spawn:
+            for i in 0..5: jobs.send(["{i}", "{i + 1}"])
+    match jobs.receive():
+        Some(job): print(Str.join(job, " "))
+        None: print("none")
+    # Cells made in a loop and kept by an array.
+    var kept: [Option[Shared[Str]]] = [None]
+    for i in 0..3: kept.push(Some(Shared.new("cell {i}")))
+    for k in kept:
+        match k:
+            Some(c): print(c.get())
+            None: print("no cell")
+    # A lock for each pass of a loop.
+    for i in 0..3:
+        let l = Lock.new()
+        l.acquire()
+        a.hits.set(i)
+        l.release()
+    print(b.hits.get())

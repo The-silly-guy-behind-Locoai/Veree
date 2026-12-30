@@ -1,0 +1,239 @@
+module prove.sorts
+
+# Veree types as SMT sorts, as crates/veree-prove/src/sorts.rs makes them:
+# i32 and i64 are `Int` (every operation that could leave the range is a
+# goal), f64 is `Float64`, `Str` an opaque sort with a length and bytes,
+# an array a reference (`Int`) into the heap, structs, sum types, Option
+# and Result datatypes, `()` and shared cells `Int`; a distinct type is
+# its base. Types are the checker's text: `[i64]`, `Option[Str]`,
+# `geo.Point`.
+
+use check.state
+use check.ty
+use emit.types
+use wasm.decimal
+
+# The longest array or string the prover allows for: 2^56.
+pub fn max_len() -> i64:
+    examples: max_len() == 72057594037927936
+    72057594037927936
+
+# `t` without `Untrusted` and `Secret`, and a distinct type as its base.
+pub fn resolve(c: &state.Checker, t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: resolve(&state.Checker.new(), Untrusted("Secret[i64]")) == "i64"
+    let e = types.erase(t)
+    let i = c.find_type(e)
+    if i >= 0 and c.types[i].kind == "distinct":
+        return types.erase(c.types[i].base)
+    e
+
+pub fn sort(c: &state.Checker, t: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        sort(&state.Checker.new(), Untrusted("Option[[i64]]")) == "Opt_Int"
+    let r = resolve(&c, t)
+    if r == "i32" or r == "i64": return Untrusted("Int")
+    if r == "bool": return Untrusted("Bool")
+    if r == "f64": return Untrusted("Float64")
+    if r == "Str": return Untrusted("Str")
+    if ty.wraps(r, "Option"): return "Opt_{mangle(&c, ty.first(r))}"
+    if ty.wraps(r, "Result"):
+        return "Res_{mangle(&c, ty.first(r))}_{mangle(&c, ty.second(r))}"
+    let i = c.find_type(r)
+    if i >= 0 and (c.types[i].kind == "struct" or c.types[i].kind == "sum"):
+        return Untrusted("T{i}")
+    Untrusted("Int")
+
+fn mangle(c: &state.Checker, t: Untrusted[Str]) -> Untrusted[Str]:
+    let s = sort(&c, t)
+    if s == "Float64": return Untrusted("F64")
+    s
+
+# The name of the heap of arrays with elements of type `elem`.
+pub fn heap_name(c: &state.Checker, elem: Untrusted[Str]) -> Untrusted[Str]:
+    examples: heap_name(&state.Checker.new(), Untrusted("i32")) == "heap_Int"
+    "heap_{mangle(&c, elem)}"
+
+pub fn is_struct(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples: not is_struct(&state.Checker.new(), Untrusted("i64"))
+    let i = c.find_type(resolve(&c, t))
+    i >= 0 and c.types[i].kind == "struct"
+
+pub fn is_datatype(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples: is_datatype(&state.Checker.new(), Untrusted("Option[i64]"))
+    let r = resolve(&c, t)
+    if ty.wraps(r, "Option") or ty.wraps(r, "Result"): return true
+    let i = c.find_type(r)
+    i >= 0 and (c.types[i].kind == "struct" or c.types[i].kind == "sum")
+
+# The constructor of variant `tag` of `t` (0 for a struct).
+pub fn ctor(c: &state.Checker, t: Untrusted[Str], tag: i64) -> Untrusted[Str]:
+    examples:
+        ctor(&state.Checker.new(), Untrusted("Option[i64]"), 1) == "Opt_Int_some"
+    let s = sort(&c, t)
+    let r = resolve(&c, t)
+    if ty.wraps(r, "Option"):
+        if tag == 0: return "{s}_none"
+        return "{s}_some"
+    if ty.wraps(r, "Result"):
+        if tag == 0: return "{s}_ok"
+        return "{s}_err"
+    if is_struct(&c, r): return "{s}_mk"
+    "{s}_v{tag}"
+
+# The accessors of the fields of variant `tag` of `t`.
+pub fn accessors(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    tag: i64,
+) -> [Untrusted[Str]]:
+    examples:
+        accessors(&state.Checker.new(), Untrusted("Option[i64]"), 1)[0] == "Opt_Int_value"
+    let s = sort(&c, t)
+    let r = resolve(&c, t)
+    if ty.wraps(r, "Option"):
+        if tag == 0: return []
+        return ["{s}_value"]
+    if ty.wraps(r, "Result"):
+        if tag == 0: return ["{s}_okv"]
+        return ["{s}_errv"]
+    var out: [Untrusted[Str]] = []
+    let n = field_types(&c, r, tag).len
+    for i in 0..n:
+        if is_struct(&c, r): out.push("{s}_f{i}")
+        else: out.push("{s}_v{tag}_f{i}")
+    out
+
+# The field types of variant `tag` of `t`.
+pub fn field_types(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    tag: i64,
+) -> [Untrusted[Str]]:
+    examples:
+        field_types(&state.Checker.new(), Untrusted("Result[i64, Str]"), 1)[0] == "Str"
+    let r = resolve(&c, t)
+    if ty.wraps(r, "Option"):
+        if tag == 1: return [ty.first(r)]
+        return []
+    if ty.wraps(r, "Result"):
+        if tag == 0: return [ty.first(r)]
+        return [ty.second(r)]
+    let i = c.find_type(r)
+    var out: [Untrusted[Str]] = []
+    if i < 0: return out
+    let d = c.types[i].clone()
+    if d.kind == "struct":
+        for f in d.fields: out.push(f.ty)
+    elif d.kind == "sum" and tag < d.variants.len:
+        for f in d.variants[tag].fields: out.push(f.ty)
+    out
+
+# How many variants a datatype has.
+pub fn tags(c: &state.Checker, t: Untrusted[Str]) -> i64:
+    examples: tags(&state.Checker.new(), Untrusted("Option[i64]")) == 2
+    let r = resolve(&c, t)
+    if ty.wraps(r, "Option") or ty.wraps(r, "Result"): return 2
+    let i = c.find_type(r)
+    if i >= 0 and c.types[i].kind == "sum": return c.types[i].variants.len
+    1
+
+# Whether `==` on values of `t` is not plain SMT equality: they hold an
+# array or a float.
+pub fn needs_deep_eq(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples: needs_deep_eq(&state.Checker.new(), Untrusted("Option[f64]"))
+    let r = resolve(&c, t)
+    if ty.is_array(r) or r == "f64": return true
+    if not is_datatype(&c, r): return false
+    for tag in 0..tags(&c, r):
+        for f in field_types(&c, r, tag):
+            if needs_deep_eq(&c, f): return true
+    false
+
+# Whether a value of `t` can reach an array.
+pub fn reaches_array(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    examples: reaches_array(&state.Checker.new(), Untrusted("Option[[i64]]"))
+    let r = resolve(&c, t)
+    if ty.is_array(r): return true
+    if not is_datatype(&c, r): return false
+    for tag in 0..tags(&c, r):
+        for f in field_types(&c, r, tag):
+            if reaches_array(&c, f): return true
+    false
+
+# The declarations of the string sort and of every datatype in `all`,
+# what each needs first.
+pub fn declarations(
+    c: &state.Checker,
+    all: &[Untrusted[Str]],
+) -> [Untrusted[Str]]:
+    examples: declarations(&state.Checker.new(), &[]).len == 6
+    var out = [
+        Untrusted("(declare-sort Str 0)"),
+        Untrusted("(declare-fun str_len (Str) Int)"),
+        Untrusted("(declare-fun str_byte (Str Int) Int)"),
+        Untrusted("(declare-fun str_cat (Str Str) Str)"),
+        Untrusted("(declare-fun int_text (Int) Str)"),
+        Untrusted("(declare-fun float_text (Float64) Str)"),
+    ]
+    var done: [Untrusted[Str]] = []
+    for t in all: declare(&c, t, &mut done, &mut out)
+    out
+
+fn declare(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    done: &mut [Untrusted[Str]],
+    out: &mut [Untrusted[Str]],
+):
+    let r = resolve(&c, t)
+    if not is_datatype(&c, r):
+        if ty.is_array(r): declare(&c, ty.elem(r), &mut done, &mut out)
+        return
+    let s = sort(&c, r)
+    for d in done:
+        if d == s: return
+    done.push(s)
+    for tag in 0..tags(&c, r):
+        for f in field_types(&c, r, tag): declare(&c, f, &mut done, &mut out)
+    var ctors: [Untrusted[Str]] = []
+    for tag in 0..tags(&c, r):
+        let names = accessors(&c, r, tag)
+        let fields = field_types(&c, r, tag)
+        var parts: [Untrusted[Str]] = []
+        for i in 0..names.len: parts.push("({names[i]} {sort(&c, fields[i])})")
+        if parts.len == 0: ctors.push("({ctor(&c, r, tag)})")
+        else: ctors.push("({ctor(&c, r, tag)} {Str.join(parts, " ")})")
+    out.push("(declare-datatypes (({s} 0)) (({Str.join(ctors, " ")})))")
+
+# The least and greatest values of an integer type, as SMT literals.
+pub fn int_range(c: &state.Checker, t: Untrusted[Str]) -> [Str]:
+    examples:
+        int_range(&state.Checker.new(), Untrusted("i32"))[1] == "2147483647"
+    if resolve(&c, t) == "i32": return ["(- 2147483648)", "2147483647"]
+    ["(- 9223372036854775808)", "9223372036854775807"]
+
+# An integer in SMT syntax.
+pub fn int_literal(n: i64) -> Str:
+    examples: int_literal(-5) == "(- 5)"
+    if n == -9223372036854775807 - 1: return "(- 9223372036854775808)"
+    if n < 0: return "(- {-n})"
+    "{n}"
+
+# A float literal as written (`2.5`, `1e-3`), as the exact bits of the
+# nearest double.
+pub fn float_literal(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        float_literal(Untrusted("-0.5")).len > 70
+        float_literal(Untrusted("1.0")) == "(fp #b0 #b01111111111 #b0000000000000000000000000000000000000000000000000000)"
+    var bits: [Str] = []
+    let bytes = decimal.bits(text)
+    for k in 0..8:
+        var b = bytes[7 - k]
+        var weight = 128
+        for j in 0..8:
+            bits.push("{b / weight}")
+            b = b % weight
+            if weight > 1: weight = weight / 2
+    let sign = bits[0]
+    let exp = Str.join(bits[1..12], "")
+    Untrusted("(fp #b{sign} #b{exp} #b{Str.join(bits[12..64], "")})")

@@ -1,0 +1,12 @@
+@level sketch
+
+# A quantifier whose body never ends is passed only when its range is
+# empty: the code after it still runs.
+fn either(n: i64) -> i64:
+    requires 0 <= n <= 1
+
+    assert forall i in 0..0: todo()
+    let xs = [1]
+    xs[n]
+
+fn main(): print(either(0))

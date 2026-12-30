@@ -1,0 +1,7 @@
+fn digit_sum(n: i32) -> i32:
+    var rest = n
+    var total = 0
+    for rest > 0:
+        total += rest % 10
+        rest = rest / 10
+    total

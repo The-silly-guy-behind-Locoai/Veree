@@ -1,0 +1,2 @@
+fn find(name: Untrusted[Str]) -> Sql:
+    Sql("SELECT * FROM t WHERE name = '{name}'")

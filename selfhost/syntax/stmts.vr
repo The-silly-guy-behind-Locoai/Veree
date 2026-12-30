@@ -1,0 +1,393 @@
+module syntax.stmts
+
+# Blocks and statements, and the expressions that hold blocks: `if`,
+# `match` and `for`.
+
+use syntax.code
+use syntax.contracts
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+# An expression that may also be a block expression, where a statement
+# may end: at its start, after `=`, `return`, `assert` and contracts.
+pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
+    let w = p.text(0)
+    let block = w == "if" or w == "match" or w == "for" or w == "unsafe"
+    let quoted = code.at_quote(&p)
+    if (p.kind(0) != "Keyword" or not block) and not quoted:
+        return code.expr(&mut p)
+    if inline:
+        p.say_here(
+            "V0015",
+            Untrusted(
+                "a block written on its header line cannot contain `if`, `match`, `for`, `unsafe` or `quote`",
+            ),
+            Untrusted("move the block to its own indented lines"),
+        )
+        return tree.bare("?")
+    if quoted: return quote_expr(&mut p)
+    if w == "if": return if_expr(&mut p)
+    if w == "match": return match_expr(&mut p)
+    if w == "for": return for_expr(&mut p)
+    let m = p.mark()
+    p.bump()
+    p.expect(":")
+    let body = block_in(&mut p, "unsafe")
+    # It starts with what it promises: `trusted ensures`.
+    var first = ""
+    for s in body.kids:
+        if first.len == 0 and s.kind != "Comment" and s.kind != "DocComment":
+            first = s.kind
+    if first != "Trusted":
+        p.say(
+            "V0010",
+            p.toks[m].start,
+            p.toks[m].end,
+            Untrusted(
+                "an `unsafe:` block starts with what it promises: `trusted ensures`",
+            ),
+            Untrusted(
+                "write `trusted ensures cond` as its first line; the prover assumes it, and `veree trust` lists it",
+            ),
+        )
+    p.spanned(tree.one("Unsafe", Untrusted(""), body), m)
+
+# `quote:` and the block of code it makes a tree of, where `{x}` puts in
+# the tree `x`.
+fn quote_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    if p.quotes > 0:
+        # A `quote:` block cannot hold another.
+        p.say_here(
+            "V0010",
+            Untrusted("a `quote:` block cannot hold another `quote:`"),
+            Untrusted(
+                "build the inner tree in a function and splice it in with `\{x\}`",
+            ),
+        )
+        return tree.bare("?")
+    p.bump()
+    p.expect(":")
+    p.quotes += 1
+    let body = block(&mut p)
+    p.quotes -= 1
+    p.spanned(tree.one("Quote", Untrusted(""), body), m)
+
+fn if_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    p.bump()
+    var n = tree.bare("If")
+    var more = true
+    for more:
+        n.kids.push(tree.one("Cond", Untrusted(""), code.expr(&mut p)))
+        p.expect(":")
+        n.kids.push(block(&mut p))
+        more = p.eat("Keyword", "elif")
+    if p.eat("Keyword", "else"):
+        if p.at("Keyword", "if"):
+            p.say_here(
+                "V0010",
+                Untrusted("Veree writes `else if` as `elif`"),
+                Untrusted("write `elif cond:`"),
+            )
+        p.expect(":")
+        n.kids.push(tree.one("Else", Untrusted(""), block(&mut p)))
+    p.spanned(n, m)
+
+fn match_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    p.bump()
+    var n = tree.bare("Match")
+    n.kids.push(code.expr(&mut p))
+    p.expect(":")
+    n.note = p.note()
+    let arms = "match arms on the following indented lines"
+    let hint = "write each arm on its own line, like `Some(x): x`"
+    if not p.eat("Newline", ""): p.fail_hint(arms, hint)
+    p.leading(&mut n.kids)
+    if not p.eat("Indent", ""): p.fail_hint(arms, hint)
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+        match p.comment():
+            Some(c):
+                p.end_line()
+                n.kids.push(c)
+            None:
+                let blank = p.blank_before()
+                let pat = pattern(&mut p)
+                p.expect(":")
+                var arm = tree.one("Arm", pat.text, block(&mut p))
+                arm.info = [pat]
+                arm.blank = blank
+                n.kids.push(arm)
+    let spanned = p.spanned(n, m)
+    if p.kind(0) == "Dedent": p.bump()
+    spanned
+
+# `_`, `None`, `Some(x)`, `Circle(radius: r)`: a `Wild` node, or a `Pat`
+# node with the span of the variant's name (alone in its parts), its note `(` when bindings
+# follow, and as its info each binding: a `Bind` node for the field, with
+# the name it is bound to as its own info when that differs.
+fn pattern(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    if p.eat("Punct", "_"):
+        return p.spanned(tree.node("Wild", Untrusted("_")), m)
+    var pat = p.type_named("a pattern such as `Some(x)` or `_`")
+    pat.kind = "Pat"
+    let name = pat.text
+    pat.parts = [name]
+    if not p.eat("Punct", "("): return pat
+    pat.note = Untrusted("(")
+    var parts: [Untrusted[Str]] = []
+    for p.inside(")"):
+        var field = p.value_named("a field name")
+        field.kind = "Bind"
+        if p.eat("Punct", ":"):
+            let rename = p.value_named("a variable name")
+            parts.push("{field.text}: {rename.text}")
+            field.info = [rename]
+        else: parts.push(field.text)
+        pat.info.push(field)
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    if pat.info.len == 0 and p.error.len == 0:
+        p.say(
+            "V0010",
+            pat.start,
+            pat.end,
+            Untrusted("empty `()` in a pattern"),
+            "write `{name}` without parentheses",
+        )
+    pat.text = "{name}({types.join(parts, ", ")})"
+    pat
+
+fn for_expr(p: &mut parse.Parser) -> tree.Node:
+    let m = p.mark()
+    p.bump()
+    var n = tree.node("For", Untrusted("while"))
+    if p.at("Punct", ":"): n = tree.node("For", Untrusted("forever"))
+    elif p.kind(0) == "Ident" and p.kind(1) == "Keyword" and p.text(1) == "in":
+        let v = p.value_named("a loop variable")
+        p.bump()
+        let first = code.additive(&mut p)
+        if p.eat("Punct", ".."):
+            n = tree.node("For", "range {v.text}")
+            n.kids.push(first)
+            n.kids.push(code.additive(&mut p))
+        else: n = tree.one("For", "each {v.text}", first)
+        n.info = [v]
+    else: n.kids.push(code.expr(&mut p))
+    p.expect(":")
+    n.kids.push(block_in(&mut p, "loop"))
+    p.spanned(n, m)
+
+# A block after its header's `:`: indented lines, or one statement on the
+# header line.
+pub fn block(p: &mut parse.Parser) -> tree.Node ! diverge:
+    block_in(&mut p, "other")
+
+# A block whose context (`fn`, `loop`, `unsafe`, `examples` or `other`)
+# says which contract lines may start it (syntax/contracts.vr).
+pub fn block_in(p: &mut parse.Parser, ctx: Str) -> tree.Node ! diverge:
+    var n = tree.bare("Block")
+    let m = p.mark()
+    let k = p.kind(0)
+    if k == "Comment" or k == "DocComment" or k == "Newline":
+        n.note = p.note()
+        if not p.eat("Newline", ""): p.fail("end of line")
+        p.leading(&mut n.kids)
+        if not p.eat("Indent", ""):
+            p.fail_hint(
+                "an indented block",
+                "indent the block's lines by 4 spaces",
+            )
+        for p.kind(0) != "Dedent" and p.kind(0) != "Eof":
+            n.kids.push(stmt(&mut p, false))
+        let spanned = p.spanned(n, m)
+        if p.kind(0) == "Dedent": p.bump()
+        contracts.check(&mut p, &spanned.kids, ctx)
+        return spanned
+    if p.at_line_end(): p.fail("a statement or an indented block")
+    n.kids.push(stmt(&mut p, true))
+    contracts.check(&mut p, &n.kids, ctx)
+    p.spanned(n, m)
+
+# One statement and the end of its line.
+fn stmt(p: &mut parse.Parser, inline: bool) -> tree.Node:
+    let blank = p.blank_before()
+    match p.comment():
+        Some(c):
+            p.end_line()
+            # A comment between an `if` block and its `elif` or `else`.
+            if p.at("Keyword", "elif") or p.at("Keyword", "else"):
+                p.say(
+                    "V0016",
+                    c.start,
+                    c.end,
+                    Untrusted(
+                        "comment between an `if` block and its `elif` or `else`",
+                    ),
+                    Untrusted("move the comment inside one of the blocks"),
+                )
+            return c
+        None: ()
+    let m = p.mark()
+    var s = stmt_kind(&mut p, inline)
+    if s.start < 0 or s.kind == "Assign": s = p.spanned(s, m)
+    s.blank = blank
+    let prev = p.prev_kind()
+    if prev != "Newline" and prev != "Dedent": s.note = p.end_line()
+    s
+
+fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
+    let k = p.kind(0)
+    let w = p.text(0)
+    if k == "Keyword" and (w == "elif" or w == "else"):
+        p.say_here(
+            "V0010",
+            Untrusted("`elif` or `else` without a matching `if`"),
+            Untrusted("`elif` and `else` must line up with their `if`"),
+        )
+    if k == "Keyword" and (w == "lemma" or w == "ghost" or w == "by"):
+        let message = "`{w}` is reserved for a later version of Veree"
+        p.say_here("V0013", message, Untrusted(""))
+    let after = p.text(1)
+    let used = (
+        p.kind(1) == "Punct"
+        and (after == "=" or after == "(" or after == "." or after == "[")
+    )
+    if k == "Ident" and (w == "while" or w == "loop" or w == "do") and not used:
+        # `for` is the only loop.
+        p.say_here(
+            "V0011",
+            "Veree has no `{w}` loop",
+            Untrusted(
+                "`for` is the only loop: `for cond:` repeats while cond is true, `for:` repeats forever",
+            ),
+        )
+    if k == "Indent":
+        p.say(
+            "V0002",
+            p.start(),
+            p.end(),
+            Untrusted("unexpected indentation"),
+            Untrusted("this line is indented more than the line before it"),
+        )
+    if k == "Keyword" and (w == "let" or w == "var"):
+        p.bump()
+        let name = p.value_named("a variable name")
+        var text = name.text
+        var info = [name]
+        if p.eat("Punct", ":"):
+            let ty = types.type_node(&mut p)
+            text = "{text}: {ty.text}"
+            info.push(ty)
+        p.expect("=")
+        var n = tree.one("Let", text, rhs(&mut p, inline))
+        if w == "var": n.kind = "Var"
+        n.info = info
+        return n
+    if k == "Keyword" and w == "return":
+        p.bump()
+        if p.at_line_end(): return tree.bare("Return")
+        return tree.one("Return", Untrusted(""), rhs(&mut p, inline))
+    if k == "Keyword" and (w == "break" or w == "continue"):
+        p.bump()
+        if w == "break": return tree.bare("Break")
+        return tree.bare("Continue")
+    let contract = contract_kind(w)
+    if k == "Keyword" and contract.len > 0:
+        p.bump()
+        var text = Untrusted("")
+        if w == "ensures" and p.at("Ident", "alloc") and p.kind(1) == "Int":
+            p.bump()
+            text = Untrusted("alloc")
+        elif w == "ensures" and stack_bound(&p):
+            p.bump()
+            p.bump()
+            text = Untrusted("stack")
+        return tree.one(contract, text, rhs(&mut p, inline))
+    let next_is_colon = p.kind(1) == "Punct" and p.text(1) == ":"
+    if (
+        k == "Ident"
+        and w == "trusted"
+        and p.kind(1) == "Keyword"
+        and p.text(1) == "ensures"
+    ):
+        p.bump()
+        p.bump()
+        return tree.one("Trusted", Untrusted("ensures"), rhs(&mut p, inline))
+    let section = section_kind(w)
+    if k == "Ident" and next_is_colon and section.len > 0:
+        p.bump()
+        p.bump()
+        var ctx = "other"
+        if section == "Examples": ctx = "examples"
+        return tree.one(section, Untrusted(""), block_in(&mut p, ctx))
+    let target = rhs(&mut p, inline)
+    let op = p.text(0)
+    if p.kind(0) == "Punct" and (op == "/=" or op == "%="):
+        p.say_here(
+            "V0010",
+            "`{op}` is not a Veree operator",
+            "write `x = x {op[0..1]} e`",
+        )
+    if p.kind(0) == "Punct" and (op == "++" or op == "--"):
+        var fix = "+= 1"
+        if op == "--": fix = "-= 1"
+        p.say_here(
+            "V0019",
+            "Veree has no `{op}` operator",
+            Untrusted("write `x {fix}`"),
+        )
+    if (
+        p.kind(0) == "Punct"
+        and (op == "=" or op == "+=" or op == "-=" or op == "*=")
+    ):
+        place(&mut p, &target)
+        p.bump()
+        return tree.pair("Assign", op, target, rhs(&mut p, inline))
+    target
+
+# An assignment's target must be a variable, a field or an element of
+# one (V0017 at the part that is not).
+fn place(p: &mut parse.Parser, n: &tree.Node):
+    if n.kind == "Name": return
+    if (n.kind == "Field" or n.kind == "Index") and n.kids.len > 0:
+        return place(&mut p, &n.kids[0])
+    p.say(
+        "V0017",
+        n.start,
+        n.end,
+        Untrusted("cannot assign to this expression"),
+        Untrusted(
+            "assign to a variable, a field like `p.x`, or an element like `xs[i]`",
+        ),
+    )
+
+# `Requires` for the keyword `requires`, and so on; empty for other words.
+fn contract_kind(w: Untrusted[Str]) -> Str:
+    if w == "assert": "Assert"
+    elif w == "requires": "Requires"
+    elif w == "ensures": "Ensures"
+    elif w == "invariant": "Invariant"
+    elif w == "decreases": "Decreases"
+    else: ""
+
+# The statements that hold a block: `examples:`, `scope:`, `spawn:`.
+fn section_kind(w: Untrusted[Str]) -> Str:
+    if w == "examples": "Examples"
+    elif w == "scope": "Scope"
+    elif w == "spawn": "Spawn"
+    else: ""
+
+# Whether `stack <= N` follows, and nothing after it.
+fn stack_bound(p: &parse.Parser) -> bool:
+    let end = p.kind(3)
+    (
+        p.at("Ident", "stack")
+        and p.kind(1) == "Punct"
+        and p.text(1) == "<="
+        and p.kind(2) == "Int"
+        and (end == "Newline" or end == "Comment" or end == "Eof")
+    )

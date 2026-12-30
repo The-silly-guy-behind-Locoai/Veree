@@ -1,0 +1,412 @@
+module prove.exec
+
+# The symbolic executor's state, as crates/veree-prove/src/exec.rs keeps
+# it: each local's value as an SMT term, the heap, and the facts known on
+# the current path as a stack of scopes (assumptions, and the variables
+# of `forall`s). Every runtime check becomes a goal, proved under all of
+# them. A term is never empty: an empty term stands for "no path gets
+# here" (a `return`, `break` or `continue` ran).
+
+use check.state
+use check.ty
+use prove.digits
+use prove.joins
+use prove.names
+use prove.remainder
+use prove.repeats
+use prove.smt
+use prove.sorts
+
+# The values on one path: the locals of the function being read, and
+# the heap (one array of contents per element type, in `Exec.heaps`
+# order), the arrays' lengths, which references are in use, and the
+# steps taken since the function being proved began.
+pub type State:
+    locals: [Untrusted[Str]]
+    heap: [Untrusted[Str]]
+    lens: Untrusted[Str]
+    alloc: Untrusted[Str]
+    steps: Untrusted[Str]
+
+# An assumption (`bind` false), or a bound variable with its range.
+pub type Scope:
+    bind: bool
+    fact: Untrusted[Str]
+    lo: Untrusted[Str]
+    hi: Untrusted[Str]
+
+# A path with the condition that reaches it.
+pub type Path:
+    cond: Untrusted[Str]
+    state: State
+
+# What `break` and `continue` leave behind in their loop, and the scope
+# depth where its body began.
+pub type LoopCtx:
+    next: [Path]
+    breaks: [Path]
+    depth: i64
+
+# A goal and what became of it: `proved`, `failed` or `unknown` (with
+# the reason when the prover does not model what it is about). `key`
+# tells goals at one place apart, as Rust's messages do.
+pub type Goal:
+    function: i64
+    # The runtime check it is about, as backends find it: `op`,
+    # `element`, `contract` or `refine`, the span of its node, and the
+    # function the node is in (copies of a generic function share spans).
+    check: Str
+    key: Untrusted[Str]
+    start: i64
+    end: i64
+    status: Str
+    why: Str
+    # What must hold, as Rust's messages say it.
+    message: Untrusted[Str]
+    # For a failed goal: the inputs that break it (`x = 5, lo = 0`), the
+    # loop variables at the start of an iteration, and the failing call
+    # ("" when it cannot be written).
+    inputs: Untrusted[Str]
+    iteration: Untrusted[Str]
+    call: Untrusted[Str]
+
+# A parameter of the function being proved, as a counterexample shows
+# it: its term at entry and its type as written.
+pub type Input:
+    name: Untrusted[Str]
+    term: Untrusted[Str]
+    ty: Untrusted[Str]
+
+pub type Exec:
+    smt: smt.Session
+    goals: [Goal]
+    # The function being proved, and the one whose locals `state` holds.
+    top: i64
+    f: i64
+    state: State
+    scopes: [Scope]
+    loops: [LoopCtx]
+    # Off while reading facts that are assumed, not checked.
+    goals_on: bool
+    # While a fact is read where the program does not evaluate it (after a
+    # loop): the checks that must hold for it to mean anything, each under
+    # the assumptions made since scope `needs_from`; -1 at other times.
+    needs: [Untrusted[Str]]
+    needs_from: i64
+    # How deeply callee contracts are being read.
+    depth: i64
+    counter: i64
+    # String literals declared so far, and their constants.
+    strings: [Untrusted[Str]]
+    string_names: [Untrusted[Str]]
+    # For each function: whether it leaves existing arrays alone, and
+    # whether a call can run its body in place.
+    keeps: [bool]
+    inlinable: [bool]
+    # The heaps' names and their elements' sorts.
+    heaps: [Untrusted[Str]]
+    heap_sorts: [Untrusted[Str]]
+    # `steps` when the function whose contracts are read started.
+    steps_base: Untrusted[Str]
+    # Above zero while contracts are read.
+    spec: i64
+    # The program's files: each one's text and where its spans start.
+    srcs: [Untrusted[Str]]
+    bases: [i64]
+    inputs: [Input]
+    # The state when the function being proved started: counterexamples
+    # read its arrays from there.
+    initial: State
+    # The locals a loop changes, shown at the start of an iteration.
+    iter_names: [Untrusted[Str]]
+    iter_terms: [Untrusted[Str]]
+    # Every value of the last counterexample could be written down.
+    exact: bool
+    # The long terms that have a name (prove/names.vr).
+    names: [names.Name]
+    # The remainders written so far (prove/remainder.vr).
+    rems: [remainder.Rem]
+    # The functions without effects called so far.
+    made: [repeats.Made]
+    # The joined texts so far (prove/joins.vr), and whether `str_join` is
+    # declared.
+    joins: [joins.Joined]
+    join_declared: bool
+    # The numbers written as text and read from it so far.
+    digits: digits.Digits
+    # The program looks into text (prove/text.vr).
+    reads_text: bool
+    # Its proof compares text, slices it, or joins it and looks at some
+    # (`text.uses`).
+    compares_text: bool
+    slices_text: bool
+    joins_text: bool
+    # It writes integers as text and measures or looks into some, or needs
+    # to know that a number can be read back from its text.
+    measures_text: bool
+    numbers_text: bool
+    # The bodies of the functions made from views' code, by their numbers
+    # in `Checker.views`, and the view (in `Checker.ui`) whose click
+    # handler is being proved, or -1 (prove/views.vr).
+    code: [i64]
+    clicked: i64
+
+pub fn new_state() -> State:
+    examples: new_state().steps == "0"
+    State(
+        locals: [],
+        heap: [],
+        lens: Untrusted(""),
+        alloc: Untrusted(""),
+        steps: Untrusted("0"),
+    )
+
+pub fn new_exec(s: smt.Session) -> Exec:
+    examples: new_exec(smt.Session.new()).goals_on
+    Exec(
+        smt: s,
+        goals: [],
+        top: 0,
+        f: 0,
+        state: new_state(),
+        scopes: [],
+        loops: [],
+        goals_on: true,
+        needs: [],
+        needs_from: -1,
+        depth: 0,
+        counter: 0,
+        strings: [],
+        string_names: [],
+        keeps: [],
+        inlinable: [],
+        heaps: [],
+        heap_sorts: [],
+        steps_base: Untrusted("0"),
+        spec: 0,
+        srcs: [],
+        bases: [],
+        inputs: [],
+        initial: new_state(),
+        iter_names: [],
+        iter_terms: [],
+        exact: true,
+        names: [],
+        rems: [],
+        made: [],
+        joins: [],
+        join_declared: false,
+        digits: digits.none_yet(),
+        reads_text: false,
+        compares_text: false,
+        slices_text: false,
+        joins_text: false,
+        measures_text: false,
+        numbers_text: false,
+        code: [],
+        clicked: -1,
+    )
+
+# The source text of a span.
+pub fn text(x: &Exec, start: i64, end: i64) -> Untrusted[Str]:
+    examples: text(&new_exec(smt.Session.new()), 0, 1) == ""
+    var f = -1
+    for i in 0..x.bases.len:
+        if x.bases[i] <= start: f = i
+    if f < 0: return Untrusted("")
+    let a = start - x.bases[f]
+    let b = end - x.bases[f]
+    if a < 0 or b > x.srcs[f].len or a > b: return Untrusted("")
+    x.srcs[f][a..b]
+
+# A new constant of `sort`. Inside a `forall` it is a function of the
+# bound variables, since it may differ for each of them.
+pub fn fresh(
+    x: &mut Exec,
+    sort: Untrusted[Str],
+    hint: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: fresh_name() == "n_1"
+    x.counter += 1
+    var clean = Untrusted("")
+    var from = 0
+    for i in 0..hint.len:
+        let b = hint.byte(i)
+        let ok = (
+            b >= 48 and b <= 57
+            or b >= 65 and b <= 90
+            or b >= 97 and b <= 122
+            or b == 95
+        )
+        if not ok:
+            clean = "{clean}{hint[from..i]}"
+            from = i + 1
+    let name = "{clean}{hint[from..hint.len]}_{x.counter}"
+    var bound: [Untrusted[Str]] = []
+    for s in x.scopes:
+        if s.bind: bound.push(s.fact)
+    if bound.len == 0:
+        x.smt.send("(declare-const {name} {sort})")
+        return name
+    var ints: [Str] = []
+    for b in bound: ints.push("Int")
+    x.smt.send("(declare-fun {name} ({Str.join(ints, " ")}) {sort})")
+    "({name} {Str.join(bound, " ")})"
+
+fn fresh_name() -> Untrusted[Str]:
+    var x = new_exec(smt.Session.new())
+    fresh(&mut x, Untrusted("Int"), Untrusted("n"))
+
+pub fn assume(x: &mut Exec, fact: Untrusted[Str]):
+    examples: assumed() == 1
+    if fact != "true" and fact.len > 0:
+        x.scopes.push(Scope(
+            bind: false,
+            fact: fact,
+            lo: Untrusted(""),
+            hi: Untrusted(""),
+        ))
+
+fn assumed() -> i64:
+    var x = new_exec(smt.Session.new())
+    assume(&mut x, Untrusted("true"))
+    assume(&mut x, Untrusted("(< a b)"))
+    x.scopes.len
+
+# `term` under every scope: assumptions as implications, binders as
+# `forall`.
+pub fn wrap(x: &Exec, term: Untrusted[Str]) -> Untrusted[Str]:
+    examples: wrap(&new_exec(smt.Session.new()), Untrusted("p")) == "p"
+    wrap_since(&x, 0, term)
+
+# `term` under the scopes since `depth`.
+pub fn wrap_since(x: &Exec, depth: i64, term: Untrusted[Str]) -> Untrusted[Str]:
+    requires depth >= 0
+    examples: wrap_since(&new_exec(smt.Session.new()), 0, Untrusted("p")) == "p"
+    var out = term
+    var i = x.scopes.len
+    for i > depth:
+        decreases i
+        i -= 1
+        let s = x.scopes[i]
+        if s.bind:
+            out = "(forall (({s.fact} Int)) (=> (and (<= {s.lo} {s.fact}) (< {s.fact} {s.hi})) {out}))"
+        else: out = "(=> {s.fact} {out})"
+    out
+
+# Whether `term` holds on the current path; nothing is reported.
+pub fn holds(x: &mut Exec, term: Untrusted[Str]) -> bool ! proc:
+    let wrapped = wrap(&x, term)
+    x.smt.check("(not {wrapped})") == "unsat"
+
+# Whether nothing around names a variable of a `forall`: a value made here
+# can then be named by facts stated later.
+pub fn free(x: &Exec) -> bool:
+    examples: free(&new_exec(smt.Session.new()))
+    for s in x.scopes:
+        if s.bind: return false
+    true
+
+# The conjunction of the assumptions made since scope `depth`.
+pub fn facts_since(x: &Exec, depth: i64) -> Untrusted[Str]:
+    examples: facts_since(&new_exec(smt.Session.new()), 0) == "true"
+    var facts: [Untrusted[Str]] = []
+    var from = depth
+    if from > x.scopes.len: from = x.scopes.len
+    for s in x.scopes[from..x.scopes.len]:
+        if not s.bind: facts.push(s.fact)
+    if facts.len == 0: return Untrusted("true")
+    if facts.len == 1: return facts[0]
+    "(and {Str.join(facts, " ")})"
+
+# A check that is not a goal here: assumed, and noted in `needs`.
+pub fn unchecked(x: &mut Exec, term: Untrusted[Str]):
+    examples: noted() == 1
+    if x.needs_from >= 0: x.needs.push(wrap_since(&x, x.needs_from, term))
+    assume(&mut x, term)
+
+fn noted() -> i64:
+    var x = new_exec(smt.Session.new())
+    x.needs_from = 0
+    unchecked(&mut x, Untrusted("p"))
+    x.needs.len
+
+# Drop the scopes from `depth` on.
+pub fn truncate(x: &mut Exec, depth: i64):
+    examples: truncated() == 0
+    if depth < x.scopes.len: x.scopes = x.scopes[0..depth]
+
+fn truncated() -> i64:
+    var x = new_exec(smt.Session.new())
+    assume(&mut x, Untrusted("p"))
+    truncate(&mut x, 0)
+    x.scopes.len
+
+# The name messages give function `k`: a method's with its type, a copy
+# of a generic one with its type arguments, and the view's for its code.
+pub fn shown_name(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    examples: shown_name(&state.Checker.new(), 0) == "?"
+    let j = c.view_at(k)
+    if j >= 0: return c.views[j].of_view
+    if k < 0 or k >= c.fns.len: return Untrusted("?")
+    let f = c.fns[k].clone()
+    if f.owner.len > 0: return "{ty.stem(f.owner)}.{f.name}"
+    f.name
+
+# The source text of a span with its white space collapsed, as messages
+# quote it.
+pub fn said(x: &Exec, start: i64, end: i64) -> Untrusted[Str]:
+    examples: said(&new_exec(smt.Session.new()), 0, 1) == ""
+    let raw = text(&x, start, end)
+    var out = Untrusted("")
+    var word = -1
+    for i in 0..raw.len + 1:
+        var space = i == raw.len
+        if not space:
+            let b = raw.byte(i)
+            space = b == 32 or b == 10 or b == 9 or b == 13
+        if space and word >= 0:
+            if out.len == 0: out = raw[word..i]
+            else: out = "{out} {raw[word..i]}"
+            word = -1
+        elif not space and word < 0: word = i
+    out
+
+pub fn local(x: &Exec, l: i64) -> Untrusted[Str]:
+    examples: local(&new_exec(smt.Session.new()), 0) == "0"
+    if l < 0 or l >= x.state.locals.len or x.state.locals[l].len == 0:
+        return Untrusted("0")
+    x.state.locals[l]
+
+pub fn set_local(x: &mut Exec, l: i64, v: Untrusted[Str]):
+    examples: set_then_get() == "v"
+    if l < 0: return
+    for x.state.locals.len <= l:
+        decreases l - x.state.locals.len
+        x.state.locals.push(Untrusted(""))
+    x.state.locals[l] = v
+
+fn set_then_get() -> Untrusted[Str]:
+    var x = new_exec(smt.Session.new())
+    set_local(&mut x, 2, Untrusted("v"))
+    local(&x, 2)
+
+# The index of heap `h`, or -1.
+pub fn heap_index(x: &Exec, h: Untrusted[Str]) -> i64:
+    examples:
+        heap_index(&new_exec(smt.Session.new()), Untrusted("heap_Int")) == -1
+    for i in 0..x.heaps.len:
+        if x.heaps[i] == h: return i
+    -1
+
+# The contents of the heap of arrays of `elem`.
+pub fn heap_of(
+    c: &state.Checker,
+    x: &Exec,
+    elem: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        heap_of(&state.Checker.new(), &new_exec(smt.Session.new()), Untrusted("i64")) == "0"
+    let i = heap_index(&x, sorts.heap_name(&c, elem))
+    if i < 0 or i >= x.state.heap.len: return Untrusted("0")
+    x.state.heap[i]

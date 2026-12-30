@@ -1,0 +1,87 @@
+# The ways a value holding an array changes owner or ends: moved by
+# `let`, passed and returned, replaced in a field, matched (on a new
+# value and on a local), popped, lent as a temporary, left by `break`,
+# `continue` and `return`, and read by contracts and `old`.
+
+type Tree = Leaf(value: i64) or Node(kids: [Tree])
+
+type Pair:
+    left: [i64]
+    right: [i64]
+
+fn sorted(xs: [i64]) -> bool:
+    var ok = true
+    for i in 1..xs.len:
+        if xs[i - 1] > xs[i]: ok = false
+    ok
+
+fn first(xs: [i64]) -> i64:
+    requires xs.len > 0
+    requires sorted(xs)
+    ensures result <= xs[xs.len - 1]
+    xs[0]
+
+fn reset(p: &mut Pair):
+    ensures p.left.len == 3
+    ensures old(p.clone()).left.len >= 0
+    p.left = [1, 2, 3]
+
+fn sum(t: &Tree) -> i64:
+    match t:
+        Leaf(value): value
+        Node(kids):
+            var s = 0
+            for k in kids: s += sum(&k)
+            s
+
+fn build(n: i64) -> Tree:
+    if n == 0: return Leaf(value: 1)
+    var kids: [Tree] = []
+    for i in 0..2: kids.push(build(n - 1))
+    Node(kids: kids)
+
+fn find(xs: &[[i64]], want: i64) -> i64:
+    for i in 0..xs.len:
+        let row = xs[i].clone()
+        for x in row:
+            if x == want: return i
+    -1
+
+fn main():
+    var total = 0
+    for k in 0..2000:
+        total += first([1, 2, 3])
+        var v = Pair(left: [5, 6], right: [])
+        reset(&mut v)
+        total += v.left.len
+        total += sum(&build(4))
+        let grid = [[1, 2], [3, 4], [5]]
+        total += find(&grid, 4)
+        match build(1):
+            Node(kids):
+                let moved = kids
+                total += moved.len
+            Leaf(value): total += value
+        let t = build(2)
+        match t:
+            Node(kids):
+                let taken = kids
+                total += taken.len
+            Leaf(value): total += value
+        var stack = [[1], [2, 3]]
+        match stack.pop():
+            Some(top): total += top.len
+            None: total += 0
+        for j in 0..5:
+            let tmp = [j, j]
+            if j == 1: continue
+            if j == 3: break
+            total += tmp.len
+        var p = Pair(left: [1], right: [2, 2])
+        p.left = [7, 7, 7]
+        total += p.left.len + p.right.len
+        let q = p
+        total += q.right.len
+        for x in [k, k]: total += 0 * x
+        build(1)
+    print(total)

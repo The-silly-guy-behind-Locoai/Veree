@@ -1,0 +1,12 @@
+# `s.byte(i)` is the byte of `s` at `i`, from 0 to 255. Strings are
+# UTF-8, so a letter outside ASCII takes more than one byte.
+
+fn codes(s: Str) -> Str:
+    var parts: [Str] = []
+    for i in 0..s.len: parts.push("{s.byte(i)}")
+    Str.join(parts, " ")
+
+fn main():
+    print(codes("Veree"))
+    print(codes("é"))
+    print(codes(""))

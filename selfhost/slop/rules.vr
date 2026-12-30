@@ -1,0 +1,411 @@
+module slop.rules
+
+# The anti-slop rules, as veree-slop applies them to one file that has
+# checked: unused locals, parameters, bindings and private functions
+# (V0142), stubs (V0143), public functions that state no purpose
+# (V0147), copied bodies (V0155), one-use wrappers (V0156), unused theme
+# values and `use` lines, and filler comments (slop/text.vr). They read
+# the file as written, before macros are expanded.
+
+use check.state
+use slop.text
+use slop.walk
+use syntax.tree
+
+# Every finding for the file with these items and source, at offset
+# `base`; `theme_used` holds the theme names any file's styles use.
+pub fn slop(
+    file: &[tree.Node],
+    src: Untrusted[Str],
+    base: i64,
+    theme_used: &[Untrusted[Str]],
+) -> [state.Diag] ! diverge:
+    examples: slop(&[], Untrusted(""), 0, &[]).len == 0
+    var out: [state.Diag] = []
+    let fns = functions(&file)
+    for f in fns:
+        unused_locals(&f, &mut out)
+        for i in 0..f.w.todo_starts.len:
+            out.push(text.said(
+                "V0143",
+                f.w.todo_starts[i],
+                f.w.todo_ends[i],
+                Untrusted("`todo()` marks code not written yet"),
+                Untrusted(
+                    "write the code; `todo()` is allowed only at `@level sketch`",
+                ),
+            ))
+        if f.stub:
+            out.push(text.said(
+                "V0143",
+                f.start,
+                f.end,
+                "`{f.name}` has an empty body",
+                Untrusted(
+                    "write the body; an empty body is allowed only at `@level sketch`",
+                ),
+            ))
+    unused_functions(&fns, &mut out)
+    wrappers(&file, &fns, &mut out)
+    text.duplicates(&file, src, base, &mut out)
+    unstated(&file, &mut out)
+    unused_theme(&file, &theme_used, &mut out)
+    text.unused_imports(&file, src, base, &mut out)
+    text.filler(src, base, &mut out)
+    by_start(out)
+
+# A function, method, law, test, view or refinement predicate: its name
+# and the span of the name; whether it is reached from outside (`root`),
+# a private function (`function`) or a private method (`method`); what
+# its body uses; whether its body is empty.
+type Func:
+    name: Untrusted[Str]
+    role: Str
+    start: i64
+    end: i64
+    w: walk.Walk
+    stub: bool
+
+fn functions(file: &[tree.Node]) -> [Func]:
+    var out: [Func] = []
+    var public = false
+    for item in file:
+        let k = item.kind
+        if k == "Fn" or k == "Pub Fn":
+            var role = "function"
+            if public or k == "Pub Fn" or item.info[0].text == "main":
+                role = "root"
+            out.push(function(&item, item.info[0].text, role, false))
+        elif k == "Impl":
+            let in_trait = text.contains(item.text, " for ")
+            for m in item.kids:
+                if m.kind == "Fn" or m.kind == "Pub Fn":
+                    var role = "method"
+                    if m.kind == "Pub Fn" or in_trait: role = "root"
+                    let name = "{item.info[0].text}.{m.info[0].text}"
+                    out.push(function(&m, name, role, in_trait))
+        elif k == "Trait":
+            for m in item.kids:
+                if m.kind == "Law":
+                    var w = walk.Walk.new()
+                    params(&mut w, &m)
+                    w.block(&m.kids[0])
+                    out.push(root(&item, w))
+        elif k == "Test" or k == "Refined":
+            var w = walk.Walk.new()
+            for kid in item.kids: w.node(&kid)
+            out.push(root(&item, w))
+        elif k == "Macro":
+            # What a macro's code calls, the program calls where the macro
+            # is used. Its own names are not judged.
+            var w = walk.Walk.new()
+            w.quoted = true
+            for kid in item.kids: w.node(&kid)
+            w.locals = []
+            w.todo_starts = []
+            w.todo_ends = []
+            out.push(root(&item, w))
+        elif k == "View":
+            var w = walk.Walk.new()
+            params(&mut w, &item)
+            # As they are written: `requires` lines read the parameters.
+            for kid in item.kids: view_node(&mut w, &kid)
+            out.push(root(&item.info[0], w))
+        public = k == "Pub"
+    out
+
+fn root(name: &tree.Node, w: walk.Walk) -> Func:
+    Func(
+        name: name.text,
+        role: "root",
+        start: name.start,
+        end: name.end,
+        w: w,
+        stub: false,
+    )
+
+# Declare the parameters of a declaration (but `self`).
+fn params(w: &mut walk.Walk, n: &tree.Node):
+    for p in n.info:
+        if p.kind == "Param" and p.info[0].text != "self":
+            w.declare(&p.info[0], "param")
+
+fn function(
+    n: &tree.Node,
+    name: Untrusted[Str],
+    role: Str,
+    in_trait: bool,
+) -> Func:
+    var w = walk.Walk.new()
+    # A trait fixes the parameters of its methods.
+    if not in_trait: params(&mut w, &n)
+    w.block(&n.kids[0])
+    var empty = true
+    for s in n.kids[0].kids:
+        let k = s.kind
+        let contract = (
+            k == "Requires"
+            or k == "Ensures"
+            or k == "Invariant"
+            or k == "Decreases"
+        )
+        let quiet = (
+            k == "Comment"
+            or k == "DocComment"
+            or k == "Unit"
+            or k == "Trusted"
+        )
+        if not contract and not quiet: empty = false
+    Func(
+        name: name,
+        role: role,
+        start: n.info[0].start,
+        end: n.info[0].end,
+        w: w,
+        stub: empty,
+    )
+
+# A node of a view: its parameters and states are locals, a field's
+# `bind:` reads its state, and a view used is not a function.
+fn view_node(w: &mut walk.Walk, n: &tree.Node):
+    if n.kind == "State":
+        for kid in n.kids: w.node(&kid)
+        return w.declare(&n.info[0], "let")
+    if n.kind == "Input" and n.info.len > 0: w.read_name(n.info[0].text)
+    if n.kind == "Use" and n.kids.len > 0:
+        for a in n.kids[0].kids: w.node(&a)
+        return
+    if n.kind == "For" and n.info.len > 0:
+        w.push_scope()
+        w.declare(&n.info[0], "loop")
+        for kid in n.kids: view_node(&mut w, &kid)
+        return w.pop_scope()
+    let code = n.kind == "Block" or n.kids.len == 0 or not view_kind(n.kind)
+    if code: return w.node(&n)
+    for kid in n.kids: view_node(&mut w, &kid)
+
+# The kinds of a view's own nodes (the rest are code).
+fn view_kind(kind: Str) -> bool:
+    let kinds = [
+        "Column",
+        "Row",
+        "Gap",
+        "Text",
+        "Button",
+        "OnClick",
+        "Image",
+        "Link",
+        "Input",
+        "If",
+        "Elif",
+        "Else",
+        "To",
+        "Comment",
+    ]
+    for k in kinds:
+        if kind == k: return true
+    false
+
+fn unused_locals(f: &Func, out: &mut [state.Diag]):
+    for l in f.w.locals:
+        let skipped = l.kind == "loop" or l.kind == "param" and l.written
+        if not l.read and l.name != "_" and not skipped:
+            let n = l.name
+            var message = "`{n}` is bound but never used"
+            var hint = Untrusted("leave the field out of the pattern")
+            if l.kind == "param":
+                message = "parameter `{n}` is never used"
+                hint = Untrusted("remove the parameter, or use it")
+            elif l.kind == "let" and l.written:
+                message = "`{n}` is assigned but never read"
+                hint = "remove `{n}` and its assignments"
+            elif l.kind == "let":
+                message = "`{n}` is never used"
+                hint = "remove `{n}`"
+            elif l.kind == "quantifier":
+                message = "`{n}` is never used in its quantifier"
+                hint = Untrusted(
+                    "the condition does not depend on the variable; remove the quantifier",
+                )
+            out.push(text.said("V0142", l.start, l.end, message, hint))
+
+# Private functions and methods that nothing reached from a root calls.
+# Calls are matched by name, so two methods of one name count as one.
+fn unused_functions(fns: &[Func], out: &mut [state.Diag]):
+    var live: [bool] = []
+    var todo: [i64] = []
+    for i in 0..fns.len:
+        live.push(fns[i].role == "root")
+        if fns[i].role == "root": todo.push(i)
+    for todo.len > 0:
+        match todo.pop():
+            Some(i):
+                for j in 0..fns.len:
+                    var called = false
+                    if fns[j].role == "function":
+                        called = has(&fns[i].w.calls, fns[j].name)
+                    if fns[j].role == "method":
+                        called = has(&fns[i].w.methods, last_part(fns[j].name))
+                    if called and not live[j]:
+                        live[j] = true
+                        todo.push(j)
+            None: ()
+    for i in 0..fns.len:
+        if not live[i]:
+            var what = "function"
+            if fns[i].role == "method": what = "method"
+            out.push(text.said(
+                "V0142",
+                fns[i].start,
+                fns[i].end,
+                "private {what} `{fns[i].name}` is never called",
+                Untrusted(
+                    "remove it, or call it; a function other files use must be `pub`",
+                ),
+            ))
+
+fn has(names: &[Untrusted[Str]], name: Untrusted[Str]) -> bool:
+    for n in names:
+        if n == name: return true
+    false
+
+# The part of a name after its last dot.
+fn last_part(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: last_part(Untrusted("P.get")) == "get"
+    var from = 0
+    for i in 0..name.len:
+        if name.byte(i) == 46: from = i + 1
+    name[from..name.len]
+
+# A private function whose body only calls another with its own
+# parameters, in order, and which is called from one place.
+fn wrappers(file: &[tree.Node], fns: &[Func], out: &mut [state.Diag]):
+    var public = false
+    for item in file:
+        let name = item.info.len > 0
+        if (
+            item.kind == "Fn"
+            and not public
+            and name
+            and item.info[0].text != "main"
+        ):
+            var calls = 0
+            for f in fns: calls += f.w.count(item.info[0].text)
+            if calls == 1 and passes_on(&item):
+                let n = item.info[0].clone()
+                let callee = callee_of(&item)
+                out.push(text.said(
+                    "V0156",
+                    n.start,
+                    n.end,
+                    "`{n.text}` only passes its arguments to `{callee}`, and is called once",
+                    "call `{callee}` where `{n.text}` is called, and remove `{n.text}`",
+                ))
+        public = item.kind == "Pub"
+
+# The function a wrapper calls.
+fn callee_of(item: &tree.Node) -> Untrusted[Str]:
+    for s in item.kids[0].kids:
+        if s.kind == "Call": return s.text
+    Untrusted("")
+
+fn passes_on(item: &tree.Node) -> bool:
+    var stmts: [tree.Node] = []
+    for s in item.kids[0].kids:
+        if s.kind != "Comment" and s.kind != "DocComment": stmts.push(s.clone())
+    if stmts.len != 1 or stmts[0].kind != "Call": return false
+    let call = stmts[0].clone()
+    var names: [Untrusted[Str]] = []
+    for p in item.info:
+        if p.kind == "Param": names.push(p.info[0].text)
+    if call.kids.len != names.len or call.text == item.info[0].text:
+        return false
+    for i in 0..names.len:
+        if lent_name(&call.kids[i]) != names[i]: return false
+    true
+
+# The name a node is or lends: `x`, `&x` or `&mut x`; else "".
+fn lent_name(n: &tree.Node) -> Untrusted[Str]:
+    if n.kind == "Name": return n.text
+    if n.kind == "Borrow" and n.kids.len > 0: return lent_name(&n.kids[0])
+    Untrusted("")
+
+# A `pub fn` with neither `ensures` nor `examples:` states no purpose;
+# functions with effects are left alone (their purpose is the effect).
+fn unstated(file: &[tree.Node], out: &mut [state.Diag]):
+    var public = false
+    for item in file:
+        if item.kind == "Fn" and public: stated(&item, &mut out)
+        if item.kind == "Impl" and not text.contains(item.text, " for "):
+            for m in item.kids:
+                if m.kind == "Pub Fn": stated(&m, &mut out)
+        public = item.kind == "Pub"
+
+fn stated(f: &tree.Node, out: &mut [state.Diag]):
+    if f.info[0].text == "main": return
+    for i in f.info:
+        if i.kind == "Effect": return
+    for s in f.kids[0].kids:
+        let promise = s.kind == "Ensures" and s.text != "stack"
+        if promise or s.kind == "Examples": return
+    out.push(text.said(
+        "V0147",
+        f.info[0].start,
+        f.info[0].end,
+        "public function `{f.info[0].text}` has no `ensures` and no `examples:`",
+        Untrusted(
+            "say what it does: add an `ensures` line, or `examples:` with calls and their results",
+        ),
+    ))
+
+# The theme names the styles of a file use (`theme.name`).
+pub fn theme_uses(file: &[tree.Node]) -> [Untrusted[Str]]:
+    examples: theme_uses(&[]).len == 0
+    var used: [Untrusted[Str]] = []
+    for item in file:
+        if item.kind == "Style" and item.info.len > 0:
+            for p in item.kids:
+                let v = p.kids.len > 0 and p.kids[0].kind == "Field"
+                if (
+                    v
+                    and p.kids[0].kids[0].kind == "Name"
+                    and p.kids[0].kids[0].text == "theme"
+                ): used.push(p.kids[0].text)
+    used
+
+# `theme:` values no style uses, in this file or another.
+fn unused_theme(
+    file: &[tree.Node],
+    elsewhere: &[Untrusted[Str]],
+    out: &mut [state.Diag],
+):
+    var used = theme_uses(&file)
+    for e in elsewhere: used.push(e)
+    for item in file:
+        if item.kind == "Style" and item.info.len == 0:
+            for p in item.kids:
+                let n = p.info.len > 0 and p.kind == "Prop"
+                if n and not has(&used, p.info[0].text):
+                    out.push(text.said(
+                        "V0142",
+                        p.info[0].start,
+                        p.info[0].end,
+                        "`theme.{p.info[0].text}` is never used",
+                        Untrusted("remove it, or use it in a style"),
+                    ))
+
+# The findings in order of where they start (findings that start at one
+# place keep their order).
+fn by_start(found: [state.Diag]) -> [state.Diag]:
+    var out: [state.Diag] = []
+    for d in found:
+        var at = out.len
+        for j in 0..out.len:
+            if at == out.len and d.start < out[j].start: at = j
+        var next: [state.Diag] = []
+        for j in 0..out.len:
+            if j == at: next.push(d)
+            next.push(out[j])
+        if at == out.len: next.push(d)
+        out = next
+    out

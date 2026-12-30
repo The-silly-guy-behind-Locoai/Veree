@@ -1,0 +1,10 @@
+# Contracts may only call pure functions.
+fn noisy(x: i64) -> bool:
+    print("checking")
+    x > 0
+
+fn half(x: i64) -> i64:
+    requires noisy(x)
+    x / 2
+
+fn main(): print(half(4))

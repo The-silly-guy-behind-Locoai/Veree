@@ -1,0 +1,9 @@
+# An exit code must be between 0 and 255: one computed from a count may
+# be too large (here only 256 is).
+
+pub fn finish(errors: i64) -> i64 ! io:
+    requires 0 <= errors <= 256
+    if errors > 0: exit(errors)
+    0
+
+fn main(): print(finish(0))

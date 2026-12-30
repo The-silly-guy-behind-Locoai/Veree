@@ -1,0 +1,23 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/names/with_error.vr
+---
+=== names 8:5 ===
+in `total` at 8:5:
+  xs: [i64] (parameter)
+=== names 10:5 ===
+in `total` at 10:5:
+  xs: [i64] (parameter)
+  sum: i64 (var)
+=== json ===
+{
+  "function": "total",
+  "names": [
+    {
+      "kind": "parameter",
+      "name": "xs",
+      "type": "[i64]"
+    }
+  ]
+}

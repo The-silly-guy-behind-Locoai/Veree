@@ -1,0 +1,16 @@
+style Card:
+    padding: 8
+
+view App():
+    column(size: 4):
+        text "a"
+
+view Other():
+    App
+
+view Third():
+    title "x"
+
+view Fourth():
+    for x of xs:
+        text x

@@ -1,0 +1,4 @@
+# `quote:` holds a block, so it is not written on a header line.
+fn tree() -> Syntax: quote: 1 + 2
+
+fn main(): print(tree().kind)

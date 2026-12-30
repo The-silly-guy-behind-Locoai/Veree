@@ -1,0 +1,26 @@
+theme:
+    space:  8
+
+style card:
+    padding: theme.space
+    # A comment in a style.
+    background:   "#fff"
+
+view App():
+    state n = 0
+    state note   = ""
+    column( gap: 8 , style: card ):
+        text "n is {n}"
+        input   "Note" bind:note
+        if n > 2:
+            text "big"
+        else:
+            text "small"
+
+        # Buttons.
+        row:
+            button "Up" style: card on click:
+                n += 1
+            button "Down" on click: n = n - 1
+        for i in 0..n:
+            text "{i}"

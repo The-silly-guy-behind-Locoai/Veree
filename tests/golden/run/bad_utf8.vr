@@ -1,0 +1,11 @@
+# Bytes from outside that are no characters become U+FFFD, on every
+# target; a byte-order mark is a character like any other.
+
+fn main():
+    for:
+        match read_line():
+            Some(line): print("{line.len} {line}")
+            None: break
+    match run_program("printf", ["\\357\\273\\277a\\377b\\342\\202c"], ""):
+        Ok(done): print("{done.out.len} {done.out}")
+        Err(why): print(why)

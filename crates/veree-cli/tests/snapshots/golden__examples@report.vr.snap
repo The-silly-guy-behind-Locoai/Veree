@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/report.vr
+---
+5 days, total 50, mean 10
+lowest 3, highest 19
+true

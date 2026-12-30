@@ -1,0 +1,80 @@
+# Every runtime check in this file is proved: `veree prove` reports no errors.
+type Shape = Circle(r: i64) or Rect(w: i64, h: i64)
+
+type Account:
+    owner: Str
+    cents: i64
+
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    ensures result == old(x) or result == lo or result == hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn max_of(xs: [i32]) -> i32:
+    requires xs.len > 0
+    ensures forall j in 0..xs.len: result >= xs[j]
+    ensures exists j in 0..xs.len: result == xs[j]
+    var best = xs[0]
+    var at = 0
+    for i in 1..xs.len:
+        invariant forall j in 0..i: best >= xs[j]
+        invariant 0 <= at < xs.len and best == xs[at]
+        if xs[i] > best:
+            best = xs[i]
+            at = i
+    best
+
+fn count_down(n: i64) -> i64:
+    requires n >= 0
+    ensures result == 0
+    var i = n
+    for i > 0:
+        invariant i >= 0
+        decreases i
+        i -= 1
+    i
+
+fn area(s: Shape) -> i64:
+    match s:
+        Circle(r): 3 * clamp(r, 0, 1000) * clamp(r, 0, 1000)
+        Rect(w, h): clamp(w, 0, 1000) * clamp(h, 0, 1000)
+
+fn deposit(a: Account, cents: i64) -> Account:
+    requires 0 <= cents <= 1000000
+    requires 0 <= a.cents <= 1000000000
+    ensures result.cents == a.cents + cents
+    Account(owner: a.owner, cents: a.cents + cents)
+
+fn squares(n: i64) -> [i64]:
+    requires 0 <= n <= 1000
+    ensures result.len == n
+    var out: [i64] = []
+    for i in 0..n:
+        invariant out.len == i
+        out.push(i * i)
+    out
+
+fn halve(x: i64) -> Option[i64]:
+    if x % 2 == 0: Some(x / 2)
+    else: None
+
+fn small(x: i64) -> Option[i32]: x.try_into[i32]()
+
+fn main():
+    print(clamp(15, 0, 10))
+    print(max_of([3, 9, 2, 9, 1]))
+    print(count_down(5))
+    print(area(Circle(r: 2)) + area(Rect(w: 3, h: 4)))
+    let a = deposit(Account(owner: "ana", cents: 100), 250)
+    print("{a.owner} has {a.cents}")
+    let sq = squares(4)
+    print(sq[3])
+    print(sq[1..3].len)
+    print(halve(10) is Some)
+    match small(7):
+        Some(v): print(v)
+        None: print("too big")
+    assert sq.len == 4

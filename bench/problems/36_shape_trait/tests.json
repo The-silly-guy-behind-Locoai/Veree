@@ -1,0 +1,24 @@
+{
+  "tier": 5,
+  "functions": [
+    "describe",
+    "total_area",
+    "largest"
+  ],
+  "prelude": "\nfn bench_empty() -> i64:\n    let none: [Square] = []\n    total_area(&none)\n\nfn bench_largest_empty() -> bool:\n    let none: [Rect] = []\n    largest(&none) == None\n",
+  "cases": [
+    "describe(Square(side: 3)) == \"square with area 9\"",
+    "describe(Rect(width: 2, height: 3)) == \"rect with area 6\"",
+    "total_area(&[Rect(width: 2, height: 3), Rect(width: 1, height: 1)]) == 7",
+    "total_area(&[Square(side: 1), Square(side: 2), Square(side: 3)]) == 14",
+    "bench_empty() == 0",
+    "largest(&[Square(side: 1), Square(side: 4), Square(side: 2)]) == Some(1)",
+    "largest(&[Rect(width: 2, height: 2), Rect(width: 1, height: 4), Rect(width: 3, height: 1)]) == Some(0)",
+    "largest(&[Square(side: 5)]) == Some(0)",
+    "bench_largest_empty() == true"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

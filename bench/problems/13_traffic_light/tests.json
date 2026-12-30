@@ -1,0 +1,29 @@
+{
+  "tier": 2,
+  "functions": [
+    "next",
+    "seconds",
+    "after",
+    "cycle_seconds"
+  ],
+  "timeout": 5,
+  "cases": [
+    "next(Red) == Green",
+    "next(Green) == Yellow",
+    "next(Yellow) == Red",
+    "seconds(Red) == 30",
+    "seconds(Green) == 25",
+    "seconds(Yellow) == 5",
+    "after(Red, 0) == Red",
+    "after(Red, 4) == Green",
+    "after(Yellow, 1) == Red",
+    "after(Green, 3) == Green",
+    "after(Green, 4000000000000) == Yellow",
+    "after(Yellow, 999999) == Yellow",
+    "cycle_seconds() == 60"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "timeout",
+    "wrong_2.vr": "wrong answer"
+  }
+}

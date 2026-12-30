@@ -1,0 +1,2 @@
+fn is_leap(year: i64) -> bool:
+    year % 4 == 0

@@ -1,0 +1,179 @@
+{
+  "tier": 5,
+  "kind": "page",
+  "functions": [
+    "leader",
+    "App"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    {
+      "actions": [],
+      "expect": [
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Home +1",
+        "click Home +1",
+        "click Away +1"
+      ],
+      "expect": [
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 1",
+          "Away: 0",
+          "Home leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 2",
+          "Away: 0",
+          "Home leads by 2",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 2",
+          "Away: 1",
+          "Home leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Away +1",
+        "click Away +1",
+        "click Away +1",
+        "click Reset"
+      ],
+      "expect": [
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 0",
+          "Away: 1",
+          "Away leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 0",
+          "Away: 2",
+          "Away leads by 2",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 0",
+          "Away: 3",
+          "Away leads by 3",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ]
+      ]
+    },
+    {
+      "actions": [
+        "click Home +1",
+        "click Away +1",
+        "click Away +1",
+        "click Reset",
+        "click Home +1"
+      ],
+      "expect": [
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 1",
+          "Away: 0",
+          "Home leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 1",
+          "Away: 1",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 1",
+          "Away: 2",
+          "Away leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 0",
+          "Away: 0",
+          "Level",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ],
+        [
+          "Home: 1",
+          "Away: 0",
+          "Home leads by 1",
+          "Home +1",
+          "Away +1",
+          "Reset"
+        ]
+      ]
+    }
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "not proved",
+    "wrong_2.vr": "wrong answer"
+  }
+}

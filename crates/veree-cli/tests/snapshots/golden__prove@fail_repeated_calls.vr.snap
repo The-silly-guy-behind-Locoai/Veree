@@ -1,0 +1,26 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_repeated_calls.vr
+---
+proved 5 of 7 checks
+--- stderr ---
+[V0300] Error: in `both`, could not prove that `ensures` holds: result
+    ╭─[ fail_repeated_calls.vr:17:5 ]
+    │
+ 17 │     ensures result
+    │     ───────┬──────  
+    │            ╰──────── not_proved
+    │ 
+    │ Help: it fails when n = 1; running `both(1)` traps: ensures of `both` failed: result
+────╯
+[V0300] Error: in `main`, could not prove that `assert` holds: doubles
+    ╭─[ fail_repeated_calls.vr:22:5 ]
+    │
+ 22 │     assert doubles
+    │     ───────┬──────  
+    │            ╰──────── not_proved
+    │ 
+    │ Help: it can fail
+────╯
+--- exit code 1 ---

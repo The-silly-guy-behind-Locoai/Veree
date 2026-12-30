@@ -1,0 +1,24 @@
+fn main():
+    var total: i64 = 0
+    for i in 0..10:
+        if i % 2 == 0: continue
+        if i > 7: break
+        total += i
+    print(total)
+    var n = 5
+    for n > 0: n -= 1
+    print(n)
+    var count = 0
+    for:
+        count += 1
+        if count == 3: break
+    print(count)
+    for x in [10, 20, 30]: print(x)
+    for i in 3..1: print("never")
+    for i in -2..1: print(i)
+    var grid = 0
+    for i in 0..3:
+        for j in 0..3:
+            if j > i: break
+            grid += 1
+    print(grid)

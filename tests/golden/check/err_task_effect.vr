@@ -1,0 +1,13 @@
+# Reading or changing a cell is the effect `task`: a `pub fn` says so,
+# and a contract cannot do it.
+
+pub fn bump(c: Shared[i64]): c.set(c.get() + 1)
+
+fn read(c: Shared[i64]) -> i64:
+    ensures result == c.get()
+    c.get()
+
+fn main():
+    let c = Shared.new(0)
+    bump(c)
+    print(read(c))

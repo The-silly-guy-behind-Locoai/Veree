@@ -1,0 +1,74 @@
+module emit.system
+
+# Files, programs and the command line, the error output and `exit`,
+# written as the Rust backend writes them, on the runtime's functions (runtime_system.c).
+
+use check.state
+use emit.arrays
+use emit.counts
+use emit.exprs
+use emit.gen
+use emit.program
+use emit.types
+
+pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        program.emitted("fn main():\n    let n = program_args().len\n    print(n)\n").len > 5
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids: values.push(exprs.expr(&mut g, &kid))
+    let o = types.cname(n.ty)
+    let op = n.text
+    if op == "eprint":
+        g.line("veree_eprint({values[0]});")
+        return Untrusted("0")
+    if op == "exit":
+        g.line("veree_exit({values[0]}, {g.loc(n.start)});")
+        return Untrusted("0")
+    if op == "program_args":
+        let a = arrays.new_array(
+            &mut g,
+            n.ty,
+            Untrusted("(int64_t)(veree_argc > 0 ? veree_argc - 1 : 0)"),
+        )
+        g.line(
+            "for (int64_t i = 0; i < {a}->len; i++) {a}->ptr[i] = veree_from_c(veree_argv[i + 1]);",
+        )
+        return a
+    if op == "read_request":
+        return counts.made(&mut g, n.ty, "veree_read_request({values[0]})")
+    let t = g.temp()
+    if op == "open_port" or op == "open_port_tls" or op == "next_request":
+        let e = g.temp()
+        g.line("int64_t {t} = 0;")
+        g.line("veree_str {e};")
+        return counts.made(
+            &mut g,
+            n.ty,
+            "veree_{op}({Str.join(values, ", ")}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
+        )
+    if op == "read_file" or op == "exchange" or op == "exchange_tls":
+        g.line("veree_str {t};")
+        let call = "veree_{op}({Str.join(values, ", ")}, &{t})"
+        return counts.made(
+            &mut g,
+            n.ty,
+            "{call} ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
+        )
+    if op == "write_file" or op == "send_reply":
+        g.line("veree_str {t};")
+        return counts.made(
+            &mut g,
+            n.ty,
+            "veree_{op}({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
+        )
+    let out = g.temp()
+    let err = g.temp()
+    g.line("int64_t {t} = 0;")
+    g.line("veree_str {out}, {err};")
+    let call = "veree_run_program({values[0]}, {values[1]}->ptr, {values[1]}->len, {values[2]}, &{t}, &{out}, &{err})"
+    let exit = "({types.cname(Untrusted("Exit"))})\{.f_code = {t}, .f_out = {out}, .f_err = {err}\}"
+    counts.made(
+        &mut g,
+        n.ty,
+        "{call} ? ({o})\{.tag = 0, .ok = {exit}\} : ({o})\{.tag = 1, .err = {err}\}",
+    )

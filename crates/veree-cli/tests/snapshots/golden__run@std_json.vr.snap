@@ -1,0 +1,137 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_json.vr
+---
+-- values
+ok   null
+ok   true
+ok   false
+ok   "plain"
+ok   [1,2.5,-300.0,"x",[],{}]
+ok   {"a":1,"b":[true,null],"c":{"d":"e"}}
+ok   {"k":1,"k":2}
+-- numbers
+whole 0
+whole 0
+whole 7
+whole 9223372036854775807
+whole -9223372036854775808
+real 9.223372036854776e18
+real 1.2345678901234567e19
+real 1.5
+real -0.25
+real 1000.0
+real 0.001
+real 250.0
+real 0.1
+real 123456789.12345679
+real 1.0e22
+real 1.0e23
+real 1.0e308
+fail the number is too big at line 1, column 1
+real 1.0e-320
+real 0.0
+real 0.0
+fail the number is too big at line 1, column 1
+real -1.7976931348623157e308
+real 2.2250738585072014e-308
+real 5.0e-324
+real 0.0
+real 0.30000000000000004
+real 3.141592653589793
+real 1.23e-18
+real 1.0e-6
+real 1.0e30
+real 0.85
+real 1.7976931348623157e308
+fail the number is too big at line 1, column 1
+fail the number is too big at line 1, column 1
+real 5.0e-324
+real 2.225073858507201e-308
+real 1.9244771751008e-308
+-- escapes
+ok   "a\nb\tc\r\\ \" / \b \f"
+ok   "Aéß\u0001\u001f"
+ok   "café 中文 😀"
+ok   "é"
+-- writing
+"say \"hi\"\\ \n\t\r\u0001\u001f café 中"
+{"n":-5,"l":[true,null,0.5]}
+1.0e22
+-0.0
+5.0e-324
+null
+-9223372036854775808
+-- round trip
+{"name":"Zoë","tags":["ab","\"q\""],"n":12345678901234567,"x":0.1,"ok":true,"none":null}
+true
+-- reading parts
+6
+"Zoë"
+true
+2
+"\"q\""
+true
+true
+true
+true
+true
+-- malformed
+fail expected a value, found the end of the text at line 1, column 1
+fail expected a value, found the end of the text at line 1, column 4
+fail expected a value, found the end of the text at line 1, column 2
+fail expected a value, found the end of the text at line 1, column 4
+fail expected `,` or `]` at line 1, column 4
+fail expected a value at line 1, column 4
+fail expected a value at line 1, column 2
+fail expected `:` after the field name at line 1, column 5
+fail expected a field name in quotes at line 1, column 9
+fail expected a field name in quotes at line 1, column 2
+fail expected `,` or `}`, found the end of the text at line 1, column 8
+fail expected a field name in quotes at line 1, column 2
+fail the string has no closing quote at line 1, column 6
+fail an escape must be one of \" \\ \/ \b \f \n \r \t or \u and four hex digits at line 1, column 6
+fail the text ends inside an escape at line 1, column 6
+fail \u needs four hex digits at line 1, column 6
+fail \u needs four hex digits at line 1, column 2
+fail a control character must be written as an escape at line 1, column 5
+fail a control character must be written as an escape at line 1, column 5
+fail expected a value at line 1, column 1
+fail expected a value at line 1, column 1
+fail expected a value at line 1, column 1
+fail unexpected text after the value at line 1, column 2
+fail expected a digit at line 1, column 2
+fail expected a digit at line 1, column 2
+fail expected a digit after the point at line 1, column 3
+fail expected a digit after the point at line 1, column 3
+fail expected a value at line 1, column 1
+fail expected a digit in the exponent at line 1, column 3
+fail expected a digit in the exponent at line 1, column 4
+fail expected a value at line 1, column 1
+fail unexpected text after the value at line 1, column 2
+fail expected a value at line 1, column 1
+fail unexpected text after the value at line 1, column 3
+fail unexpected text after the value at line 1, column 5
+fail unexpected text after the value at line 1, column 4
+fail expected a value at line 1, column 1
+fail expected a value at line 1, column 1
+fail expected a value at line 3, column 2
+fail expected a value at line 1, column 10
+fail expected a value at line 1, column 8
+-- limits
+ok   [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]
+fail nested deeper than 100 levels at line 1, column 101
+fail nested deeper than 100 levels at line 1, column 101
+-- escapes beyond ASCII
+ok   "中"
+ok   "😀"
+fail a high surrogate must be followed by a low one at line 1, column 2
+fail a high surrogate must be followed by a low one at line 1, column 2
+fail a low surrogate without a high one at line 1, column 2
+ok   "\u0000"
+-- writing too deep
+cannot write: the value nests deeper than 100 levels
+true
+100 levels written, and read back: true
+true

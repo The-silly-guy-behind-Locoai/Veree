@@ -1,0 +1,23 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_stack_variable.vr
+---
+--- stderr ---
+[V0140] Error: `ensures stack <= N` is about the memory a call takes, so a variable named `stack` cannot appear there
+   ╭─[ err_stack_variable.vr:2:5 ]
+   │
+ 2 │     ensures stack <= 64
+   │     ─────────┬─────────  
+   │              ╰─────────── resource_contract
+   │ 
+   │ Help: rename the variable
+───╯
+[V0140] Error: `ensures stack` is written twice
+   ╭─[ err_stack_variable.vr:7:5 ]
+   │
+ 7 │     ensures stack <= 512
+   │     ──────────┬─────────  
+   │               ╰─────────── resource_contract
+───╯
+--- exit code 1 ---

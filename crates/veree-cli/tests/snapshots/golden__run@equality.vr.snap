@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/equality.vr
+---
+true
+true
+true
+false
+true
+false
+true
+true
+false
+true
+false
+true

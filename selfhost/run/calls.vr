@@ -1,0 +1,171 @@
+module run.calls
+
+# Calls in the interpreter in Veree, as veree-interp makes them: the depth
+# is counted (more than 10000 nested calls is a trap at the call),
+# `requires` is checked against the caller's location, `old(...)` values
+# are saved, the body runs, `ensures` is checked, and each `&mut`
+# argument is written back to its place.
+
+use check.state
+use run.arith
+use run.eval
+use run.host
+use run.stmts
+use run.value
+
+# A finished call: its result, and its locals at the end (for `&mut`
+# parameters).
+pub type Done:
+    result: value.Value
+    frame: [value.Value]
+
+pub fn call(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    let k = n.local
+    let modes = w.c.fns[k].modes.clone()
+    var args: [value.Value] = []
+    var places: [Place] = []
+    for i in 0..n.kids.len:
+        if i < modes.len and modes[i] == "mut":
+            var steps: [stmts.Step] = []
+            let root = stmts.path(&w, &mut m, &mut fr, &n.kids[i], &mut steps)
+            args.push(stmts.read(&w, &mut m, fr[root].clone(), &steps))
+            places.push(Place(param: i, root: root, steps: steps))
+        else: args.push(eval.eval(&w, &mut m, &mut fr, &n.kids[i]))
+        if m.flow > 0: return value.unit()
+    let done = invoke(&w, &mut m, k, args, n.start)
+    if m.flow == 4: return value.unit()
+    for p in places:
+        let back = done.frame[p.param].clone()
+        fr[p.root] = stmts.store(&mut m, fr[p.root].clone(), &p.steps, 0, back)
+    done.result.clone()
+
+# Where a `&mut` argument came from.
+type Place:
+    param: i64
+    root: i64
+    steps: [stmts.Step]
+
+# Call function `k` on `args`; `site` is the call's place in the source.
+pub fn invoke(
+    w: &value.World,
+    m: &mut value.Machine,
+    k: i64,
+    args: [value.Value],
+    site: i64,
+) -> Done ! clock, diverge, io, net, proc, rand:
+    if not m.spend(): return Done(result: value.unit(), frame: [])
+    if m.spec == 0: m.done += 1
+    if m.depth < m.starts.len: m.starts[m.depth] = m.done
+    else: m.starts.push(m.done)
+    if m.depth >= 10000:
+        arith.trap(
+            &w,
+            &mut m,
+            site,
+            Untrusted("stack overflow: more than 10000 nested calls"),
+        )
+        return Done(result: value.unit(), frame: [])
+    m.depth += 1
+    var fr: [value.Value] = []
+    for i in 0..w.c.bodies[k].locals.len:
+        if i < args.len: fr.push(args[i].clone())
+        else: fr.push(value.unit())
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Requires":
+            if not value.flag_of(&eval.spec(&w, &mut m, &mut fr, &line.kids[0])):
+                let said = w.g.text(line.kids[0].start, line.kids[0].end)
+                arith.trap(
+                    &w,
+                    &mut m,
+                    site,
+                    "requires of `{w.g.shown(k)}` failed: {said}",
+                )
+                return Done(result: value.unit(), frame: fr)
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Old":
+            fr[line.local] = eval.spec(&w, &mut m, &mut fr, &line.kids[0])
+    if m.flow == 4: return Done(result: value.unit(), frame: fr)
+    var result = eval.eval(&w, &mut m, &mut fr, &w.c.bodies[k].body)
+    if m.flow == 4: return Done(result: value.unit(), frame: fr)
+    if m.flow == 1: result = m.ret.clone()
+    m.flow = 0
+    for i in args.len..w.c.bodies[k].locals.len:
+        if w.c.bodies[k].locals[i].name == "result":
+            fr[i] = result.clone()
+            break
+    for line in w.c.bodies[k].contracts:
+        if line.kind == "Ensures":
+            if not value.flag_of(&eval.spec(&w, &mut m, &mut fr, &line.kids[0])):
+                let said = w.g.text(line.kids[0].start, line.kids[0].end)
+                arith.trap(
+                    &w,
+                    &mut m,
+                    line.start,
+                    "ensures of `{w.g.shown(k)}` failed: {said}",
+                )
+                return Done(result: value.unit(), frame: fr)
+    m.depth -= 1
+    Done(result: result, frame: fr)
+
+# Check `v` against the predicate of refinement type `t`, if it is one.
+pub fn refine_check(
+    w: &value.World,
+    m: &mut value.Machine,
+    t: Untrusted[Str],
+    v: &value.Value,
+    at: i64,
+) ! clock, diverge, io, net, proc, rand:
+    var k = -1
+    for d in w.c.types:
+        if d.name == t: k = d.pred
+    if k < 0: return
+    let done = invoke(&w, &mut m, k, [v.clone()], at)
+    if m.flow == 4: return
+    if not value.flag_of(&done.result):
+        let said = w.g.text(w.c.fns[k].start, w.c.fns[k].end)
+        arith.trap(&w, &mut m, at, "refinement of `{t}` failed: {said}")
+
+# The command line, the error output and `exit`; files, programs and the
+# network are in run/host.vr.
+pub fn system(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    var values: [value.Value] = []
+    for kid in n.kids:
+        values.push(eval.eval(&w, &mut m, &mut fr, &kid))
+        if m.flow > 0: return value.unit()
+    let op = n.text
+    if op == "eprint":
+        let said = value.text_of(&values[0])
+        if not m.quiet: eprint(said)
+        if m.tape.on: m.tape.errors.push("{said}\n")
+        return value.unit()
+    if op == "exit":
+        let code = value.int_of(&values[0])
+        if code < 0 or code > 255:
+            arith.trap(
+                &w,
+                &mut m,
+                n.start,
+                Untrusted("exit code {code} is not between 0 and 255"),
+            )
+            return value.unit()
+        if m.catching:
+            m.halt(3, Untrusted(""), code)
+            return value.unit()
+        exit(code)
+    if op != "program_args":
+        var given: [value.Value] = []
+        if op == "run_program": given = m.items(&values[1])
+        return host.call(op, &values, &given)
+    var words: [value.Value] = []
+    for a in m.args: words.push(value.Text(s: a))
+    m.list(words)

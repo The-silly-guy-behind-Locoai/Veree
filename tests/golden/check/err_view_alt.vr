@@ -1,0 +1,4 @@
+# An image says what it shows.
+
+view App():
+    image "logo.png" alt: "  "

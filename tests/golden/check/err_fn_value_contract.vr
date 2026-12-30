@@ -1,0 +1,8 @@
+# A contract does not make function values.
+fn holds(p: fn(i64) -> bool, x: i64) -> bool: p(x)
+
+fn f(x: i64) -> i64:
+    requires holds(fn(y: i64) -> bool: y > 0, x)
+    x
+
+fn main(): print(f(1))

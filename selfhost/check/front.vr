@@ -1,0 +1,266 @@
+module check.front
+
+# The program as the stages in Veree read it on standard input, and the
+# checking every stage after parsing shares: `read_files` reads the
+# files, `parse_all` parses them (spans counted from the program's
+# start), and `check_all` runs every check.
+
+use check.bodies
+use check.closures
+use check.code
+use check.decls
+use check.effects
+use check.expand
+use check.hashing
+use check.holders
+use check.levels
+use check.lock_order
+use check.lowering
+use check.order
+use check.owner
+use check.resources
+use check.signatures
+use check.state
+use check.states
+use check.styles
+use check.traits
+use check.units
+use check.views
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# Parse every file, with its spans moved to its offset, record the
+# modules in `c`, and expand macros (their errors go to `c.diags`; code
+# macros run in the interpreter in Veree). Gives "syntax" when a file does
+# not parse, with its errors in `c.diags`.
+pub fn parse_all(
+    c: &mut state.Checker,
+    files: &[Given],
+    parsed: &mut [[tree.Node]],
+) -> Untrusted[Str] ! clock, diverge, io, net, proc, rand:
+    examples: parsed_count("fn main(): ()\n") == 1
+    for i in 0..files.len:
+        let f = files[i].clone()
+        let lexed = lex.lexed(f.text)
+        var p = parse.Parser.new(lexed.toks.clone())
+        let found = items.file(&mut p)
+        let wrong = syntax_errors(&lexed, &p, f.text)
+        if wrong.len > 0:
+            for d in wrong:
+                var shifted = d
+                shifted.start += f.base
+                shifted.end += f.base
+                c.diags.push(shifted)
+            return Untrusted("syntax")
+        var shifted: [tree.Node] = []
+        for item in found: shifted.push(tree.shift(item.clone(), f.base))
+        parsed.push(shifted)
+        c.modules.push(f.file.clone())
+        c.texts.push(f.text)
+    expand.expand_all(&mut c, &mut parsed, &files)
+    Untrusted("")
+
+# A file's syntax errors as veree-parser gives them: every lexer error in
+# the order found, then each parse error not on a line a lexer error is
+# on (nor at the start of the line after), at most `max_errors`.
+pub fn syntax_errors(
+    lexed: &lex.Lexed,
+    p: &parse.Parser,
+    text: Untrusted[Str],
+) -> [state.Diag]:
+    examples:
+        syntax_errors(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).len == 0
+    var out: [state.Diag] = []
+    var covered: [i64] = []
+    let most = items.max_errors()
+    for f in lexed.faults:
+        if out.len < most:
+            out.push(state.worded(f.code, f.start, f.end, f.message, f.hint))
+        var first = f.start
+        for first > 0 and text.byte(first - 1) != 10:
+            decreases first
+            first -= 1
+        var next = f.end
+        for next < text.len and text.byte(next) != 10:
+            decreases text.len - next
+            next += 1
+        if next < text.len: next += 1
+        covered.push(first)
+        covered.push(next)
+    for f in p.faults:
+        var hidden = false
+        for k in 0..covered.len / 2:
+            if covered[2 * k] <= f.start and f.start <= covered[2 * k + 1]:
+                hidden = true
+        if not hidden and out.len < most:
+            out.push(state.worded(f.code, f.start, f.end, f.message, f.hint))
+    out
+
+# The first of a file's syntax errors, or a diagnostic with no code.
+pub fn first_error(
+    lexed: &lex.Lexed,
+    p: &parse.Parser,
+    text: Untrusted[Str],
+) -> state.Diag:
+    examples:
+        first_error(&lex.lexed(Untrusted("")), &parse.Parser.new([]), Untrusted("")).code == ""
+    let all = syntax_errors(&lexed, &p, text)
+    if all.len > 0: all[0]
+    else: state.diag("", 0, 0)
+
+# Every check, in the order veree-check runs them; the diagnostics are in
+# `c.diags`.
+pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
+    examples: parsed_count("fn main(): ()\n") == 1
+    # Errors in macros stop the program before it is checked.
+    if c.diags.len > 0: return
+    for m in 0..parsed.len:
+        c.enter(m)
+        c.level = Untrusted("checked")
+        levels.read_level(&mut c, &parsed[m])
+        c.modules[m].level = c.level
+    c.enter(0)
+    units.declare_units(&mut c, &parsed)
+    decls.declare_types(&mut c, &parsed)
+    traits.declare_traits(&mut c, &parsed)
+    signatures.declare_fns(&mut c, &parsed)
+    traits.check_impls(&mut c)
+    bodies.check_bodies(&mut c, &parsed)
+    traits.check_laws(&mut c, &parsed)
+    bodies.check_tests(&mut c, &parsed)
+    styles.check_styles(&mut c, &parsed)
+    views.check_views(&mut c, &parsed)
+    holders.check_linear_holders(&mut c)
+    states.check_fields(&mut c)
+    if c.diags.len == 0:
+        effects.check_effects(&mut c, &parsed)
+        closures.check_fn_value_effects(&mut c)
+        lock_order.check_lock_order(&mut c)
+        views.check_view_effects(&mut c)
+        resources.check_allocs(&mut c)
+        levels.check_levels(&mut c, &parsed)
+        owner.check_ownership(&mut c, &parsed)
+    if c.diags.len == 0: lowering.lower(&mut c)
+    units.erase_all(&mut c)
+    if c.diags.len == 0:
+        hashing.lower(&mut c)
+        order.hold_operands(&mut c)
+        order.copy_olds(&mut c)
+
+# The stages `veree names` runs, as names.rs: declarations, bodies and
+# tests, with `c.cursor` looking for the place.
+pub fn find_names(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
+    examples: parsed_count("fn main(): ()\n") == 1
+    for m in 0..parsed.len:
+        c.enter(m)
+        c.level = Untrusted("checked")
+        levels.read_level(&mut c, &parsed[m])
+        c.modules[m].level = c.level
+    c.enter(0)
+    units.declare_units(&mut c, &parsed)
+    decls.declare_types(&mut c, &parsed)
+    traits.declare_traits(&mut c, &parsed)
+    signatures.declare_fns(&mut c, &parsed)
+    traits.check_impls(&mut c)
+    bodies.check_bodies(&mut c, &parsed)
+    bodies.check_tests(&mut c, &parsed)
+
+# The code of the first diagnostic of a program of one file, or `ok`.
+pub fn first_code(src: Str) -> Str ! diverge:
+    examples: first_code("fn main(): print(x)\n") == "V0100"
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    c.modules = [state.Module(
+        name: Untrusted(""),
+        base: 0,
+        file: Untrusted("t.vr"),
+        level: Untrusted("checked"),
+        uses: [],
+    )]
+    check_all(&mut c, &files)
+    if c.diags.len > 0: return c.diags[0].code
+    "ok"
+
+fn parsed_count(src: Str) -> i64:
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let given = Given(
+        file: state.Module(
+            name: Untrusted(""),
+            base: 0,
+            file: Untrusted("t.vr"),
+            level: Untrusted("checked"),
+            uses: [],
+        ),
+        base: 0,
+        text: Untrusted(src),
+    )
+    parse_all(&mut c, &[given], &mut parsed)
+    check_all(&mut c, &parsed)
+    parsed.len
+
+# One file of the program, as standard input gives it.
+pub type Given:
+    file: state.Module
+    base: i64
+    text: Untrusted[Str]
+
+# The program on standard input: `FILES n`, then for each file a line
+# `PATH BASE LINES NAME ALIAS:INDEX...` (PATH is `-` for the file given)
+# and its lines. Empty if the input is not in that form.
+pub fn read_files() -> [Given] ! io:
+    var out: [Given] = []
+    let head = words(next_line())
+    if head.len != 2 or head[0] != "FILES": return out
+    let count = number(head[1])
+    for index in 0..count:
+        let w = words(next_line())
+        if w.len < 4: return []
+        var path = w[0]
+        if path == "-": path = Untrusted("")
+        var uses: [state.Use] = []
+        for u in w[4..w.len]:
+            let parts = split_at(u, 58)
+            uses.push(state.Use(alias: parts[0], home: number(parts[1])))
+        var text = Untrusted("")
+        for row in 0..number(w[2]): text = "{text}{next_line()}\n"
+        out.push(Given(
+            file: state.Module(
+                name: path,
+                base: number(w[1]),
+                file: w[3],
+                level: Untrusted("checked"),
+                uses: uses,
+            ),
+            base: number(w[1]),
+            text: text,
+        ))
+    out
+
+fn next_line() -> Untrusted[Str]:
+    match read_line():
+        Some(line): line
+        None: Untrusted("")
+
+fn number(s: Untrusted[Str]) -> i64:
+    match s.to_i64():
+        Some(n): n
+        None: -1
+
+# The words of a line, split at spaces.
+fn words(line: Untrusted[Str]) -> [Untrusted[Str]]:
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..line.len + 1:
+        if i == line.len or line.byte(i) == 32:
+            if i > from: out.push(line[from..i])
+            from = i + 1
+    out
+
+# `s` split at the first byte `b`: the parts before and after it.
+fn split_at(s: Untrusted[Str], b: i64) -> [Untrusted[Str]]:
+    for i in 0..s.len:
+        if s.byte(i) == b: return [s[0..i], s[i + 1..s.len]]
+    [s, Untrusted("")]

@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/primes.vr
+---
+15 primes up to 50
+the first 10: 2, 3, 5, 7, 11, 13, 17, 19, 23, 29

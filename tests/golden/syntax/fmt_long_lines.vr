@@ -1,0 +1,11 @@
+type Point:
+    x: i64
+    y: i64
+
+fn describe(label: Str, first: Point, second: Point, third: Point) -> Str: "{label}: {first.x}, {second.x}, {third.x}"
+
+fn main():
+    let points = [Point(x: 100000, y: 200000), Point(x: 300000, y: 400000), Point(x: 500000, y: 600000)]
+    print(describe("a fairly long label", points[0], Point(x: 1, y: 2), Point(x: 3, y: 4)))  # comment
+    let nested = [[1000000000, 2000000000, 3000000000, 4000000000], [5000000000, 6000000000, 7000000000, 8000000000]]
+    print(nested.len)

@@ -1,0 +1,156 @@
+module native.arm
+
+# AArch64: the registers and instructions of each step (native/step.vr),
+# as crates/veree-codegen-native/src/arm.rs writes them. x0 points at a
+# generated function's arguments and returns its result (d0 for floats);
+# x9 to x11, x16 and d0, d1 are scratch; x28 holds the base of linear
+# memory and x27 the address of the globals, both callee-saved in C.
+
+use native.arm_num
+use native.asm
+use native.step
+use wasm.instr
+
+pub fn function(a: &mut asm.Asm, b: &step.Body):
+    examples: written()[1] == "Lf3:"
+    a.ins(".p2align 2")
+    a.label(b.name)
+    a.ins("stp x29, x30, [sp, #-16]!")
+    a.ins("mov x29, sp")
+    if b.frame < 4096: a.ins("sub sp, sp, #{b.frame}")
+    else:
+        a.mov_num("x16", b.frame)
+        a.ins("sub sp, sp, x16")
+    for i in 0..b.params:
+        a.mem("ldr", "x10", "x0", 8 * i, 8)
+        a.mem("str", "x10", "sp", 8 * i, 8)
+    for i in b.params..b.total: a.mem("str", "xzr", "sp", 8 * i, 8)
+    for s in b.steps: write(&mut a, &s)
+    a.ins("mov sp, x29")
+    a.ins("ldp x29, x30, [sp], #16")
+    a.ins("ret")
+
+fn written() -> [Str]:
+    var a = asm.Asm.new(true)
+    let steps = [step.Trap]
+    function(
+        &mut a,
+        &step.Body(name: "Lf3", params: 0, total: 0, frame: 16, steps: steps),
+    )
+    a.lines.clone()
+
+fn write(a: &mut asm.Asm, s: &step.Step):
+    match s:
+        Label(name): a.label(name)
+        Copy(from, to):
+            a.mem("ldr", "x9", "sp", from, 8)
+            a.mem("str", "x9", "sp", to, 8)
+        Jump(label): a.ins("b {label}")
+        Zero(at, label):
+            arm_num.load(&mut a, instr.i32_ty(), at, 9)
+            a.ins("cbz w9, {label}")
+        Trap: a.ins("brk #1")
+        Give(ty, at):
+            var reg = "x0"
+            if ty == instr.f64_ty(): reg = "d0"
+            a.mem("ldr", reg, "sp", at, 8)
+        Take(ty, at):
+            if ty == instr.f64_ty(): a.mem("str", "d0", "sp", at, 8)
+            elif ty == instr.i32_ty(): a.mem("str", "w0", "sp", at, 4)
+            else: a.mem("str", "x0", "sp", at, 8)
+        GetGlobal(index, to):
+            a.mem("ldr", "x9", "x27", 8 * index, 8)
+            a.mem("str", "x9", "sp", to, 8)
+        SetGlobal(index, from):
+            a.mem("ldr", "x9", "sp", from, 8)
+            a.mem("str", "x9", "x27", 8 * index, 8)
+        Const(ty, parts, to):
+            if ty == instr.i32_ty():
+                a.mov_imm("w9", &parts)
+                a.mem("str", "w9", "sp", to, 4)
+            else:
+                a.mov_imm("x9", &parts)
+                a.mem("str", "x9", "sp", to, 8)
+        Load(ty, at, offset, to):
+            address(&mut a, at)
+            var op = "ldr"
+            if ty == 0: op = "ldrb"
+            a.mem(op, moving(ty), "x9", offset, size(ty))
+            a.mem("str", moving(ty), "sp", to, slot(ty))
+        Store(ty, at, offset, from):
+            address(&mut a, at)
+            var op = "str"
+            if ty == 0: op = "strb"
+            a.mem("ldr", moving(ty), "sp", from, slot(ty))
+            a.mem(op, moving(ty), "x9", offset, size(ty))
+        Call(label, args, count):
+            if count >= 0: a.sp_addr("x0", args)
+            a.ins("bl {label}")
+        Host(name, params, args, result):
+            if result >= 0: arguments(&mut a, &params, args)
+            a.ins("bl {a.sym(name)}")
+        Num(name, x, y, to):
+            arm_num.num(&mut a, name, &arm_num.Places(x: x, y: y, to: to))
+
+# The register a value of type `ty` passes through on its way to or from
+# linear memory, the bytes it has there, and in its slot.
+fn moving(ty: i64) -> Str:
+    examples: moving(0) == "w10"
+    if ty == 0 or ty == instr.i32_ty(): return "w10"
+    "x10"
+
+fn size(ty: i64) -> i64:
+    examples: size(0) == 1
+    if ty == 0: return 1
+    slot(ty)
+
+fn slot(ty: i64) -> i64:
+    examples: slot(0) == 4
+    if ty == 0 or ty == instr.i32_ty(): return 4
+    8
+
+# Put the memory address in frame place `at` (an i32) in x9.
+fn address(a: &mut asm.Asm, at: i64):
+    arm_num.load(&mut a, instr.i32_ty(), at, 9)
+    a.ins("add x9, x28, x9")
+
+# The arguments of a C function, from the slots at `args`.
+fn arguments(a: &mut asm.Asm, params: &[i64], args: i64):
+    var ints = 0
+    var floats = 0
+    for i in 0..params.len:
+        if params[i] == instr.f64_ty():
+            a.mem("ldr", "d{floats}", "sp", args + 8 * i, 8)
+            floats += 1
+        else:
+            var reg = "x{ints}"
+            if params[i] == instr.i32_ty(): reg = "w{ints}"
+            a.mem("ldr", reg, "sp", args + 8 * i, slot(params[i]))
+            ints += 1
+
+# A C-callable entry `name(mem, globals[, n])` into the function at
+# `label`: it sets x28 and x27, which the generated code relies on.
+pub fn entry(a: &mut asm.Asm, name: Str, label: Str, with_arg: bool):
+    examples: entered()[0] == "    .globl _main"
+    let sym = a.sym(name)
+    a.ins(".globl {sym}")
+    a.ins(".p2align 2")
+    a.label(sym)
+    a.ins("stp x29, x30, [sp, #-32]!")
+    a.ins("mov x29, sp")
+    a.ins("stp x27, x28, [sp, #16]")
+    a.ins("mov x28, x0")
+    a.ins("mov x27, x1")
+    a.ins("sub sp, sp, #16")
+    if with_arg: a.ins("str w2, [sp]")
+    a.ins("mov x0, sp")
+    a.ins("bl {label}")
+    a.ins("add sp, sp, #16")
+    a.ins("ldp x27, x28, [sp, #16]")
+    a.ins("ldp x29, x30, [sp], #32")
+    a.ins("ret")
+
+fn entered() -> [Str]:
+    var a = asm.Asm.new(true)
+    entry(&mut a, "main", "Lf1", false)
+    a.lines.clone()

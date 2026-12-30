@@ -1,0 +1,47 @@
+# Strings kept by function values and contracts, and changed while a
+# statement still uses them.
+
+type Entry:
+    key: Str
+    items: [i64]
+
+fn swap(e: &mut Entry, key: Str) -> Str:
+    ensures result == old(e.key)
+    let was = e.key
+    e.key = "{key}!"
+    e.items = [key.len]
+    was
+
+fn both(a: Str, b: Str) -> Str: "{a}/{b}"
+
+fn apply(f: fn(Str) -> Str, s: Str) -> Str: f(s)
+
+fn greeter(greeting: Str) -> fn(Str) -> Str: fn(s: Str) -> Str: "{greeting} {s}"
+
+fn kept(xs: [Str]) -> i64:
+    ensures result <= xs.len and (xs.len > 0 implies "{xs[0]}." != "")
+    var rest = xs
+    for rest.len > 1: rest = rest[1..]
+    rest.len
+
+fn renamed() -> i64:
+    var entries = [
+        Entry(key: "a{1}", items: [1]),
+        Entry(key: "b{2}", items: [2]),
+    ]
+    var total = 0
+    for e in entries:
+        entries[0] = Entry(key: "c{total}", items: [])
+        total += e.key.len + e.items.len
+        print("{e.key} {entries[0].key}")
+    total
+
+fn main():
+    var e = Entry(key: "k{1}", items: [])
+    print(both(e.key, swap(&mut e, e.key)))
+    print(both(swap(&mut e, "z"), e.key))
+    let hi = greeter("hi {2}")
+    print(apply(hi, "Ann {3}"))
+    print(kept(["a{1}", "b{2}", "c{3}"]))
+    print(renamed())
+    assert exists i in 0..3: "{i}" == "2"

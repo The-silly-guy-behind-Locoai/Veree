@@ -1,0 +1,9 @@
+# Data from outside cannot choose where a program connects; it may be
+# what the program sends.
+
+fn main():
+    match read_line():
+        Some(line):
+            print(exchange("a:80", line) is Ok)
+            print(exchange(line, "hi") is Ok)
+        None: print("nothing")

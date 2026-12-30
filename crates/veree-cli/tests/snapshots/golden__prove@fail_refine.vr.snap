@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_refine.vr
+---
+proved 2 of 3 checks
+--- stderr ---
+[V0300] Error: in `next`, could not prove that the refinement of `Percent` holds: 0 <= self <= 100
+   ╭─[ fail_refine.vr:4:33 ]
+   │
+ 4 │ fn next(p: Percent) -> Percent: p + 1
+   │                                 ──┬──  
+   │                                   ╰──── not_proved
+   │ 
+   │ Help: it fails when p = 100; running `next(100)` traps: refinement of `Percent` failed: 0 <= self <= 100
+───╯
+--- exit code 1 ---

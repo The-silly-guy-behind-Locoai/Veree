@@ -1,0 +1,9 @@
+module shapes.units
+
+pub type Meters = distinct i64
+
+pub fn with_unit(n: i64) -> Str:
+    examples: with_unit(3) == "3 m2"
+    "{n} {suffix()}"
+
+fn suffix() -> Str: "m2"

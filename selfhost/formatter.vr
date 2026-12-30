@@ -1,0 +1,23 @@
+# The third stage of the compiler in its own language: read a source file
+# on standard input and print it in the one canonical layout, exactly as
+# `veree fmt` writes it. The formatter is in fmt/, one module per part, over
+# the parser in syntax/; crates/veree-cli/tests/selfhost.rs compares it
+# with the Rust formatter on every file the parser accepts.
+
+use fmt.layout
+use syntax.items
+use syntax.lex
+use syntax.parse
+
+fn main():
+    var src = Untrusted("")
+    for:
+        match read_line():
+            None: break
+            Some(line): src = "{src}{line}\n"
+    var p = parse.Parser.new(lex.lex(src))
+    let nodes = items.file(&mut p)
+    if p.error.len > 0: print(p.error)
+    else:
+        let text = layout.file(nodes)
+        if text.len > 0: print(text[0..text.len - 1])

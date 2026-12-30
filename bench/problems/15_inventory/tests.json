@@ -1,0 +1,28 @@
+{
+  "tier": 2,
+  "functions": [
+    "total_value",
+    "find_item",
+    "restock",
+    "names_low_on_stock"
+  ],
+  "prelude": "\nfn bench_items() -> [Item]:\n    [Item(name: \"pen\", qty: 10, price: 150), Item(name: \"ink\", qty: 2, price: 900)]\n\nfn bench_restock(name: Str, amount: i64) -> [Item]:\n    var items = bench_items()\n    let done = restock(&mut items, name, amount)\n    if done: items\n    else: bench_items()\n\nfn bench_restock_flag(name: Str) -> bool:\n    var items = bench_items()\n    restock(&mut items, name, 1)\n",
+  "cases": [
+    "total_value(&bench_items()) == 3300",
+    "total_value(&[]) == 0",
+    "find_item(&bench_items(), \"ink\") == Some(Item(name: \"ink\", qty: 2, price: 900))",
+    "find_item(&bench_items(), \"cap\") == None",
+    "bench_restock(\"ink\", 8) == [Item(name: \"pen\", qty: 10, price: 150), Item(name: \"ink\", qty: 10, price: 900)]",
+    "bench_restock_flag(\"ink\") == true",
+    "bench_restock_flag(\"cap\") == false",
+    "bench_restock(\"cap\", 8) == bench_items()",
+    "names_low_on_stock(&bench_items(), 5) == [\"ink\"]",
+    "names_low_on_stock(&bench_items(), 10) == [\"ink\"]",
+    "names_low_on_stock(&bench_items(), 11) == [\"pen\", \"ink\"]",
+    "names_low_on_stock(&bench_items(), 0) == []"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

@@ -1,0 +1,177 @@
+module prove.floats
+
+# A first try at questions about floats, as crates/veree-prove/src/
+# floats.rs makes it: in terms of what is true of all rounding
+# (floats.smt2 there, carried in driver/home.vr), where only `unsat`
+# counts. Z3 decides floats bit by bit otherwise, which takes seconds
+# for one multiplication.
+
+use driver.home
+
+# The work Z3 may do on the first try.
+fn rlimit() -> i64:
+    ensures result == 1000000
+    1000000
+
+# A literal's sign, exponent and mantissa.
+type Bits:
+    sign: i64
+    exp: i64
+    mant: i64
+
+# The commands that ask whether `formula` can hold together with `said`;
+# "" if it has nothing to do with floats.
+pub fn script(
+    said: &[Untrusted[Str]],
+    formula: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples:
+        script(&[], Untrusted("(< 1 2)")) == ""
+        script(&[], Untrusted("(fp.lt x x)")).len > 1000
+    var about = has_floats(formula)
+    for s in said:
+        if at(s, 0, "(define-fun ") and not about: about = has_floats(s)
+    if not about: return Untrusted("")
+    var lines = [
+        Untrusted("(set-option :smt.mbqi false)"),
+        Untrusted("(set-option :rlimit {rlimit()})"),
+    ]
+    for line in home.float_facts():
+        if line.byte(0) != 59: lines.push(Untrusted(line))
+    var literals: [Bits] = []
+    var rest: [Untrusted[Str]] = []
+    for s in said:
+        if not at(s, 0, "(set-option"): rest.push(translated(s, &mut literals))
+    rest.push(translated("(assert {formula})", &mut literals))
+    for b in literals:
+        # No literal is an infinity.
+        if b.exp == 2047: return Untrusted("")
+        let n = name(&b)
+        lines.push(Untrusted("(declare-const {n} f!64)"))
+        lines.push(Untrusted(
+            "(assert (and (f!fin {n}) (= (f!val {n}) {value(&b)})))",
+        ))
+    for r in rest: lines.push(r)
+    lines.push(Untrusted("(check-sat)"))
+    Str.join(lines, "\n")
+
+fn has_floats(text: Untrusted[Str]) -> bool:
+    for i in 0..text.len:
+        if at(text, i, "(fp"): return true
+    false
+
+# Whether `word` stands in `text` at byte `i`.
+fn at(text: Untrusted[Str], i: i64, word: Str) -> bool:
+    examples:
+        at(Untrusted("a(fp"), 1, "(fp")
+        not at(Untrusted("a(f"), 1, "(fp")
+    if i + word.len > text.len: return false
+    for k in 0..word.len:
+        if text.byte(i + k) != word.byte(k): return false
+    true
+
+# Each operation in exact terms, then in those of floats.smt2.
+fn names() -> [Str]:
+    [
+        "(fp.leq ",
+        "(f!leq ",
+        "(fp.lt ",
+        "(f!lt ",
+        "(fp.geq ",
+        "(f!geq ",
+        "(fp.gt ",
+        "(f!gt ",
+        "(fp.eq ",
+        "(f!eq ",
+        "(fp.neg ",
+        "(f!neg ",
+        "(fp.abs ",
+        "(f!abs ",
+        "(fp.add RNE ",
+        "(f!add ",
+        "(fp.sub RNE ",
+        "(f!sub ",
+        "(fp.mul RNE ",
+        "(f!mul ",
+        "(fp.div RNE ",
+        "(f!div ",
+        "((_ to_fp 11 53) RNE ",
+        "(f!rnd ",
+        "Float64",
+        "f!64",
+    ]
+
+fn translated(text: Untrusted[Str], literals: &mut [Bits]) -> Untrusted[Str]:
+    examples: changed("(fp.lt x (fp.neg y))") == "(f!lt x (f!neg y))"
+    let words = names()
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    var i = 0
+    for i < text.len:
+        decreases text.len - i
+        let b = text.byte(i)
+        var next = i + 1
+        # Each word starts with `(` or `F`.
+        if b == 40 or b == 70:
+            if at(text, i, "(fp #b"):
+                out.push(text[from..i])
+                let l = literal(text, i + 4)
+                out.push(Untrusted(name(&l)))
+                var known = false
+                for k in literals:
+                    if k == l: known = true
+                if not known: literals.push(l)
+                # `(fp #b0 #b` 11 bits ` #b` 52 bits `)`
+                next = i + 77
+                from = next
+            else:
+                for k in 0..words.len / 2:
+                    if next == i + 1 and at(text, i, words[2 * k]):
+                        out.push(text[from..i])
+                        out.push(Untrusted(words[2 * k + 1]))
+                        next = i + words[2 * k].len
+                        from = next
+        i = next
+    out.push(text[from..text.len])
+    Str.join(out, "")
+
+fn changed(text: Str) -> Untrusted[Str]:
+    var literals: [Bits] = []
+    translated(Untrusted(text), &mut literals)
+
+# The literal whose bits start at byte `i`: `#b0 #b... #b...`.
+fn literal(text: Untrusted[Str], i: i64) -> Bits:
+    Bits(
+        sign: number(text, i + 2, 1),
+        exp: number(text, i + 6, 11),
+        mant: number(text, i + 20, 52),
+    )
+
+fn number(text: Untrusted[Str], from: i64, count: i64) -> i64:
+    examples: number(Untrusted("#b101"), 2, 3) == 5
+    var n = 0
+    for k in from..from + count: n = n * 2 + (text.byte(k) - 48)
+    n
+
+fn name(b: &Bits) -> Str: "f!{b.sign}_{b.exp}_{b.mant}"
+
+# The exact value, as a product of integers and powers of two.
+fn value(b: &Bits) -> Str:
+    examples:
+        value(&Bits(sign: 1, exp: 1075, mant: 0)) == "(- (* 4503599627370496.0 (* 1.0)))"
+    var whole = b.mant
+    var power = -1074
+    if b.exp > 0:
+        whole += 4503599627370496
+        power = b.exp - 1075
+    var op = "*"
+    if power < 0:
+        op = "/"
+        power = -power
+    var scale = 1
+    for k in 0..power % 60: scale *= 2
+    var parts = ["(* {scale}.0"]
+    for k in 0..power / 60: parts.push("f!p60")
+    let size = "({op} {whole}.0 {Str.join(parts, " ")}))"
+    if b.sign == 1: "(- {size})"
+    else: size

@@ -1,0 +1,410 @@
+module check.expand
+
+# Template macros, expanded on the syntax tree before checking as
+# crates/veree-macro does: `macro name(a, b) = expr` is replaced by a copy
+# of the expression, `macro name(a, b):` and a block by the block's
+# statements on the line of the call. Each parameter becomes the
+# argument's tree; names the body declares are renamed in each copy;
+# copied nodes get the call's span. A code macro (`macro fn`) is run on
+# the text of the arguments and its code copied in the same way
+# (check/code_macros.vr).
+
+use check.code_macros
+use check.copies
+use check.front
+use check.quotes
+use check.renames
+use check.state
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# A macro: the module it is in, its name and parameters, whether it
+# stands for statements, its body (an expression or a `Block`, or the
+# function of a code macro), whether it is `pub`, and whether it is a
+# code macro.
+type Mac:
+    home: i64
+    name: Untrusted[Str]
+    params: [Untrusted[Str]]
+    block: bool
+    body: tree.Node
+    public: bool
+    code: bool
+
+# The expansion of one module: every macro of the program, the module's
+# `use` lines, how many copies were made (for fresh names) and the
+# errors found.
+type Expander:
+    macs: [Mac]
+    here: i64
+    uses: [state.Use]
+    copies: i64
+    diags: [state.Diag]
+    progs: code_macros.Programs
+    made: renames.Made
+
+# Expand the macros of every module of `parsed`, which then holds no
+# macro and no call of one; errors go to `c.diags`, first in source
+# order.
+pub fn expand_all(
+    c: &mut state.Checker,
+    parsed: &mut [[tree.Node]],
+    files: &[front.Given],
+) ! clock, diverge, io, net, proc, rand:
+    examples: expanded("macro two() = 2\n\nfn main(): print(two!())\n") == "ok"
+    quotes.lower_all(&mut parsed)
+    let progs = code_macros.check_programs(&c, &parsed, &files)
+    var macs: [Mac] = []
+    var diags = progs.diags.clone()
+    for m in 0..parsed.len:
+        var public = false
+        for n in parsed[m]:
+            if n.kind == "Macro":
+                let mac = declared(m, &n, public)
+                var start = n.start + 6
+                if public: start += 4
+                if mac.code: start += 3
+                if find_in(&macs, m, mac.name) >= 0:
+                    let end = start + mac.name.len
+                    let message = "the macro `{mac.name}` is defined more than once"
+                    diags.push(state.worded(
+                        "V0102",
+                        start,
+                        end,
+                        message,
+                        Untrusted(""),
+                    ))
+                else: macs.push(mac)
+            public = n.kind == "Pub"
+    var made_so_far = 0
+    for m in 0..parsed.len:
+        if not has_macros(&parsed[m]): continue
+        var e = Expander(
+            macs: macs.clone(),
+            here: m,
+            uses: c.modules[m].uses.clone(),
+            copies: made_so_far,
+            diags: [],
+            progs: progs.clone(),
+            made: renames.Made(names: [], bases: [], copies: []),
+        )
+        var out: [tree.Node] = []
+        let given = parsed[m].clone()
+        for i in 0..given.len:
+            let n = given[i].clone()
+            let next_is_macro = (
+                i + 1 < given.len
+                and given[i + 1].kind == "Macro"
+            )
+            if n.kind == "Macro":
+                # Calls in a body are expanded too, for their errors only.
+                expand(&mut e, n.kids[0].clone(), 0)
+            elif not (n.kind == "Pub" and next_is_macro):
+                out.push(expand(&mut e, n, 0))
+        parsed[m] = renames.renumber(out, &e.made)
+        made_so_far = e.copies
+        for d in e.diags: diags.push(d)
+    for d in diags: c.diags.push(d)
+
+# Whether a module declares or calls a macro; most do neither.
+fn has_macros(module_items: &[tree.Node]) -> bool:
+    for n in module_items:
+        if n.kind == "Macro" or tree.has_kind(&n, "MacroCall"): return true
+    false
+
+# The macro an item declares: its text is `name(a, b) =` for an
+# expression macro and `name(a, b)` for a block macro.
+fn declared(m: i64, n: &tree.Node, public: bool) -> Mac:
+    if n.text == "fn":
+        let f = n.kids[0].clone()
+        var names: [Untrusted[Str]] = []
+        for i in 4..f.parts.len: names.push(f.parts[i])
+        return Mac(
+            home: m,
+            name: f.parts[1],
+            params: names,
+            block: false,
+            body: f,
+            public: public,
+            code: true,
+        )
+    let t = n.text
+    var open = 0
+    var close = 0
+    for i in 0..t.len:
+        if t.byte(i) == 40 and open == 0: open = i
+        if t.byte(i) == 41: close = i
+    var params: [Untrusted[Str]] = []
+    var start = open + 1
+    for i in open + 1..close + 1:
+        if i == close or t.byte(i) == 44:
+            if i > start: params.push(t[start..i])
+            start = i + 2
+    Mac(
+        home: m,
+        name: t[0..open],
+        params: params,
+        block: n.kids[0].kind == "Block",
+        body: n.kids[0].clone(),
+        public: public,
+        code: false,
+    )
+
+# The index of macro `name` of module `m`, or -1.
+fn find_in(macs: &[Mac], m: i64, name: Untrusted[Str]) -> i64:
+    for i in 0..macs.len:
+        if macs[i].home == m and macs[i].name == name: return i
+    -1
+
+# Where the `.` of `alias.name` is, or -1.
+fn dot(text: Untrusted[Str]) -> i64:
+    for i in 0..text.len:
+        if text.byte(i) == 46: return i
+    -1
+
+# The module a call's macro is in; -1 when its alias is not one the
+# module uses.
+fn home_of(e: &Expander, text: Untrusted[Str]) -> i64:
+    let d = dot(text)
+    if d < 0: return e.here
+    for u in e.uses:
+        if u.alias == text[0..d]: return u.home
+    -1
+
+# The macro's own name in a call's text.
+fn own_name(text: Untrusted[Str]) -> Untrusted[Str]:
+    text[dot(text) + 1..text.len]
+
+# The macro a call names, without reporting anything; -1 if none.
+fn peek(e: &Expander, call: &tree.Node) -> i64:
+    let m = home_of(&e, call.text)
+    if m < 0: return -1
+    find_in(&e.macs, m, own_name(call.text))
+
+# The macro a call names, or -1 with the error reported.
+fn find(e: &mut Expander, call: &tree.Node) -> i64:
+    let m = home_of(&e, call.text)
+    let name = own_name(call.text)
+    let end = call.info[0].end
+    if m < 0:
+        let message = "unknown module `{call.text[0..dot(call.text)]}`"
+        e.diags.push(state.worded(
+            "V0159",
+            call.start,
+            end,
+            message,
+            Untrusted(""),
+        ))
+        return -1
+    let i = find_in(&e.macs, m, name)
+    if i < 0:
+        e.diags.push(state.worded(
+            "V0159",
+            call.start,
+            end,
+            "unknown macro `{call.text}!`",
+            Untrusted("declare it with `macro name(params) = expr`"),
+        ))
+        return -1
+    if m != e.here and not e.macs[i].public:
+        e.diags.push(state.worded(
+            "V0127",
+            call.start,
+            end,
+            "the macro `{name}` is not `pub`",
+            Untrusted("write `pub macro` to use it from other modules"),
+        ))
+        return -1
+    i
+
+# A node with every macro call in it expanded; `depth` is how many
+# expansions made it.
+fn expand(e: &mut Expander, n: tree.Node, depth: i64) -> tree.Node:
+    if n.kind == "MacroCall": return call(&mut e, n, depth)
+    var out = n.clone()
+    var kids: [tree.Node] = []
+    for k in n.kids:
+        let i = peek(&e, &k)
+        let spliced = n.kind == "Block" and k.kind == "MacroCall" and i >= 0
+        if spliced and (e.macs[i].block or e.macs[i].code):
+            for s in splice(&mut e, k.clone(), depth): kids.push(s.clone())
+        else: kids.push(expand(&mut e, k.clone(), depth))
+    out.kids = kids
+    out
+
+# The arguments of a call, expanded.
+fn arguments(e: &mut Expander, call: &tree.Node, depth: i64) -> [tree.Node]:
+    var args: [tree.Node] = []
+    for a in call.kids: args.push(expand(&mut e, a.clone(), depth))
+    args
+
+# The macro a call can expand to, or -1 with the error reported.
+fn usable(e: &mut Expander, call: &tree.Node, depth: i64) -> i64:
+    let i = find(&mut e, &call)
+    if i < 0: return -1
+    # Macros expand at most 32 deep inside each other.
+    if e.macs[i].params.len != call.kids.len:
+        let message = "`{call.text}!` takes {e.macs[i].params.len} argument(s), found {call.kids.len}"
+        e.diags.push(state.worded(
+            "V0160",
+            call.start,
+            call.end,
+            message,
+            Untrusted(""),
+        ))
+        return -1
+    if depth + 1 > 32:
+        e.diags.push(state.worded(
+            "V0160",
+            call.start,
+            call.end,
+            Untrusted("macros expand more than 32 deep here"),
+            Untrusted("a macro probably calls itself"),
+        ))
+        return -1
+    i
+
+# A call where a value is wanted: the copy of an expression macro.
+fn call(e: &mut Expander, n: tree.Node, depth: i64) -> tree.Node:
+    let args = arguments(&mut e, &n, depth)
+    let found = peek(&e, &n)
+    if found >= 0 and e.macs[found].block:
+        e.diags.push(state.worded(
+            "V0160",
+            n.start,
+            n.end,
+            "`{n.text}!` stands for statements, so it is called on a line of its own",
+            Untrusted(
+                "write `macro name(...) = expr` for a macro that gives a value",
+            ),
+        ))
+        return unit(&n)
+    let i = usable(&mut e, &n, depth)
+    if i < 0: return unit(&n)
+    let mac = e.macs[i].clone()
+    if mac.code:
+        let g = generated(&mut e, &mac, &args, &n)
+        if not g.ok: return unit(&n)
+        let one = (
+            g.block.kids.len == 1
+            and not code_macros.statement(g.block.kids[0].kind)
+        )
+        if not one:
+            e.diags.push(state.worded(
+                "V0160",
+                n.start,
+                n.end,
+                "`{mac.name}!` gave statements where a value is wanted",
+                Untrusted("call it on a line of its own"),
+            ))
+            return unit(&n)
+        let made = copy_of(&mut e, &template(&mac, &g.block), [], &n)
+        return expand(&mut e, made.kids[0].clone(), depth + 1)
+    let made = copy_of(&mut e, &mac, args, &n)
+    expand(&mut e, made, depth + 1)
+
+# A call on a line of its own of a block macro: the copies of its
+# statements.
+fn splice(e: &mut Expander, n: tree.Node, depth: i64) -> [tree.Node]:
+    let args = arguments(&mut e, &n, depth)
+    let i = usable(&mut e, &n, depth)
+    if i < 0: return []
+    let mac = e.macs[i].clone()
+    if mac.code:
+        let g = generated(&mut e, &mac, &args, &n)
+        if not g.ok: return []
+        let made = copy_of(&mut e, &template(&mac, &g.block), [], &n)
+        let done = expand(&mut e, made, depth + 1)
+        return done.kids.clone()
+    let made = copy_of(&mut e, &mac, args, &n)
+    let done = expand(&mut e, made, depth + 1)
+    done.kids.clone()
+
+# Run code macro `mac` for the call `n` with `args`; its error, if any,
+# is reported.
+fn generated(
+    e: &mut Expander,
+    mac: &Mac,
+    args: &[tree.Node],
+    n: &tree.Node,
+) -> code_macros.Generated:
+    let g = code_macros.generate(
+        &e.progs,
+        mac.home,
+        mac.name,
+        &args,
+        n.start,
+        n.end,
+    )
+    for d in g.diags: e.diags.push(d)
+    g
+
+# The code a code macro gave, as a block macro without parameters.
+fn template(mac: &Mac, block: &tree.Node) -> Mac:
+    Mac(
+        home: mac.home,
+        name: mac.name,
+        params: [],
+        block: true,
+        body: block.clone(),
+        public: mac.public,
+        code: false,
+    )
+
+# `()` where a call that cannot be expanded was.
+fn unit(n: &tree.Node) -> tree.Node:
+    var u = tree.bare("Unit")
+    u.start = n.start
+    u.end = n.end
+    u
+
+# A copy of the body of `mac` for the call `n` with `args`.
+fn copy_of(
+    e: &mut Expander,
+    mac: &Mac,
+    args: [tree.Node],
+    n: &tree.Node,
+) -> tree.Node:
+    e.copies += 1
+    var names: [Untrusted[Str]] = []
+    copies.declares(&mac.body, &mut names)
+    var kept: [Untrusted[Str]] = []
+    var fresh: [Untrusted[Str]] = []
+    for name in names:
+        var param = false
+        for p in mac.params:
+            if p == name: param = true
+        if not param:
+            kept.push(name)
+            fresh.push("{name}__{e.copies}")
+            e.made.names.push("{name}__{e.copies}")
+            e.made.bases.push(name)
+            e.made.copies.push(e.copies)
+    let s = copies.Copy(
+        params: mac.params.clone(),
+        args: args,
+        names: kept,
+        fresh: fresh,
+        start: n.start,
+        end: n.end,
+    )
+    copies.copied(&mac.body, &s)
+
+# What the checker in Veree says after expanding `src`: `ok` or the first
+# error's code.
+fn expanded(src: Str) -> Str:
+    var c = state.Checker.new()
+    c.modules.push(state.Module(
+        name: Untrusted(""),
+        base: 0,
+        file: Untrusted("t.vr"),
+        level: Untrusted("checked"),
+        uses: [],
+    ))
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    var parsed = [items.file(&mut p)]
+    expand_all(&mut c, &mut parsed, &[])
+    if c.diags.len > 0: return c.diags[0].code
+    "ok"

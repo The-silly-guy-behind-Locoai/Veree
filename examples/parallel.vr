@@ -1,0 +1,29 @@
+# Work split over tasks, each adding its share to a total under a lock.
+# `veree check --explore parallel.vr` finds no order that changes the
+# result, so `veree build --target c --threads parallel.vr` may run the
+# tasks on threads at once and still print what `veree run` prints.
+
+fn steps(n: i64) -> i64:
+    requires n >= 1
+    var count = 0
+    var x = n
+    for x != 1:
+        if x % 2 == 0: x = x / 2
+        else: x = 3 * x + 1
+        count += 1
+    count
+
+fn work(total: Shared[i64], guard: Lock, lo: i64, hi: i64):
+    var sum = 0
+    for n in lo..hi: sum += steps(n)
+    guard.acquire()
+    total.set(total.get() + sum)
+    guard.release()
+
+fn main():
+    let total = Shared.new(0)
+    let guard = Lock.new()
+    scope:
+        for k in 0..4:
+            spawn: work(total, guard, 1 + k * 25, 1 + (k + 1) * 25)
+    print("steps to reach 1 from each of 1 to 100: {total.get()} in all")

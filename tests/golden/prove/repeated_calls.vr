@@ -1,0 +1,38 @@
+# A function without effects gives the same result for the same
+# arguments, so a contract may call what the body calls.
+
+use std.text
+
+fn without(s: Str, prefix: Str) -> Str:
+    ensures text.starts_with(s, prefix) implies result.len == s.len - prefix.len
+    ensures not text.starts_with(s, prefix) implies result == s
+    if text.starts_with(s, prefix): s[prefix.len..]
+    else: s
+
+# A loop keeps this from running in place of its calls.
+fn score(xs: Str, seed: i64) -> i64:
+    ensures 0 <= result <= 9
+    var n = 0
+    for i in 0..xs.len:
+        invariant 0 <= n <= 9
+        n = (n + xs.byte(i) + seed % 10) % 10
+        if n < 0: n = 0
+    n
+
+fn difference(a: Str, b: Str) -> i64:
+    ensures a == b implies result == 0
+    score(a, 7) - score(b, 7)
+
+fn table(s: Str) -> [i64]:
+    ensures forall k in 0..result.len: result[k] == score(s, k)
+    var out: [i64] = []
+    for i in 0..10:
+        invariant out.len == i
+        invariant forall k in 0..i: out[k] == score(s, k)
+        out.push(score(s, i))
+    out
+
+fn main():
+    print(without("né: b", "né: "))
+    print(difference("a", "b"))
+    print(table("veree").len)

@@ -1,0 +1,313 @@
+module run.stmts
+
+# Statements, blocks, `if`, loops and `match` in the interpreter in Veree.
+
+use check.state
+use run.arith
+use run.calls
+use run.eval
+use run.tasks
+use run.value
+
+pub fn run(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    let k = n.kind
+    if k == "Block":
+        var last = value.unit()
+        for kid in n.kids:
+            last = eval.eval(&w, &mut m, &mut fr, &kid)
+            if m.flow > 0: return value.unit()
+        return last
+    if k == "If": return if_value(&w, &mut m, &mut fr, &n)
+    if k == "Loop":
+        run_loop(&w, &mut m, &mut fr, &n)
+        return value.unit()
+    if k == "Match": return match_value(&w, &mut m, &mut fr, &n)
+    if k == "Let":
+        let v = eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow == 0: fr[n.local] = v
+        return value.unit()
+    if k == "Assign":
+        assign(&w, &mut m, &mut fr, &n)
+        return value.unit()
+    if k == "Return":
+        var v = value.unit()
+        if n.kids.len > 0:
+            v = eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+            if m.flow > 0: return value.unit()
+        m.ret = v
+        m.flow = 1
+        return value.unit()
+    if k == "Break":
+        m.flow = 2
+        return value.unit()
+    if k == "Continue":
+        m.flow = 3
+        return value.unit()
+    if k == "Scope":
+        tasks.scope(&w, &mut m, &mut fr, &n)
+        return value.unit()
+    if k == "Spawn":
+        tasks.spawn(&w, &mut m, &mut fr, &n)
+        return value.unit()
+    if k == "Assert":
+        let ok = value.flag_of(&eval.spec(&w, &mut m, &mut fr, &n.kids[0]))
+        if not ok: arith.trap(&w, &mut m, n.start, w.g.failure(&n))
+        return value.unit()
+    if k == "Todo":
+        arith.trap(
+            &w,
+            &mut m,
+            n.start,
+            Untrusted("todo() reached: this code is not written yet"),
+        )
+    value.unit()
+
+# Kids are condition, block, condition, block ..., and then the `else`
+# block if there is one.
+fn if_value(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    var i = 0
+    for i + 1 < n.kids.len:
+        decreases n.kids.len - i
+        let c = value.flag_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[i]))
+        if m.flow > 0: return value.unit()
+        if c: return eval.eval(&w, &mut m, &mut fr, &n.kids[i + 1])
+        i += 2
+    if i < n.kids.len: return eval.eval(&w, &mut m, &mut fr, &n.kids[i])
+    value.unit()
+
+# `for lo..hi`, `for x in xs`, `for cond`, `for:`. Each pass checks the
+# invariants and the measure of `decreases`, then runs the body.
+fn run_loop(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+):
+    var lines = Lines(had: false, prev: 0)
+    if n.text == "range":
+        let lo = value.int_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[0]))
+        let hi = value.int_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[1]))
+        if m.flow > 0: return
+        for v in lo..hi:
+            fr[n.locals[0]] = value.Num(n: v)
+            if not pass(&w, &mut m, &mut fr, &n, &n.kids[n.local], &mut lines):
+                return
+        return
+    if n.text == "each":
+        let a = eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+        if m.flow > 0: return
+        let count = m.len(&a)
+        for i in 0..count:
+            let len = m.len(&a)
+            if i >= len:
+                let msg = "index {i} is out of bounds for an array of length {len}"
+                arith.trap(&w, &mut m, n.kids[0].start, Untrusted(msg))
+                return
+            fr[n.locals[0]] = m.at(&a, i)
+            if not pass(&w, &mut m, &mut fr, &n, &n.kids[n.local], &mut lines):
+                return
+        return
+    for:
+        if n.text == "while":
+            let c = value.flag_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[0]))
+            if m.flow > 0 or not c: return
+        if not pass(&w, &mut m, &mut fr, &n, &n.kids[n.local], &mut lines):
+            return
+
+# What a line of a loop is and where.
+type Line:
+    kind: Str
+    start: i64
+
+# The last value of a loop's `decreases` measure.
+type Lines:
+    had: bool
+    prev: i64
+
+# One pass of a loop; false when the loop ends here (`break`, `return`).
+fn pass(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+    body: &state.TNode,
+    lines: &mut Lines,
+) -> bool:
+    if not m.spend(): return false
+    for i in n.local + 1..n.kids.len:
+        let said = w.g.text(n.kids[i].kids[0].start, n.kids[i].kids[0].end)
+        let v = eval.spec(&w, &mut m, &mut fr, &n.kids[i].kids[0])
+        let line = Line(kind: n.kids[i].kind, start: n.kids[i].start)
+        if line.kind == "Invariant" and not value.flag_of(&v):
+            arith.trap(&w, &mut m, line.start, "invariant failed: {said}")
+            return false
+        if line.kind == "Decreases":
+            let now = value.int_of(&v)
+            if now < 0:
+                arith.trap(
+                    &w,
+                    &mut m,
+                    line.start,
+                    "decreases failed: `{said}` is negative ({now})",
+                )
+                return false
+            if lines.had and now >= lines.prev:
+                let msg = "decreases failed: `{said}` did not decrease (was {lines.prev}, now {now})"
+                arith.trap(&w, &mut m, line.start, msg)
+                return false
+            lines.had = true
+            lines.prev = now
+    if m.spec == 0: m.done += 1
+    eval.eval(&w, &mut m, &mut fr, &body)
+    if m.flow == 1 or m.flow == 4: return false
+    if m.flow == 2:
+        m.flow = 0
+        return false
+    m.flow = 0
+    true
+
+# `match`: the value once, then the first arm for its variant (the last
+# arm takes what the others do not), which binds the fields it names.
+fn match_value(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value:
+    let s = eval.eval(&w, &mut m, &mut fr, &n.kids[0])
+    if m.flow > 0: return value.unit()
+    let tag = value.tag_of(&s)
+    let fields = value.fields_of(&s)
+    for i in 1..n.kids.len:
+        let arm = n.kids[i].clone()
+        if arm.local < 0 or arm.local == tag or i + 1 == n.kids.len:
+            for j in 0..arm.locals.len:
+                fr[arm.locals[j]] = fields[arm.places[j]].clone()
+            return eval.eval(&w, &mut m, &mut fr, &arm.kids[0])
+    value.unit()
+
+# One step of the way to a place: a field, or an element whose index is
+# already computed (`at`, the place in the source of its bounds check).
+pub type Step:
+    field: bool
+    index: i64
+    at: i64
+
+# `target op= value`: the target's indices first, then the value, then
+# the bounds checks, then the store.
+fn assign(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+):
+    var steps: [Step] = []
+    let root = path(&w, &mut m, &mut fr, &n.kids[0], &mut steps)
+    if m.flow > 0: return
+    var v = eval.eval(&w, &mut m, &mut fr, &n.kids[1])
+    if m.flow > 0: return
+    let old = read(&w, &mut m, fr[root].clone(), &steps)
+    # In tests and replays a trap is recorded, and the store must not run.
+    if m.flow > 0: return
+    if n.text != "=":
+        let t = w.g.base(n.kids[0].ty)
+        v = arith.arith(&w, &mut m, n.text[0..1], t, &old, &v, n.kids[0].start)
+        if m.flow > 0: return
+    fr[root] = store(&mut m, fr[root].clone(), &steps, 0, v.clone())
+    if n.text != "=": calls.refine_check(&w, &mut m, n.kids[0].ty, &v, n.start)
+
+# The local a place starts at; its fields and indices go to `steps`.
+pub fn path(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+    steps: &mut [Step],
+) -> i64 ! clock, diverge, io, net, proc, rand:
+    if n.kind == "Field":
+        let root = path(&w, &mut m, &mut fr, &n.kids[0], &mut steps)
+        steps.push(Step(field: true, index: n.local, at: n.start))
+        return root
+    if n.kind == "Index":
+        let root = path(&w, &mut m, &mut fr, &n.kids[0], &mut steps)
+        let i = value.int_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[1]))
+        steps.push(Step(field: false, index: i, at: n.start))
+        return root
+    n.local
+
+# The value at the end of a path, checking each index on the way.
+pub fn read(
+    w: &value.World,
+    m: &mut value.Machine,
+    start: value.Value,
+    steps: &[Step],
+) -> value.Value ! io:
+    var cur = start
+    for s in steps:
+        if s.field: cur = value.fields_of(&cur)[s.index].clone()
+        else:
+            let len = m.len(&cur)
+            if s.index < 0 or s.index >= len:
+                let msg = "index {s.index} is out of bounds for an array of length {len}"
+                arith.trap(&w, &mut m, s.at, Untrusted(msg))
+                return value.unit()
+            cur = m.at(&cur, s.index)
+    cur
+
+# `cur` with the place at the end of `steps` (from step `i`) set to `v`.
+pub fn store(
+    m: &mut value.Machine,
+    cur: value.Value,
+    steps: &[Step],
+    i: i64,
+    v: value.Value,
+) -> value.Value:
+    examples: stored() == 7
+    if i == steps.len: return v
+    let step = steps[i]
+    if step.field:
+        var fields = value.fields_of(&cur)
+        fields[step.index] = store(
+            &mut m,
+            fields[step.index].clone(),
+            &steps,
+            i + 1,
+            v,
+        )
+        if value.kind(&cur) == 7:
+            return value.Tag(tag: value.tag_of(&cur), items: fields)
+        return value.Fields(items: fields)
+    match cur:
+        List(id):
+            let inner = m.heap[id][step.index].clone()
+            m.heap[id][step.index] = store(&mut m, inner, &steps, i + 1, v)
+            value.List(id: id)
+        Num(n): value.Num(n: n)
+        Real(x): value.Real(x: x)
+        Flag(b): value.Flag(b: b)
+        Text(s): value.Text(s: s)
+        Void(none): value.Void(none: none)
+        Fields(items): value.Fields(items: items)
+        Tag(tag, items): value.Tag(tag: tag, items: items)
+
+fn stored() -> i64:
+    var m = value.Machine.new([])
+    let xs = m.list([value.Num(n: 1)])
+    let changed = store(
+        &mut m,
+        xs,
+        &[Step(field: false, index: 0, at: 0)],
+        0,
+        value.Num(n: 7),
+    )
+    value.int_of(&m.items(&changed)[0])

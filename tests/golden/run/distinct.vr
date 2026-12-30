@@ -1,0 +1,14 @@
+type UserId = distinct i64
+
+type Meters = distinct f64
+
+fn next_id(id: UserId) -> UserId: UserId(id.raw + 1)
+
+fn longer(a: Meters, b: Meters) -> bool: a > b
+
+fn main():
+    let id = UserId(41)
+    let next = next_id(id)
+    print("next id: {next.raw}")
+    print(next == UserId(42))
+    print(longer(Meters(3.5), Meters(2.0)))

@@ -1,0 +1,25 @@
+# Roll two dice many times and count how often each total comes up. The
+# numbers come from `random`, the effect `rand`: with `VEREE_SEED` set, as
+# in tests, every run and every backend rolls the same dice.
+
+use std.collections
+
+pub fn roll() -> i64 ! rand: random(1, 7)
+
+pub fn bar(count: i64, scale: i64) -> Str:
+    requires scale > 0
+    examples:
+        bar(0, 10) == ""
+        bar(25, 10) == "##"
+    var out = ""
+    for i in 0..count / scale: out = "{out}#"
+    out
+
+fn main():
+    var counts = collections.filled(0, 13)
+    for i in 0..3600:
+        let total = roll() + roll()
+        counts[total] += 1
+    for total in 2..13:
+        let n = counts[total]
+        print("{total}: {n} {bar(n, 20)}")

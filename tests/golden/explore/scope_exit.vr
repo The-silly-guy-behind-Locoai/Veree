@@ -1,0 +1,18 @@
+# A `return` or `break` that leaves a `scope:` waits for its tasks, so
+# every order prints the same.
+
+fn first(log: Channel[i64]) -> i64:
+    scope:
+        spawn: log.send(1)
+        return 5
+    0
+
+fn main():
+    let log: Channel[i64] = Channel.new()
+    print(first(log))
+    print(log.receive() is Some)
+    for i in 0..3:
+        scope:
+            spawn: print(i)
+            if i == 1: break
+    print("after")

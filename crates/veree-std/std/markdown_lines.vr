@@ -1,0 +1,283 @@
+@level proved
+module std.markdown_lines
+
+# Lines of Markdown and what each can start: scanners for one line at a
+# time, used by the block parser.
+
+use std.markdown_text
+use std.text
+
+## A line's first characters as a block can start with them.
+pub type Marker:
+    ok: bool
+    ordered: bool
+    ch: i64
+    num: i64
+    width: i64
+    empty: bool
+
+pub type Fence:
+    ok: bool
+    ch: i64
+    n: i64
+    ind: i64
+    info: Untrusted[Str]
+    closing: bool
+
+## Cut `t` into lines at line feeds, carriage returns and pairs of them.
+## Tabs in leading space become spaces, to the next multiple of four.
+pub fn split_lines(t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: split_lines(Untrusted("a\r\nb\rc")).len == 3
+    if t.len > 1000000000: return [t]
+    var out: [Untrusted[Str]] = []
+    var start = 0
+    var i = 0
+    for i < t.len:
+        invariant 0 <= start and start <= i and i <= t.len
+        decreases t.len - i
+        let b = t.byte(i)
+        if b == 10 or b == 13:
+            out.push(expand(markdown_text.piece(t, start, i)))
+            if b == 13 and markdown_text.byte_at(t, i + 1) == 10: i += 1
+            i += 1
+            start = i
+        else: i += 1
+    if start < t.len: out.push(expand(markdown_text.piece(t, start, t.len)))
+    out
+
+fn expand(l: Untrusted[Str]) -> Untrusted[Str]:
+    if l.len > 1000000000: return l
+    var j = 0
+    var col = 0
+    var tab = false
+    for j < l.len and (l.byte(j) == 32 or l.byte(j) == 9):
+        invariant 0 <= j and j <= l.len
+        invariant 0 <= col and col <= 4 * j
+        decreases l.len - j
+        if l.byte(j) == 9:
+            col = col + 4 - col % 4
+            tab = true
+        else: col += 1
+        j += 1
+    if not tab: l
+    else: "{text.repeat(" ", col)}{markdown_text.piece(l, j, l.len)}"
+
+## The number of spaces a line starts with.
+pub fn indent(l: Untrusted[Str]) -> i64:
+    ensures 0 <= result and result <= l.len
+    var j = 0
+    for j < l.len and l.byte(j) == 32:
+        invariant 0 <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    j
+
+pub fn is_blank(l: Untrusted[Str]) -> bool:
+    examples:
+        is_blank(Untrusted("  "))
+        not is_blank(Untrusted(" a"))
+    indent(l) == l.len
+
+# Where the spaces and tabs that start at `from` end.
+fn skip_blanks(l: Untrusted[Str], from: i64) -> i64:
+    requires 0 <= from and from <= l.len
+    ensures from <= result and result <= l.len
+    var j = from
+    for j < l.len and (l.byte(j) == 32 or l.byte(j) == 9):
+        invariant from <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    j
+
+## The level of an ATX heading line, `# a` to `###### a`, else 0.
+pub fn atx(l: Untrusted[Str]) -> i64:
+    ensures 0 <= result and result <= 6
+    let ind = indent(l)
+    if ind > 3: return 0
+    var j = ind
+    for j < l.len and l.byte(j) == 35:
+        invariant ind <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    let n = j - ind
+    if n < 1 or n > 6: return 0
+    if j < l.len and l.byte(j) != 32 and l.byte(j) != 9: return 0
+    n
+
+## The text of an ATX heading line: without its marks, and without a closing
+## row of `#` that follows a space.
+pub fn atx_text(l: Untrusted[Str]) -> Untrusted[Str]:
+    examples: atx_text(Untrusted("## hi ##")) == "hi"
+    let ind = indent(l)
+    var j = ind
+    for j < l.len and l.byte(j) == 35:
+        invariant ind <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    var a = skip_blanks(l, j)
+    var b = l.len
+    for b > a and (l.byte(b - 1) == 32 or l.byte(b - 1) == 9):
+        invariant a <= b and b <= l.len
+        decreases b
+        b -= 1
+    var c = b
+    for c > a and l.byte(c - 1) == 35:
+        invariant a <= c and c <= b
+        decreases c
+        c -= 1
+    if c == a: b = a
+    elif l.byte(c - 1) == 32 or l.byte(c - 1) == 9:
+        b = c - 1
+        for b > a and (l.byte(b - 1) == 32 or l.byte(b - 1) == 9):
+            invariant a <= b and b <= c
+            decreases b
+            b -= 1
+    markdown_text.piece(l, a, b)
+
+## A thematic break: three or more `*`, `-` or `_`, with only spaces between.
+pub fn is_rule(l: Untrusted[Str]) -> bool:
+    examples:
+        is_rule(Untrusted("- - -"))
+        not is_rule(Untrusted("--"))
+    let ind = indent(l)
+    if ind > 3 or ind >= l.len: return false
+    let c = l.byte(ind)
+    if c != 42 and c != 45 and c != 95: return false
+    var n = 0
+    for j in ind..l.len:
+        invariant 0 <= n and n <= j
+        let b = l.byte(j)
+        if b == c: n += 1
+        elif b != 32 and b != 9: return false
+    n >= 3
+
+## 1 for a line of `=`, 2 for a line of `-` (under a paragraph), else 0.
+pub fn setext(l: Untrusted[Str]) -> i64:
+    ensures 0 <= result and result <= 2
+    let ind = indent(l)
+    if ind > 3 or ind >= l.len: return 0
+    let c = l.byte(ind)
+    if c != 61 and c != 45: return 0
+    var j = ind
+    for j < l.len and l.byte(j) == c:
+        invariant ind <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    for k in j..l.len:
+        if l.byte(k) != 32 and l.byte(k) != 9: return 0
+    if c == 61: 1
+    else: 2
+
+## A code fence line: three or more backticks or tildes, then an info string.
+pub fn fence(l: Untrusted[Str]) -> Fence:
+    examples:
+        fence(Untrusted("```rust")).ok
+        not fence(Untrusted("``a``")).ok
+    let none = Fence(
+        ok: false,
+        ch: 0,
+        n: 0,
+        ind: 0,
+        info: Untrusted(""),
+        closing: false,
+    )
+    let ind = indent(l)
+    if ind > 3 or ind >= l.len: return none
+    let c = l.byte(ind)
+    if c != 96 and c != 126: return none
+    var j = ind
+    for j < l.len and l.byte(j) == c:
+        invariant ind <= j and j <= l.len
+        decreases l.len - j
+        j += 1
+    if j - ind < 3: return none
+    let a = skip_blanks(l, j)
+    var b = l.len
+    for b > a and (l.byte(b - 1) == 32 or l.byte(b - 1) == 9):
+        invariant a <= b and b <= l.len
+        decreases b
+        b -= 1
+    if c == 96:
+        for k in a..b:
+            if l.byte(k) == 96: return none
+    Fence(
+        ok: true,
+        ch: c,
+        n: j - ind,
+        ind: ind,
+        info: markdown_text.piece(l, a, b),
+        closing: a == b,
+    )
+
+## Where the text inside a block quote line starts, or -1 if it is not one.
+pub fn quote_start(l: Untrusted[Str]) -> i64:
+    ensures -1 <= result and result <= l.len
+    let ind = indent(l)
+    if ind > 3 or ind >= l.len or l.byte(ind) != 62: return -1
+    if ind + 1 < l.len and l.byte(ind + 1) == 32: ind + 2
+    else: ind + 1
+
+## A list item line: its marker and where its text starts (`width`).
+pub fn marker(l: Untrusted[Str]) -> Marker:
+    ensures result.ok implies 0 < result.width and result.width <= l.len + 1
+    let none = Marker(
+        ok: false,
+        ordered: false,
+        ch: 0,
+        num: 0,
+        width: 0,
+        empty: false,
+    )
+    let ind = indent(l)
+    if ind > 3 or ind >= l.len: return none
+    let c = l.byte(ind)
+    var j = ind + 1
+    var ordered = false
+    var num = 0
+    if c >= 48 and c <= 57:
+        j = ind
+        for (
+            j < l.len
+            and l.byte(j) >= 48
+            and l.byte(j) <= 57
+            and num <= 99999999
+        ):
+            invariant ind <= j and j <= l.len
+            invariant 0 <= num and num <= 999999999
+            decreases l.len - j
+            num = num * 10 + l.byte(j) - 48
+            j += 1
+        if j >= l.len or l.byte(j) != 46 and l.byte(j) != 41: return none
+        ordered = true
+        j += 1
+    elif c != 45 and c != 42 and c != 43: return none
+    var ch = c
+    if ordered: ch = l.byte(j - 1)
+    if j < l.len and l.byte(j) != 32 and l.byte(j) != 9: return none
+    let after = skip_blanks(l, j)
+    if after >= l.len:
+        return Marker(
+            ok: true,
+            ordered: ordered,
+            ch: ch,
+            num: num,
+            width: j + 1,
+            empty: true,
+        )
+    if after - j >= 5:
+        return Marker(
+            ok: true,
+            ordered: ordered,
+            ch: ch,
+            num: num,
+            width: j + 1,
+            empty: false,
+        )
+    Marker(
+        ok: true,
+        ordered: ordered,
+        ch: ch,
+        num: num,
+        width: after,
+        empty: false,
+    )

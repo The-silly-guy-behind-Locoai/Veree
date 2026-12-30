@@ -1,0 +1,8 @@
+# A trap in a click handler replaces the page with its message.
+
+view App():
+    state xs = [1, 2]
+    state shown = 0
+    column:
+        text "Shown: {shown}"
+        button "Next" on click: shown = xs[shown + 1]

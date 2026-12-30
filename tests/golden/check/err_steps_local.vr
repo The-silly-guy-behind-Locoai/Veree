@@ -1,0 +1,6 @@
+fn f(n: i64) -> i64:
+    var steps = 0
+    for i in 0..n:
+        invariant steps <= i
+        steps += 1
+    steps

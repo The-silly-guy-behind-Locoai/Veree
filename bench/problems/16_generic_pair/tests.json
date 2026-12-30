@@ -1,0 +1,21 @@
+{
+  "tier": 2,
+  "functions": [
+    "swap",
+    "map_both",
+    "larger"
+  ],
+  "cases": [
+    "swap(Pair(first: 1, second: \"a\")) == Pair(first: \"a\", second: 1)",
+    "swap(Pair(first: true, second: 2)) == Pair(first: 2, second: true)",
+    "map_both(Pair(first: 1, second: 2), fn(x: i64) -> i64: x * 10) == Pair(first: 10, second: 20)",
+    "map_both(Pair(first: -3, second: 4), fn(x: i64) -> i64: x + 1) == Pair(first: -2, second: 5)",
+    "larger(Pair(first: 3, second: 9)) == 9",
+    "larger(Pair(first: 9, second: 3)) == 9",
+    "larger(Pair(first: -4, second: -4)) == -4"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

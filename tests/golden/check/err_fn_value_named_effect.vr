@@ -1,0 +1,6 @@
+# A function with effects cannot be a value.
+fn show(x: i64): print(x)
+
+fn main():
+    let f = show
+    f(1)

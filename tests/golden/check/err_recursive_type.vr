@@ -1,0 +1,7 @@
+type Node:
+    value: i32
+    next: Option[Node]
+
+type Tree:
+    value: i32
+    children: [Tree]

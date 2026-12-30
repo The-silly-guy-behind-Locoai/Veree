@@ -1,0 +1,7 @@
+pub fn odd_sum(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    ensures result == n * n
+    var total = 0
+    for i in 0..n:
+        total += 2 * i + 1
+    total

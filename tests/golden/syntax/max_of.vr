@@ -1,0 +1,8 @@
+fn max_of(xs: [i32]) -> i32:
+    requires xs.len > 0
+    ensures forall j in 0..xs.len: result >= xs[j]
+    var best = xs[0]
+    for i in 1..xs.len:
+        invariant forall j in 0..i: best >= xs[j]
+        if xs[i] > best: best = xs[i]
+    best

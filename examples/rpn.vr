@@ -1,0 +1,76 @@
+# A reverse Polish calculator: numbers go on a stack and each operator
+# takes the top two. Mistakes in the input are values of `Mistake`,
+# reported with the line, rather than crashes.
+
+use std.text
+
+type Mistake = TooFew(op: Str) or Leftover(count: i64) or Unknown(word: Str) or ByZero
+
+fn describe(m: Mistake) -> Str:
+    match m:
+        TooFew(op): "`{op}` needs two numbers before it"
+        Leftover(count): "{count} numbers are left over; one was expected"
+        Unknown(word): "`{word}` is neither a number nor an operator"
+        ByZero: "division by zero"
+
+# A whole number, perhaps with a leading `-`.
+fn number(word: Str) -> Option[i64]:
+    var start = 0
+    if word.len > 1 and word.byte(0) == 45: start = 1
+    if word.len == start: return None
+    var n = 0
+    for i in start..word.len:
+        let b = word.byte(i)
+        if b < 48 or b > 57: return None
+        n = n * 10 + b - 48
+    if start == 1: Some(-n)
+    else: Some(n)
+
+fn apply(op: Str, a: i64, b: i64) -> Result[i64, Mistake]:
+    if op == "+": Ok(a + b)
+    elif op == "-": Ok(a - b)
+    elif op == "*": Ok(a * b)
+    elif b == 0: Err(ByZero)
+    elif op == "/": Ok(a / b)
+    else: Ok(a % b)
+
+fn evaluate(line: Str) -> Result[i64, Mistake]:
+    var stack: [i64] = []
+    for word in text.split(line, " "):
+        if word == "": continue
+        let op = (
+            word == "+"
+            or word == "-"
+            or word == "*"
+            or word == "/"
+            or word == "%"
+        )
+        if op:
+            if stack.len < 2: return Err(TooFew(op: word))
+            let a = stack[stack.len - 2]
+            let b = stack[stack.len - 1]
+            stack = stack[0..stack.len - 2]
+            match apply(word, a, b):
+                Ok(v): stack.push(v)
+                Err(m): return Err(m)
+        else:
+            match number(word):
+                Some(n): stack.push(n)
+                None: return Err(Unknown(word: word))
+    if stack.len != 1: return Err(Leftover(count: stack.len))
+    Ok(stack[0])
+
+fn main():
+    let lines = [
+        "3 4 + 2 *",
+        "100 7 % -3 *",
+        "1 2 3",
+        "5 +",
+        "8 0 /",
+        "2 x *",
+        "15 7 1 1 + - / 3 * 2 1 1 + + -",
+    ]
+    for line in lines:
+        match evaluate(line):
+            Ok(v): print("{line}  =  {v}")
+            Err(m): print("{line}  :  {describe(m)}")

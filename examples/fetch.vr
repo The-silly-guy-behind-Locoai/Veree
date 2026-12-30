@@ -1,0 +1,18 @@
+# Fetch a page and print what came back: `fetch http://example.com/`.
+# What a server sends is text from outside, so it cannot name a file or
+# a program to run without a check.
+
+use std.http
+
+fn main():
+    let words = program_args()
+    if words.len != 1: print("usage: fetch URL, such as http://example.com/")
+    else:
+        match http.get(words[0]):
+            Err(why): eprint(why)
+            Ok(reply):
+                print("status {reply.status}, {reply.body.len} bytes")
+                match http.header(&reply, "Content-Type"):
+                    Some(kind): print("type {kind}")
+                    None: print("no type given")
+                print(reply.body)

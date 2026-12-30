@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_move_field.vr
+---
+--- stderr ---
+[V0135] Error: cannot move a field out of its owner
+   ╭─[ err_move_field.vr:6:17 ]
+   │
+ 6 │     let items = b.items
+   │                 ───┬───  
+   │                    ╰───── use_of_moved_value
+   │ 
+   │ Help: its value moves, so it has one owner; take a copy with `.clone()`
+───╯
+--- exit code 1 ---

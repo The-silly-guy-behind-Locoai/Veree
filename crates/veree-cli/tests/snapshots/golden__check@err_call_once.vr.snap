@@ -1,0 +1,81 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_call_once.vr
+---
+--- stderr ---
+[V0102] Error: `last` is defined more than once
+    ╭─[ err_call_once.vr:10:4 ]
+    │
+ 10 │ fn last(n: i64) -> i64: n
+    │    ──┬─  
+    │      ╰─── duplicate_definition
+────╯
+[V0104] Error: `last` takes 2 argument(s), found 0
+    ╭─[ err_call_once.vr:12:32 ]
+    │
+ 12 │ fn some() -> Option[i64]: Some(last())
+    │                                ───┬──  
+    │                                   ╰──── wrong_argument_count
+────╯
+[V0104] Error: `sum` takes 2 argument(s), found 1
+    ╭─[ err_call_once.vr:16:11 ]
+    │
+ 16 │     print(sum(&xs))
+    │           ────┬───  
+    │               ╰───── wrong_argument_count
+────╯
+[V0104] Error: `sum` takes 2 argument(s), found 3
+    ╭─[ err_call_once.vr:17:11 ]
+    │
+ 17 │     print(sum(&xs, 1, lost))
+    │           ────────┬────────  
+    │                   ╰────────── wrong_argument_count
+────╯
+[V0100] Error: unknown name `lost`
+    ╭─[ err_call_once.vr:17:23 ]
+    │
+ 17 │     print(sum(&xs, 1, lost))
+    │                       ──┬─  
+    │                         ╰─── unknown_name
+    │ 
+    │ Help: declare it with `let` or `var` first
+────╯
+[V0104] Error: `last` takes 2 argument(s), found 1
+    ╭─[ err_call_once.vr:18:11 ]
+    │
+ 18 │     print(last(&xs))
+    │           ────┬────  
+    │               ╰────── wrong_argument_count
+────╯
+[V0100] Error: unknown function `missing`
+    ╭─[ err_call_once.vr:20:5 ]
+    │
+ 20 │     missing(&xs)
+    │     ───┬───  
+    │        ╰───── unknown_name
+────╯
+[V0104] Error: `f` takes 1 argument(s), found 2
+    ╭─[ err_call_once.vr:22:11 ]
+    │
+ 22 │     print(f(1, lost))
+    │           ─────┬────  
+    │                ╰────── wrong_argument_count
+────╯
+[V0100] Error: unknown name `lost`
+    ╭─[ err_call_once.vr:22:16 ]
+    │
+ 22 │     print(f(1, lost))
+    │                ──┬─  
+    │                  ╰─── unknown_name
+    │ 
+    │ Help: declare it with `let` or `var` first
+────╯
+[V0104] Error: `last` takes 2 argument(s), found 1
+    ╭─[ err_call_once.vr:23:24 ]
+    │
+ 23 │     let made: [Str] = [last(1)]
+    │                        ───┬───  
+    │                           ╰───── wrong_argument_count
+────╯
+--- exit code 1 ---

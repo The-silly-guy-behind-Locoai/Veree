@@ -1,0 +1,176 @@
+module prove.obligations
+
+# Goals: a term that must hold where the program gets, sent to the solver
+# with its check, message and counterexample, or kept as unknown for what
+# the prover does not model.
+
+use check.state
+use prove.exec
+use prove.smt
+use prove.values
+
+# A goal: `term` must hold whenever the program gets here. Afterwards it
+# is assumed, since past this point the program would have trapped.
+pub fn goal(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+) ! proc:
+    examples: goal_count() == 1
+    let check = "op {start} {end} {x.f}"
+    goal_then(&c, &mut x, check, term, start, end, key, message, true)
+
+# A goal about another check than the operation at its place: a
+# contract line, a refinement, the element a loop reads.
+pub fn goal_on(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    check: Str,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+) ! proc: goal_then(&c, &mut x, check, term, start, end, key, message, true)
+
+# A goal not assumed afterwards: one of several contract lines checked
+# side by side.
+pub fn clause(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    check: Str,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+) ! proc: goal_then(&c, &mut x, check, term, start, end, key, message, false)
+
+fn goal_then(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    check: Str,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+    then_assume: bool,
+):
+    if not x.goals_on:
+        exec.unchecked(&mut x, term)
+        return
+    let wrapped = exec.wrap(&x, term)
+    let answer = x.smt.check("(not {wrapped})")
+    var status = "unknown"
+    var example = values.Example(
+        inputs: Untrusted(""),
+        iteration: Untrusted(""),
+        call: Untrusted(""),
+    )
+    if answer == "unsat": status = "proved"
+    elif answer == "sat":
+        status = "failed"
+        example = values.counterexample(&c, &mut x)
+    x.goals.push(exec.Goal(
+        function: x.top,
+        check: check,
+        key: key,
+        start: start,
+        end: end,
+        status: status,
+        why: "",
+        message: message,
+        inputs: example.inputs,
+        iteration: example.iteration,
+        call: example.call,
+    ))
+    if then_assume: exec.assume(&mut x, term)
+
+fn goal_count() -> i64:
+    var x = exec.new_exec(smt.Session.new())
+    x.goals_on = false
+    goal(
+        &state.Checker.new(),
+        &mut x,
+        Untrusted("(< 0 1)"),
+        0,
+        1,
+        Untrusted("k"),
+        Untrusted("m"),
+    )
+    x.scopes.len
+
+# A goal about something the prover models only in part: where it finds
+# no proof, that says nothing against the program, so the goal is
+# undecided, for the reason `why`.
+pub fn goal_or_unknown(
+    x: &mut exec.Exec,
+    term: Untrusted[Str],
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+    why: Str,
+) ! proc:
+    examples: partial_count() == 1
+    if x.goals_on:
+        let wrapped = exec.wrap(&x, term)
+        if x.smt.check("(not {wrapped})") == "unsat":
+            x.goals.push(exec.Goal(
+                function: x.top,
+                check: "op {start} {end} {x.f}",
+                key: key,
+                start: start,
+                end: end,
+                status: "proved",
+                why: "",
+                message: message,
+                inputs: Untrusted(""),
+                iteration: Untrusted(""),
+                call: Untrusted(""),
+            ))
+        else: unsupported(&mut x, start, end, key, message, why)
+        exec.assume(&mut x, term)
+    else: exec.unchecked(&mut x, term)
+
+fn partial_count() -> i64:
+    var x = exec.new_exec(smt.Session.new())
+    x.goals_on = false
+    let s = Untrusted("(< 0 1)")
+    goal_or_unknown(&mut x, s, 0, 1, Untrusted("k"), Untrusted("m"), "why")
+    x.scopes.len
+
+# A goal about something the prover does not model.
+pub fn unsupported(
+    x: &mut exec.Exec,
+    start: i64,
+    end: i64,
+    key: Untrusted[Str],
+    message: Untrusted[Str],
+    why: Str,
+):
+    examples: unsupported_count() == 1
+    if x.goals_on:
+        x.goals.push(exec.Goal(
+            function: x.top,
+            check: "op {start} {end} {x.f}",
+            key: key,
+            start: start,
+            end: end,
+            status: "unknown",
+            why: why,
+            message: message,
+            inputs: Untrusted(""),
+            iteration: Untrusted(""),
+            call: Untrusted(""),
+        ))
+
+fn unsupported_count() -> i64:
+    var x = exec.new_exec(smt.Session.new())
+    unsupported(&mut x, 0, 1, Untrusted("k"), Untrusted("m"), "why")
+    x.goals.len

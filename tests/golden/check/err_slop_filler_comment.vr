@@ -1,0 +1,12 @@
+# Comments that only repeat the next line.
+
+fn main():
+    let items = [1, 2, 3]
+    # the total of the items
+    var total = items.len
+    # A comment that adds something is fine: start from one more.
+    total += 1
+    ## print the total
+    print(total)
+    # A comment that says why is fine: the count starts at one.
+    print(total + 1)

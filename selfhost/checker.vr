@@ -1,0 +1,47 @@
+# The third stage of the compiler in its own language, for the core of
+# the language: read a program's files on standard input (see
+# `front.read_files`) and print what the
+# Rust checker (crates/veree-check) finds first, `V0103 120..131` (the code
+# and the span of the first diagnostic in source order), or `ok`. A file
+# beyond the core prints `outside: ` and what it uses. The checker is in
+# check/; crates/veree-cli/tests/selfhost.rs compares it with veree-check on
+# every file in the core.
+
+use check.front
+use check.state
+use syntax.tree
+
+fn main():
+    let files = front.read_files()
+    if files.len == 0:
+        print("syntax error")
+        return
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let failed = front.parse_all(&mut c, &files, &mut parsed)
+    if failed == "syntax":
+        print("syntax error")
+        return
+    if failed.len > 0:
+        print(failed)
+        return
+    front.check_all(&mut c, &parsed)
+    if c.diags.len == 0:
+        print("ok")
+        return
+    var first = c.diags[0]
+    for d in c.diags:
+        let before = (
+            d.start < first.start
+            or d.start == first.start and d.end < first.end
+        )
+        if before: first = d
+    var m = 0
+    for i in 0..c.modules.len:
+        if c.modules[i].base <= first.start: m = i
+    let base = c.modules[m].base
+    var shown = Untrusted(
+        "{first.code} {first.start - base}..{first.end - base}",
+    )
+    if m > 0: shown = "{shown} in {c.modules[m].file}"
+    print(shown)

@@ -1,0 +1,22 @@
+@level proved
+module money.tax
+
+# Money code at level `proved`: `veree build` proves every check here (no
+# overflow, the results stay in range) and leaves them out of the binary.
+
+## The tax on `cents` at `rate` hundredths of a percent, rounded down.
+pub fn tax(cents: i64, rate: i64) -> i64:
+    requires 0 <= cents <= 100000000000 and 0 <= rate <= 10000
+    ensures 0 <= result <= cents
+    cents * rate / 10000
+
+## The sum of the line items.
+pub fn subtotal(items: &[i64]) -> i64:
+    requires items.len <= 10000
+    requires forall i in 0..items.len: 0 <= items[i] <= 10000000
+    ensures 0 <= result <= items.len * 10000000
+    var total = 0
+    for i in 0..items.len:
+        invariant 0 <= total <= i * 10000000
+        total += items[i]
+    total

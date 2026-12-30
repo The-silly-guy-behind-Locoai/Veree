@@ -1,0 +1,72 @@
+{
+  "name": "veree",
+  "displayName": "Veree",
+  "description": "Syntax colouring, diagnostics, proofs and formatting for the Veree language (.vr files).",
+  "version": "0.1.0",
+  "publisher": "veree-lang",
+  "license": "Apache-2.0",
+  "engines": { "vscode": "^1.82.0" },
+  "categories": ["Programming Languages", "Linters", "Formatters"],
+  "keywords": ["veree", "vr", "contracts", "proofs"],
+  "main": "./extension.js",
+  "activationEvents": ["onLanguage:veree"],
+  "scripts": { "test": "node --test" },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "Colouring and language settings work everywhere. Checking, proving, formatting and completion run the veree program on the file, which can run code from macros and the prover, so they are off until the workspace is trusted.",
+      "restrictedConfigurations": ["veree.path"]
+    }
+  },
+  "contributes": {
+    "languages": [
+      {
+        "id": "veree",
+        "aliases": ["Veree", "veree"],
+        "extensions": [".vr"],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      { "language": "veree", "scopeName": "source.veree", "path": "./syntaxes/veree.tmLanguage.json" }
+    ],
+    "commands": [
+      { "command": "veree.prove", "title": "Veree: Prove this file" },
+      { "command": "veree.check", "title": "Veree: Check this file" }
+    ],
+    "menus": {
+      "commandPalette": [
+        { "command": "veree.prove", "when": "editorLangId == veree" },
+        { "command": "veree.check", "when": "editorLangId == veree" }
+      ]
+    },
+    "configurationDefaults": {
+      "[veree]": {
+        "editor.insertSpaces": true,
+        "editor.tabSize": 4,
+        "editor.detectIndentation": false
+      }
+    },
+    "configuration": {
+      "title": "Veree",
+      "properties": {
+        "veree.path": {
+          "type": "string",
+          "default": "veree",
+          "scope": "machine",
+          "markdownDescription": "The `veree` program to run: a name looked up on `PATH`, or an absolute path. A `veree` inside the opened folder is never run unless its absolute path is set here. This setting is machine-scoped: a workspace file cannot change it."
+        },
+        "veree.check.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Run `veree check` when a Veree file is opened or saved."
+        },
+        "veree.completion.enable": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer the local names in scope (from `veree names`) as completions. Works only where the file parses."
+        }
+      }
+    }
+  }
+}

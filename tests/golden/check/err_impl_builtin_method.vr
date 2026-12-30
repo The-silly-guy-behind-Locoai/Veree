@@ -1,0 +1,10 @@
+# A trait implemented for a built-in type cannot name a function after one
+# of the type's own methods.
+
+trait Copyable:
+    fn clone(self) -> Self
+
+impl Copyable for i64:
+    fn clone(self) -> i64: self
+
+fn main(): print(3.clone())

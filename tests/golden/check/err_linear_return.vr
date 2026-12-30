@@ -1,0 +1,14 @@
+# A linear value is used up before an early return.
+@linear
+type Tx:
+    id: i64
+
+impl Tx:
+    fn commit(t: Tx) -> i64: t.id
+
+fn run(n: i64) -> i64:
+    let t = Tx(id: n)
+    if n < 0: return 0
+    Tx.commit(t)
+
+fn main(): print(run(1))

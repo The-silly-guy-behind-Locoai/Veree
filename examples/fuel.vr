@@ -1,0 +1,34 @@
+# The fuel cost of a trip. Kilometres, millilitres, litres and cents are
+# units the compiler checks, so they cannot mix by accident; the
+# conversion from litres to millilitres is a value with its own unit.
+
+type km = unit
+
+type ml = unit
+
+type l = unit
+
+type cents = unit
+
+type Car:
+    name: Str
+    usage: i64[ml/km]
+
+fn fuel(car: Car, distance: i64[km]) -> i64[ml]:
+    requires 0 <= car.usage <= 1000
+    requires 0 <= distance <= 100000
+    ensures result == car.usage * distance
+    car.usage * distance
+
+fn cost(amount: i64[ml], price: i64[cents/l]) -> i64[cents]:
+    requires 0 <= amount <= 100000000
+    requires 0 <= price <= 1000
+    let per_litre: i64[ml/l] = 1000
+    amount * price / per_litre
+
+fn main():
+    let car = Car(name: "van", usage: 85)
+    let trip: i64[km] = 420
+    let used = fuel(car, trip)
+    print("{car.name} uses {used} for {trip}")
+    print("that costs {cost(used, 179)}")

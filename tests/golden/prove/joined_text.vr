@@ -1,0 +1,63 @@
+# What `Str.join` gives: the parts with the separator between them.
+
+fn pair(a: Str, b: Str, sep: Str) -> Str:
+    ensures result == "{a}{sep}{b}"
+    Str.join([a, b], sep)
+
+fn one(a: Str, sep: Str) -> Str:
+    ensures result == a
+    Str.join([a], sep)
+
+fn nothing(sep: Str) -> Str:
+    ensures result == ""
+    let parts: [Str] = []
+    Str.join(parts, sep)
+
+fn date(y: i64, m: i64, d: i64) -> Str:
+    ensures result == "{y}-{m}-{d}"
+    Str.join(["{y}", "{m}", "{d}"], "-")
+
+fn pushed(a: Str, b: Str) -> Str:
+    ensures result == "{a}, {b}"
+    var parts: [Str] = []
+    parts.push(a)
+    parts.push(b)
+    Str.join(parts, ", ")
+
+# The parts are the same after a push and a pop, so the text is.
+fn undone(parts: &[Str], more: Str) -> bool:
+    ensures result
+    var copy = parts.clone()
+    copy.push(more)
+    copy.pop() is Some and Str.join(copy, "/") == Str.join(parts, "/")
+
+# A loop that joins by hand gives what `Str.join` gives.
+fn sentence(words: &[Str]) -> Str:
+    ensures result == Str.join(words, " ")
+    var out = ""
+    for i in 0..words.len:
+        invariant out == Str.join(words[0..i], " ")
+        if i == 0: out = words[0]
+        else: out = "{out} {words[i]}"
+    out
+
+# The length of a joined text.
+fn line(n: i64) -> Str:
+    requires n >= 0
+    ensures result.len == n * 2
+    var parts: [Str] = []
+    for i in 0..n:
+        invariant parts.len == i
+        invariant Str.join(parts, "").len == i * 2
+        parts.push("=-")
+    Str.join(parts, "")
+
+fn main():
+    print(pair("a", "b", "-"))
+    print(one("a", "-"))
+    print(nothing("-"))
+    print(date(2026, 12, 27))
+    print(pushed("x", "y"))
+    print(undone(&["a"], "b"))
+    print(sentence(&["to", "be", "proved"]))
+    print(line(4))

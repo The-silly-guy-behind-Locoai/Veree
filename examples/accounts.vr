@@ -1,0 +1,38 @@
+# Move money between two accounts from several tasks. The balances are
+# behind a level-1 lock and the transfer log behind a level-2 lock, and
+# every task takes them in that order, so no two tasks can each wait for
+# the other: taking the log first does not compile. `veree check
+# --explore` finds no order that changes the result.
+
+type Balances:
+    checking: i64
+    savings: i64
+
+pub fn move_money(
+    balances: Shared[Balances],
+    log: Shared[i64],
+    money: Lock[1],
+    entries: Lock[2],
+    amount: i64,
+) ! task:
+    money.acquire()
+    let b = balances.get()
+    balances.set(Balances(
+        checking: b.checking - amount,
+        savings: b.savings + amount,
+    ))
+    entries.acquire()
+    log.set(log.get() + 1)
+    entries.release()
+    money.release()
+
+fn main():
+    let balances = Shared.new(Balances(checking: 100, savings: 0))
+    let log = Shared.new(0)
+    let money: Lock[1] = Lock.new()
+    let entries: Lock[2] = Lock.new()
+    scope:
+        for amount in [10, 25, 5]:
+            spawn: move_money(balances, log, money, entries, amount)
+    let b = balances.get()
+    print("checking {b.checking}, savings {b.savings}, {log.get()} transfers")

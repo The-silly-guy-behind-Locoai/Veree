@@ -1,0 +1,15 @@
+# A program in three files: this one, shapes/geo.vr and shapes/units.vr.
+use shapes.geo
+use shapes.units
+
+fn main():
+    let p = geo.Point.origin().moved(2, 3)
+    print("{p.x} {p.y}")
+    let shapes = [geo.Circle(center: p, r: 2), geo.unit_square()]
+    for s in shapes: print(s.describe())
+    let q: geo.Point = geo.Point(x: 1, y: 1)
+    match shapes[0]:
+        Circle(center): print(center == p)
+        Square(corner): print(corner == q)
+    let m = units.Meters(5)
+    print(m.raw)

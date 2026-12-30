@@ -1,0 +1,288 @@
+module wasm.binary
+
+# A WebAssembly module and its binary encoding, as
+# crates/veree-codegen-wasm/src/encode.rs writes it: the host imports,
+# the functions, the globals, one memory, the exports and one data
+# segment. The bytes are written as hex text (the driver turns them
+# into the file with `xxd -r -p`).
+
+use driver.home
+use wasm.instr
+
+# A defined function: its parameter, result and local types, and its
+# code without the final `end`.
+pub type Func:
+    params: [i64]
+    results: [i64]
+    locals: [i64]
+    code: [i64]
+
+pub type Module:
+    # The module it imports from, and the functions as `imports` has them.
+    from: Str
+    needs: [Str]
+    funcs: [Func]
+    # Mutable globals: their types and first values.
+    global_types: [i64]
+    global_values: [i64]
+    # Exported functions by name and index.
+    export_names: [Str]
+    export_funcs: [i64]
+    data: [i64]
+    data_base: i64
+    pages: i64
+    # The function to call for each Veree function, -1 for a template.
+    wrappers: [i64]
+
+# The functions the module imports from its runner, in the order of
+# veree-codegen-wasm's `host_imports`: name, parameters, results.
+pub fn imports() -> [Str]:
+    examples: imports()[0] == "print i -"
+    [
+        "print i -",
+        "trap ii -",
+        "oom - -",
+        "f64_text f i",
+        "f64_rem ff f",
+        "read_line - i",
+        "escape_html i i",
+        "quote ii i",
+        "check_path i i",
+        "parse_i64 ii i",
+        "random ll l",
+        "now - l",
+        "program_args - i",
+        "read_file i i",
+        "write_file ii i",
+        "run_program iii i",
+        "eprint i -",
+        "exit li -",
+        "exchange ii i",
+        "exchange_tls ii i",
+        "open_port i i",
+        "next_request l i",
+        "read_request l i",
+        "send_reply li i",
+        "open_port_tls iii i",
+    ]
+
+# The number of imported functions: defined ones come after them.
+pub fn import_count() -> i64:
+    examples: import_count() == 25
+    imports().len
+
+# The types of `letters` (`i`, `l`, `f`; `-` for none).
+pub fn vals(letters: Str) -> [i64]:
+    examples: vals("il") == [127, 126]
+    var out: [i64] = []
+    for i in 0..letters.len:
+        let b = letters.byte(i)
+        if b == 105: out.push(instr.i32_ty())
+        elif b == 108: out.push(instr.i64_ty())
+        elif b == 102: out.push(instr.f64_ty())
+    out
+
+# The words of a line, split at spaces.
+pub fn words(line: Str) -> [Str]:
+    examples: words("a  b") == ["a", "b"]
+    var out: [Str] = []
+    var from = 0
+    for i in 0..line.len + 1:
+        if i == line.len or line.byte(i) == 32:
+            if i > from: out.push(line[from..i])
+            from = i + 1
+    out
+
+# The bytes of hex text.
+pub fn unhex(text: Str) -> [i64]:
+    examples: unhex("0aff") == [10, 255]
+    var out: [i64] = []
+    var i = 0
+    for i + 1 < text.len:
+        decreases text.len - i
+        out.push(digit(text.byte(i)) * 16 + digit(text.byte(i + 1)))
+        i += 2
+    out
+
+fn digit(b: i64) -> i64:
+    if b >= 97: return b - 87
+    b - 48
+
+# The runtime's functions, which come right after the imports.
+pub fn runtime_funcs() -> [Func]:
+    examples: runtime_funcs().len > 20
+    var out: [Func] = []
+    for line in home.wasm_runtime(): out.push(func_of(line))
+    out
+
+# A function written as `wasm_runtime` writes them.
+pub fn func_of(line: Str) -> Func:
+    examples: func_of("i - l 0b").code == [11]
+    let w = words(line)
+    Func(
+        params: vals(w[0]),
+        results: vals(w[1]),
+        locals: vals(w[2]),
+        code: unhex(w[3]),
+    )
+
+# The data the runtime needs, from the start of the data segment.
+pub fn runtime_data() -> [i64]:
+    examples: runtime_data().len > 50
+    var out: [i64] = []
+    for line in home.wasm_data():
+        for b in unhex(line): out.push(b)
+    out
+
+# The index of runtime helper `name`.
+pub fn helper(name: Str) -> i64:
+    examples: helper("alloc") == 25
+    for line in home.wasm_helpers():
+        let w = words(line)
+        if w[0] == name:
+            match w[1].to_i64():
+                Some(n): return n
+                None: return -1
+    -1
+
+# The module as hex text, a line per 64 bytes.
+pub fn encode(m: &Module) -> [Str]:
+    examples: encode(&empty()).len > 0
+    var out = [0, 97, 115, 109, 1, 0, 0, 0]
+    # Each distinct function type once, imports first.
+    var types: [[i64]] = []
+    var import_types: [i64] = []
+    for line in m.needs:
+        let w = words(line)
+        import_types.push(type_index(&mut types, vals(w[1]), vals(w[2])))
+    var func_types: [i64] = []
+    for f in m.funcs:
+        func_types.push(type_index(
+            &mut types,
+            f.params.clone(),
+            f.results.clone(),
+        ))
+    var s: [i64] = []
+    instr.uleb(&mut s, types.len)
+    for t in types:
+        for b in t: s.push(b)
+    section(&mut out, 1, &s)
+    s = []
+    instr.uleb(&mut s, m.needs.len)
+    for i in 0..m.needs.len:
+        name(&mut s, m.from)
+        name(&mut s, words(m.needs[i])[0])
+        s.push(0)
+        instr.uleb(&mut s, import_types[i])
+    section(&mut out, 2, &s)
+    s = []
+    instr.uleb(&mut s, func_types.len)
+    for t in func_types: instr.uleb(&mut s, t)
+    section(&mut out, 3, &s)
+    s = [1, 0]
+    instr.uleb(&mut s, m.pages)
+    section(&mut out, 5, &s)
+    s = []
+    instr.uleb(&mut s, m.global_types.len)
+    for i in 0..m.global_types.len:
+        let v = m.global_types[i]
+        s.push(v)
+        s.push(1)
+        var c = instr.Code.new()
+        if v == instr.i32_ty(): c.i32_const(m.global_values[i])
+        else: c.i64_const(m.global_values[i])
+        for b in c.bytes: s.push(b)
+        s.push(11)
+    section(&mut out, 6, &s)
+    s = []
+    instr.uleb(&mut s, m.export_names.len + 1)
+    for i in 0..m.export_names.len:
+        name(&mut s, m.export_names[i])
+        s.push(0)
+        instr.uleb(&mut s, m.export_funcs[i])
+    name(&mut s, "memory")
+    s.push(2)
+    s.push(0)
+    section(&mut out, 7, &s)
+    s = []
+    instr.uleb(&mut s, m.funcs.len)
+    for f in m.funcs:
+        var body: [i64] = []
+        # The locals in runs of one type.
+        var counts: [i64] = []
+        var kinds: [i64] = []
+        for v in f.locals:
+            if kinds.len > 0 and kinds[kinds.len - 1] == v:
+                counts[counts.len - 1] += 1
+            else:
+                counts.push(1)
+                kinds.push(v)
+        instr.uleb(&mut body, counts.len)
+        for i in 0..counts.len:
+            instr.uleb(&mut body, counts[i])
+            body.push(kinds[i])
+        for b in f.code: body.push(b)
+        body.push(11)
+        instr.uleb(&mut s, body.len)
+        for b in body: s.push(b)
+    section(&mut out, 10, &s)
+    s = [1, 0]
+    var c = instr.Code.new()
+    c.i32_const(m.data_base)
+    for b in c.bytes: s.push(b)
+    s.push(11)
+    instr.uleb(&mut s, m.data.len)
+    for b in m.data: s.push(b)
+    section(&mut out, 11, &s)
+    hex_lines(&out)
+
+# A module with nothing in it, for the examples.
+pub fn empty() -> Module:
+    ensures result.funcs.len == 0
+    Module(
+        from: "veree",
+        needs: imports(),
+        funcs: [],
+        global_types: [],
+        global_values: [],
+        export_names: [],
+        export_funcs: [],
+        data: [],
+        data_base: 16,
+        pages: 1,
+        wrappers: [],
+    )
+
+# The index of the function type, added on first use: `0x60`, the
+# parameters, the results.
+fn type_index(types: &mut [[i64]], params: [i64], results: [i64]) -> i64:
+    var t = [96]
+    instr.uleb(&mut t, params.len)
+    for p in params: t.push(p)
+    instr.uleb(&mut t, results.len)
+    for r in results: t.push(r)
+    for i in 0..types.len:
+        if types[i] == t: return i
+    types.push(t)
+    types.len - 1
+
+fn section(out: &mut [i64], id: i64, s: &[i64]):
+    out.push(id)
+    instr.uleb(&mut out, s.len)
+    for b in s: out.push(b)
+
+fn name(out: &mut [i64], n: Str):
+    instr.uleb(&mut out, n.len)
+    for i in 0..n.len: out.push(n.byte(i))
+
+fn hex_lines(bytes: &[i64]) -> [Str]:
+    let digits = "0123456789abcdef"
+    var lines: [Str] = []
+    var line: [Str] = []
+    for b in bytes:
+        line.push("{digits[b / 16..b / 16 + 1]}{digits[b % 16..b % 16 + 1]}")
+        if line.len == 64:
+            lines.push(Str.join(line, ""))
+            line = []
+    if line.len > 0: lines.push(Str.join(line, ""))
+    lines

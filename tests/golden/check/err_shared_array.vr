@@ -1,0 +1,4 @@
+# A shared cell holds no array.
+fn main():
+    let c = Shared.new([1, 2])
+    print(c.get().len)

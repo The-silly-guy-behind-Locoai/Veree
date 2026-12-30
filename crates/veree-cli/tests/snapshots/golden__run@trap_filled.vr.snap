@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_filled.vr
+---
+--- stderr ---
+runtime error at trap_filled.vr:7:14: requires of `std.collections.filled[i64]` failed: 0 <= n <= 2147483647
+--- exit code 101 ---

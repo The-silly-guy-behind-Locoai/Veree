@@ -1,0 +1,157 @@
+module grammar.gbnf
+
+# A context-free grammar over characters, built in Veree and printed as
+# GBNF (the grammar format of llama.cpp and other inference engines), as
+# crates/veree-grammar/src/grammar.rs builds and prints it.
+
+# A grammar expression: `Lit` (exact text), `Class` (one character in, or
+# with `negated` not in, the inclusive ranges `lo[i]..hi[i]`), `Ref` (a
+# rule by name), `Seq`, `Alt`, `Star`, `Plus` and `Opt` over `items`.
+pub type E:
+    kind: Str
+    text: Str
+    lo: [Str]
+    hi: [Str]
+    negated: bool
+    items: [E]
+
+# Rules in order; the first is the start rule.
+pub type Grammar:
+    names: [Str]
+    rules: [E]
+
+impl Grammar:
+    pub fn new() -> Grammar:
+        examples: Grammar.new().names.len == 0
+        Grammar(names: [], rules: [])
+
+    pub fn rule(&mut self, name: Str, e: E):
+        ensures self.names.len == old(self.names.len) + 1
+        self.names.push(name)
+        self.rules.push(e)
+
+    # The grammar as GBNF, one rule a line.
+    pub fn gbnf(self) -> Str:
+        examples: one_rule().gbnf() == "a ::= \"x\" b*\n"
+        var out = ""
+        for i in 0..self.names.len:
+            out = "{out}{self.names[i]} ::= {show(&self.rules[i], false)}\n"
+        out
+
+fn one_rule() -> Grammar:
+    var g = Grammar.new()
+    g.rule("a", seq([lit("x"), star(r("b"))]))
+    g
+
+fn node(kind: Str, items: [E]) -> E:
+    E(kind: kind, text: "", lo: [], hi: [], negated: false, items: items)
+
+pub fn lit(s: Str) -> E:
+    examples: lit("a").text == "a"
+    E(kind: "Lit", text: s, lo: [], hi: [], negated: false, items: [])
+
+pub fn r(name: Str) -> E:
+    examples: r("a").kind == "Ref"
+    E(kind: "Ref", text: name, lo: [], hi: [], negated: false, items: [])
+
+# A sequence; empty literals (such as no indentation) are left out.
+pub fn seq(items: [E]) -> E:
+    examples: seq([lit(""), lit("a")]).items.len == 1
+    var kept: [E] = []
+    for e in items:
+        if e.kind != "Lit" or e.text.len > 0: kept.push(e.clone())
+    node("Seq", kept)
+
+pub fn alt(items: [E]) -> E:
+    examples: alt([lit("a"), lit("b")]).kind == "Alt"
+    node("Alt", items)
+
+pub fn star(e: E) -> E:
+    examples: star(lit("a")).kind == "Star"
+    node("Star", [e])
+
+pub fn plus(e: E) -> E:
+    examples: plus(lit("a")).kind == "Plus"
+    node("Plus", [e])
+
+pub fn opt(e: E) -> E:
+    examples: opt(lit("a")).kind == "Opt"
+    node("Opt", [e])
+
+# A character class from `low, high` pairs of one character each.
+pub fn class(pairs: [Str]) -> E:
+    examples: show(&class(["a", "z", "_", "_"]), false) == "[a-z_]"
+    var lo: [Str] = []
+    var hi: [Str] = []
+    for i in 0..pairs.len / 2:
+        lo.push(pairs[2 * i])
+        hi.push(pairs[2 * i + 1])
+    E(kind: "Class", text: "", lo: lo, hi: hi, negated: false, items: [])
+
+# Any character except those listed, one a string.
+pub fn none_of(chars: [Str]) -> E:
+    examples: show(&none_of(["\n"]), false) == "[^\\n]"
+    E(
+        kind: "Class",
+        text: "",
+        lo: chars.clone(),
+        hi: chars,
+        negated: true,
+        items: [],
+    )
+
+fn show(e: &E, nested: bool) -> Str:
+    let k = e.kind
+    if k == "Lit": return "\"{escape(e.text)}\""
+    if k == "Ref": return e.text
+    if k == "Class":
+        var s = "["
+        if e.negated: s = "{s}^"
+        for i in 0..e.lo.len:
+            s = "{s}{class_char(e.lo[i])}"
+            if e.hi[i] != e.lo[i]: s = "{s}-{class_char(e.hi[i])}"
+        return "{s}]"
+    if k == "Seq":
+        var s = ""
+        for i in 0..e.items.len:
+            if i > 0: s = "{s} "
+            s = "{s}{show(&e.items[i], true)}"
+        if nested and e.items.len > 1: return "({s})"
+        return s
+    if k == "Alt":
+        var s = ""
+        for i in 0..e.items.len:
+            if i > 0: s = "{s} | "
+            s = "{s}{show(&e.items[i], false)}"
+        if nested: return "({s})"
+        return s
+    var mark = "?"
+    if k == "Star": mark = "*"
+    elif k == "Plus": mark = "+"
+    "{show(&e.items[0], true)}{mark}"
+
+fn escape(s: Str) -> Str:
+    examples: escape("a\"\n") == "a\\\"\\n"
+    var out = ""
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        var put = ""
+        if b == 34: put = "\\\""
+        elif b == 92: put = "\\\\"
+        elif b == 10: put = "\\n"
+        elif b == 9: put = "\\t"
+        if put.len > 0:
+            out = "{out}{s[from..i]}{put}"
+            from = i + 1
+    "{out}{s[from..s.len]}"
+
+fn class_char(c: Str) -> Str:
+    examples: class_char("-") == "\\-"
+    if c == "\n": "\\n"
+    elif c == "\t": "\\t"
+    elif c == "\\": "\\\\"
+    elif c == "]": "\\]"
+    elif c == "^": "\\^"
+    elif c == "-": "\\-"
+    else: c

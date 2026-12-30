@@ -1,0 +1,7 @@
+@must_use
+type Receipt:
+    total: i64
+
+fn pay(total: i64) -> Receipt: Receipt(total: total)
+
+fn main(): pay(5)

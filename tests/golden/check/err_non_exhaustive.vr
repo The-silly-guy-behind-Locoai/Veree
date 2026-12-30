@@ -1,0 +1,5 @@
+type Shape = Circle(r: f64) or Rect(w: f64, h: f64) or Empty
+
+fn area(s: Shape) -> f64:
+    match s:
+        Circle(r): 3.14 * r * r

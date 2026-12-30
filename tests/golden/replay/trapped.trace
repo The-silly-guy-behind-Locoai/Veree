@@ -1,0 +1,9 @@
+{
+  "veree_trace": 1,
+  "program": "greet.vr",
+  "input": "Ana\n",
+  "input_ended": true,
+  "stdout": "line 1 has 3 characters\n",
+  "stderr": "greet.vr:12:17: error: integer overflow\n",
+  "exit_code": 101
+}

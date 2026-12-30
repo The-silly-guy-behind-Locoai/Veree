@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/many_effects.vr
+---
+task
+cannot read `no such file`: not found
+4
+true
+1

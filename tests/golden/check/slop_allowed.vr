@@ -1,0 +1,29 @@
+# What the anti-slop rules allow: a loop variable that only counts, a
+# parameter a trait requires, a `&mut` parameter that is only written,
+# and fields left out of a pattern.
+
+trait Named:
+    fn name(self) -> Str
+
+type Dog:
+    age: i64
+
+impl Named for Dog:
+    fn name(self) -> Str: "dog"
+
+type Shape = Circle(r: i64) or Square(side: i64)
+
+fn reset(n: &mut i64): n = 0
+
+fn is_round(s: Shape) -> bool:
+    match s:
+        Circle: true
+        Square: false
+
+fn main():
+    var ticks = 0
+    for i in 0..3: ticks += 1
+    reset(&mut ticks)
+    print(ticks)
+    print(Dog(age: 3).name())
+    print(is_round(Square(side: 2)))

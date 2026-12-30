@@ -1,0 +1,57 @@
+# Generic functions calling each other, generic types inside other
+# types, and generic methods with their own type parameters.
+
+type Stack[T]:
+    items: [T]
+
+type Entry[K, V]:
+    key: K
+    value: V
+
+impl Stack[T]:
+    fn new() -> Stack[T]: Stack(items: [])
+
+    fn pushed(self, x: T) -> Stack[T]:
+        var items = self.items[..]
+        items.push(x)
+        Stack(items: items)
+
+    fn top(self) -> Option[T]: last(&self.items)
+
+    fn size(self) -> i64: self.items.len
+
+    fn paired[U](self, other: U) -> Entry[i64, U]:
+        Entry(key: self.items.len, value: other)
+
+fn last[T](xs: &[T]) -> Option[T]:
+    if xs.len == 0: return None
+    Some(xs[xs.len - 1])
+
+fn lookup[K, V](entries: &[Entry[K, V]], key: K) -> Option[V]:
+    for e in entries:
+        if e.key == key: return Some(e.value)
+    None
+
+fn repeat[T](x: T, n: i64) -> [T]:
+    requires n >= 0
+    ensures result.len == n
+    var out: [T] = []
+    for i in 0..n: out.push(x)
+    out
+
+fn main():
+    let s: Stack[Str] = Stack.new()
+    let t = s.pushed("a").pushed("b")
+    print(t.size())
+    print(t.top() == Some("b"))
+    print(s.size())
+    let e = t.paired(2.5)
+    print("{e.key} {e.value}")
+    let table = [Entry(key: "x", value: 1), Entry(key: "y", value: 2)]
+    match lookup(&table, "y"):
+        Some(v): print(v)
+        None: print("missing")
+    print(lookup(&table, "z") is None)
+    print(Str.join(repeat("ab", 3), "-"))
+    let nums: Stack[i64] = Stack(items: repeat(7, 2))
+    print(nums.top() == Some(7))

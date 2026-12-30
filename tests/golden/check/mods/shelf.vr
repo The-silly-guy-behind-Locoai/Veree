@@ -1,0 +1,25 @@
+module mods.shelf
+
+pub type Item:
+    x: i64
+
+impl Item:
+    pub fn plus(self, n: i64) -> i64:
+        examples: Item(x: 1).plus(2) == 3
+        self.x + n
+
+pub type Box[T]:
+    v: T
+
+impl Box[T]:
+    pub fn or_else(self, n: T) -> T:
+        ensures result == n
+        n
+
+    pub fn first(n: T, m: T) -> Box[T]:
+        ensures result.v == n
+        Box(v: n)
+
+pub fn any[T](n: T, m: T) -> T:
+    ensures result == n
+    n

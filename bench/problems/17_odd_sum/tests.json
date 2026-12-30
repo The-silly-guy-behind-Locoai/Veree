@@ -1,0 +1,21 @@
+{
+  "tier": 3,
+  "functions": [
+    "odd_sum"
+  ],
+  "contract": true,
+  "prove": true,
+  "cases": [
+    "odd_sum(0) == 0",
+    "odd_sum(1) == 1",
+    "odd_sum(2) == 4",
+    "odd_sum(3) == 9",
+    "odd_sum(10) == 100",
+    "odd_sum(100) == 10000",
+    "odd_sum(1000) == 1000000"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "not proved",
+    "wrong_2.vr": "contract changed"
+  }
+}

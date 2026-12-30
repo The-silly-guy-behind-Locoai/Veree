@@ -1,0 +1,26 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_exit_operand.vr
+---
+proved 8 of 10 checks
+--- stderr ---
+[V0300] Error: in `either`, could not prove that index `n` is within the bounds of `xs`
+   ╭─[ fail_exit_operand.vr:8:5 ]
+   │
+ 8 │     xs[n]
+   │     ──┬──  
+   │       ╰──── not_proved
+   │ 
+   │ Help: it fails when n = 1; running `either(1)` traps: index 1 is out of bounds for an array of length 1
+───╯
+[V0300] Error: in `last`, could not prove that index `n` is within the bounds of `xs`
+    ╭─[ fail_exit_operand.vr:16:5 ]
+    │
+ 16 │     xs[n]
+    │     ──┬──  
+    │       ╰──── not_proved
+    │ 
+    │ Help: it fails when n = 1; running `last(1)` traps: index 1 is out of bounds for an array of length 1
+────╯
+--- exit code 1 ---

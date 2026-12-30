@@ -1,0 +1,16 @@
+# An `ensures` reads a parameter as it is after the body: here `b` was
+# moved into `out`, which shares its array, so the push shows in
+# `b.items` too and the check fails.
+
+type Bag:
+    items: [i64]
+
+fn add(b: Bag, x: i64) -> Bag:
+    ensures result.items.len == b.items.len + 1
+    var out = b
+    out.items.push(x)
+    out
+
+fn main():
+    let b = add(Bag(items: [1]), 5)
+    print(b.items.len)

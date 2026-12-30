@@ -1,0 +1,5 @@
+# A law is a bool that must hold for all arguments.
+trait Sized:
+    fn size(self) -> i64
+
+    law positive(a: Self): a.size()

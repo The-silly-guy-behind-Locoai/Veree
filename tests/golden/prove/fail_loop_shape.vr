@@ -1,0 +1,68 @@
+# What the shape of a loop does not say. Each `assert` here fails when it
+# runs.
+
+# The pass that `break` leaves has counted already.
+fn half_done():
+    var n = 0
+    for i in 0..5:
+        n += 1
+        if i == 2: break
+    assert n <= 2
+
+fn inside():
+    var n = 0
+    for i in 0..3:
+        for j in 0..3: n += 1
+    assert n <= 3
+
+fn twice():
+    var n = 0
+    for i in 0..3:
+        n += 1
+        if i > 0: n += 2
+    assert n <= 6
+
+fn down():
+    var n = 9
+    for i in 0..3: n -= 2
+    assert n >= 4
+
+fn measured():
+    var x = 3
+    var n = 0
+    for x > 0:
+        decreases x
+        x -= 1
+        n += 1
+    assert n <= 2
+
+fn set_anew():
+    var n = 0
+    for i in 0..3:
+        n += 1
+        if i == 1: n = 50
+    assert n <= 3
+
+fn shorter():
+    var xs = [1, 2, 3]
+    for i in 0..2:
+        xs[0] = i
+        if xs.pop() is None: break
+    assert xs.len == 3
+
+fn replaced():
+    var xs = [1, 2, 3]
+    for i in 0..2:
+        xs[0] = i
+        xs = [i]
+    assert xs.len == 3
+
+fn main():
+    half_done()
+    inside()
+    twice()
+    down()
+    measured()
+    set_anew()
+    shorter()
+    replaced()

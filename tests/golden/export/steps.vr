@@ -1,0 +1,54 @@
+# Proofs that need the steps for lists: elements set and pushed under a
+# `forall`, an inner loop that needs the outer loop's range, a loop that
+# starts from what the one before left, and a divisor kept by `%`.
+
+# How many of `xs` are each of 0, 1 and 2.
+fn tally(xs: &[i64]) -> [i64]:
+    ensures result.len == 3
+    ensures forall c in 0..3: 0 <= result[c] <= xs.len
+    var counts = [0, 0, 0]
+    for i in 0..xs.len:
+        invariant counts.len == 3
+        invariant forall c in 0..3: 0 <= counts[c] <= i
+        if 0 <= xs[i] < 3: counts[xs[i]] += 1
+    counts
+
+# The places `step` apart are cleared, from `step` times itself on.
+fn cleared(n: i64) -> [bool]:
+    requires 2 <= n <= 1000
+    ensures result.len == n
+    var flags: [bool] = []
+    for i in 0..n:
+        invariant flags.len == i
+        flags.push(true)
+    for step in 2..n:
+        invariant flags.len == n
+        var k = step * step
+        for k < n:
+            invariant k >= 0 and flags.len == n
+            decreases n - k
+            flags[k] = false
+            k += step
+    flags
+
+fn above(xs: &[i64], low: i64) -> [i64]:
+    ensures forall k in 0..result.len: result[k] >= low
+    var out: [i64] = []
+    for i in 0..xs.len:
+        invariant forall k in 0..out.len: out[k] >= low
+        if xs[i] >= low: out.push(xs[i])
+    out
+
+fn divisor(x: i64, y: i64) -> i64:
+    requires x >= 0 and y > 0
+    ensures result > 0 and x % result == 0 and y % result == 0
+    decreases y
+    if x % y == 0: y
+    else: divisor(y, x % y)
+
+fn main():
+    let counts = tally(&[0, 2, 2, 5])
+    print("{counts[0]} {counts[1]} {counts[2]}")
+    print(cleared(10).len)
+    print(above(&[1, 5, 3], 3).len)
+    print(divisor(12, 18))

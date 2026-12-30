@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/columns.vr
+---
+name   | born | mark | alive
+Ada    | 1815 | 9.5  | no   
+Grace  | 1906 | 8.25 | no   
+Edsger | 1930 | 10.0 | no

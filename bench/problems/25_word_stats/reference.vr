@@ -1,0 +1,22 @@
+use std.text
+
+fn words(s: Str) -> [Str]:
+    var out: [Str] = []
+    for line in text.split(s, "\n"):
+        for w in text.split(line, " "):
+            if w.len > 0: out.push(w)
+    out
+
+fn count_words(s: Str) -> i64:
+    words(s).len
+
+fn longest_word(s: Str) -> Str:
+    var best = ""
+    for w in words(s):
+        if w.len > best.len: best = w
+    best
+
+fn word_lengths(s: Str) -> [i64]:
+    var out: [i64] = []
+    for w in words(s): out.push(w.len)
+    out

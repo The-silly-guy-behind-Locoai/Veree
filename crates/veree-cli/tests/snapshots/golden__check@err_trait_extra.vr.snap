@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_extra.vr
+---
+--- stderr ---
+[V0121] Error: `double` is not a function of `Show`
+    ╭─[ err_trait_extra.vr:12:8 ]
+    │
+ 12 │     fn double(self) -> i64: self.x * 2
+    │        ───┬──  
+    │           ╰──── invalid_call
+    │ 
+    │ Help: put other functions in a separate `impl Point:` block
+────╯
+--- exit code 1 ---

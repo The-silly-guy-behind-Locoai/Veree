@@ -1,0 +1,25 @@
+fn sum(xs: &[i64]) -> i64:
+    var total: i64 = 0
+    for x in xs: total += x
+    total
+
+fn main():
+    var xs = [1, 2, 3]
+    xs[0] = 10
+    xs[2] *= 3
+    print(sum(&xs))
+    print(xs.len)
+    let empty: [i64] = []
+    print(empty.len)
+    print(sum(&empty))
+    var grid = [[1, 2], [3, 4]]
+    grid[1][0] = 30
+    print(grid[1][0] + grid[0][1])
+    var copy = xs.clone()
+    copy[1] = 99
+    print(xs[1])
+    print(copy[1])
+    let names = ["a", "b"]
+    print("{names[0]}{names[1]}")
+    let i: i32 = 1
+    print(xs[i])

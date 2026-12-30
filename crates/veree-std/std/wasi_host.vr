@@ -1,0 +1,444 @@
+module std.wasi_host
+
+# What a program built for WASI needs besides the system calls, which
+# crates/veree-codegen-wasm/src/wasi makes: floats as text, `%` on floats,
+# text from outside, and where a path leads. Compiled into every such
+# program; the other targets have the same in their hosts.
+
+# A place for a file: the folder the program was given (its position
+# among them, or -1 for none) and the path from there.
+pub type Place:
+    folder: i64
+    path: Str
+
+# ---- Floats, from their bits.
+
+# 2^52: the first bit of a normal float's digits, which is not stored.
+fn hidden() -> i64: 4503599627370496
+
+# The bits without the sign.
+fn unsigned(bits: i64) -> i64:
+    ensures result >= 0
+    if bits < 0: bits + 9223372036854775807 + 1
+    else: bits
+
+# The float with these bits, as the interpreter prints it: the shortest
+# decimal that reads back as it, the nearest one if there are several.
+pub fn float_text(bits: i64) -> Str:
+    examples:
+        float_text(4609434218613702656) == "1.5"
+        float_text(4591870180066957722) == "0.1"
+        float_text(-4616189618054758400) == "-1.0"
+        float_text(0) == "0.0"
+        float_text(9218868437227405312) == "inf"
+        float_text(9221120237041090560) == "NaN"
+        float_text(1) == "5.0e-324"
+        float_text(9218868437227405311) == "1.7976931348623157e308"
+        float_text(4921056587992461136) == "1.0e21"
+    let low = unsigned(bits)
+    let biased = low / hidden()
+    let part = low % hidden()
+    var sign = ""
+    if bits < 0: sign = "-"
+    if biased == 2047:
+        if part > 0: return "NaN"
+        return "{sign}inf"
+    if low == 0: return "{sign}0.0"
+    var m = part
+    var e = -1074
+    if biased > 0:
+        m += hidden()
+        e = biased - 1075
+    let d = shortest(m, e, part == 0 and biased > 1)
+    "{sign}{laid_out(d.text, d.exp)}"
+
+# Decimal digits: 0.DIGITS times ten to the `exp`.
+type Digits:
+    text: Str
+    exp: i64
+
+# The shortest digits between the neighbours of m * 2^e, as in Steele and
+# White's and Rust's algorithm: `near` says that the neighbour below is
+# half as far as the one above. The numbers are fractions of the common
+# denominator `whole`: the rest, and how far down and up may be.
+fn shortest(m: i64, e: i64, near: bool) -> Digits:
+    let even = m % 2 == 0
+    var rest = small(m * 2)
+    var down = small(1)
+    var up = small(1)
+    var whole = small(2)
+    if near:
+        rest = small(m * 4)
+        up = small(2)
+        whole = small(4)
+    if e > 0:
+        rest = doubled(rest, e)
+        down = doubled(down, e)
+        up = doubled(up, e)
+    else: whole = doubled(whole, -e)
+    var exp = 0
+    for reaches(&sum(&rest, &up), &whole, even):
+        decreases 400 - exp
+        whole = times(&whole, 10)
+        exp += 1
+    for not reaches(&times(&sum(&rest, &up), 10), &whole, even):
+        decreases 400 + exp
+        rest = times(&rest, 10)
+        down = times(&down, 10)
+        up = times(&up, 10)
+        exp -= 1
+    var digits: [i64] = []
+    for k in 0..20:
+        rest = times(&rest, 10)
+        down = times(&down, 10)
+        up = times(&up, 10)
+        var d = 0
+        for not less(&rest, &whole):
+            decreases 10 - d
+            rest = minus(&rest, &whole)
+            d += 1
+        digits.push(d)
+        let low = less(&rest, &down) or even and not less(&down, &rest)
+        let high = reaches(&sum(&rest, &up), &whole, even)
+        if low or high:
+            let half = not less(&times(&rest, 2), &whole)
+            if high and (not low or half): return raised(digits, exp)
+            break
+    Digits(text: Str.join(digits_text(&digits), ""), exp: exp)
+
+fn digits_text(digits: &[i64]) -> [Str]:
+    var out: [Str] = []
+    for d in digits: out.push("{d}")
+    out
+
+# The digits with 1 added to the last one.
+fn raised(digits: [i64], exp: i64) -> Digits:
+    var ds = digits
+    for ds.len > 0 and ds[ds.len - 1] == 9:
+        decreases ds.len
+        ds = ds[0..ds.len - 1]
+    if ds.len == 0: return Digits(text: "1", exp: exp + 1)
+    ds[ds.len - 1] += 1
+    Digits(text: Str.join(digits_text(&ds), ""), exp: exp)
+
+# Digits as a float is printed: with an exponent only below 0.00001 and
+# from ten to the sixteenth on.
+fn laid_out(digits: Str, point: i64) -> Str:
+    let n = digits.len
+    if 0 < point <= 16:
+        if n > point: return "{digits[0..point]}.{digits[point..n]}"
+        return "{digits}{zeros(point - n)}.0"
+    if -5 < point <= 0: return "0.{zeros(-point)}{digits}"
+    var rest = "0"
+    if n > 1: rest = digits[1..n]
+    "{digits[0..1]}.{rest}e{point - 1}"
+
+fn zeros(n: i64) -> Str:
+    var out = ""
+    for i in 0..n: out = "{out}0"
+    out
+
+# Whole numbers of any size, in parts below a billion, the lowest first.
+fn small(n: i64) -> [i64]:
+    [n % 1000000000, n / 1000000000 % 1000000000, n / 1000000000000000000]
+
+fn times(a: &[i64], factor: i64) -> [i64]:
+    var out: [i64] = []
+    var carry = 0
+    for x in a:
+        let y = x * factor + carry
+        out.push(y % 1000000000)
+        carry = y / 1000000000
+    if carry > 0: out.push(carry)
+    out
+
+# `a` times two to the `n`.
+fn doubled(a: [i64], n: i64) -> [i64]:
+    var out = a
+    var left = n
+    for left > 0:
+        decreases left
+        var step = 1
+        var factor = 2
+        if left >= 24:
+            step = 24
+            factor = 16777216
+        out = times(&out, factor)
+        left -= step
+    out
+
+fn part_of(a: &[i64], i: i64) -> i64:
+    if i < a.len: a[i]
+    else: 0
+
+fn longer(a: &[i64], b: &[i64]) -> i64:
+    if a.len > b.len: a.len
+    else: b.len
+
+fn sum(a: &[i64], b: &[i64]) -> [i64]:
+    var out: [i64] = []
+    var carry = 0
+    for i in 0..longer(&a, &b):
+        let y = part_of(&a, i) + part_of(&b, i) + carry
+        out.push(y % 1000000000)
+        carry = y / 1000000000
+    if carry > 0: out.push(carry)
+    out
+
+# `a - b`, which is not below zero.
+fn minus(a: &[i64], b: &[i64]) -> [i64]:
+    var out: [i64] = []
+    var borrow = 0
+    for i in 0..a.len:
+        var y = a[i] - part_of(&b, i) - borrow
+        borrow = 0
+        if y < 0:
+            y += 1000000000
+            borrow = 1
+        out.push(y)
+    out
+
+fn less(a: &[i64], b: &[i64]) -> bool:
+    let n = longer(&a, &b)
+    for k in 0..n:
+        let x = part_of(&a, n - 1 - k)
+        let y = part_of(&b, n - 1 - k)
+        if x != y: return x < y
+    false
+
+# Whether `a` is above `b`; `also` counts equal numbers.
+fn reaches(a: &[i64], b: &[i64], also: bool) -> bool:
+    less(&b, &a) or also and not less(&a, &b)
+
+# The bits of `a % b`, from the bits of both: exact, with the sign of
+# `a`.
+pub fn float_rem(a: i64, b: i64) -> i64:
+    examples:
+        float_rem(4619567317775286272, 4611686018427387904) == 4607182418800017408
+        float_rem(4617878467915022336, 0) == 9221120237041090560
+        float_rem(-4603804719079489536, 4611686018427387904) == -4616189618054758400
+        float_rem(5, 3) == 2
+    let x = unsigned(a)
+    let y = unsigned(b)
+    let inf = 2047 * hidden()
+    if x >= inf or y > inf or y == 0: return 9221120237041090560
+    if y == inf: return a
+    let ex = exponent(x)
+    let ey = exponent(y)
+    if ex < ey: return a
+    let whole = mantissa(y)
+    var rest = mantissa(x) % whole
+    for e in ey..ex: rest = rest * 2 % whole
+    var e = ey
+    for 0 < rest < hidden() and e > 1:
+        decreases e
+        rest *= 2
+        e -= 1
+    var out = rest
+    if rest >= hidden(): out = e * hidden() + (rest - hidden())
+    if a < 0: return out - 9223372036854775807 - 1
+    out
+
+fn exponent(low: i64) -> i64:
+    if low < hidden(): 1
+    else: low / hidden()
+
+fn mantissa(low: i64) -> i64:
+    if low < hidden(): low
+    else: low % hidden() + hidden()
+
+# ---- Text from outside.
+
+pub fn escape_html(s: Str) -> Str:
+    examples: escape_html("<a> & 'b'") == "&lt;a&gt; &amp; &#39;b&#39;"
+    var parts: [Str] = []
+    var from = 0
+    for i in 0..s.len:
+        let e = entity(s.byte(i))
+        if e.len > 0:
+            parts.push(s[from..i])
+            parts.push(e)
+            from = i + 1
+    parts.push(s[from..s.len])
+    Str.join(parts, "")
+
+fn entity(b: i64) -> Str:
+    if b == 38: "&amp;"
+    elif b == 60: "&lt;"
+    elif b == 62: "&gt;"
+    elif b == 34: "&quot;"
+    elif b == 39: "&#39;"
+    else: ""
+
+# The text in single quotes, for a shell or for SQL.
+pub fn quoted(s: Str, shell: bool) -> Str:
+    examples:
+        quoted("it's", true) == "'it'\\''s'"
+        quoted("it's", false) == "'it''s'"
+    var inner = "''"
+    if shell: inner = "'\\''"
+    var parts: [Str] = ["'"]
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 39:
+            parts.push(s[from..i])
+            parts.push(inner)
+            from = i + 1
+    parts.push(s[from..s.len])
+    parts.push("'")
+    Str.join(parts, "")
+
+# Whether a path stays below the folder it starts from: no empty, `.` or
+# `..` part, and no backslash or zero byte.
+pub fn safe_path(s: Str) -> bool:
+    examples:
+        safe_path("a/b.txt")
+        not safe_path("a/../b")
+        not safe_path("/a")
+        not safe_path("")
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if b == 92 or b == 0: return false
+        if b == 47:
+            if not safe_part(s, from, i): return false
+            from = i + 1
+    safe_part(s, from, s.len)
+
+fn safe_part(s: Str, from: i64, to: i64) -> bool:
+    let n = to - from
+    if n == 0: return false
+    var dots = 0
+    for i in from..to:
+        if s.byte(i) == 46: dots += 1
+    not (dots == n and n <= 2)
+
+# An optional `-` and decimal digits, if the number fits.
+pub fn parsed(s: Str) -> Option[i64]:
+    examples:
+        parsed("-9223372036854775808") == Some(-9223372036854775807 - 1)
+        parsed("9223372036854775808") == None
+        parsed("12") == Some(12)
+        parsed("-") == None
+        parsed("1 ") == None
+    var from = 0
+    if s.len > 0 and s.byte(0) == 45: from = 1
+    if s.len == from: return None
+    # Below zero, where there is one number more.
+    var n = 0
+    for i in from..s.len:
+        let d = s.byte(i) - 48
+        if d < 0 or d > 9: return None
+        if n < -922337203685477580: return None
+        if n == -922337203685477580 and d > 8: return None
+        n = n * 10 - d
+    if from == 1: return Some(n)
+    if n == -9223372036854775807 - 1: return None
+    Some(-n)
+
+# The value of `NAME=NUMBER` among the settings of the environment.
+pub fn setting(vars: &[Str], name: Str) -> Option[i64]:
+    examples:
+        setting(&["A=1", "VEREE_SEED=7"], "VEREE_SEED") == Some(7)
+        setting(&["VEREE_SEEDS=7"], "VEREE_SEED") == None
+    let want = "{name}="
+    for v in vars:
+        var same = v.len >= want.len
+        for i in 0..want.len:
+            if same and v.byte(i) != want.byte(i): same = false
+        if same: return parsed(v[want.len..v.len])
+    None
+
+# The parts of `s` that are valid UTF-8, as pairs of where each starts
+# and ends; what lies between two of them is one U+FFFD.
+pub fn valid_parts(s: Str) -> [i64]:
+    examples:
+        valid_parts("") == [0, 0]
+        valid_parts("añ€😀") == [0, 10]
+    var out: [i64] = [0]
+    var i = 0
+    for i < s.len:
+        decreases s.len - i
+        let n = width(s.byte(i))
+        var k = 1
+        for k < n and i + k < s.len and follows(s, i, k):
+            decreases n - k
+            k += 1
+        if k != n:
+            out.push(i)
+            out.push(i + k)
+        i += k
+    out.push(s.len)
+    out
+
+# How many bytes a character that starts with byte `b` has; 0 if none
+# does.
+fn width(b: i64) -> i64:
+    ensures 0 <= result <= 4
+    if b < 128: 1
+    elif 194 <= b <= 223: 2
+    elif 224 <= b <= 239: 3
+    elif 240 <= b <= 244: 4
+    else: 0
+
+# Whether the byte `k` after `i` may be part of the character that starts
+# at `i`.
+fn follows(s: Str, i: i64, k: i64) -> bool:
+    let b = s.byte(i)
+    let x = s.byte(i + k)
+    var low = 128
+    var high = 191
+    if k == 1:
+        if b == 224: low = 160
+        if b == 237: high = 159
+        if b == 240: low = 144
+        if b == 244: high = 143
+    low <= x <= high
+
+# ---- Files.
+
+# Where `path` leads, among the folders the program was given: the one
+# whose name is the longest start of it. Names of `.` are the folder the
+# program runs in.
+pub fn place(folders: &[Str], path: Str) -> Place:
+    examples:
+        place(&["."], "a/b") == Place(folder: 0, path: "a/b")
+        place(&[".", "/tmp"], "/tmp/x") == Place(folder: 1, path: "x")
+        place(&["."], "/etc/x").folder == -1
+        place(&["/"], "/etc/x") == Place(folder: 0, path: "etc/x")
+        place(&["a", "a/b"], "a/b/c") == Place(folder: 1, path: "c")
+    let absolute = path.len > 0 and path.byte(0) == 47
+    var best = Place(folder: -1, path: path)
+    var most = -1
+    for i in 0..folders.len:
+        var name = folders[i]
+        if name.len > 0 and name.byte(name.len - 1) == 47:
+            name = name[0..name.len - 1]
+        let here = folders[i] == "." or folders[i].len == 0
+        if here and not absolute and most < 0:
+            best = Place(folder: i, path: path)
+            most = 0
+        if not here and starts(path, name) and name.len >= most:
+            best = Place(folder: i, path: path[name.len + 1..path.len])
+            most = name.len
+    best
+
+# Whether `path` is inside folder `name`.
+fn starts(path: Str, name: Str) -> bool:
+    if path.len <= name.len: return false
+    for i in 0..name.len:
+        if path.byte(i) != name.byte(i): return false
+    path.byte(name.len) == 47
+
+# What `read_file` and `write_file` say when the system refuses with
+# error `code`.
+pub fn failure(verb: Str, path: Str, code: i64) -> Str:
+    examples: failure("read", "x", 44) == "cannot read `x`: not found"
+    var why = "failed"
+    if code == 44: why = "not found"
+    if code == 2 or code == 63 or code == 76: why = "permission denied"
+    "cannot {verb} `{path}`: {why}"
+
+pub fn bad_exit(code: i64) -> Str:
+    examples: bad_exit(300) == "exit code 300 is not between 0 and 255"
+    "exit code {code} is not between 0 and 255"

@@ -1,0 +1,104 @@
+module check.ui
+
+# What the web target needs of the views, as the checker finds it: each
+# view's states and nodes, every piece of code a function made from it
+# (an index into `Checker.views`), styles and views by qualified name.
+
+use check.state
+use syntax.tree
+
+# A node of a view. By `kind`:
+#
+# - `text`, `button`, `input`, `image`, `link`: `fns` are the label (or
+#   the value, or src and alt), then a button's click handler; `name` is
+#   a link's view; `state` an input's state;
+# - `column`, `row`: `gap` (-1 for none) and `kids`;
+# - `if`: `kids` are `branch` nodes (`fns` the condition) and, last, an
+#   `else` node if there is one, each with its nodes as `kids`;
+# - `for`: `fns` the items, or the bounds of a range;
+# - `use`: `name` the view, `fns` its arguments in parameter order.
+#
+# `style` is the style's qualified name, or empty.
+pub type Node:
+    kind: Str
+    fns: [i64]
+    name: Untrusted[Str]
+    style: Untrusted[Str]
+    gap: i64
+    state: i64
+    kids: [Node]
+    # The span of an input's line, or of a `use`'s call.
+    start: i64
+    end: i64
+
+# A view: its qualified name, its parameter count, the functions giving
+# its states' first values, and its nodes. `needs` and `keeps` are
+# the functions of its `requires` and `invariant` lines: of the parameters, and of the states
+# alone, since a parameter can change while they stay.
+pub type View:
+    name: Untrusted[Str]
+    params: i64
+    needs: [i64]
+    states: [i64]
+    keeps: [i64]
+    body: [Node]
+
+# The qualified name of a style or view written `name` or `alias.name`;
+# one of `known` from another module must be `pub`. "" after an unknown
+# module.
+pub fn key(
+    c: &mut state.Checker,
+    written: &tree.Node,
+    known: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    examples: has(&[Untrusted("a")], Untrusted("a"))
+    let text = written.text
+    var dot = -1
+    for i in 0..text.len:
+        if dot < 0 and text.byte(i) == 46: dot = i
+    if dot < 0: return c.key(text)
+    let m = c.alias(text[0..dot])
+    let alias = text[0..dot]
+    if m < 0:
+        c.say(
+            "V0100",
+            written.start,
+            written.end,
+            "unknown module `{alias}`",
+            "add `use {alias}` at the top of the file",
+        )
+        return Untrusted("")
+    let rest = text[dot + 1..text.len]
+    let key = c.key_in(m, rest)
+    if not has(&c.ui_public, key) and has(&known, key):
+        let home = c.modules[m].name
+        c.say(
+            "V0127",
+            written.start,
+            written.end,
+            "`{rest}` is private to module `{home}`",
+            "declare it with `pub` in `{home}`, or use it only there",
+        )
+    key
+
+# Whether `s` is in `list`.
+pub fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
+    examples: not has(&[], Untrusted("a"))
+    for x in list:
+        if x == s: return true
+    false
+
+# A node of `kind` with nothing else set yet.
+pub fn node(kind: Str) -> Node:
+    examples: node("text").gap == -1
+    Node(
+        kind: kind,
+        fns: [],
+        name: Untrusted(""),
+        style: Untrusted(""),
+        gap: -1,
+        state: -1,
+        kids: [],
+        start: 0,
+        end: 0,
+    )

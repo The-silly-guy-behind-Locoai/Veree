@@ -1,0 +1,4 @@
+# Declaring an effect a function does not have is an error.
+pub fn double(x: i64) -> i64 ! io: x * 2
+
+fn main(): print(double(2))

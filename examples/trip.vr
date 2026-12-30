@@ -1,0 +1,28 @@
+# A road trip. Distances, times and speeds carry their units, so a time
+# is a distance divided by a speed, and adding hours to kilometres does
+# not compile.
+
+type km = unit
+
+type h = unit
+
+type Leg:
+    to: Str
+    distance: f64[km]
+    speed: f64[km/h]
+
+fn hours(leg: Leg) -> f64[h]: leg.distance / leg.speed
+
+fn main():
+    let legs = [
+        Leg(to: "Lyon", distance: 120.0, speed: 80.0),
+        Leg(to: "Avignon", distance: 230.0, speed: 115.0),
+        Leg(to: "Nice", distance: 260.0, speed: 104.0),
+    ]
+    var distance = f64[km](0.0)
+    var time = f64[h](0.0)
+    for leg in legs:
+        print("to {leg.to}: {leg.distance} at {leg.speed} takes {hours(leg)}")
+        distance += leg.distance
+        time += hours(leg)
+    print("in all: {distance} in {time}, {distance / time} on average")

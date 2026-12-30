@@ -1,0 +1,113 @@
+@level proved
+module std.crypto_chacha
+
+# ChaCha20 (RFC 8439); see std.crypto for the limits (not audited).
+
+use std.crypto_bits
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+# Every element of `xs` is a word of 32 bits.
+macro words(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 4294967295
+
+# The quarter round of RFC 8439, section 2.1, on the words `a`, `b`, `c`, `d`.
+fn quarter(s: &mut [i64], a: i64, b: i64, c: i64, d: i64):
+    requires s.len == 16
+    requires words!(s)
+    requires 0 <= a < 16 and 0 <= b < 16 and 0 <= c < 16 and 0 <= d < 16
+    ensures s.len == 16
+    ensures words!(s)
+    s[a] = (s[a] + s[b]) % 4294967296
+    s[d] = crypto_bits.rotr(crypto_bits.xor32(s[d], s[a]), 65536, 65536)
+    s[c] = (s[c] + s[d]) % 4294967296
+    s[b] = crypto_bits.rotr(crypto_bits.xor32(s[b], s[c]), 1048576, 4096)
+    s[a] = (s[a] + s[b]) % 4294967296
+    s[d] = crypto_bits.rotr(crypto_bits.xor32(s[d], s[a]), 16777216, 256)
+    s[c] = (s[c] + s[d]) % 4294967296
+    s[b] = crypto_bits.rotr(crypto_bits.xor32(s[b], s[c]), 33554432, 128)
+
+# The word of 4 bytes of `xs` from `at`, least significant first.
+fn le_word(xs: &[i64], at: i64) -> i64:
+    requires bytes!(xs)
+    requires 0 <= at
+    requires at + 4 <= xs.len
+    ensures 0 <= result <= 4294967295
+    xs[at] + xs[at + 1] * 256 + xs[at + 2] * 65536 + xs[at + 3] * 16777216
+
+## The 64 bytes of the ChaCha20 block (RFC 8439, section 2.3) for a key of 32
+## bytes, a counter and a nonce of 12 bytes.
+pub fn block(key: &[i64], counter: i64, nonce: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires 0 <= counter <= 4294967295
+    requires nonce.len == 12
+    requires bytes!(nonce)
+    ensures result.len == 64
+    ensures bytes!(result)
+    var start: [i64] = [1634760805, 857760878, 2036477234, 1797285236]
+    for i in 0..8:
+        invariant start.len == 4 + i
+        invariant words!(start)
+        start.push(le_word(&key, 4 * i))
+    start.push(counter)
+    for i in 0..3:
+        invariant start.len == 13 + i
+        invariant words!(start)
+        start.push(le_word(&nonce, 4 * i))
+    var s = start.clone()
+    for r in 0..10:
+        invariant s.len == 16
+        invariant words!(s)
+        quarter(&mut s, 0, 4, 8, 12)
+        quarter(&mut s, 1, 5, 9, 13)
+        quarter(&mut s, 2, 6, 10, 14)
+        quarter(&mut s, 3, 7, 11, 15)
+        quarter(&mut s, 0, 5, 10, 15)
+        quarter(&mut s, 1, 6, 11, 12)
+        quarter(&mut s, 2, 7, 8, 13)
+        quarter(&mut s, 3, 4, 9, 14)
+    var out: [i64] = []
+    for i in 0..16:
+        invariant s.len == 16
+        invariant start.len == 16
+        invariant words!(s)
+        invariant words!(start)
+        invariant out.len == 4 * i
+        invariant bytes!(out)
+        let w = (s[i] + start[i]) % 4294967296
+        out.push(w % 256)
+        out.push(w / 256 % 256)
+        out.push(w / 65536 % 256)
+        out.push(w / 16777216)
+    out
+
+## `data` xor the ChaCha20 stream (RFC 8439, section 2.4) for the key, the
+## nonce and the block counter to start from. The same call turns the result
+## back into `data`. The counter may not pass 2 to the 32 on the way.
+pub fn crypt(key: &[i64], counter: i64, nonce: &[i64], data: &[i64]) -> [i64]:
+    requires key.len == 32
+    requires bytes!(key)
+    requires nonce.len == 12
+    requires bytes!(nonce)
+    requires bytes!(data)
+    requires 0 <= counter
+    requires data.len <= 1000000000000
+    requires counter + (data.len + 63) / 64 <= 4294967296
+    ensures result.len == data.len
+    ensures bytes!(result)
+    var out: [i64] = []
+    for b in 0..(data.len + 63) / 64:
+        invariant out.len == 64 * b
+        invariant bytes!(out)
+        invariant bytes!(data)
+        let stream = block(&key, counter + b, &nonce)
+        for i in 0..64:
+            invariant out.len == 64 * b + i
+            invariant bytes!(out)
+            invariant bytes!(stream)
+            invariant stream.len == 64
+            if 64 * b + i < data.len:
+                out.push(crypto_bits.xor8(data[64 * b + i], stream[i]))
+            else: out.push(0)
+    out[0..data.len].clone()

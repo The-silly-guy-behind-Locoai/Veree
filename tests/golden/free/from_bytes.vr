@@ -1,0 +1,23 @@
+# Text made of bytes is freed, and so are the bytes, also where they are
+# no text.
+fn encoded(n: i64) -> [i64]: [226, 130, 128 + n % 64]
+
+fn kept(n: i64) -> Option[Untrusted[Str]]: Str.from_bytes(encoded(n))
+
+fn main():
+    var last: Option[Untrusted[Str]] = None
+    var texts: [Untrusted[Str]] = []
+    var bad = 0
+    for i in 0..200:
+        last = kept(i)
+        match Str.from_bytes(encoded(i)):
+            Some(s): texts.push(s)
+            None: bad += 1
+        match Str.from_bytes([i, 200]):
+            Some(s): texts.push(s)
+            None: bad += 1
+        if Str.from_bytes([]) is None: bad += 1
+    match last:
+        Some(s): print("last {s}")
+        None: print("none")
+    print("{texts.len} texts, {bad} bad, the first {texts[0]}")

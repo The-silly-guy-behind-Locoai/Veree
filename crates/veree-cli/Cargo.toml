@@ -1,0 +1,40 @@
+[package]
+name = "veree-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+veree-diagnostics.workspace = true
+veree-lexer.workspace = true
+veree-ast.workspace = true
+veree-parser.workspace = true
+veree-fmt.workspace = true
+veree-check.workspace = true
+veree-interp.workspace = true
+veree-codegen-c.workspace = true
+veree-codegen-js.workspace = true
+veree-codegen-web.workspace = true
+veree-codegen-native.workspace = true
+veree-codegen-wasm.workspace = true
+veree-context.workspace = true
+veree-diff.workspace = true
+veree-grammar.workspace = true
+veree-slop.workspace = true
+veree-macro.workspace = true
+veree-std.workspace = true
+veree-prove.workspace = true
+veree-explain.workspace = true
+veree-export.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[[bin]]
+name = "veree"
+path = "src/main.rs"
+
+[dev-dependencies]
+insta.workspace = true

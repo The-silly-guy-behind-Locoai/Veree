@@ -1,0 +1,13 @@
+# Counts the lines it reads and how long they are. The traces next to it
+# are recordings of runs: one matches the program as it is now, and the
+# others do not.
+
+fn main():
+    var count = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                count += 1
+                print("line {count} has {line.len} characters")
+    print("{count} lines")

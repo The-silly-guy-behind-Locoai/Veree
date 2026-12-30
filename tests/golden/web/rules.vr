@@ -1,0 +1,19 @@
+# A view's `invariant`s hold from the start and after every change, and its
+# `requires` wherever it is shown. A click that breaks one replaces the
+# page with the message.
+
+view Share(part: i64, whole: i64):
+    requires whole > 0
+    requires 0 <= part <= whole
+    text "{part * 100 / whole}%"
+
+view App():
+    state done = 1
+    state name = ""
+    invariant 0 <= done <= 3
+    invariant forall i in 0..name.len: name.byte(i) != 33
+    column:
+        Share(part: done, whole: 2)
+        input "Name" bind: name
+        button "More" on click: done += 1
+        button "Too many" on click: done += 9

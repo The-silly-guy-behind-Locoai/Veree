@@ -1,0 +1,4 @@
+# `{x}` puts a tree into a `quote:` block, and is written nowhere else.
+fn main():
+    let x = 1
+    print({x})

@@ -1,0 +1,21 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_wild_twice.vr
+---
+--- stderr ---
+[V0123] Error: this arm comes after `_`, so it can never match
+   ╭─[ err_wild_twice.vr:9:9 ]
+   │
+ 9 │         _: 4
+   │         ┬  
+   │         ╰── unreachable_match_arm
+───╯
+[V0123] Error: this arm comes after `_`, so it can never match
+    ╭─[ err_wild_twice.vr:15:9 ]
+    │
+ 15 │         _: print(1)
+    │         ┬  
+    │         ╰── unreachable_match_arm
+────╯
+--- exit code 1 ---

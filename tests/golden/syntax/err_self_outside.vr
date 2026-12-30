@@ -1,0 +1,2 @@
+fn size(self) -> i64:
+    1

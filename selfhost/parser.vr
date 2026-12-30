@@ -1,0 +1,23 @@
+# The second stage of the compiler in its own language: read a source file
+# on standard input and print its syntax tree exactly as
+# `veree ast --spans` does.
+# The parser is in syntax/, one module per part; crates/veree-cli/tests/
+# selfhost.rs compares it with the Rust parser on every file that parser
+# accepts.
+
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+fn main():
+    var src = Untrusted("")
+    for:
+        match read_line():
+            None: break
+            Some(line): src = "{src}{line}\n"
+    var p = parse.Parser.new(lex.lex(src))
+    let nodes = items.file(&mut p)
+    if p.error.len > 0: print(p.error)
+    else:
+        for n in nodes: tree.print_tree(&n, "", true)

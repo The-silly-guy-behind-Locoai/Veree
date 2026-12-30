@@ -1,0 +1,42 @@
+# Percent-encoded text, as in a web address: `caf%C3%A9` is `café`. The
+# bytes are gathered one by one, and `Str.from_bytes` makes text of them if
+# they are valid UTF-8.
+
+type Decoded = Text(text: Untrusted[Str]) or BadEscape(at: i64) or NotText
+
+# The value of a hexadecimal digit, or -1.
+fn digit(b: i64) -> i64:
+    ensures -1 <= result <= 15
+    if 48 <= b <= 57: b - 48
+    elif 65 <= b <= 70: b - 55
+    elif 97 <= b <= 102: b - 87
+    else: -1
+
+fn decode(s: Untrusted[Str]) -> Decoded:
+    var bytes: [i64] = []
+    var i = 0
+    for i < s.len:
+        invariant 0 <= i <= s.len
+        invariant forall k in 0..bytes.len: 0 <= bytes[k] <= 255
+        decreases s.len - i
+        if s.byte(i) != 37:
+            bytes.push(s.byte(i))
+            i += 1
+        else:
+            if i + 2 >= s.len: return BadEscape(at: i)
+            let high = digit(s.byte(i + 1))
+            let low = digit(s.byte(i + 2))
+            if high < 0 or low < 0: return BadEscape(at: i)
+            bytes.push(high * 16 + low)
+            i += 3
+    match Str.from_bytes(bytes):
+        Some(text): Text(text: text)
+        None: NotText
+
+fn main():
+    let words = ["caf%C3%A9", "%E2%82%AC5", "plain", "100%", "%zz", "%C3x"]
+    for word in words:
+        match decode(Untrusted(word)):
+            Text(text): print("{word} is {text}")
+            BadEscape(at): print("{word} has a bad escape at {at}")
+            NotText: print("{word} is not text")

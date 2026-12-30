@@ -1,0 +1,5 @@
+# An input names the state it changes.
+
+view App():
+    state name = ""
+    input "Your name"

@@ -1,0 +1,3 @@
+# A program without `unsafe:` blocks trusts only the tools.
+
+fn main(): print(1 + 1)

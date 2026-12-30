@@ -1,0 +1,420 @@
+module check.exprs
+
+# Expressions: literals, names, operators, fields, indexing and arrays,
+# and the dispatch to calls (check/calls.vr) and to the expressions that
+# hold blocks (check/flow.vr).
+
+use check.calls
+use check.closures
+use check.code
+use check.flow
+use check.infer
+use check.methods
+use check.operators
+use check.patterns
+use check.places
+use check.resources
+use check.rules
+use check.safe_text
+use check.state
+use check.trusted
+use check.ty
+use check.units
+use syntax.tree
+
+pub fn expr(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn f() -> i64:\n    x\n") == "V0100"
+    expr_mode(&mut c, &e, false, hint, false)
+
+pub fn expr_mode(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+    tail: bool,
+) -> state.TNode:
+    examples: code.first_code("fn f():\n    Some(1)\n") == "V0112"
+    # A refinement type as the hint stands for its base (the caller
+    # then checks the value with `coerce`); a refined value is read as
+    # its base.
+    let v = expr_inner(&mut c, &e, discard, c.unrefined(hint), tail)
+    if c.refined(v.ty) < 0: return v
+    var n = state.node("Unwrap", c.unrefined(v.ty), v.start, v.end)
+    n.kids.push(v)
+    n
+
+# The value of argument `a` of `fname`, passed as `mode`. What is lent
+# with `&mut` is the place itself, not what is read from it: a refined
+# place stays one, so the callee keeps its predicate.
+pub fn argument(
+    c: &mut state.Checker,
+    a: &tree.Node,
+    mode: Str,
+    want: Untrusted[Str],
+    fname: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn main(): ()\n") == "ok"
+    let written = places.argument(&mut c, &a, mode, fname)
+    let v = expr(&mut c, &written, want)
+    if mode == "mut": places.refined_place(&c, &v)
+    else: v
+
+fn expr_inner(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    discard: bool,
+    hint: Untrusted[Str],
+    tail: bool,
+) -> state.TNode:
+    let k = e.kind
+    if k == "Int":
+        return rules.int_literal(&mut c, e.text, false, hint, e.start, e.end)
+    if k == "Float":
+        # A float takes the unit it is expected to have.
+        var t = Untrusted("f64")
+        if ty.is_measure(hint) and ty.plain(hint) == "f64": t = hint
+        var f = state.node(k, t, e.start, e.end)
+        f.text = e.text
+        return f
+    if k == "Measure": return units.measure_expr(&mut c, &e)
+    if k == "Bool": return state.node(k, Untrusted("bool"), e.start, e.end)
+    if k == "Unit": return state.node(k, Untrusted("()"), e.start, e.end)
+    if k == "Str": return string(&mut c, &e)
+    if k == "Name": return name_expr(&mut c, &e, hint)
+    if k == "Neg" and e.kids[0].kind == "Int":
+        return rules.int_literal(
+            &mut c,
+            e.kids[0].text,
+            true,
+            hint,
+            e.start,
+            e.end,
+        )
+    if k == "Neg" or k == "Not": return operators.unary(&mut c, &e, hint)
+    if k == "Binary": return operators.binary(&mut c, &e, hint)
+    if k == "Borrow":
+        c.say(
+            "V0136",
+            e.start,
+            e.end,
+            Untrusted("a borrow can only be an argument of a call"),
+            Untrusted(
+                "`&x` lends `x` to one call; elsewhere use `x`, or `x.clone()` for a copy",
+            ),
+        )
+        return expr(&mut c, &e.kids[0], hint)
+    if k == "Chain": return operators.chain(&mut c, &e)
+    if k == "Call": return calls.call(&mut c, &e, hint)
+    if k == "MethodCall": return methods.method_call(&mut c, &e, hint)
+    if k == "Field": return field(&mut c, &e)
+    if k == "Index" or k == "Slice": return index(&mut c, &e)
+    if k == "Is": return is_variant(&mut c, &e)
+    if k == "Array": return array(&mut c, &e, hint)
+    if k == "If": return flow.if_expr(&mut c, &e, discard, hint, tail)
+    if k == "Match": return flow.match_expr(&mut c, &e, discard, hint, tail)
+    if k == "Unsafe": return trusted.unsafe_block(&mut c, &e, discard, hint)
+    if k == "For": return flow.for_expr(&mut c, &e)
+    if k == "Forall" or k == "Exists": return flow.quantified(&mut c, &e)
+    if k == "MacroCall":
+        # Every other call is expanded before the program is checked.
+        c.say(
+            "V0160",
+            e.start,
+            e.end,
+            "the macro call `{e.text}!` was not expanded",
+            Untrusted(
+                "a `macro fn` runs before macro calls are expanded; call a function instead",
+            ),
+        )
+        return state.error_node(e.start, e.end)
+    if k == "Lambda": return closures.lambda(&mut c, &e)
+    state.error_node(e.start, e.end)
+
+fn string(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    if e.kids.len == 1 and e.kids[0].kind == "Text":
+        var s = state.made("Str", Untrusted("Str"), &e, [])
+        s.text = e.kids[0].text
+        return s
+    # Text pieces are kept as `Text` nodes, in Rust's escaped form.
+    var parts: [state.TNode] = []
+    for k in e.kids:
+        if k.kind == "Text":
+            var piece = state.node("Text", Untrusted("Str"), k.start, k.end)
+            piece.text = k.text
+            parts.push(piece)
+        else:
+            let v = expr(&mut c, &k, Untrusted(""))
+            if not safe_text.is_safe(v.ty):
+                rules.require_printable(&mut c, &v, "interpolation")
+            for p in units.shown(v): parts.push(p.clone())
+    let t = safe_text.text_type(&mut c, &mut parts)
+    state.made("Interp", t, &e, parts)
+
+fn name_expr(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    if e.text == "steps" and c.in_contract: return resources.steps(&mut c, &e)
+    var id = c.lookup(e.text)
+    if e.text == "result" and c.in_ensures: id = c.result
+    if id >= 0:
+        var n = state.made("Local", c.locals[id].ty, &e, [])
+        n.local = id
+        n.places = c.read()
+        return n
+    if e.text == "None":
+        if ty.wraps(hint, "Option"):
+            return tagged(state.made("Variant", hint, &e, []), 0)
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            Untrusted("cannot tell which Option type this `None` has"),
+            Untrusted(
+                "add a type annotation, like `let x: Option[i32] = None`",
+            ),
+        )
+        return state.error_node(e.start, e.end)
+    let key = c.resolve(e.text, e.start, e.end)
+    if key.len == 0: return state.error_node(e.start, e.end)
+    let owner = c.variant_owner(key)
+    let named = c.find_fn(key)
+    if owner < 0 and named >= 0 and c.fns[named].generics.len == 0:
+        return closures.fn_value(&mut c, &e, named)
+    if owner < 0:
+        unknown_name(&mut c, &e, key)
+        return state.error_node(e.start, e.end)
+    if c.types[owner].origin == owner:
+        let tag = calls.tag_of(&c, owner, state.last_part(e.text))
+        return infer.unit_variant(&mut c, &e, owner, tag, hint)
+    for v in c.types[owner].variants:
+        if v.name == state.last_part(e.text) and v.fields.len > 0:
+            var fields: [Untrusted[Str]] = []
+            for f in v.fields: fields.push("{f.name}: ...")
+            c.say(
+                "V0115",
+                e.start,
+                e.end,
+                "variant `{e.text}` needs its fields",
+                "write `{e.text}({Str.join(fields, ", ")})`",
+            )
+            return state.error_node(e.start, e.end)
+    var n = state.made("Variant", c.types[owner].name, &e, [])
+    for i in 0..c.types[owner].variants.len:
+        if c.types[owner].variants[i].name == state.last_part(e.text):
+            n.local = i
+    n
+
+# A name that is not a value: a function, a type, or nothing known.
+fn unknown_name(c: &mut state.Checker, e: &tree.Node, key: Untrusted[Str]):
+    let name = e.text
+    var message = "unknown name `{name}`"
+    var hint = Untrusted("declare it with `let` or `var` first")
+    if c.find_fn(key) >= 0:
+        message = "`{name}` is a generic function, so it cannot be a value"
+        hint = "call it, or wrap a call in a function value: `fn(x: i64) -> i64: {name}(x)`"
+    elif c.find_type(key) >= 0 or c.find_generic(key) >= 0:
+        message = "`{name}` is a type, not a value"
+        hint = "create a value with `{name}(...)`"
+    elif name == "result" or name == "old":
+        message = "`{name}` is only available in `ensures`"
+        hint = Untrusted(
+            "`result` and `old(x)` describe a function's return value in its `ensures` lines",
+        )
+    elif name == "True": hint = Untrusted("booleans are written `true`")
+    elif name == "False": hint = Untrusted("booleans are written `false`")
+    elif (
+        name == "null"
+        or name == "nil"
+        or name == "NULL"
+        or name == "undefined"
+    ):
+        hint = Untrusted(
+            "Veree has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`",
+        )
+    elif name == "self" or name == "this":
+        hint = Untrusted(
+            "`self` is the first parameter of a method, declared in an `impl` block",
+        )
+    c.say("V0100", e.start, e.end, message, hint)
+
+# A variant with its tag: its place among its type's variants.
+pub fn tagged(n: state.TNode, tag: i64) -> state.TNode:
+    examples: tagged(state.node("Variant", Untrusted("T"), 0, 0), 2).local == 2
+    var out = n
+    out.local = tag
+    out
+
+# Check each argument for its errors only.
+pub fn check_args(c: &mut state.Checker, args: [tree.Node]):
+    examples: code.first_code("fn f():\n    g(x)\n") == "V0100"
+    var seen: [state.TNode] = []
+    for a in args:
+        var value = rules.arg_value(&a)
+        # A `&` in a call that is wrong already is not another error.
+        if value.kind == "Borrow": value = value.kids[0].clone()
+        seen.push(expr(&mut c, &value, Untrusted("")))
+
+fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    let b = expr(&mut c, &e.kids[0], Untrusted(""))
+    let name = e.info[0].clone()
+    if b.ty == "?": return state.error_node(e.start, e.end)
+    let text = b.ty == "Str" or b.ty == "Untrusted[Str]"
+    # Lengths are public, also of secrets.
+    var held = b.ty
+    if ty.wraps(b.ty, "Secret"): held = ty.first(b.ty)
+    let texts = text or held == "Str"
+    if (ty.is_array(held) or texts) and name.text == "len":
+        return state.made("Len", Untrusted("i64"), &e, [b])
+    if ty.is_measure(b.ty) and name.text == "raw":
+        return state.made("Unwrap", ty.plain(b.ty), &e, [b])
+    let i = c.find_type(b.ty)
+    if i >= 0 and c.types[i].kind == "distinct" and name.text == "raw":
+        # Escaped for one place, a safe type's text is not for others.
+        var base = c.types[i].base
+        if safe_text.is_safe(b.ty): base = Untrusted("Untrusted[Str]")
+        return state.made("Unwrap", base, &e, [b])
+    if i >= 0 and c.types[i].kind == "struct":
+        for k in 0..c.types[i].fields.len:
+            if c.types[i].fields[k].name == name.text:
+                var n = state.made("Field", c.types[i].fields[k].ty, &e, [b])
+                n.local = k
+                return n
+    var hint = Untrusted("only structs have fields")
+    if i >= 0 and c.types[i].kind == "struct":
+        var names: [Untrusted[Str]] = []
+        for f in c.types[i].fields: names.push("`{f.name}`")
+        hint = "its fields are {Str.join(names, ", ")}"
+    elif ty.is_array(b.ty): hint = Untrusted("arrays have one field, `.len`")
+    elif b.ty == "Str":
+        hint = Untrusted("strings have one field, `.len` (in bytes)")
+    elif c.is_distinct(b.ty):
+        hint = Untrusted("a distinct value has one field, `.raw`")
+    elif patterns.cases(&c, b.ty).len > 0:
+        hint = Untrusted("use `match` to read the fields of a variant")
+    let message = "{ty.shown(b.ty)} has no field `{name.text}`"
+    c.say("V0114", name.start, name.end, message, hint)
+    state.error_node(e.start, e.end)
+
+# `xs[i]`, and the slices `xs[lo..hi]` of arrays and strings.
+fn index(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    let b = expr(&mut c, &e.kids[0], Untrusted(""))
+    var n = state.made(e.kind, b.ty, &e, [b.clone()])
+    # A piece of untrusted text is untrusted too.
+    let untrusted = b.ty == "Untrusted[Str]" and e.kind == "Slice"
+    if untrusted: n.kids = [rules.plain_text(b.clone())]
+    n.text = e.text
+    for k in 1..e.kids.len:
+        let i = expr(&mut c, &e.kids[k], Untrusted("i64"))
+        if e.kind == "Slice":
+            rules.require(
+                &mut c,
+                &i,
+                Untrusted("i64"),
+                Untrusted("a slice bound"),
+            )
+        elif ty.wraps(i.ty, "Secret"):
+            c.say(
+                "V0139",
+                e.kids[k].start,
+                e.kids[k].end,
+                Untrusted(
+                    "a secret cannot be an index: which memory is read would reveal it",
+                ),
+                Untrusted(
+                    "index with a plain value; to look a secret up, compare it with each entry using `ct_eq`",
+                ),
+            )
+        elif not ty.is_int(i.ty) and not ty.is_bottom(i.ty):
+            let message = "an index must be i32 or i64, found {ty.shown(i.ty)}"
+            c.say(
+                "V0103",
+                e.kids[k].start,
+                e.kids[k].end,
+                message,
+                Untrusted(""),
+            )
+        n.kids.push(i)
+    let secret_array = ty.wraps(b.ty, "Secret") and ty.is_array(ty.first(b.ty))
+    if secret_array and e.kind == "Index":
+        n.ty = "Secret[{ty.elem(ty.first(b.ty))}]"
+    elif ty.is_array(b.ty) and e.kind == "Index": n.ty = ty.elem(b.ty)
+    elif ty.is_array(b.ty) or b.ty == "Str" and e.kind == "Slice" or untrusted:
+        ()
+    elif b.ty == "?": return state.error_node(e.start, e.end)
+    else:
+        var verb = "index"
+        if e.kind == "Slice": verb = "slice"
+        let message = "cannot {verb} a value of type {ty.shown(b.ty)}"
+        c.say("V0122", e.kids[0].start, e.kids[0].end, message, Untrusted(""))
+        return state.error_node(e.start, e.end)
+    n
+
+fn is_variant(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    let v = expr(&mut c, &e.kids[0], Untrusted(""))
+    if v.ty == "?": return state.error_node(e.start, e.end)
+    let all = patterns.cases(&c, v.ty)
+    if all.len == 0:
+        c.say(
+            "V0122",
+            e.kids[0].start,
+            e.kids[0].end,
+            "`is` tests a variant, but this is {ty.shown(v.ty)}",
+            Untrusted("`is` works on sum types, Option and Result"),
+        )
+        return state.error_node(e.start, e.end)
+    var names: [Untrusted[Str]] = []
+    for i in 0..all.len:
+        names.push(all[i].name)
+        if all[i].name == e.text:
+            return tagged(state.made("Is", Untrusted("bool"), &e, [v]), i)
+    c.say(
+        "V0125",
+        e.info[0].start,
+        e.info[0].end,
+        "{ty.shown(v.ty)} has no variant `{e.text}`",
+        "its variants are {Str.join(names, ", ")}",
+    )
+    state.error_node(e.start, e.end)
+
+fn array(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    var elem = Untrusted("")
+    if ty.is_array(hint): elem = ty.elem(hint)
+    if e.kids.len == 0 and elem.len == 0:
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            Untrusted("cannot tell the element type of `[]`"),
+            Untrusted(
+                "add a type annotation, like `let xs: [i32] = []`, or call a function that returns the empty array",
+            ),
+        )
+        return state.error_node(e.start, e.end)
+    var items: [state.TNode] = []
+    for item in e.kids:
+        let v = expr(&mut c, &item, elem)
+        # Safe text where a list of text is wanted: the list is of the safe
+        # type, for `Str.join` and a program's arguments.
+        if items.len == 0 and elem == "Str" and safe_text.is_safe(v.ty):
+            elem = v.ty
+        if elem.len > 0:
+            items.push(rules.coerce(
+                &mut c,
+                v,
+                elem,
+                Untrusted("an array element"),
+            ))
+        else:
+            elem = v.ty
+            items.push(v)
+    state.made("Array", "[{elem}]", &e, items)

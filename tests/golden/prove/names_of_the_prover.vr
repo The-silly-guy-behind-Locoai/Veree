@@ -1,0 +1,17 @@
+# Locals with the names the prover gives its own constants.
+fn twice(n: i64) -> i64:
+    requires 0 <= n <= 10
+    ensures result == n + n
+
+    n + n
+
+fn read(strlit: i64, call: i64, v: i64, q: i64) -> i64:
+    requires 0 <= strlit <= 1 and 0 <= call <= 1
+    requires 0 <= v <= 1 and 0 <= q <= 1
+
+    print("{"one"}{"two"}")
+    let xs = [1, 2]
+    let sum = twice(call) + twice(call) + twice(v)
+    xs[strlit] + xs[call] + xs[v] + xs[q] + sum
+
+fn main(): print(read(0, 1, 1, 0))

@@ -1,0 +1,5 @@
+# `log` is a dependency of `mathx`, not of this program.
+use log.fmt
+use mathx.ops
+
+fn main(): print(fmt.tag(ops.named(2)))

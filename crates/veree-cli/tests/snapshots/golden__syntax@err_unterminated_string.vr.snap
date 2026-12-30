@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_unterminated_string.vr
+---
+--- stderr ---
+[V0004] Error: string is not closed
+   ╭─[ err_unterminated_string.vr:2:11 ]
+   │
+ 2 │     print("hello)
+   │           ───┬───  
+   │              ╰───── unterminated_string
+   │ 
+   │ Help: add a closing `"` on the same line
+───╯
+--- exit code 1 ---

@@ -1,0 +1,40 @@
+# Structs of integers become Lean structures: fields are projections, a
+# construction is `T.mk`, a changed field a copy `{ s with f := v }`, and
+# `==` is the structures' derived equality.
+
+type Point:
+    x: i64
+    y: i64
+
+type Box:
+    low: Point
+    high: Point
+
+fn shift(p: Point, dx: i64) -> Point:
+    ensures result.x == p.x + dx
+    ensures result.y == p.y
+    Point(x: p.x + dx, y: p.y)
+
+fn width(b: Box) -> i64:
+    requires b.low.x <= b.high.x
+    ensures result >= 0
+    b.high.x - b.low.x
+
+fn grow(b: Box, n: i64) -> Box:
+    requires n >= 0
+    requires b.low.x <= b.high.x
+    ensures width(result) == width(b) + 2 * n
+    var out = b
+    out.low.x -= n
+    out.high.x += n
+    out
+
+fn same(p: Point, q: Point) -> bool:
+    ensures result == (p.x == q.x and p.y == q.y)
+    p == q
+
+fn main():
+    let b = Box(low: Point(x: 0, y: 0), high: Point(x: 3, y: 4))
+    print(width(grow(b, 2)))
+    print(shift(b.low, 5).x)
+    print(same(b.low, b.high))

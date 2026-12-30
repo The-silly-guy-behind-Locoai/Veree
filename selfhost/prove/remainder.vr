@@ -1,0 +1,57 @@
+module prove.remainder
+
+# `%` for the solver, as crates/veree-prove/src/remainder.rs writes it. Z3
+# does not find by itself what makes Euclid's algorithm right: what
+# divides `b` and `a % b` divides `a`. The fact is stated wherever the
+# remainder of a remainder is read; Lean checks its proof
+# (`veree_mod_step` in the prelude of `veree export --lean`).
+
+use prove.exec
+use prove.smt
+
+# A remainder written so far: the term `a % b`.
+pub type Rem:
+    term: Untrusted[Str]
+    a: Untrusted[Str]
+    b: Untrusted[Str]
+
+# The truncating quotient of `x` by `y`, as in C and Rust.
+pub fn quotient(x: Untrusted[Str], y: Untrusted[Str]) -> Untrusted[Str]:
+    examples: quotient(Untrusted("a"), Untrusted("b"))[0..5] == "(ite "
+    "(ite (= (< {x} 0) (< {y} 0)) (div (abs {x}) (abs {y})) (- (div (abs {x}) (abs {y}))))"
+
+# The remainder that goes with `quotient`.
+fn remainder(x: Untrusted[Str], y: Untrusted[Str]) -> Untrusted[Str]:
+    "(- {x} (* {y} {quotient(x, y)}))"
+
+# The term `v % d`. If `v` is `a % b`, the solver is told that `d`
+# divides `a` when it divides `b` and `v`, once for each such term. Not
+# under a binder, whose variable the fact could not name. Terms longer
+# than 2000 bytes are left without it.
+pub fn term(
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+    d: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: nested() == 2
+    let r = remainder(v, d)
+    if r.len > 2000: return r
+    for s in x.scopes:
+        if s.bind: return r
+    for m in x.rems:
+        if m.term == r: return r
+    for m in x.rems.clone():
+        if m.term == v:
+            let zero = "(not (= {m.b} 0)) (not (= {d} 0))"
+            let parts = "(= {remainder(m.b, d)} 0) (= {r} 0)"
+            let whole = "(= {remainder(m.a, d)} 0)"
+            x.smt.send("(assert (=> (and {zero} {parts}) {whole}))")
+    x.rems.push(Rem(term: r, a: v, b: d))
+    r
+
+# How many remainders a term `a % b % d` leaves on the list.
+fn nested() -> i64:
+    var x = exec.new_exec(smt.Session.new())
+    let r = term(&mut x, Untrusted("a"), Untrusted("b"))
+    if term(&mut x, r, Untrusted("d")).len > 0: x.rems.len
+    else: 0

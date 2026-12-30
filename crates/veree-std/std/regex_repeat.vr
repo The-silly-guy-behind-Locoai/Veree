@@ -1,0 +1,205 @@
+@level proved
+module std.regex_repeat
+
+# Repeats: `x*`, `x+`, `x?` and `x{n,m}` written out as instructions.
+
+use std.regex_code
+use std.regex_state
+
+# Make the split at `at` prefer its body (greedy) or the way out (lazy);
+# `off` is the way out, counted from the split.
+fn set_split(p: &mut regex_state.P, at: i64, lazy: bool, off: i64):
+    ensures p.err.len >= old(p.err.len)
+    if lazy: regex_state.set_at(&mut p, at, 3, off, 1)
+    else: regex_state.set_at(&mut p, at, 3, 1, off)
+
+# Take a hidden slot for a loop over a body that can match nothing.
+fn new_loop(p: &mut regex_state.P) -> i64:
+    ensures 0 <= result <= 50
+    ensures p.err.len >= old(p.err.len)
+    if p.loops < 0 or p.loops >= regex_code.max_loops():
+        regex_state.fail(
+            &mut p,
+            "more than 50 repeats of parts that can match nothing",
+        )
+        return 0
+    let h = p.loops
+    p.loops = h + 1
+    h
+
+# `body*` (or `body+` if not `is_star`) for a body that can match nothing,
+# of `len` instructions from `start`. Each pass keeps where it began (MARK);
+# one that took no character ends the loop (LOOP), but counts, as in Perl
+# and Python, so its groups are set. The body is written twice, and the
+# passes use the copies in turn: a pass that took no character and the pass
+# before it would otherwise reach the same instructions in the same place,
+# and the machine, which follows each instruction once in a place, would
+# drop the second.
+# The second copy of the body, behind its split and MARK, with its LOOP;
+# gives where the LOOP is.
+fn second_pass(p: &mut regex_state.P, b: i64, len: i64, h: i64) -> i64:
+    requires -1073741824 <= b <= 1073741823
+    requires len <= 1073741824
+    ensures p.err.len >= old(p.err.len)
+    ensures 0 <= result <= 1073741823
+    regex_state.emit(&mut p, 3, 1, 0)
+    regex_state.emit(&mut p, 8, h, 0)
+    regex_state.copy_range(&mut p, b + 1, len)
+    let loop2 = regex_state.count(&p)
+    regex_state.emit(&mut p, 9, 0, h)
+    loop2
+
+fn nullable_loop(
+    p: &mut regex_state.P,
+    start: i64,
+    len: i64,
+    lazy: bool,
+    is_star: bool,
+):
+    requires 0 <= start <= 1000000000
+    requires 0 < len <= 10000
+    ensures p.err.len >= old(p.err.len)
+    let h = new_loop(&mut p)
+    var b = start
+    if is_star:
+        regex_state.insert_at(&mut p, start, 3, 1, 0)
+        b = start + 1
+    regex_state.insert_at(&mut p, b, 8, h, 0)
+    let loop1 = regex_state.count(&p)
+    regex_state.emit(&mut p, 9, 0, h)
+    let second = regex_state.count(&p)
+    let loop2 = second_pass(&mut p, b, len, h)
+    let out = close_loop(&mut p, start, b, lazy, is_star)
+    regex_state.set_at(&mut p, loop1, 9, out - loop1, h)
+    regex_state.set_at(&mut p, loop2, 9, out - loop2, h)
+    set_split(&mut p, second, lazy, out - second)
+    if is_star: set_split(&mut p, start, lazy, out - start)
+
+# The end of a loop over a body that can match nothing: the way back (a jump
+# to the start for `*`, a split for `+`). Gives where the loop ends.
+fn close_loop(
+    p: &mut regex_state.P,
+    start: i64,
+    b: i64,
+    lazy: bool,
+    is_star: bool,
+) -> i64:
+    requires -1 <= start <= 1000000000
+    requires -1 <= b <= 1000000001
+    ensures p.err.len >= old(p.err.len)
+    ensures 0 <= result <= 1073741823
+    if is_star: regex_state.emit(&mut p, 4, start - regex_state.count(&p), 0)
+    else:
+        let back = regex_state.count(&p)
+        if lazy: regex_state.emit(&mut p, 3, 1, b - back)
+        else: regex_state.emit(&mut p, 3, b - back, 1)
+    regex_state.count(&p)
+
+# `body*` for the `len` instructions of the body from `start`.
+fn star(
+    p: &mut regex_state.P,
+    start: i64,
+    len: i64,
+    lazy: bool,
+    nullable: bool,
+):
+    requires 0 <= start <= 1000000000
+    requires 0 < len <= 10000
+    ensures p.err.len >= old(p.err.len)
+    if nullable:
+        nullable_loop(&mut p, start, len, lazy, true)
+        return
+    regex_state.insert_at(&mut p, start, 3, 1, 0)
+    regex_state.emit(&mut p, 4, 0 - (len + 1), 0)
+    set_split(&mut p, start, lazy, regex_state.count(&p) - start)
+
+# The last copy of a body `body+`: one pass, then another while it takes a
+# character.
+fn plus(
+    p: &mut regex_state.P,
+    start: i64,
+    len: i64,
+    lazy: bool,
+    nullable: bool,
+):
+    requires 0 <= start <= 1000000000
+    requires 0 < len <= 10000
+    ensures p.err.len >= old(p.err.len)
+    if nullable: nullable_loop(&mut p, start, len, lazy, false)
+    elif lazy: regex_state.emit(&mut p, 3, 1, 0 - len)
+    else: regex_state.emit(&mut p, 3, 0 - len, 1)
+
+# How many instructions `body{lo,hi}` adds to a body of `len`.
+fn growth(lo: i64, hi: i64, len: i64) -> i64:
+    requires 0 <= lo <= 100000
+    requires -1 <= hi <= 100000
+    requires hi >= 0 implies lo <= hi
+    requires 0 < len <= 10000
+    ensures 0 <= result <= 4000000000
+    var g = (hi - 1) * len + (hi - lo) + 1
+    if hi < 0:
+        if lo == 0: g = len + 4
+        else: g = (lo - 1) * len + 4
+    elif lo == 0: g = (hi - 1) * len + hi + 1
+    if g < 0: 0
+    elif g > 4000000000: 4000000000
+    else: g
+
+# The `len` instructions from `start` repeated between `lo` and `hi` times
+# (`hi` is -1 for no limit).
+pub fn repeat(
+    p: &mut regex_state.P,
+    start: i64,
+    lo: i64,
+    hi: i64,
+    lazy: bool,
+    nullable: bool,
+):
+    requires -1 <= start <= 1073741823
+    requires hi >= 0 implies lo <= hi
+    requires 0 <= lo <= 100000
+    requires -1 <= hi <= 100000
+    ensures p.err.len >= old(p.err.len)
+    let len = regex_state.count(&p) - start
+    if len <= 0 or start < 0 or p.err.len > 0: return
+    if hi == 0:
+        if 3 * start <= p.prog.len: p.prog = p.prog[..3 * start]
+        return
+    if len > regex_code.max_program() or start > regex_code.max_program():
+        regex_state.fail(
+            &mut p,
+            "the pattern needs more than 10000 instructions",
+        )
+        return
+    if regex_state.count(&p) + growth(lo, hi, len) > regex_code.max_program():
+        regex_state.fail(
+            &mut p,
+            "the pattern needs more than 10000 instructions",
+        )
+        return
+    if hi < 0 and lo == 0: star(&mut p, start, len, lazy, nullable)
+    elif hi < 0:
+        for k in 0..lo - 1: regex_state.copy_range(&mut p, start, len)
+        let last = start + (lo - 1) * len
+        if last > regex_code.max_program():
+            regex_state.fail(
+                &mut p,
+                "the pattern needs more than 10000 instructions",
+            )
+            return
+        plus(&mut p, last, len, lazy, nullable)
+    else:
+        var splits: [i64] = []
+        var body = start
+        if lo == 0:
+            regex_state.insert_at(&mut p, start, 3, 1, 0)
+            splits.push(start)
+            body = start + 1
+        for k in 1..hi:
+            if k >= lo:
+                splits.push(regex_state.count(&p))
+                regex_state.emit(&mut p, 3, 1, 0)
+            regex_state.copy_range(&mut p, body, len)
+        for s in splits:
+            if s >= 0 and s <= 1073741823:
+                set_split(&mut p, s, lazy, regex_state.count(&p) - s)

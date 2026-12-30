@@ -1,0 +1,24 @@
+# Private functions nothing calls, counting from `main` and `pub`: two
+# that call only each other are still dead, and so is a private method.
+
+type Counter:
+    n: i64
+
+impl Counter:
+    pub fn next(self) -> Counter:
+        ensures result.n == self.n + 1
+        Counter(n: self.n + 1)
+
+    fn reset(self) -> Counter: Counter(n: 0)
+
+fn ping(n: i64) -> i64:
+    if n <= 0: 0
+    else: pong(n - 1)
+
+fn pong(n: i64) -> i64:
+    if n <= 0: 0
+    else: ping(n - 1)
+
+fn helper(n: i64) -> i64: n + 1
+
+fn main(): print(helper(Counter(n: 1).next().n))

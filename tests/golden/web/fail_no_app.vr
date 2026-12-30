@@ -1,0 +1,4 @@
+# A page starts at `view App():`.
+
+view Home():
+    text "Hello"

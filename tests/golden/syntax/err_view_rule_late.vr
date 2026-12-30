@@ -1,0 +1,4 @@
+view App():
+    state count = 0
+    text "{count}"
+    invariant count >= 0

@@ -1,0 +1,84 @@
+# A to-do list. `veree build --target web todo.vr` writes the page
+# todo.html; `veree run todo.vr` prints the summary of a sample list, with
+# the same functions the page uses.
+
+theme:
+    muted: "#555555"
+    line: "#c8c8c8"
+    space: 12
+
+style card:
+    padding: theme.space
+    radius: 8
+    border: 1
+    border_color: theme.line
+
+style finished:
+    color: theme.muted
+    italic: true
+
+type Task:
+    title: Str
+    done: bool
+
+pub fn left(tasks: &[Task]) -> i64:
+    examples:
+        left(&[]) == 0
+        left(&[Task(title: "a", done: true), Task(title: "b", done: false)]) == 1
+    var n = 0
+    for i in 0..tasks.len:
+        invariant 0 <= n <= i
+        if not tasks[i].done: n += 1
+    n
+
+pub fn summary(tasks: &[Task]) -> Str:
+    examples:
+        summary(&[]) == "Nothing to do."
+        summary(&[Task(title: "a", done: false)]) == "1 of 1 left."
+    if tasks.len == 0: "Nothing to do."
+    else: "{left(&tasks)} of {tasks.len} left."
+
+fn sample() -> [Task]:
+    ensures result.len == 3
+    [
+        Task(title: "Buy milk", done: true),
+        Task(title: "Write the report", done: false),
+        Task(title: "Call Sam", done: false),
+    ]
+
+view TaskRow(task: Task):
+    row(gap: 8):
+        if task.done: text "Done: {task.title}" style: finished
+        else: text task.title
+
+view App():
+    state tasks = sample()
+    state draft = ""
+    column(gap: 12, style: card):
+        text summary(&tasks)
+        row(gap: 8):
+            input "New task" bind: draft
+            button "Add task" on click:
+                if draft.len > 0: tasks.push(Task(title: draft, done: false))
+                draft = ""
+        for i in 0..tasks.len:
+            row(gap: 8):
+                TaskRow(task: tasks[i])
+                button "Toggle {tasks[i].title}" on click:
+                    tasks[i].done = not tasks[i].done
+        button "Clear finished" on click:
+            var kept: [Task] = []
+            for t in tasks:
+                if not t.done: kept.push(t)
+            tasks = kept
+        link "About this list" to: About
+
+view About():
+    column(gap: 8):
+        text "Toggle a task to mark it done; clear the finished ones."
+        link "Back to the list" to: App
+
+fn main():
+    let tasks = sample()
+    print(summary(&tasks))
+    print("first open task: {tasks[1].title}")

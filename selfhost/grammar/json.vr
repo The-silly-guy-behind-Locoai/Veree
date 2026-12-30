@@ -1,0 +1,114 @@
+module grammar.json
+
+# JSON values, printed as serde_json's `to_string_pretty` prints them
+# with its default maps: two spaces a level, an object's keys sorted byte
+# by byte.
+
+# A value: `Object` (`keys` and `items` side by side), `Array` (`items`),
+# `String`, `Number` (its text), `Bool` (`true` or `false` as text) or
+# `Null`.
+pub type J:
+    kind: Str
+    text: Str
+    keys: [Str]
+    items: [J]
+
+pub fn object() -> J:
+    examples: pretty(&object()) == "\{\}"
+    J(kind: "Object", text: "", keys: [], items: [])
+
+pub fn array(items: [J]) -> J:
+    examples: pretty(&array([])) == "[]"
+    J(kind: "Array", text: "", keys: [], items: items)
+
+pub fn string(s: Str) -> J:
+    examples: pretty(&string("a\"")) == "\"a\\\"\""
+    J(kind: "String", text: s, keys: [], items: [])
+
+pub fn number(n: i64) -> J:
+    examples: pretty(&number(3)) == "3"
+    J(kind: "Number", text: "{n}", keys: [], items: [])
+
+pub fn boolean(b: bool) -> J:
+    examples: pretty(&boolean(false)) == "false"
+    J(kind: "Bool", text: "{b}", keys: [], items: [])
+
+pub fn null() -> J:
+    examples: pretty(&null()) == "null"
+    J(kind: "Null", text: "", keys: [], items: [])
+
+impl J:
+    # The object with `key` set to `value` (replaced if it was there).
+    pub fn with(self, key: Str, value: J) -> J:
+        examples: pretty(&object().with("a", null())) == "\{\n  \"a\": null\n\}"
+        var out = self.clone()
+        for i in 0..out.keys.len:
+            if out.keys[i] == key:
+                out.items[i] = value
+                return out
+        out.keys.push(key)
+        out.items.push(value)
+        out
+
+pub fn pretty(v: &J) -> Str ! diverge:
+    examples: pretty(&array([number(1)])) == "[\n  1\n]"
+    show(&v, "")
+
+fn show(v: &J, pad: Str) -> Str:
+    let k = v.kind
+    if k == "String": return quote(v.text)
+    if k == "Null": return "null"
+    if k == "Number" or k == "Bool": return v.text
+    let inner = "{pad}  "
+    if k == "Array":
+        if v.items.len == 0: return "[]"
+        var out = "["
+        for i in 0..v.items.len:
+            if i > 0: out = "{out},"
+            out = "{out}\n{inner}{show(&v.items[i], inner)}"
+        return "{out}\n{pad}]"
+    if v.keys.len == 0: return "\{\}"
+    let order = sorted(&v.keys)
+    var out = "\{"
+    for n in 0..order.len:
+        let i = order[n]
+        if n > 0: out = "{out},"
+        out = "{out}\n{inner}{quote(v.keys[i])}: {show(&v.items[i], inner)}"
+    "{out}\n{pad}\}"
+
+# The indexes of `keys` in byte order.
+fn sorted(keys: &[Str]) -> [i64]:
+    examples: sorted(&["b", "a", "ab"]) == [1, 2, 0]
+    var order: [i64] = []
+    for i in 0..keys.len:
+        order.push(i)
+        var j = order.len - 1
+        for j > 0 and less(keys[order[j]], keys[order[j - 1]]):
+            let t = order[j]
+            order[j] = order[j - 1]
+            order[j - 1] = t
+            j -= 1
+    order
+
+fn less(a: Str, b: Str) -> bool:
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
+
+fn quote(s: Str) -> Str:
+    examples: quote("a\nb") == "\"a\\nb\""
+    var out = ""
+    var from = 0
+    for i in 0..s.len:
+        let b = s.byte(i)
+        var put = ""
+        if b == 34: put = "\\\""
+        elif b == 92: put = "\\\\"
+        elif b == 10: put = "\\n"
+        elif b == 9: put = "\\t"
+        elif b == 13: put = "\\r"
+        if put.len > 0:
+            out = "{out}{s[from..i]}{put}"
+            from = i + 1
+    "\"{out}{s[from..s.len]}\""

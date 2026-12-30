@@ -1,0 +1,114 @@
+module driver.names
+
+# `veree names [--json] FILE LINE:COLUMN`: the local names in scope at
+# that place of the file, with their types, as veree-cli's context.rs
+# prints them (check/probe.vr finds them).
+
+use check.front
+use check.probe
+use check.state
+use driver.checking
+use driver.commands
+use driver.json
+use driver.load
+use syntax.tree
+
+pub fn names(
+    path: Str,
+    src: Untrusted[Str],
+    place: Str,
+    as_json: bool,
+) ! clock, diverge, fs, io, net, proc, rand:
+    let at = parse_place(place)
+    if at.len == 0:
+        commands.fail(Untrusted(
+            "names needs a place `LINE:COLUMN` after the file, both from 1",
+        ))
+    let line = at[0]
+    let col = at[1]
+    let loaded = load.load(path, src)
+    checking.stop_on(&loaded)
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    let stage = front.parse_all(&mut c, &loaded.files, &mut parsed)
+    if c.diags.len > 0 and stage != "syntax": checking.sort(&mut c.diags)
+    let k = checking.Checked(
+        c: c.clone(),
+        files: loaded.files.clone(),
+        manifests: loaded.manifests.clone(),
+        parsed: [],
+        failed: Untrusted(""),
+    )
+    checking.report(&k)
+    let main = loaded.files[0].clone()
+    let offset = offset_of(main.text, line, col)
+    if offset < 0: commands.fail(Untrusted("{path} has no line {line}"))
+    c.cursor = probe.looking(main.base + offset, col, true)
+    front.find_names(&mut c, &parsed)
+    if not c.cursor.found and c.diags.len > 0:
+        checking.sort(&mut c.diags)
+        checking.report(
+            &checking.Checked(c: c.clone(), files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
+        )
+    if as_json: print(json.pretty(&found_json(&c.cursor)))
+    elif not c.cursor.found: print("{line}:{col} is not inside a function body")
+    else:
+        print("in `{c.cursor.found_in}` at {line}:{col}:")
+        for n in c.cursor.names: print("  {n.name}: {n.ty} ({n.kind})")
+
+# `LINE:COLUMN` as [line, column], both at least 1, or [].
+fn parse_place(text: Str) -> [i64]:
+    examples:
+        parse_place("3:4") == [3, 4]
+        parse_place("3") == []
+    var colon = -1
+    for i in 0..text.len:
+        if colon < 0 and text.byte(i) == 58: colon = i
+    if colon < 0: return []
+    let line = number(text[0..colon])
+    let col = number(text[colon + 1..text.len])
+    if line <= 0 or col <= 0: return []
+    [line, col]
+
+# A decimal number, or -1.
+fn number(text: Str) -> i64:
+    examples: number("12") == 12
+    if text.len == 0 or text.len > 9: return -1
+    var n = 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b < 48 or b > 57: return -1
+        n = n * 10 + b - 48
+    n
+
+# The byte offset of a line and column (a column past the end of the
+# line is its end), or -1 when there is no such line.
+fn offset_of(text: Untrusted[Str], line: i64, col: i64) -> i64:
+    examples: offset_of(Untrusted("ab\ncd\n"), 2, 9) == 5
+    var start = 0
+    var seen = 1
+    for i in 0..text.len:
+        if seen < line and text.byte(i) == 10:
+            seen += 1
+            start = i + 1
+    if seen < line: return -1
+    var end = start
+    for end < text.len and text.byte(end) != 10:
+        decreases text.len - end
+        end += 1
+    if end - start < col - 1: return end
+    start + col - 1
+
+fn found_json(p: &probe.Probe) -> json.Json:
+    if not p.found:
+        return json.object(["function", "names"], [json.null(), json.list([])])
+    var names: [json.Json] = []
+    for n in p.names:
+        names.push(json.object(
+            ["kind", "name", "type"],
+            [json.text(Untrusted(n.kind)), json.text(n.name), json.text(n.ty)],
+        ))
+    json.object(
+        ["function", "names"],
+        [json.text(p.found_in), json.list(names)],
+    )

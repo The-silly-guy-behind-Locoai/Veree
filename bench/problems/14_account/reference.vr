@@ -1,0 +1,16 @@
+type Account:
+    owner: Str
+    balance: i64
+
+impl Account:
+    fn open(owner: Str) -> Account:
+        Account(owner: owner, balance: 0)
+
+    fn deposit(self, amount: i64) -> Result[Account, Str]:
+        if amount <= 0: Err("amount must be positive")
+        else: Ok(Account(owner: self.owner, balance: self.balance + amount))
+
+    fn withdraw(self, amount: i64) -> Result[Account, Str]:
+        if amount <= 0: Err("amount must be positive")
+        elif amount > self.balance: Err("insufficient funds")
+        else: Ok(Account(owner: self.owner, balance: self.balance - amount))

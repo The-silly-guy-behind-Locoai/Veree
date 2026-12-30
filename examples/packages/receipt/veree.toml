@@ -1,0 +1,8 @@
+# The receipt program uses the `currency` package, which may not print,
+# read input or run forever: it is given no effects.
+[package]
+name = "receipt"
+version = "0.1.0"
+
+[deps]
+currency = { path = "../currency" }

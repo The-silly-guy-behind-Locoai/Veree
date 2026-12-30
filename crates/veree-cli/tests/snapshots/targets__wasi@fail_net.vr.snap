@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/targets.rs
+expression: shown
+input_file: tests/golden/wasi/fail_net.vr
+---
+--- stderr ---
+error: a program built for WASI cannot use the network (effect `net`)
+--- exit code 1 ---

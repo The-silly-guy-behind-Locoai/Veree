@@ -1,0 +1,19 @@
+# A page made from views and styles declared in a module. The module's
+# styles may use the page's theme.
+
+use widgets.parts
+
+theme:
+    surface: "#eef2f7"
+
+style title:
+    font_size: 20
+    bold: true
+
+view App():
+    column(gap: 8):
+        text "Counters from a module" style: title
+        row(gap: 8, style: parts.card):
+            parts.Counter(title: "Ones", step: 1)
+            parts.Counter(title: "Tens", step: 10)
+        link "Help" to: parts.Help

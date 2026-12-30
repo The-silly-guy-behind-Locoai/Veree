@@ -1,0 +1,138 @@
+module grammar.views
+
+# The grammar of `style` and `view` declarations
+# (crates/veree-grammar/src/views.rs). View nodes, like statements, come
+# once per depth.
+use grammar.canon
+use grammar.gbnf
+
+fn l(s: Str) -> gbnf.E: gbnf.lit(s)
+
+fn r(s: Str) -> gbnf.E: gbnf.r(s)
+
+pub fn views(g: &mut gbnf.Grammar):
+    examples: canon.veree().names.len > 50
+    let nl = canon.nl()
+    let prop = gbnf.seq([
+        gbnf.star(nl.clone()),
+        canon.ind(1),
+        gbnf.alt([r("comment"), gbnf.seq([r("ident"), l(": "), r("expr")])]),
+        nl.clone(),
+    ])
+    let named = gbnf.alt([
+        gbnf.seq([gbnf.opt(l("pub ")), l("style "), r("ident")]),
+        l("theme"),
+    ])
+    g.rule("style-decl", gbnf.seq([named, l(":"), nl.clone(), gbnf.plus(prop)]))
+    let state = gbnf.seq([
+        canon.ind(1),
+        l("state "),
+        r("ident"),
+        l(" = "),
+        r("expr"),
+        nl.clone(),
+    ])
+    let needs = gbnf.seq([canon.ind(1), l("requires "), r("expr"), nl.clone()])
+    let keeps = gbnf.seq([canon.ind(1), l("invariant "), r("expr"), nl.clone()])
+    g.rule(
+        "view-decl",
+        gbnf.seq([
+            gbnf.opt(l("pub ")),
+            l("view "),
+            r("ident"),
+            r("params"),
+            l(":"),
+            nl.clone(),
+            gbnf.star(needs),
+            gbnf.star(state),
+            gbnf.star(keeps),
+            gbnf.plus(gbnf.seq([gbnf.star(nl), canon.ind(1), r("vnode-1")])),
+        ]),
+    )
+    # A style or view, maybe from a module: `card`, `parts.card`.
+    g.rule(
+        "ui-name",
+        gbnf.seq([r("ident"), gbnf.opt(gbnf.seq([l("."), r("ident")]))]),
+    )
+    let style = gbnf.opt(gbnf.seq([l(" style: "), r("ui-name")]))
+    g.rule(
+        "vleaf",
+        gbnf.alt([
+            gbnf.seq([l("text "), r("expr"), style.clone()]),
+            gbnf.seq([l("image "), r("expr"), l(" alt: "), r("expr")]),
+            gbnf.seq([l("input "), r("expr"), l(" bind: "), r("ident")]),
+            gbnf.seq([
+                l("link "),
+                r("expr"),
+                l(" to: "),
+                r("ui-name"),
+                style.clone(),
+            ]),
+            r("expr"),
+        ]),
+    )
+    let gap = gbnf.seq([
+        l("gap: "),
+        r("expr"),
+        gbnf.opt(gbnf.seq([l(", style: "), r("ui-name")])),
+    ])
+    let args = gbnf.seq([
+        l("("),
+        gbnf.alt([gap, gbnf.seq([l("style: "), r("ui-name")])]),
+        l(")"),
+    ])
+    g.rule(
+        "stack-head",
+        gbnf.seq([gbnf.alt([l("column"), l("row")]), gbnf.opt(args)]),
+    )
+    for d in 1..canon.max_depth() + 1: nodes(&mut g, d, style.clone())
+
+fn nodes(g: &mut gbnf.Grammar, d: i64, style: gbnf.E):
+    let nl = canon.nl()
+    let inline = gbnf.seq([l(" "), r("vleaf"), nl.clone()])
+    if d < canon.max_depth():
+        let line = gbnf.seq([
+            gbnf.star(nl.clone()),
+            canon.ind(d + 1),
+            r("vnode-{d + 1}"),
+        ])
+        let lines = gbnf.seq([nl.clone(), gbnf.plus(line)])
+        g.rule("vblock-{d}", gbnf.seq([l(":"), gbnf.alt([inline, lines])]))
+    else: g.rule("vblock-{d}", gbnf.seq([l(":"), inline]))
+    let vblock = r("vblock-{d}")
+    let elifs = gbnf.star(gbnf.seq([
+        canon.ind(d),
+        l("elif "),
+        r("expr"),
+        vblock.clone(),
+    ]))
+    g.rule(
+        "vnode-{d}",
+        gbnf.alt([
+            gbnf.seq([r("comment"), nl.clone()]),
+            gbnf.seq([r("vleaf"), nl]),
+            gbnf.seq([
+                l("button "),
+                r("expr"),
+                style,
+                l(" on click"),
+                r("block-{d}"),
+            ]),
+            gbnf.seq([r("stack-head"), vblock.clone()]),
+            gbnf.seq([
+                l("if "),
+                r("expr"),
+                vblock.clone(),
+                elifs,
+                gbnf.opt(gbnf.seq([canon.ind(d), l("else"), vblock.clone()])),
+            ]),
+            gbnf.seq([
+                l("for "),
+                r("ident"),
+                l(" in "),
+                r("expr"),
+                gbnf.opt(gbnf.seq([l(".."), r("expr")])),
+                vblock,
+            ]),
+        ]),
+    )

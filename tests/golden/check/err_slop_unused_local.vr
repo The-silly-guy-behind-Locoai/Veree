@@ -1,0 +1,20 @@
+# Dead code left behind: a value never used, a variable only written, a
+# parameter nothing reads, a binding and a quantifier variable.
+
+type Shape = Circle(r: i64) or Square(side: i64)
+
+fn area(s: Shape, scale: i64) -> i64:
+    let unused = 3
+    var count = 0
+    count += 1
+    match s:
+        Circle(r): 3 * r * r
+        Square(side): 4
+
+fn all_small(xs: [i64]) -> bool:
+    ensures forall i in 0..xs.len: result
+    true
+
+fn main():
+    print(area(Circle(r: 2), 1))
+    print(all_small([1, 2]))

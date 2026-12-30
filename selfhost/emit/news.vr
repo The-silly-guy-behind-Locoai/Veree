@@ -1,0 +1,84 @@
+module emit.news
+
+# New values that own arrays and are only read: `made().len`,
+# `made().names[0]`, `f(&made().names)`. Nothing else frees one, so the
+# code that reads it does, once the part it wants is read, as
+# crates/veree-codegen-c's news.rs. `Gen.news` is the last one written.
+
+use check.state
+use emit.counts
+use emit.drops
+use emit.gen
+use emit.program
+
+# Whether `n` is a new value freed by this function, or a part of one.
+fn new_whole(g: &gen.Gen, n: &state.TNode) -> bool:
+    if drops.fresh(&n): return drops.needs_drop(&g, n.ty)
+    let k = n.kind
+    if (
+        k == "Field"
+        or k == "Index"
+        or k == "Wrap"
+        or k == "Unwrap"
+        or k == "Refine"
+    ): return new_whole(&g, &n.kids[0])
+    false
+
+# After the code of `n`, whose C name is `v`: remember a new value that a
+# reader may have to free.
+pub fn note(g: &mut gen.Gen, n: &state.TNode, v: Untrusted[Str]):
+    examples: freed() == 2
+    if g.frees and drops.fresh(&n) and drops.needs_drop(&g, n.ty):
+        g.news = drops.Lent(ty: n.ty, value: v)
+
+# Right after the code of `n`: the new value it is or is a part of, to be
+# freed by who reads it; none (no name) if there is none. A part that
+# owns no array was read already, and the new value freed then.
+pub fn of(g: &gen.Gen, n: &state.TNode) -> drops.Lent:
+    examples: freed() == 2
+    if g.frees and drops.needs_drop(&g, n.ty) and new_whole(&g, &n):
+        return g.news
+    drops.Lent(ty: Untrusted(""), value: Untrusted(""))
+
+# After `read`, of type `t`, was read from a part of `whole`: free that,
+# unless what was read owns arrays of it.
+pub fn after_read(
+    g: &mut gen.Gen,
+    whole: drops.Lent,
+    t: Untrusted[Str],
+    read: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: freed() == 2
+    if whole.value.len == 0: return read
+    if drops.needs_drop(&g, t):
+        g.news = whole
+        return read
+    let v = g.bind(t, read)
+    counts.count(&mut g, t, v, "HOLD")
+    free(&mut g, whole)
+    v
+
+# Free `whole`, if it is one.
+pub fn free(g: &mut gen.Gen, whole: drops.Lent):
+    examples: freed() == 2
+    if whole.value.len > 0: drops.drop_value(&mut g, whole.ty, whole.value)
+
+# A string in `part` of a new value of type `whole` that owns arrays is
+# kept by it; one that does not is only copied (emit/counts.vr).
+pub fn keep_part(
+    g: &mut gen.Gen,
+    whole: Untrusted[Str],
+    t: Untrusted[Str],
+    part: Untrusted[Str],
+):
+    examples: freed() == 2
+    if drops.needs_drop(&g, whole): counts.count(&mut g, t, part, "KEEP")
+
+# How many new arrays a small function frees, for the examples.
+fn freed() -> i64:
+    var n = 0
+    let src = "fn f() -> i64:\n    [1, 2].len + [3][0]\n"
+    for line in program.emitted(src):
+        if line == "        vdrop_arr_i64_(t1);": n += 1
+        if line == "        vdrop_arr_i64_(t3);": n += 1
+    n

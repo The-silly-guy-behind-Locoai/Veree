@@ -1,0 +1,16 @@
+@level sketch
+
+# Nothing gets past `_`, a second `_` included.
+type Shape = Round(r: i64) or Flat
+
+fn corners(s: Shape) -> i64:
+    match s:
+        _: 0
+        _: 4
+
+fn main():
+    match Some(1):
+        Some(x): print(x)
+        _: print(0)
+        _: print(1)
+    print(corners(Flat))

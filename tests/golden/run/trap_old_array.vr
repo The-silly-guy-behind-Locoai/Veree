@@ -1,0 +1,9 @@
+# The array grew, so its length is not what it was on entry.
+fn add(xs: &mut [i64]):
+    ensures xs.len == old(xs).len
+    xs.push(1)
+
+fn main():
+    var xs = [1]
+    add(&mut xs)
+    print(xs.len)

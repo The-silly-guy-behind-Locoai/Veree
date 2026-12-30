@@ -1,0 +1,87 @@
+# Read a JSON document from standard input, total the orders in it, and
+# write the document back as compact JSON. Whole numbers stay exact (the
+# amounts are cents in an i64), text keeps its escapes and accents, and bad
+# JSON gives a message with the line and column, not a crash:
+# `veree run examples/json_orders.vr < examples/json_orders.in`
+
+use std.json
+
+# Standard input as one text.
+fn read_all() -> Untrusted[Str]:
+    var lines: [Untrusted[Str]] = []
+    for:
+        match read_line():
+            Some(line): lines.push(line)
+            None: break
+    Str.join(lines, "\n")
+
+# The whole number in field `key` of `order`, or 0.
+fn number_of(order: &json.Json, key: Str) -> i64:
+    match json.get(&order, key):
+        Some(value):
+            match json.as_i64(&value):
+                Some(n): n
+                None: 0
+        None: 0
+
+# `qty` times `cents`, or `None` if either is negative or the product does
+# not fit in an i64.
+fn amount_of(qty: i64, cents: i64) -> Option[i64]:
+    ensures result is Some implies qty >= 0 and cents >= 0
+    if qty < 0 or cents < 0: return None
+    if qty > 0 and cents > 9223372036854775807 / qty: return None
+    Some(qty * cents)
+
+# `total` plus `amount`, or `None` if either is negative or the sum does not
+# fit in an i64.
+fn add(total: i64, amount: i64) -> Option[i64]:
+    ensures result is Some implies total >= 0 and amount >= 0
+    if total < 0 or amount < 0 or amount > 9223372036854775807 - total:
+        return None
+    Some(total + amount)
+
+# Print one order and give its amount in cents; 0 if it cannot be counted.
+fn show_order(order: &json.Json) -> i64:
+    var name = Untrusted("?")
+    match json.get(&order, "item"):
+        Some(item):
+            match json.as_text(&item):
+                Some(text): name = text
+                None: name = Untrusted("?")
+        None: name = Untrusted("?")
+    match amount_of(number_of(&order, "qty"), number_of(&order, "cents")):
+        Some(amount):
+            print("{name}: {amount} cents")
+            amount
+        None:
+            print("{name}: amount out of range, not counted")
+            0
+
+# Print each order; the total of those that count.
+fn show_orders(orders: &json.Json) -> i64:
+    var total = 0
+    for i in 0..json.count(&orders):
+        match json.at(&orders, i):
+            Some(order): total = with(total, show_order(&order))
+            None: print("no order {i}")
+    total
+
+fn with(total: i64, amount: i64) -> i64:
+    match add(total, amount):
+        Some(sum): sum
+        None:
+            print("the total is too big, order not added")
+            total
+
+fn main():
+    match json.parse(read_all()):
+        Err(why):
+            eprint("bad JSON: {why}")
+            exit(1)
+        Ok(doc):
+            match json.get(&doc, "orders"):
+                Some(orders): print("total: {show_orders(&orders)} cents")
+                None: print("no orders")
+            match json.write(&doc):
+                Ok(text): print(text)
+                Err(why): print(why)

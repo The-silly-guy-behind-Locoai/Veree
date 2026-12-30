@@ -1,0 +1,22 @@
+---
+source: crates/veree-cli/tests/memory.rs
+expression: printed
+---
+28 row 27 x012345678901234567890123456
+best 27
+replaced 28
+row 00 row 01 row 02 row 10 row 11 row 12 row 20 row 21 row 22 
+first 0
+first 1
+first 2
+next 1 0
+next 1 1
+next 1 2
+next 1 at 2
+n4n3n2n1.n1.n2n1.n1.n2n1.n1.n3n2n1.n1.n2n1.n1.n2n1.n1.n3n2n1.n1.n2n1.n1.n2n1.n1.n3n2n1.n1.n2n1.n1.n2n1.n1.
+90335
+0 right left
+1 left right
+2 right left
+26999 0 81927 81923 81926 81927
+exit 0

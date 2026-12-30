@@ -1,0 +1,13 @@
+# Each branch of `clamp` is pinned down by an `ensures`. The two changes
+# that survive (`<` to `<=` at the boundary) do not alter behavior, and
+# strong.strength records that they were reviewed.
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures x < lo implies result == lo
+    ensures x > hi implies result == hi
+    ensures lo <= x <= hi implies result == x
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn main(): print(clamp(15, 0, 10))

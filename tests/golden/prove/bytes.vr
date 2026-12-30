@@ -1,0 +1,16 @@
+# The prover knows a byte is between 0 and 255, the bytes of string
+# literals, and asks for each index to be in bounds.
+
+fn first(s: Str) -> i64:
+    requires s.len > 0
+    ensures 0 <= result <= 255
+    s.byte(0)
+
+fn is_v(s: Str) -> bool:
+    requires s.len > 0
+    s.byte(0) == 86
+
+fn main():
+    print(first("abc"))
+    print(is_v("Veree"))
+    assert "Veree".byte(1) == 101

@@ -1,0 +1,12 @@
+# A program in two files: the statistics live in stats/summary.vr.
+use stats.summary
+
+fn main():
+    let days = [12, 7, 19, 3, 9]
+    match summary.Summary.of(days):
+        Some(s):
+            print("{s.count} days, total {s.total}, mean {s.mean()}")
+            print("lowest {s.lowest}, highest {s.highest}")
+        None: print("no data")
+    let empty: [i64] = []
+    print(summary.Summary.of(empty) is None)

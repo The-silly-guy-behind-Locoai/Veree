@@ -1,0 +1,28 @@
+pub fn leader(home: i64, away: i64) -> Str:
+    requires 0 <= home <= 99 and 0 <= away <= 99
+    examples:
+        leader(3, 1) == "Home leads by 2"
+        leader(1, 2) == "Away leads by 1"
+        leader(2, 2) == "Level"
+    if home > away: "Home leads by {home - away}"
+    elif away > home: "Away leads by {away - home}"
+    else: "Level"
+
+view App():
+    state home = 0
+    state away = 0
+    invariant 0 <= home <= 99
+    invariant 0 <= away <= 99
+    invariant home + away <= 150
+    column(gap: 8):
+        text "Home: {home}"
+        text "Away: {away}"
+        text leader(home, away)
+        row(gap: 8):
+            button "Home +1" on click:
+                if home < 99 and home + away < 150: home += 1
+            button "Away +1" on click:
+                if away < 99 and home + away < 150: away += 1
+            button "Reset" on click:
+                home = 0
+                away = 0

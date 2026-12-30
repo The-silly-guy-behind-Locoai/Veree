@@ -1,0 +1,12 @@
+# `.clone()` on a type parameter copies the value. In a copy where the
+# type is copied anyway (here `i64`), it is the value itself.
+
+fn first_twice[T](xs: &[T]) -> [T]:
+    requires xs.len > 0
+    [xs[0].clone(), xs[0].clone()]
+
+fn main():
+    let numbers = first_twice(&[4, 5])
+    print(numbers.len)
+    let lists = first_twice(&[[1, 2], [3]])
+    print(lists[1].len)

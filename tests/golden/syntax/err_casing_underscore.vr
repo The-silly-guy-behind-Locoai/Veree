@@ -1,0 +1,8 @@
+# A name starts with a letter: the hint leaves out what comes before it.
+
+type _Pair = i64
+
+fn main():
+    for _k in 0..5: print("again")
+
+fn twice(__1: i64) -> i64: __1 * 2

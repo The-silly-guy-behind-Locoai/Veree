@@ -1,0 +1,4 @@
+# Code that is statements cannot stand where a value is wanted.
+macro fn twice(e: Str) -> Str: "print({e})\nprint({e})"
+
+fn main(): let x = twice!(1)

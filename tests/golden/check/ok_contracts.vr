@@ -1,0 +1,9 @@
+fn clamp(x: i64, lo: i64, hi: i64) -> i64:
+    requires lo <= hi
+    ensures lo <= result <= hi
+    ensures result == old(x) or result == lo or result == hi
+    if x < lo: lo
+    elif x > hi: hi
+    else: x
+
+fn main(): print(clamp(15, 0, 10))

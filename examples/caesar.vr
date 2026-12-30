@@ -1,0 +1,61 @@
+# Caesar's cipher: each letter of the input moved along the alphabet by
+# the number on the command line (13 without one). As a WASI module it
+# runs anywhere, with no compiler near:
+#
+#     veree build --target wasi examples/caesar.vr
+#     wasmtime examples/caesar.wasm 3 < letter.txt
+
+# Letter `b` moved by `shift`; every other byte as it was.
+fn moved(b: i64, shift: i64) -> i64:
+    requires 0 <= shift < 26
+    ensures 97 <= b <= 122 implies 97 <= result <= 122
+    ensures 65 <= b <= 90 implies 65 <= result <= 90
+    examples:
+        moved(97, 3) == 100
+        moved(90, 1) == 65
+        moved(32, 5) == 32
+    if 97 <= b <= 122: 97 + (b - 97 + shift) % 26
+    elif 65 <= b <= 90: 65 + (b - 65 + shift) % 26
+    else: b
+
+# The letter whose byte is `b`.
+fn letter(b: i64) -> Str:
+    examples: letter(100) == "d"
+    let small = "abcdefghijklmnopqrstuvwxyz"
+    let large = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    if 97 <= b <= 122: small[b - 97..b - 96]
+    elif 65 <= b <= 90: large[b - 65..b - 64]
+    else: "?"
+
+fn is_letter(b: i64) -> bool: 97 <= b <= 122 or 65 <= b <= 90
+
+fn encoded(line: Untrusted[Str], shift: i64) -> Untrusted[Str]:
+    requires 0 <= shift < 26
+    examples: encoded(Untrusted("Veni, vidi"), 3) == "Yhql, ylgl"
+    var parts: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..line.len:
+        invariant 0 <= from <= i
+        invariant from == 0 or line.byte(from - 1) < 128
+        let b = line.byte(i)
+        if is_letter(b):
+            parts.push(line[from..i])
+            parts.push(Untrusted(letter(moved(b, shift))))
+            from = i + 1
+    parts.push(line[from..line.len])
+    Str.join(parts, "")
+
+fn main():
+    var shift = 13
+    for word in program_args():
+        invariant 0 <= shift < 26
+        match word.to_i64():
+            Some(n): shift = (n % 26 + 26) % 26
+            None:
+                eprint("usage: caesar SHIFT")
+                exit(2)
+    for:
+        invariant 0 <= shift < 26
+        match read_line():
+            Some(line): print(encoded(line, shift))
+            None: break

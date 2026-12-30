@@ -1,0 +1,318 @@
+module driver.load
+
+# A program's files, read as crates/veree-cli/src/load.rs reads them: the
+# file named on the command line, then every module its `use` lines name,
+# directly or not, in the order they are first used. `use a.b` is the
+# file `a/b.vr` in the folder of the file given (for a file that starts
+# with `module a.b`, the folder its own path starts in), and `use std.x`
+# a module of the standard library (driver/home.vr). A module of the
+# program may use the file given. Each file starts one byte after the end
+# of the one before it, as in Rust's `Sources`. When `a` is a dependency
+# in `veree.toml` (driver/packages.vr), `use a.b` is `b.vr` in its folder;
+# modules of one package may use each other in a cycle, packages may not.
+
+use check.front
+use check.state
+use driver.home
+use driver.packages
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# The files read, and the errors in their `use` and `module` lines (V0128
+# for a module that cannot be found or whose file does not start with its
+# `module` line, V0102 for two modules of one name), as Rust's loader
+# reports them: it goes on after each.
+pub type Loaded:
+    files: [front.Given]
+    diags: [state.Diag]
+    # Each file's package (empty for the program's own), the packages,
+    # and their manifests as files after the modules (for diagnostics).
+    owners: [Untrusted[Str]]
+    packages: packages.Packages
+    manifests: [front.Given]
+
+type Loader:
+    dir: Str
+    files: [front.Given]
+    diags: [state.Diag]
+    # The `module` line of the file given, if it has one.
+    main_path: Untrusted[Str]
+    owners: [Untrusted[Str]]
+    packages: packages.Packages
+    # The files being loaded, innermost last: the first `depth` entries.
+    stack: [i64]
+    depth: i64
+
+pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
+    let lines = items_of(text)
+    var main_path = Untrusted("")
+    for n in lines:
+        if n.kind == "Module": main_path = n.text
+    let dir = folder(path, depth(main_path))
+    var l = Loader(
+        dir: dir,
+        files: [given(Untrusted(""), 0, Untrusted(base_name(path)), text)],
+        diags: [],
+        main_path: main_path,
+        owners: [Untrusted("")],
+        packages: packages.read_packages(dir),
+        stack: [],
+        depth: 0,
+    )
+    # Syntax errors in the file given come before everything else.
+    let broken = does_not_parse(text)
+    if l.packages.errors.len == 0 and not broken: uses_of(&mut l, 0, &lines)
+    # The manifests come after the modules; their errors are V0146.
+    var manifests: [front.Given] = []
+    var last = l.files[l.files.len - 1].clone()
+    for k in l.packages.list:
+        let g = given(
+            Untrusted(""),
+            last.base + last.text.len + 1,
+            packages.manifest_name(&k),
+            k.text,
+        )
+        manifests.push(g.clone())
+        last = g
+    for w in l.packages.errors:
+        if broken: break
+        let base = manifests[w.pkg].base
+        l.diags.push(state.worded(
+            "V0146",
+            base + w.start,
+            base + w.end,
+            w.message,
+            Untrusted(""),
+        ))
+    Loaded(
+        files: l.files.clone(),
+        diags: l.diags.clone(),
+        owners: l.owners.clone(),
+        packages: l.packages.clone(),
+        manifests: manifests,
+    )
+
+fn does_not_parse(text: Untrusted[Str]) -> bool:
+    let lexed = lex.lexed(text)
+    var p = parse.Parser.new(lexed.toks.clone())
+    items.file(&mut p)
+    lexed.faults.len > 0 or p.faults.len > 0
+
+# The parsed items of a file: none if it does not parse (the checker
+# reports that).
+fn items_of(text: Untrusted[Str]) -> [tree.Node]:
+    var p = parse.Parser.new(lex.lex(text))
+    let nodes = items.file(&mut p)
+    if p.error.len > 0: return []
+    nodes
+
+# A file on its own, as the first file of a program.
+pub fn alone(path: Str, text: Untrusted[Str]) -> front.Given:
+    examples: alone("a/b.vr", Untrusted("")).file.file == "b.vr"
+    given(Untrusted(""), 0, Untrusted(base_name(path)), text)
+
+fn given(
+    name: Untrusted[Str],
+    base: i64,
+    file: Untrusted[Str],
+    text: Untrusted[Str],
+) -> front.Given:
+    front.Given(
+        file: state.Module(
+            name: name,
+            base: base,
+            file: file,
+            level: Untrusted("checked"),
+            uses: [],
+        ),
+        base: base,
+        text: text,
+    )
+
+# Load the modules file `i` uses, and record their aliases.
+fn uses_of(l: &mut Loader, i: i64, lines: &[tree.Node]):
+    if l.depth < l.stack.len: l.stack[l.depth] = i
+    else: l.stack.push(i)
+    l.depth += 1
+    for n in lines:
+        if n.kind == "Use":
+            # The path's span, in the program.
+            let base = l.files[i].base
+            let start = base + n.info[0].start
+            let end = base + n.info[0].end
+            let alias = last_name(n.text)
+            var twice = false
+            for u in l.files[i].file.uses:
+                if u.alias == alias: twice = true
+            if twice:
+                l.diags.push(state.worded(
+                    "V0102",
+                    start,
+                    end,
+                    "a module called `{alias}` is already used",
+                    Untrusted(
+                        "use each module once; two modules used by one file need different last names",
+                    ),
+                ))
+            else:
+                let m = find(&mut l, n.text, start, end)
+                if m >= 0:
+                    l.files[i].file.uses.push(state.Use(alias: alias, home: m))
+    l.depth -= 1
+
+# The index of module `path`, loading it on first use; -1 after an error
+# (at `start..end`, the path in its `use` line).
+fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
+    let current = l.stack[l.depth - 1]
+    let owner = l.owners[current]
+    if owner.len == 0 and l.main_path.len > 0 and path == l.main_path: return 0
+    # A module being loaded: of the same package, a cycle that is
+    # allowed; of another, one that is not.
+    for k in 0..l.depth:
+        let m = l.stack[k]
+        if l.files[m].file.name == path:
+            if l.owners[m] == owner: return m
+            var cycle: [Untrusted[Str]] = []
+            for j in k..l.depth: cycle.push(l.files[l.stack[j]].file.name)
+            cycle.push(path)
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                "modules of different packages use each other in a cycle: {Str.join(cycle, " -> ")}",
+                Untrusted(
+                    "packages cannot depend on each other in a cycle; move what both need into a third package",
+                ),
+            ))
+            return -1
+    var package = Untrusted("")
+    for i in 0..l.files.len:
+        if l.files[i].file.name == path: return i
+    var rel = Untrusted("")
+    var text = Untrusted("")
+    let std = path == "std" or path.len > 4 and path[0..4] == "std."
+    if std:
+        let lines = home.std_module(path)
+        if lines.len == 0:
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                "the standard library has no module `{path}`",
+                Untrusted("its modules are {home.std_paths()}"),
+            ))
+            return -1
+        rel = "std/{last_name(path)}.vr"
+        text = Untrusted("{Str.join(lines, "\n")}\n")
+    else:
+        let found = packages.locate(&l.packages, owner, path)
+        if not found.ok:
+            l.diags.push(state.worded(
+                "V0128",
+                start,
+                end,
+                found.message,
+                found.hint,
+            ))
+            return -1
+        rel = found.rel
+        package = found.package
+        match packages.open(l.dir, rel):
+            Ok(read): text = read
+            Err(e):
+                var hint = Untrusted(
+                    "a module `a.b` lives in `a/b.vr`, next to the program's main file",
+                )
+                if package.len > 0:
+                    hint = "a module `{package}.a` lives in `a.vr` in the folder of package `{package}`"
+                if e.len >= 0:
+                    l.diags.push(state.worded(
+                        "V0128",
+                        start,
+                        end,
+                        "cannot find module `{path}`: there is no file {rel}",
+                        hint,
+                    ))
+                return -1
+    let last = l.files[l.files.len - 1].clone()
+    let base = last.base + last.text.len + 1
+    let m = l.files.len
+    l.files.push(given(path, base, rel, text))
+    l.owners.push(package)
+    let lines = items_of(text)
+    # It starts with its `module` line (after `@level` and comments).
+    var declared = Untrusted("")
+    var seen = false
+    for n in lines:
+        let quiet = (
+            n.kind == "Comment"
+            or n.kind == "DocComment"
+            or n.kind == "Level"
+        )
+        if not seen and not quiet:
+            seen = true
+            if n.kind == "Module": declared = n.text
+    if declared != path:
+        l.diags.push(state.worded(
+            "V0128",
+            base,
+            base,
+            "{rel} must start with `module {path}`",
+            "put `module {path}` on its first line, after `@level` if it has one",
+        ))
+    uses_of(&mut l, m, &lines)
+    m
+
+fn last_name(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: last_name(Untrusted("std.text")) == "text"
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 46: from = i + 1
+    path[from..path.len]
+
+# How many names a `module` path has: `a.b` has 2, none 0.
+fn depth(path: Untrusted[Str]) -> i64:
+    examples: depth(Untrusted("a.b")) == 2
+    if path.len == 0: return 0
+    var n = 1
+    for i in 0..path.len:
+        if path.byte(i) == 46: n += 1
+    n
+
+# The folder modules are found from: the folder of `path`, and for a file
+# with a `module` line of `depth` names, `depth - 1` folders up.
+fn folder(path: Str, depth: i64) -> Str:
+    examples: folder("selfhost/check/code.vr", 2) == "selfhost"
+    var dir = parent(path)
+    for i in 1..depth: dir = up(dir)
+    dir
+
+# The folder a file is in: `.` for a name without one.
+pub fn parent(path: Str) -> Str ! diverge:
+    examples: parent("a/b.vr") == "a"
+    var cut = -1
+    for i in 0..path.len:
+        if path.byte(i) == 47: cut = i
+    # `a//b.vr` is in `a`, as Rust's paths have it.
+    for cut > 0 and path.byte(cut - 1) == 47: cut -= 1
+    if cut < 0: return "."
+    if cut == 0: return "/"
+    path[0..cut]
+
+# The folder above `dir`.
+fn up(dir: Str) -> Str:
+    examples: up(".") == ".."
+    if dir == ".": return ".."
+    if dir == ".." or dir.len > 2 and dir[dir.len - 3..dir.len] == "/..":
+        return "{dir}/.."
+    let p = parent(dir)
+    p
+
+pub fn base_name(path: Str) -> Str:
+    examples: base_name("a/b.vr") == "b.vr"
+    var cut = -1
+    for i in 0..path.len:
+        if path.byte(i) == 47: cut = i
+    path[cut + 1..path.len]

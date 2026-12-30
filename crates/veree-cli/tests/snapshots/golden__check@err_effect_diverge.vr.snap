@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_effect_diverge.vr
+---
+--- stderr ---
+[V0130] Error: `down` has the effect `diverge`, but its signature does not say so
+   ╭─[ err_effect_diverge.vr:2:8 ]
+   │
+ 2 │ pub fn down(n: i64) -> i64:
+   │        ──┬─  
+   │          ╰─── undeclared_effect
+   │ 
+   │ Help: a loop in it, or in what it calls, may never end: give that loop a `decreases` line, or add `! diverge` before the `:`
+───╯
+[V0129] Error: `file` is not an effect
+   ╭─[ err_effect_diverge.vr:8:23 ]
+   │
+ 8 │ pub fn odd() -> i64 ! file:
+   │                       ──┬─  
+   │                         ╰─── unknown_effect
+   │ 
+   │ Help: the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`
+───╯
+--- exit code 1 ---

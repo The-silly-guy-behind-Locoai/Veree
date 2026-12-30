@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 184
+expression: "show(&veree_cli::run(&load(&path)))"
+---
+2.50
+19.99
+0.05
+total 22.54

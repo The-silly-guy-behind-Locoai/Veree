@@ -1,0 +1,4 @@
+fn main():
+    let x: i64 = 300
+    x.try_into[i32]()
+    print(x)

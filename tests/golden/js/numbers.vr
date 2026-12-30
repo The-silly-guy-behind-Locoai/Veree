@@ -1,0 +1,28 @@
+# What the JavaScript backend must get right beyond the shared tests:
+# i64 is exact at both ends (BigInt), i32 division and remainder truncate
+# toward zero, 10000 nested calls fit, and overflow traps with exit code
+# 101.
+
+fn depth(n: i64) -> i64:
+    if n == 0: return 0
+    1 + depth(n - 1)
+
+fn small(x: i64) -> i32:
+    match x.try_into[i32]():
+        Some(v): v
+        None: 0
+
+fn main():
+    let big = 9223372036854775807
+    let low = -9223372036854775807 - 1
+    print(big)
+    print(low)
+    print(big / -1)
+    print(low % -3)
+    let a = small(-7)
+    let b = small(2)
+    print("{a / b} {a % b} {-a / b}")
+    print("{small(2147483647)} {small(2147483648)}")
+    print(depth(9998))
+    print(big - 1 + 1)
+    print(big + 1)

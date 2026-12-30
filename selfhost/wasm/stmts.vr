@@ -1,0 +1,298 @@
+module wasm.stmts
+
+# Statements and control flow as WebAssembly, as
+# crates/veree-codegen-wasm/src/stmts.rs writes them: blocks, `if`,
+# `match`, loops, `let`, assignment, `return`, `break`, `continue`,
+# `assert` and quantifiers. Each leaves its value: `()` is the i32 0.
+
+use check.state
+use wasm.binary
+use wasm.exprs
+use wasm.instr
+use wasm.layout
+use wasm.places
+use wasm.program
+use wasm.regions
+use wasm.values
+use wasm.writer
+
+pub fn stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    for i in 0..3:\n        print(i)\n").len > 0
+    let k = n.kind
+    if k == "Block":
+        if n.kids.len == 0:
+            w.code.i32_const(0)
+            return
+        for i in 0..n.kids.len - 1:
+            exprs.expr(&c, &mut w, &n.kids[i])
+            if w.val(n.kids[i].ty) != 0: w.code.op("drop")
+        exprs.expr_as(&c, &mut w, &n.kids[n.kids.len - 1], n.ty)
+    elif k == "If":
+        if_chain(&c, &mut w, &n, 0)
+        if n.kids.len % 2 == 0: w.code.i32_const(0)
+    elif k == "Match":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let s = w.stash(instr.i32_ty())
+        arms(&c, &mut w, &n, s, 1)
+    elif k == "Loop":
+        loop_stmt(&c, &mut w, &n)
+        if n.ty != "!": w.code.i32_const(0)
+    elif k == "Let":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.set(n.local)
+        w.code.i32_const(0)
+    elif k == "Assign": places.assign(&c, &mut w, &n)
+    elif k == "Return":
+        if n.kids.len > 0:
+            exprs.expr_as(&c, &mut w, &n.kids[0], w.g.fns[w.fn_index].ret)
+        else: w.code.i32_const(0)
+        w.code.op("return")
+    elif k == "Todo":
+        w.trap(
+            n.start,
+            Untrusted("todo() reached: this code is not written yet"),
+        )
+        w.code.op("unreachable")
+    elif k == "Break": w.br(3 * w.loops[w.loops.len - 1] + 1)
+    elif k == "Continue": w.br(3 * w.loops[w.loops.len - 1] + 2)
+    elif k == "Assert":
+        let cond = n.kids[0].clone()
+        if w.g.keeps("contract", cond.start, cond.end):
+            w.spec_begin()
+            exprs.expr(&c, &mut w, &cond)
+            w.check(n.start, w.g.failure(&n))
+            w.spec_end()
+        w.code.i32_const(0)
+    elif k == "Forall" or k == "Exists": quantified(&c, &mut w, &n)
+    else: w.code.op("unreachable")
+
+# `if`/`elif`/`else` from condition `i`: kids are condition, block, ...,
+# then the `else` block if there is one. Without `else` the branches'
+# values are dropped (the caller pushes the `()`).
+fn if_chain(c: &state.Checker, w: &mut writer.W, n: &state.TNode, i: i64):
+    let has_else = n.kids.len % 2 == 1
+    if i + 1 >= n.kids.len:
+        if has_else: exprs.expr_as(&c, &mut w, &n.kids[i], n.ty)
+        return
+    var result = 0
+    if has_else: result = w.val(n.ty)
+    exprs.expr(&c, &mut w, &n.kids[i])
+    w.if_(result)
+    branch(&c, &mut w, &n.kids[i + 1], has_else, n.ty)
+    let rest = i + 2
+    if rest < n.kids.len:
+        w.code.else_()
+        if rest == n.kids.len - 1: branch(&c, &mut w, &n.kids[rest], true, n.ty)
+        else: if_chain(&c, &mut w, &n, rest)
+    w.end()
+
+# A branch: its value as `ty`, or dropped when the `if` has no value.
+fn branch(
+    c: &state.Checker,
+    w: &mut writer.W,
+    block: &state.TNode,
+    keep: bool,
+    ty: Untrusted[Str],
+):
+    if keep: exprs.expr_as(&c, &mut w, &block, ty)
+    else:
+        exprs.expr(&c, &mut w, &block)
+        if w.val(block.ty) != 0: w.code.op("drop")
+
+# The arms of a `match` on the box in local `s`, from kid `i`: each tests
+# its tag, the last (or a `_`) takes the rest.
+fn arms(c: &state.Checker, w: &mut writer.W, n: &state.TNode, s: i64, i: i64):
+    if i >= n.kids.len: return
+    let arm = n.kids[i].clone()
+    let tested = arm.local >= 0 and i + 1 < n.kids.len
+    if tested:
+        w.code.local_get(s)
+        w.code.load(instr.i32_ty(), 0)
+        w.code.i32_const(arm.local)
+        w.code.op("i32.eq")
+        w.if_(w.val(n.ty))
+    if arm.local >= 0:
+        let types = layout.variant_fields(&w.g, n.kids[0].ty, arm.local)
+        for j in 0..arm.locals.len:
+            let field = arm.places[j]
+            w.code.local_get(s)
+            w.code.load(w.slot(types[field]), 8 + 8 * field)
+            w.set(arm.locals[j])
+    exprs.expr_as(&c, &mut w, &arm.kids[0], n.ty)
+    if tested:
+        w.code.else_()
+        arms(&c, &mut w, &n, s, i + 1)
+        w.end()
+
+# `for lo..hi`, `for x in xs`, `for cond`, `for:`: each pass checks the
+# invariants and the measure of `decreases` before the body.
+fn loop_stmt(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let kind = n.text
+    var measure = -1
+    var has = -1
+    var prev = -1
+    for i in n.local + 1..n.kids.len:
+        let cond = n.kids[i].kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if n.kids[i].kind == "Decreases" and kept:
+            measure = i
+            has = w.temp(instr.i32_ty())
+            prev = w.temp(instr.i64_ty())
+            w.code.i32_const(0)
+            w.code.local_set(has)
+    let pins = regions.pins(&c, &n)
+    let pinned = regions.save_pin(&mut w, pins)
+    let m = w.enter_loop()
+    w.block(3 * m + 1, 0)
+    # Before the loop: a range's bound, or an array, its length and an
+    # index.
+    var hi = -1
+    var v = instr.i64_ty()
+    var a = -1
+    var count = -1
+    var at = -1
+    if kind == "range":
+        v = w.slot(n.kids[0].ty)
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let lo = w.stash(v)
+        exprs.expr(&c, &mut w, &n.kids[1])
+        hi = w.stash(v)
+        w.set_from(n.locals[0], lo)
+    elif kind == "each":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        a = w.stash(instr.i32_ty())
+        w.code.local_get(a)
+        w.code.load(instr.i32_ty(), 0)
+        w.code.op("i64.extend_i32_u")
+        count = w.stash(instr.i64_ty())
+        at = w.temp(instr.i64_ty())
+        w.code.i64_const(0)
+        w.code.local_set(at)
+    var region = regions.none()
+    if pins:
+        w.code.i32_const(1)
+        w.code.global_set(5)
+    else: region = regions.loop_region(&c, &mut w, &n)
+    w.loop_(3 * m + 3)
+    # At the top of each pass: leave when done; bind an element.
+    if kind == "range":
+        w.get(n.locals[0])
+        w.code.local_get(hi)
+        if v == instr.i32_ty(): w.code.op("i32.ge_s")
+        else: w.code.op("i64.ge_s")
+        w.br_if(3 * m + 1)
+    elif kind == "each":
+        w.code.local_get(at)
+        w.code.local_get(count)
+        w.code.op("i64.ge_s")
+        w.br_if(3 * m + 1)
+        let array = n.kids[0].clone()
+        if w.g.keeps("element", array.start, array.end):
+            values.bounds(&mut w, at, a, array.start)
+        w.code.local_get(a)
+        values.element(&mut w, at, w.local_ty(n.locals[0]))
+        w.set(n.locals[0])
+    w.block(3 * m + 2, 0)
+    if kind == "while":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.op("i32.eqz")
+        w.br_if(3 * m + 1)
+    w.spec_begin()
+    for i in n.local + 1..n.kids.len:
+        let line = n.kids[i].clone()
+        let cond = line.kids[0].clone()
+        let kept = w.g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Invariant" and kept:
+            exprs.expr(&c, &mut w, &cond)
+            w.check(
+                line.start,
+                "invariant failed: {w.g.text(cond.start, cond.end)}",
+            )
+    if measure >= 0:
+        let line = n.kids[measure].clone()
+        let cond = line.kids[0].clone()
+        let l = w.loc(line.start)
+        let said = w.str(w.g.text(cond.start, cond.end))
+        exprs.expr(&c, &mut w, &cond)
+        let now = w.stash(instr.i64_ty())
+        w.code.local_get(now)
+        w.code.local_get(has)
+        w.code.local_get(prev)
+        w.code.i32_const(l)
+        w.code.i32_const(said)
+        w.code.call(binary.helper("decreases"))
+        w.code.i32_const(1)
+        w.code.local_set(has)
+        w.code.local_get(now)
+        w.code.local_set(prev)
+    w.spec_end()
+    w.count_step()
+    let body = n.kids[n.local].clone()
+    exprs.expr(&c, &mut w, &body)
+    if w.val(body.ty) != 0: w.code.op("drop")
+    w.end()
+    regions.collect(&mut w, &region)
+    # After each pass: advance a range's variable or an array's index.
+    if kind == "range":
+        w.get(n.locals[0])
+        increment(&mut w, v)
+        w.set(n.locals[0])
+    elif kind == "each":
+        w.code.local_get(at)
+        increment(&mut w, instr.i64_ty())
+        w.code.local_set(at)
+    w.br(3 * m + 3)
+    w.end()
+    w.end()
+    w.leave_loop()
+    regions.restore_pin(&mut w, pinned)
+
+# Add 1 to the number on the stack.
+fn increment(w: &mut writer.W, v: i64):
+    if v == instr.i32_ty():
+        w.code.i32_const(1)
+        w.code.op("i32.add")
+    else:
+        w.code.i64_const(1)
+        w.code.op("i64.add")
+
+# `forall`/`exists` over a range: stops at the first counterexample (or
+# witness).
+fn quantified(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let all = n.kind == "Forall"
+    let result = w.temp(instr.i32_ty())
+    if all: w.code.i32_const(1)
+    else: w.code.i32_const(0)
+    w.code.local_set(result)
+    let v = w.slot(n.kids[0].ty)
+    exprs.expr(&c, &mut w, &n.kids[0])
+    let lo = w.stash(v)
+    exprs.expr(&c, &mut w, &n.kids[1])
+    let hi = w.stash(v)
+    let q = n.locals[0]
+    w.set_from(q, lo)
+    let m = w.enter_loop()
+    w.block(3 * m + 1, 0)
+    w.loop_(3 * m + 3)
+    w.get(q)
+    w.code.local_get(hi)
+    if v == instr.i32_ty(): w.code.op("i32.ge_s")
+    else: w.code.op("i64.ge_s")
+    w.br_if(3 * m + 1)
+    exprs.expr(&c, &mut w, &n.kids[2])
+    if all: w.code.op("i32.eqz")
+    w.if_(0)
+    if all: w.code.i32_const(0)
+    else: w.code.i32_const(1)
+    w.code.local_set(result)
+    w.br(3 * m + 1)
+    w.end()
+    w.get(q)
+    increment(&mut w, v)
+    w.set(q)
+    w.br(3 * m + 3)
+    w.end()
+    w.end()
+    w.leave_loop()
+    w.code.local_get(result)

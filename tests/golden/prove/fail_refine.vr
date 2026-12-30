@@ -1,0 +1,6 @@
+# `p + 1` can leave the range when p is 100.
+type Percent = i64 where 0 <= self <= 100
+
+fn next(p: Percent) -> Percent: p + 1
+
+fn main(): print(next(5))

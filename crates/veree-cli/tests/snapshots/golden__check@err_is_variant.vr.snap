@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_is_variant.vr
+---
+--- stderr ---
+[V0125] Error: Light has no variant `Blue`
+   ╭─[ err_is_variant.vr:5:16 ]
+   │
+ 5 │     print(l is Blue)
+   │                ──┬─  
+   │                  ╰─── invalid_pattern
+   │ 
+   │ Help: its variants are Red, Green
+───╯
+[V0122] Error: `is` tests a variant, but this is i64
+   ╭─[ err_is_variant.vr:7:11 ]
+   │
+ 7 │     print(n is Red)
+   │           ┬  
+   │           ╰── invalid_operand
+   │ 
+   │ Help: `is` works on sum types, Option and Result
+───╯
+--- exit code 1 ---

@@ -1,0 +1,1 @@
+fn main(): let p = geo.Point(x: 1)

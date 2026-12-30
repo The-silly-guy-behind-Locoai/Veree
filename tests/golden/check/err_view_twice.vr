@@ -1,0 +1,6 @@
+# Each view has one declaration.
+view App():
+    text "One"
+
+view App():
+    text "Two"

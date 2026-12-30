@@ -1,0 +1,145 @@
+module run.start
+
+# Run a checked program in the interpreter in Veree: `main`, with the
+# words after the file as its command line.
+
+use check.front
+use check.state
+use emit.gen
+use emit.text
+use run.calls
+use run.explore
+use run.props
+use run.value
+use syntax.tree
+
+pub fn run(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+    args: [Str],
+) ! clock, diverge, io, net, proc, rand:
+    var words: [Untrusted[Str]] = []
+    for a in args: words.push(Untrusted(a))
+    run_on(&c, &files, &parsed, value.Machine.new(words))
+
+# Run `main` on machine `m` (set up to keep or feed what it needs), and
+# give the machine at the end.
+pub fn run_on(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+    m: value.Machine,
+) -> value.Machine ! clock, diverge, io, net, proc, rand:
+    let w = world(&c, &files)
+    var out = m
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0:
+            let at = state.fn_node(&c, &parsed, k).start
+            let done = calls.invoke(&w, &mut out, k, [], at)
+            if done.frame.len < 0: print("")
+            return out
+    out
+
+# Run `main` of a program made to replay a saved call, as veree-cli's
+# replay does: quietly, with at most a million calls and loop iterations.
+# Gives "ok" (it returned or called `exit`), the trap's message, or
+# "did not finish"; with `trapped` telling which.
+pub type Replayed:
+    trapped: bool
+    said: Untrusted[Str]
+
+pub fn replay(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> Replayed ! clock, diverge, io, net, proc, rand:
+    let m = run_on(&c, &files, &parsed, value.Machine.testing(1000000))
+    if m.stop == 1: return Replayed(trapped: true, said: m.said)
+    if m.stop == 2:
+        return Replayed(trapped: false, said: Untrusted("did not finish"))
+    Replayed(trapped: false, said: Untrusted("ok"))
+
+# The program as the explorer runs it: its world and its `main`.
+pub fn program(
+    c: &state.Checker,
+    files: &[front.Given],
+    parsed: &[[tree.Node]],
+) -> explore.Program:
+    examples: program(&state.Checker.new(), &[], &[]).main == -1
+    var main = -1
+    var at = 0
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if (
+            main < 0
+            and f.owner.len == 0
+            and f.name == "main"
+            and f.generics.len == 0
+        ):
+            main = k
+            at = state.fn_node(&c, &parsed, k).start
+    explore.Program(w: world(&c, &files), main: main, at: at)
+
+# What a run reads: the checked program, and its files for locations and
+# quoted source.
+pub fn world(c: &state.Checker, files: &[front.Given]) -> value.World:
+    examples: world(&state.Checker.new(), &[]).g.files.len == 0
+    var g = gen.Gen.new(Untrusted(""), Untrusted(""), c.fns.clone())
+    if files.len > 0:
+        g = gen.Gen.new(files[0].text, files[0].file.file, c.fns.clone())
+    for f in files:
+        g.files.push(gen.Placed(
+            base: f.base,
+            file: f.file.file,
+            src: f.text,
+            starts: text.line_starts(f.text),
+        ))
+    g.types = c.types.clone()
+    value.World(c: c.clone(), g: g)
+
+# Run each example and test of the main file, as `veree test` does: an
+# example fails when it is false or stops, a test when it stops (a trap,
+# `exit`, or more than a million calls and loop iterations); then the
+# property tests (run/props.vr). Prints a line for each and gives how
+# many ran and how many failed.
+pub fn tests(
+    c: &state.Checker,
+    files: &[front.Given],
+) -> Tally ! clock, diverge, io, net, proc, rand:
+    let w = world(&c, &files)
+    var tally = Tally(ran: 0, failed: 0)
+    for i in 0..c.bodies.len:
+        let label = c.bodies[i].label
+        if label.len > 0:
+            tally.ran += 1
+            var m = value.Machine.testing(1000000)
+            let body = c.bodies[i].body.clone()
+            let done = calls.invoke(&w, &mut m, i, [], body.start)
+            let example = label[0..7] == "example"
+            var verdict = Untrusted("ok")
+            if m.stop == 1:
+                verdict = "FAILED: runtime error at {m.place}: {m.said}"
+            elif m.stop == 2: verdict = Untrusted("FAILED: did not finish")
+            elif m.stop == 3:
+                verdict = Untrusted(
+                    "FAILED: ended the program with exit code {m.code}",
+                )
+            elif example and not value.flag_of(&done.result):
+                verdict = Untrusted("FAILED: it is false")
+            if verdict != "ok": tally.failed += 1
+            if example:
+                print("{label}: `{w.g.text(body.start, body.end)}` {verdict}")
+            else: print("{label} {verdict}")
+    for k in 0..c.fns.len:
+        if props.tested(&c, k):
+            let found = props.property(&w, k)
+            if found >= 0: tally.ran += 1
+            if found == 1: tally.failed += 1
+    tally
+
+# How many examples and tests ran, and how many failed.
+pub type Tally:
+    ran: i64
+    failed: i64

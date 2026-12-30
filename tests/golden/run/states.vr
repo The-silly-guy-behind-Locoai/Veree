@@ -1,0 +1,27 @@
+# State types: each state is its own type, and state values move.
+
+type Door[S: Closed or Open]:
+    name: Str
+    opened: i64
+
+impl Door[S]:
+    fn label(self) -> Str: "door {self.name}"
+
+fn make(name: Str) -> Door[Closed]: Door(name: name, opened: 0)
+
+fn open(d: Door[Closed]) -> Door[Open]: Door(name: d.name, opened: d.opened + 1)
+
+fn close(d: Door[Open]) -> Door[Closed]: Door(name: d.name, opened: d.opened)
+
+fn walk_through(d: &Door[Open]): print("through {d.name}")
+
+fn times[S](d: &Door[S]) -> i64: d.opened
+
+fn main():
+    let d = make("front")
+    let o = open(d)
+    walk_through(&o)
+    let c = close(o)
+    let o2 = open(c)
+    print(times(&o2))
+    print(o2.label())

@@ -1,0 +1,18 @@
+# What divides `b` and `a % b` divides `a`: the prover knows it.
+
+fn whole(a: i64, b: i64, d: i64) -> bool:
+    requires a >= 0 and b > 0 and d > 0
+    requires b % d == 0 and a % b % d == 0
+    ensures result
+    a % d == 0
+
+fn divisor(x: i64, y: i64) -> i64:
+    requires x >= 0 and y > 0
+    ensures result > 0 and x % result == 0 and y % result == 0
+    decreases y
+    if x % y == 0: y
+    else: divisor(y, x % y)
+
+fn main():
+    print(whole(12, 6, 3))
+    print(divisor(12, 18))

@@ -1,0 +1,10 @@
+# A steps bound that the loop exceeds.
+
+fn spin(n: i64) -> i64:
+    requires n >= 0
+    ensures steps <= 2
+    var c = 0
+    for i in 0..n: c += 1
+    c
+
+fn main(): print(spin(5))

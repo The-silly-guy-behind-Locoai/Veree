@@ -1,0 +1,332 @@
+module export.fragment
+
+# Which functions the export can write: pure functions over integers,
+# booleans, text, arrays, and structs and sum types of them whose bodies use
+# only what has a Lean meaning here, as crates/veree-export/src/fragment.rs
+# decides.
+
+use check.state
+use check.ty
+use emit.types
+use export.sums
+
+# Why function `k` is left out, or "" if it can be exported given that
+# the functions it calls are.
+pub fn reason(c: &state.Checker, k: i64) -> Untrusted[Str]:
+    examples: reason(&state.Checker.new(), 0) == "it is not a function"
+    if k < 0 or k >= c.fns.len or k >= c.bodies.len:
+        return Untrusted("it is not a function")
+    let f = c.fns[k].clone()
+    if has_byte(f.name, 91):
+        return Untrusted("it is a copy of a generic function")
+    # `main/fn1`: a lambda's body (check/closures.vr).
+    if has_byte(f.name, 47):
+        return Untrusted("it is the body of a function value")
+    let effects = c.effects[k].clone()
+    if effects.len > 0:
+        var first = effects[0]
+        for e in effects:
+            if before(Untrusted(e), Untrusted(first)): first = e
+        return Untrusted("it has the effect `{first}`")
+    let b = c.bodies[k].clone()
+    for i in 0..f.params.len:
+        let t = b.locals[i].ty
+        if not lean_type(&c, t):
+            return "its parameter type `{types.erase(t)}` has no Lean form here"
+    if not lean_type(&c, f.ret):
+        return "its result type `{types.erase(f.ret)}` has no Lean form here"
+    for want in ["Requires", "Ensures"]:
+        for line in b.contracts:
+            if line.kind == want:
+                let why = first_reason(&c, &line.kids[0])
+                if why.len > 0: return why
+    first_reason(&c, &b.body)
+
+# The functions `k` calls, in its contracts and body, each once, in the
+# order they first appear.
+pub fn callees(c: &state.Checker, k: i64) -> [i64]:
+    examples: callees(&state.Checker.new(), 0).len == 0
+    var out: [i64] = []
+    if k < 0 or k >= c.bodies.len: return out
+    let b = c.bodies[k].clone()
+    for want in ["Requires", "Ensures"]:
+        for line in b.contracts:
+            if line.kind == want: calls_in(&line.kids[0], &mut out)
+    calls_in(&b.body, &mut out)
+    var others: [i64] = []
+    for g in out:
+        if g != k: others.push(g)
+    others
+
+# The functions `n` calls, added to `out` once each, in walk order.
+pub fn calls_in(n: &state.TNode, out: &mut [i64]):
+    examples: no_calls()
+    if n.kind == "Call" and not has(&out, n.local): out.push(n.local)
+    for i in kid_order(&n): calls_in(&n.kids[i], &mut out)
+
+fn no_calls() -> bool:
+    var out: [i64] = []
+    calls_in(&state.error_node(0, 0), &mut out)
+    out.len == 0
+
+# Whether `n` calls function `k`.
+pub fn calls(n: &state.TNode, k: i64) -> bool:
+    examples: not calls(&state.error_node(0, 0), 0)
+    if n.kind == "Call" and n.local == k: return true
+    for kid in n.kids:
+        if calls(&kid, k): return true
+    false
+
+# The measure of function `k`, as its first recursive call checks it
+# (veree-check src/measures.rs), or an empty kind if it has none.
+pub fn measure(n: &state.TNode) -> state.TNode:
+    examples: measure(&state.error_node(0, 0)).kind == ""
+    if n.kind == "Assert" and n.text.len > 0: return n.kids[0].kids[2].clone()
+    for kid in n.kids:
+        let m = measure(&kid)
+        if m.kind.len > 0: return m
+    var none = state.error_node(0, 0)
+    none.kind = ""
+    none
+
+# The order Rust's walk visits a node's children in: a loop's head, then
+# its invariants and `decreases`, then its body.
+pub fn kid_order(n: &state.TNode) -> [i64]:
+    examples: kid_order(&state.error_node(0, 0)).len == 0
+    var out: [i64] = []
+    if n.kind == "Loop" and n.local >= 0 and n.local < n.kids.len:
+        for i in 0..n.local: out.push(i)
+        for i in n.local + 1..n.kids.len: out.push(i)
+        out.push(n.local)
+        return out
+    for i in 0..n.kids.len: out.push(i)
+    out
+
+# Whether values of type `t` are integers, booleans or text: `i64`, `i32`,
+# `bool`, `Str`, or a distinct type over one of them without a predicate.
+fn simple(c: &state.Checker, written: Untrusted[Str]) -> bool:
+    examples: simple(&state.Checker.new(), Untrusted("i32"))
+    let t = types.erase(written)
+    if t == "i64" or t == "i32" or t == "bool" or t == "Str": return true
+    for d in c.types:
+        if d.name == t and d.kind == "distinct" and d.pred < 0:
+            return simple(&c, d.base)
+    false
+
+# Whether values of type `t` have a Lean form: integers, booleans and
+# text, structs and sum types (not copies of generic ones, and not holding
+# themselves) whose fields have one, and `Option` and arrays of such a
+# type.
+pub fn lean_type(c: &state.Checker, written: Untrusted[Str]) -> bool:
+    examples: not lean_type(&state.Checker.new(), Untrusted("f64"))
+    var outer: [Untrusted[Str]] = []
+    lean_type_in(&c, written, &mut outer)
+
+# `lean_type`, inside the types `outer`.
+fn lean_type_in(
+    c: &state.Checker,
+    written: Untrusted[Str],
+    outer: &mut [Untrusted[Str]],
+) -> bool:
+    # Secret and untrusted values are their values here, as in Rust.
+    let t = types.erase(written)
+    if simple(&c, t): return true
+    if ty.wraps(t, "Option"): return lean_type_in(&c, ty.first(t), &mut outer)
+    if ty.is_array(t): return lean_type_in(&c, ty.elem(t), &mut outer)
+    let d = sums.type_def(&c, t)
+    if d < 0 or not plain(t): return false
+    for o in outer:
+        if o == t: return false
+    outer.push(t)
+    var ok = true
+    for f in sums.fields_of(&c, d):
+        if ok and not lean_type_in(&c, f.ty, &mut outer): ok = false
+    let left = outer.pop()
+    ok and left is Some
+
+# Whether a type's name is one written in the program: not a copy of a
+# generic type (`Pair[i64]`) or the sum type of a function type
+# (`fn(i64) -> i64`, check/lowering.vr).
+fn plain(t: Untrusted[Str]) -> bool:
+    for i in 0..t.len:
+        let b = t.byte(i)
+        let letter = b >= 97 and b <= 122 or b >= 65 and b <= 90
+        let other = b >= 48 and b <= 57 or b == 95 or b == 46 or b >= 128
+        if not letter and not other: return false
+    true
+
+# The index of the struct type named `t`, or -1.
+pub fn struct_def(c: &state.Checker, t: Untrusted[Str]) -> i64:
+    examples: struct_def(&state.Checker.new(), Untrusted("i64")) == -1
+    for i in 0..c.types.len:
+        if c.types[i].name == t and c.types[i].kind == "struct": return i
+    -1
+
+# The local a place of field and element reads (`p`, `p.a`, `p.a[i]`)
+# starts at, or -1.
+pub fn root(n: &state.TNode) -> i64:
+    examples: root(&state.error_node(0, 0)) == -1
+    if n.kind == "Local": return n.local
+    if n.kind == "Field" or n.kind == "Index": return root(&n.kids[0])
+    -1
+
+# The struct and sum types `t` is or holds, added to `out` once each.
+pub fn types_in(
+    c: &state.Checker,
+    written: Untrusted[Str],
+    out: &mut [Untrusted[Str]],
+):
+    examples: no_types()
+    let t = types.erase(written)
+    if ty.wraps(t, "Option"):
+        types_in(&c, ty.first(t), &mut out)
+        return
+    if ty.is_array(t):
+        types_in(&c, ty.elem(t), &mut out)
+        return
+    let d = sums.type_def(&c, t)
+    if d < 0: return
+    for name in out:
+        if name == t: return
+    out.push(t)
+    for f in sums.fields_of(&c, d): types_in(&c, f.ty, &mut out)
+
+fn no_types() -> bool:
+    var out: [Untrusted[Str]] = []
+    types_in(&state.Checker.new(), Untrusted("i64"), &mut out)
+    out.len == 0
+
+# The types `used` in the order Lean needs: by name, each after the
+# types its fields hold.
+pub fn in_order(c: &state.Checker, used: &[Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples: in_order(&state.Checker.new(), &[]).len == 0
+    var names: [Untrusted[Str]] = []
+    for u in used:
+        var at = names.len
+        for i in 0..names.len:
+            if at == names.len and before(u, names[i]): at = i
+        var next: [Untrusted[Str]] = []
+        for i in 0..names.len:
+            if i == at: next.push(u)
+            next.push(names[i])
+        if at == names.len: next.push(u)
+        names = next
+    var out: [Untrusted[Str]] = []
+    for n in names: after_fields(&c, n, &mut out)
+    out
+
+fn after_fields(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    out: &mut [Untrusted[Str]],
+):
+    for name in out:
+        if name == t: return
+    let d = sums.type_def(&c, t)
+    if d < 0: return
+    for f in sums.fields_of(&c, d):
+        var inner = types.erase(f.ty)
+        for ty.wraps(inner, "Option") or ty.is_array(inner):
+            decreases inner.len
+            if ty.is_array(inner): inner = ty.elem(inner)
+            else: inner = ty.first(inner)
+        if sums.type_def(&c, inner) >= 0: after_fields(&c, inner, &mut out)
+    out.push(t)
+
+# The first node of `n`, in walk order, that makes it unexportable.
+fn first_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
+    let why = node_reason(&c, &n)
+    if why.len > 0: return why
+    for i in kid_order(&n):
+        let inner = first_reason(&c, &n.kids[i])
+        if inner.len > 0: return inner
+    Untrusted("")
+
+# What makes this one node unexportable, if anything.
+fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
+    let k = n.kind
+    let fine = [
+        "Int",
+        "Bool",
+        "Unit",
+        "Local",
+        "Call",
+        "Neg",
+        "Not",
+        "Arith",
+        "Compare",
+        "Chain",
+        "Logic",
+        "Wrap",
+        "Unwrap",
+        "Convert",
+        "Field",
+        "Struct",
+        "Variant",
+        "Is",
+        "Match",
+        "Arm",
+        "If",
+        "Let",
+        "Array",
+        "Clone",
+        "Str",
+        "Text",
+        "Interp",
+        "Byte",
+        "Join",
+        "Index",
+        "Len",
+        "Slice",
+        "Forall",
+        "Exists",
+        "Invariant",
+        "Decreases",
+    ]
+    for word in fine:
+        if k == word: return Untrusted("")
+    var what = "a value that is not an integer, a boolean, text, or an array, struct or sum type of them"
+    if k == "Block" and n.text != "unsafe": return Untrusted("")
+    if k == "Block": what = "an `unsafe:` block"
+    elif k == "Assign" or k == "Push":
+        if root(&n.kids[0]) >= 0: return Untrusted("")
+        what = "a change to a value that is not a variable's"
+    elif k == "Loop":
+        if n.text == "range" or n.text == "each": return Untrusted("")
+        if n.text == "while" and has_decreases(&n): return Untrusted("")
+        if n.text == "while": what = "a loop without `decreases`"
+        else: what = "a `for:` loop"
+    elif k == "Return": what = "`return`"
+    elif k == "Break" or k == "Continue": what = "`break` or `continue`"
+    elif k == "Assert" and n.text.len > 0: return Untrusted("")
+    elif k == "Assert": what = "`assert`"
+    elif k == "Todo": what = "`todo()`"
+    elif k == "Steps": what = "`steps`"
+    if n.ty != "()" and n.ty != "!" and not lean_type(&c, n.ty):
+        return "it uses a value of type `{types.erase(n.ty)}`"
+    Untrusted("it uses {what}")
+
+# Whether `a` comes before `b` byte by byte.
+pub fn before(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    examples: before(Untrusted("ab"), Untrusted("b"))
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
+
+fn has_decreases(n: &state.TNode) -> bool:
+    for kid in n.kids:
+        if kid.kind == "Decreases": return true
+    false
+
+# Whether `xs` holds `x`.
+pub fn has(xs: &[i64], x: i64) -> bool:
+    examples: has(&[1, 2], 2)
+    for y in xs:
+        if y == x: return true
+    false
+
+fn has_byte(s: Untrusted[Str], b: i64) -> bool:
+    for i in 0..s.len:
+        if s.byte(i) == b: return true
+    false

@@ -1,0 +1,26 @@
+# Seal a message with ChaCha20-Poly1305 and open it again. A real program
+# gets the key from outside and never reuses a nonce; both are fixed here so
+# that the output is the same every time.
+use std.crypto_aead
+use std.crypto_encoding
+
+fn main():
+    var key: [i64] = []
+    for i in 0..32: key.push(i)
+    let nonce = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0]
+    let header = crypto_encoding.bytes_of("v1")
+    let sealed = crypto_aead.seal(
+        &key,
+        &nonce,
+        &header,
+        &crypto_encoding.bytes_of("meet at noon"),
+    )
+    print(crypto_encoding.base64(&sealed))
+    match crypto_aead.open(&key, &nonce, &header, &sealed):
+        Some(plain):
+            print("opened {plain.len} bytes: {crypto_encoding.hex(&plain)}")
+        None: print("refused")
+    # A different header must be refused.
+    match crypto_aead.open(&key, &nonce, &crypto_encoding.bytes_of("v2"), &sealed):
+        Some(plain): print("opened {plain.len} bytes")
+        None: print("refused")

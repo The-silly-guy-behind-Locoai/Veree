@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_call_args.vr
+---
+--- stderr ---
+[V0104] Error: `show` takes 0 argument(s), found 1
+   ╭─[ err_trait_call_args.vr:5:36 ]
+   │
+ 5 │ fn describe[T: Show](x: T) -> Str: x.show(1)
+   │                                    ────┬────  
+   │                                        ╰────── wrong_argument_count
+───╯
+--- exit code 1 ---

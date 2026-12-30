@@ -1,0 +1,31 @@
+fn space_at(line: Untrusted[Str]) -> Option[i64]:
+    for i in 0..line.len:
+        if line.byte(i) == 32: return Some(i)
+    None
+
+fn main():
+    var balance = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                if line == "balance": print("balance {balance}")
+                else:
+                    match space_at(line):
+                        None: print("error: unknown command")
+                        Some(i):
+                            let word = line[0..i]
+                            if word != "deposit" and word != "withdraw":
+                                print("error: unknown command")
+                                continue
+                            match line[i + 1..].to_i64():
+                                None: print("error: bad amount")
+                                Some(n):
+                                    if n <= 0: print("error: bad amount")
+                                    elif word == "deposit":
+                                        balance += n
+                                        print("ok")
+                                    elif n > balance: print("error: insufficient funds")
+                                    else:
+                                        balance -= n
+                                        print("ok")

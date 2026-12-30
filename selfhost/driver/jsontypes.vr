@@ -1,0 +1,258 @@
+module driver.jsontypes
+
+# Names, types, units, float literals and patterns as `veree ast --json`
+# writes them.
+
+use driver.json
+use syntax.tree
+use wasm.decimal
+
+pub fn name(s: Untrusted[Str]) -> json.Json:
+    examples: json.text_of(&json.get(&name(Untrusted("x")), "text")) == "x"
+    json.object(["text"], [json.text(s)])
+
+# A pattern from its text: `_`, `None`, `Some(x)`, `Circle(radius: r)`.
+pub fn pattern(text: Untrusted[Str]) -> json.Json:
+    examples:
+        json.tag(&pattern(Untrusted("_"))) == "Wildcard"
+        json.tag(&pattern(Untrusted("Some(x)"))) == "Variant"
+    if text == "_": return json.text(Untrusted("Wildcard"))
+    let open = paren_at(text)
+    if open < 0:
+        return json.tagged(
+            "Variant",
+            json.object(["bindings", "name"], [json.null(), name(text)]),
+        )
+    var bindings: [json.Json] = []
+    for part in parts(text[open + 1..text.len - 1]):
+        let colon = find(part, 58)
+        if colon < 0:
+            bindings.push(json.object(
+                ["field", "rename"],
+                [name(part), json.null()],
+            ))
+        else:
+            let field = name(part[0..colon])
+            bindings.push(json.object(
+                ["field", "rename"],
+                [field, name(part[colon + 2..part.len])],
+            ))
+    json.tagged(
+        "Variant",
+        json.object(
+            ["bindings", "name"],
+            [json.list(bindings), name(text[0..open])],
+        ),
+    )
+
+# A type node (`TNamed`, `TRef`, `TArray`, `TFn`, `TMeasure`, `TNumber`,
+# `TUnit`).
+pub fn type_json(n: &tree.Node) -> json.Json:
+    examples:
+        json.tag(&type_json(&tree.node("TUnit", Untrusted("()")))) == "type"
+    json.tagged("type", type_kind(&n))
+
+fn type_kind(n: &tree.Node) -> json.Json:
+    let k = n.kind
+    if k == "TUnit": return json.text(Untrusted("Unit"))
+    if k == "TNumber": return json.tagged("Number", json.Number(text: n.text))
+    if k == "TArray": return json.tagged("Array", type_json(&n.kids[0]))
+    if k == "TFn":
+        var params: [json.Json] = []
+        var ret = json.null()
+        for i in 0..n.kids.len:
+            if i == n.kids.len - 1 and n.note == "ret":
+                ret = type_json(&n.kids[i])
+            else: params.push(type_json(&n.kids[i]))
+        return json.tagged(
+            "Fn",
+            json.object(["params", "ret"], [json.list(params), ret]),
+        )
+    if k == "TRef":
+        let mutable = n.text.len > 4 and n.text[0..5] == "&mut "
+        return json.tagged(
+            "Ref",
+            json.object(
+                ["inner", "mutable"],
+                [type_json(&n.kids[0]), json.flag(mutable)],
+            ),
+        )
+    if k == "TMeasure":
+        let at = bracket(n.text)
+        return json.tagged(
+            "Measure",
+            json.object(
+                ["base", "unit"],
+                [
+                    name(n.text[0..at]),
+                    unit_json(n.text[at + 1..n.text.len - 1]),
+                ],
+            ),
+        )
+    var args: [json.Json] = []
+    for a in n.kids: args.push(type_json(&a))
+    json.tagged(
+        "Named",
+        json.object(["args", "name"], [json.list(args), name(n.note)]),
+    )
+
+# Units from their canonical text: `kg*m/s^2`, `1/s`.
+pub fn unit_json(text: Untrusted[Str]) -> json.Json:
+    examples:
+        json.items(&json.get(&unit_json(Untrusted("kg*m/s^2")), "factors")).len == 3
+    var factors: [json.Json] = []
+    var sign = 1
+    var from = 0
+    for i in 0..text.len + 1:
+        if i == text.len or text.byte(i) == 42 or text.byte(i) == 47:
+            let part = text[from..i]
+            if part != "1":
+                let hat = find(part, 94)
+                var unit = part
+                var power = Untrusted("1")
+                if hat >= 0:
+                    unit = part[0..hat]
+                    power = part[hat + 1..part.len]
+                var written = power
+                if sign < 0: written = "-{power}"
+                factors.push(json.list([
+                    name(unit),
+                    json.Number(text: written),
+                ]))
+            if i < text.len and text.byte(i) == 47: sign = -1
+            elif i < text.len: sign = 1
+            from = i + 1
+    json.object(["factors"], [json.list(factors)])
+
+# A float as serde_json writes the number: the shortest digits that give
+# the same f64, plain from 1e-5 up to below 1e16, else with an exponent.
+pub fn float_json(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        float_json(Untrusted("2.50")) == "2.5"
+        float_json(Untrusted("100.0")) == "100.0"
+        float_json(Untrusted("0.001")) == "0.001"
+        float_json(Untrusted("1.5e300")) == "1.5e+300"
+        float_json(Untrusted("1.7976931348623157308e308")) == "1.7976931348623157e+308"
+    let d = digits_of(text)
+    if d.digits.len == 0: return Untrusted("0.0")
+    let want = decimal.bits(text)
+    var digits = d.digits
+    var k = d.power
+    var found = false
+    for n in 1..d.digits.len:
+        if not found:
+            let r = rounded(d.digits, n)
+            var power = k
+            if r.len > n: power += 1
+            if decimal.bits("0.{r}e{power}") == want:
+                digits = r
+                k = power
+                found = true
+    var end = digits.len
+    for end > 1 and digits.byte(end - 1) == 48:
+        decreases end
+        end -= 1
+    layout(digits[0..end], k)
+
+# Significant digits, without leading and trailing zeros, and the power
+# of ten `k` for which the value is `0.DIGITS` times ten to `k`.
+type Digits:
+    digits: Untrusted[Str]
+    power: i64
+
+fn digits_of(text: Untrusted[Str]) -> Digits:
+    var digits = Untrusted("")
+    var point = -1
+    var exp = 0
+    var sign = 1
+    var in_exp = false
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b == 101 or b == 69: in_exp = true
+        elif in_exp and b == 45: sign = -1
+        elif in_exp and b >= 48 and b <= 57: exp = exp * 10 + b - 48
+        elif b == 46: point = digits.len
+        elif b >= 48 and b <= 57: digits = "{digits}{text[i..i + 1]}"
+    if point < 0: point = digits.len
+    var lead = 0
+    for lead < digits.len and digits.byte(lead) == 48:
+        decreases digits.len - lead
+        lead += 1
+    var end = digits.len
+    for end > lead and digits.byte(end - 1) == 48:
+        decreases end
+        end -= 1
+    Digits(digits: digits[lead..end], power: point - lead + sign * exp)
+
+# The first `n` digits, rounded half up by the next one; one digit
+# longer when it carries out (`99` to `100`).
+fn rounded(digits: Untrusted[Str], n: i64) -> Untrusted[Str]:
+    var out: [i64] = []
+    for i in 0..n: out.push(digits.byte(i) - 48)
+    if digits.byte(n) >= 53:
+        var i = n - 1
+        var carry = true
+        for carry and i >= 0:
+            decreases i + 1
+            out[i] += 1
+            if out[i] == 10: out[i] = 0
+            else: carry = false
+            i -= 1
+    var text = Untrusted("")
+    if out[0] == 0 and digits.byte(n) >= 53 and all_zero(&out):
+        text = Untrusted("1")
+    for x in out: text = "{text}{x}"
+    text
+
+fn all_zero(xs: &[i64]) -> bool:
+    for x in xs:
+        if x != 0: return false
+    true
+
+# `0.DIGITS` times ten to `k` as serde_json writes it.
+fn layout(d: Untrusted[Str], k: i64) -> Untrusted[Str]:
+    if k > 0 and k <= 16:
+        if d.len <= k:
+            var zeros = Untrusted("")
+            for i in 0..k - d.len: zeros = "{zeros}0"
+            return "{d}{zeros}.0"
+        return "{d[0..k]}.{d[k..d.len]}"
+    if k <= 0 and k > -5:
+        var zeros = Untrusted("")
+        for i in 0..0 - k: zeros = "{zeros}0"
+        return "0.{zeros}{d}"
+    var mantissa = d[0..1]
+    if d.len > 1: mantissa = "{mantissa}.{d[1..d.len]}"
+    if k - 1 > 0: return "{mantissa}e+{k - 1}"
+    "{mantissa}e{k - 1}"
+
+# Where the `[` of `f64[m]` is.
+pub fn bracket(text: Untrusted[Str]) -> i64:
+    examples: bracket(Untrusted("f64[m]")) == 3
+    find(text, 91)
+
+# Where the `(` of `Some(x)` is.
+pub fn paren_at(text: Untrusted[Str]) -> i64:
+    examples: paren_at(Untrusted("a(b)")) == 1
+    find(text, 40)
+
+fn find(text: Untrusted[Str], b: i64) -> i64:
+    for i in 0..text.len:
+        if text.byte(i) == b: return i
+    -1
+
+# The parts of `a, b: c` split at `, `.
+pub fn parts(text: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: parts(Untrusted("a, b: c")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    var depth = 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b == 91 or b == 40: depth += 1
+        if b == 93 or b == 41: depth -= 1
+        if b == 44 and depth == 0:
+            out.push(text[from..i])
+            from = i + 2
+    if text.len > 0: out.push(text[from..text.len])
+    out

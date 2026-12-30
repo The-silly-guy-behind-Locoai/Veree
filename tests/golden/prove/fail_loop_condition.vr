@@ -1,0 +1,12 @@
+# The condition runs once more after the last time round, where the body
+# may have left a value its checks do not allow.
+fn first(xs: &[bool]) -> i64:
+    requires xs.len == 1
+    var i = 0
+    for not xs[i]:
+        invariant 0 <= i < xs.len
+        decreases xs.len - i
+        i += 1
+    i
+
+fn main(): print(first(&[true]))

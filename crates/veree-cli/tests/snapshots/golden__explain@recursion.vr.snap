@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 315
+expression: "show(&veree_cli::explain(&load(path)))"
+input_file: tests/golden/explain/recursion.vr
+---
+gcd(a, b)
+  Needs: a is at least 0 and b is at least 0.
+  Promises: the result is at least 0.
+  Ends: b goes down at every call it makes of itself, and never below 0.

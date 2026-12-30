@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/count_lines.vr
+---
+--- stderr ---
+usage: count_lines FILE...
+--- exit code 2 ---

@@ -1,0 +1,30 @@
+{
+  "tier": 2,
+  "functions": [
+    "checked_add",
+    "checked_div",
+    "checked_sum"
+  ],
+  "cases": [
+    "checked_add(1, 2) == Some(3)",
+    "checked_add(9223372036854775807, 1) == None",
+    "checked_add(9223372036854775807, 0) == Some(9223372036854775807)",
+    "checked_add(-9223372036854775807 - 1, -1) == None",
+    "checked_add(-9223372036854775807 - 1, 9223372036854775807) == Some(-1)",
+    "checked_add(-5, -6) == Some(-11)",
+    "checked_add(4611686018427387904, 4611686018427387904) == None",
+    "checked_div(7, -2) == Ok(-3)",
+    "checked_div(-7, 2) == Ok(-3)",
+    "checked_div(1, 0) == Err(\"division by zero\")",
+    "checked_div(-9223372036854775807 - 1, -1) == Err(\"overflow\")",
+    "checked_div(-9223372036854775807 - 1, 1) == Ok(-9223372036854775807 - 1)",
+    "checked_sum(&[]) == Some(0)",
+    "checked_sum(&[1, 2, 3]) == Some(6)",
+    "checked_sum(&[9223372036854775807, 1, -5]) == None",
+    "checked_sum(&[9223372036854775807, -5, 1]) == Some(9223372036854775803)"
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

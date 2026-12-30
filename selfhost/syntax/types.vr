@@ -1,0 +1,299 @@
+module syntax.types
+
+# Types, units of measure, type parameter lists and parameter lists. The
+# tree keeps a type as the text `veree ast` prints for it.
+
+use syntax.lambdas
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.wording
+
+# A type, written out: `[i64]`, `&mut Point`, `Map[Str, i64]`, `f64[m/s]`.
+pub fn type_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    type_node(&mut p).text
+
+# A type as a node: its text is the type written out, and its kind one of
+# `TRef` (text `&T` or `&mut T`), `TUnit`, `TArray`, `TMeasure`, `TNumber`
+# (a lock's level), `TNamed` (the name alone in `note`) and `T?` after an
+# error. The children are the types inside it.
+pub fn type_node(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: type_of("Option[[i64]]\n").kids[0].kind == "TArray"
+    let m = p.mark()
+    if p.eat("Punct", "&"):
+        var n = tree.bare("TRef")
+        var prefix = "&"
+        if p.at("Ident", "mut"):
+            p.bump()
+            prefix = "&mut "
+        n.kids.push(type_node(&mut p))
+        n.text = "{prefix}{n.kids[0].text}"
+        return p.spanned(n, m)
+    if p.eat("Punct", "("):
+        p.expect(")")
+        return p.spanned(tree.node("TUnit", Untrusted("()")), m)
+    if p.eat("Punct", "["):
+        let inner = type_node(&mut p)
+        p.expect("]")
+        var n = tree.node("TArray", "[{inner.text}]")
+        n.kids.push(inner)
+        return p.spanned(n, m)
+    if p.kind(0) == "Keyword" and p.text(0) == "fn":
+        return lambdas.fn_type(&mut p)
+    if p.kind(0) != "Ident":
+        p.fail("a type")
+        return p.spanned(tree.node("T?", Untrusted("?")), m)
+    var name = p.name("a type")
+    if wording.is_snake(name) and p.eat("Punct", "."):
+        name = "{name}.{p.type_name("a type name")}"
+    if is_number_type(name) and p.at("Punct", "["):
+        let measure = tree.node("TMeasure", "{name}[{unit_text(&mut p)}]")
+        return p.spanned(measure, m)
+    var n = tree.node("TNamed", name)
+    n.note = name
+    if not p.eat("Punct", "["): return p.spanned(n, m)
+    var args: [Untrusted[Str]] = []
+    for:
+        if p.kind(0) == "Int":
+            let level = p.mark()
+            let text = number(p.text(0))
+            p.bump()
+            n.kids.push(p.spanned(tree.node("TNumber", text), level))
+            args.push(text)
+        else:
+            let arg = type_node(&mut p)
+            args.push(arg.text)
+            n.kids.push(arg)
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    n.text = "{name}[{join(args, ", ")}]"
+    p.spanned(n, m)
+
+fn type_of(src: Str) -> tree.Node:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    type_node(&mut p)
+
+# Whether a name is one of the number types units can follow.
+pub fn is_number_type(name: Untrusted[Str]) -> bool:
+    examples: is_number_type(Untrusted("f64"))
+    name == "i32" or name == "i64" or name == "f64"
+
+# An integer's value, written out.
+pub fn number(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples: number(Untrusted("007")) == "7"
+    match text.to_i64():
+        Some(n): Untrusted("{n}")
+        None: text
+
+pub fn join(parts: [Untrusted[Str]], sep: Str) -> Untrusted[Str]:
+    examples: join([Untrusted("a"), Untrusted("b")], ", ") == "a, b"
+    var out = Untrusted("")
+    for i in 0..parts.len:
+        if i > 0: out = "{out}{sep}{parts[i]}"
+        else: out = parts[i]
+    out
+
+# `[kg*m/s^2]`: the units, in their canonical form: names in order, each
+# with its total power, those with a negative power after `/`.
+pub fn unit_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    p.expect("[")
+    var names: [Untrusted[Str]] = []
+    var powers: [i64] = []
+    var sign = 1
+    if (
+        p.kind(0) == "Int"
+        and p.text(0) == "1"
+        and p.kind(1) == "Punct"
+        and p.text(1) == "/"
+    ):
+        p.bump()
+        sign = 0
+    for:
+        if sign != 0:
+            names.push(p.name("a unit name"))
+            var power = sign
+            if p.eat("Punct", "^"):
+                var written = 0
+                if p.kind(0) == "Int":
+                    match p.text(0).to_i64():
+                        Some(n): written = n
+                        None: ()
+                if written < 2 or written > 9:
+                    p.fail_hint(
+                        "a power from 2 to 9",
+                        "write a power like `s^2`; put units with negative powers after `/`",
+                    )
+                power = sign * written
+                p.bump()
+            powers.push(power)
+        if p.eat("Punct", "*"): sign = 1
+        elif p.eat("Punct", "/"): sign = -1
+        else: break
+    p.expect("]")
+    canonical(names, powers)
+
+# Units in canonical form: names in order, each with its total power.
+pub fn canonical(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+    examples: canonical([Untrusted("s"), Untrusted("m")], [-1, 1]) == "m/s"
+    var sums: [Untrusted[Str]] = []
+    var totals: [i64] = []
+    for i in 0..names.len:
+        var found = false
+        for j in 0..sums.len:
+            if sums[j] == names[i]:
+                totals[j] += powers[i]
+                found = true
+        if not found:
+            sums.push(names[i])
+            totals.push(powers[i])
+    var all_zero = true
+    for t in totals:
+        if t != 0: all_zero = false
+    if all_zero: return powers_text(names, powers)
+    sort(&mut sums, &mut totals)
+    powers_text(sums, totals)
+
+# Sort names, keeping each power with its name.
+fn sort(names: &mut [Untrusted[Str]], powers: &mut [i64]):
+    for i in 0..names.len:
+        for j in i + 1..names.len:
+            if less(names[j], names[i]):
+                let n = names[i]
+                names[i] = names[j]
+                names[j] = n
+                let q = powers[i]
+                powers[i] = powers[j]
+                powers[j] = q
+
+# The names in order, byte by byte.
+pub fn sorted(names: [Untrusted[Str]]) -> [Untrusted[Str]]:
+    examples: sorted([Untrusted("io"), Untrusted("diverge")])[0] == "diverge"
+    var out = names
+    var unused: [i64] = []
+    for i in 0..out.len: unused.push(i)
+    sort(&mut out, &mut unused)
+    out
+
+# Whether `a` comes before `b`, byte by byte.
+fn less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
+    for i in 0..a.len:
+        if i >= b.len: return false
+        if a.byte(i) != b.byte(i): return a.byte(i) < b.byte(i)
+    a.len < b.len
+
+fn powers_text(names: [Untrusted[Str]], powers: [i64]) -> Untrusted[Str]:
+    var up: [Untrusted[Str]] = []
+    var down: [Untrusted[Str]] = []
+    for i in 0..names.len:
+        if powers[i] > 0: up.push(power_text(names[i], powers[i]))
+        elif powers[i] < 0: down.push(power_text(names[i], 0 - powers[i]))
+    var top = Untrusted("1")
+    if up.len > 0: top = join(up, "*")
+    if down.len == 0: return top
+    "{top}/{join(down, "/")}"
+
+fn power_text(name: Untrusted[Str], power: i64) -> Untrusted[Str]:
+    if power == 1: name
+    else: "{name}^{power}"
+
+# `[A, B]` after a type's name, or nothing.
+pub fn params_text(p: &mut parse.Parser) -> Untrusted[Str] ! diverge:
+    if not p.eat("Punct", "["): return Untrusted("")
+    var names: [Untrusted[Str]] = []
+    for:
+        names.push(p.type_name("a type parameter"))
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    "[{join(names, ", ")}]"
+
+# `[T: Show + Eq, U]` after a function's name (`word` is `+`), or
+# `[S: Open or Closed]` after a type's (`word` is `or`).
+pub fn bounded_text(
+    p: &mut parse.Parser,
+    word: Str,
+) -> Untrusted[Str] ! diverge:
+    if not p.eat("Punct", "["): return Untrusted("")
+    var parts: [Untrusted[Str]] = []
+    for:
+        let name = p.type_name("a type parameter")
+        var bounds: [Untrusted[Str]] = []
+        if p.eat("Punct", ":"):
+            var what = "a trait name"
+            if word == "or": what = "a state name"
+            for:
+                bounds.push(p.type_name(what))
+                if not p.eat(kind_of(word), word): break
+        if bounds.len > 0: parts.push("{name}: {join(bounds, " {word} ")}")
+        else: parts.push(name)
+        if not p.eat("Punct", ","): break
+    p.expect("]")
+    "[{join(parts, ", ")}]"
+
+fn kind_of(word: Str) -> Str:
+    if word == "or": "Keyword"
+    else: "Punct"
+
+# `(a: T, &mut self)`: the parameters written out.
+pub fn param_list(p: &mut parse.Parser) -> [Untrusted[Str]] ! diverge:
+    var parts: [Untrusted[Str]] = []
+    for n in param_nodes(&mut p, true): parts.push(n.text)
+    parts
+
+# The parameters as `Param` nodes: the text written out, the span and
+# (as the info) the name, and the type as the child (none for `self`,
+# whose note is `mut` for `&mut self`).
+pub fn param_nodes(
+    p: &mut parse.Parser,
+    methods: bool,
+) -> [tree.Node] ! diverge:
+    examples: params_of("(self, a: i64)\n")[0].text == "self"
+    p.expect("(")
+    var out: [tree.Node] = []
+    for p.inside(")"):
+        let amp = (
+            p.at("Punct", "&")
+            and p.kind(1) == "Ident"
+            and p.kind(2) == "Ident"
+            and p.text(1) == "mut"
+            and p.text(2) == "self"
+        )
+        if amp:
+            p.bump()
+            p.bump()
+        if p.at("Ident", "self"):
+            let name = p.value_named("a parameter name")
+            # `self` is only the first parameter of a method.
+            if not methods or out.len > 0:
+                p.say(
+                    "V0010",
+                    name.start,
+                    name.end,
+                    Untrusted(
+                        "`self` can only be the first parameter of a method",
+                    ),
+                    Untrusted("methods are declared inside an `impl` block"),
+                )
+            var n = name.clone()
+            n.kind = "Param"
+            n.info = [name]
+            if amp:
+                n.text = Untrusted("&mut self")
+                n.note = Untrusted("mut")
+            out.push(n)
+        else:
+            let name = p.value_named("a parameter name")
+            var n = name.clone()
+            n.kind = "Param"
+            n.info = [name]
+            p.expect(":")
+            let ty = type_node(&mut p)
+            n.text = "{n.text}: {ty.text}"
+            n.kids.push(ty)
+            out.push(n)
+        if not p.eat("Punct", ","): break
+    p.expect(")")
+    out
+
+fn params_of(src: Str) -> [tree.Node]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    param_nodes(&mut p, true)

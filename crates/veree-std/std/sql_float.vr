@@ -1,0 +1,88 @@
+@level proved
+module std.sql_float
+
+# Reals both ways, exactly. SQLite's own reading and writing of decimals
+# is off in the last bits for large and small exponents, so a real is
+# written as a whole number times or divided by powers of two, and what
+# `sqlite3` prints is read with big numbers.
+
+## The SQL expression whose value is exactly `x`. A NaN, which SQLite
+## cannot hold, is `NULL`; the infinities are `9e999`.
+pub fn literal(x: f64) -> Str:
+    ensures result.len > 0
+    examples:
+        literal(5.0) == " 5.0 "
+        literal(-0.5) == " (-1.0/2.0) "
+    if not (x <= 0.0 or x > 0.0): return " NULL "
+    if x > 1.7976931348623157e308: return " 9e999 "
+    if x < -1.7976931348623157e308: return " (-9e999) "
+    if x >= 0.0 and x <= 0.0: return " 0.0 "
+    let size = if x < 0.0: -x
+    else: x
+    var y = size
+    var e = 0
+    for round in 0..1200:
+        invariant -1200 <= e <= 1200
+        if e <= -1200 or e >= 1200: break
+        if y >= 9007199254740992.0:
+            y *= 0.5
+            e += 1
+        elif y < 4503599627370496.0:
+            y *= 2.0
+            e -= 1
+        else: break
+    var m = whole(y)
+    for round in 0..60:
+        invariant -1200 <= e <= 1260
+        invariant 0 <= m <= 9007199254740992
+        if e >= 0 or e >= 1260 or m % 2 != 0: break
+        m = m / 2
+        e += 1
+    let sign = if x < 0.0: "-"
+    else: ""
+    let number = "{sign}{m}.0"
+    if e == 0 and x > 0.0: return " {number} "
+    " ({scaled(number, e)}) "
+
+# The whole number `y` is, below 2^53.
+fn whole(y: f64) -> i64:
+    ensures 0 <= result <= 9007199254740992
+    var rest = y
+    var m = 0
+    var p = 4503599627370496
+    var q = 4503599627370496.0
+    for round in 0..53:
+        invariant 0 <= p <= 4503599627370496
+        invariant 0 <= m
+        invariant m + 2 * p <= 9007199254740992
+        if rest >= q:
+            rest -= q
+            m += p
+        p = p / 2
+        q *= 0.5
+    m
+
+# `number` times 2^e, in steps a whole number can hold.
+fn scaled(number: Str, e: i64) -> Str:
+    requires -1260 <= e <= 1260
+    ensures result.len >= number.len
+    var left = if e < 0: -e
+    else: e
+    var parts = [number]
+    var size = number.len
+    for left > 0:
+        invariant 0 <= left <= 1260
+        decreases left
+        let k = if left > 62: 62
+        else: left
+        var power = 1
+        for round in 0..k:
+            invariant 0 < power
+            if power >= 4611686018427387904: break
+            power *= 2
+        if e < 0: parts.push("/{power}.0")
+        else: parts.push("*{power}.0")
+        left -= k
+    let text = Str.join(parts, "")
+    if text.len >= size: text
+    else: number

@@ -1,0 +1,21 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/safe_lists.vr
+---
+a&lt;b
+<br>
+<hr>
+<hr>
+a&lt;b
+<i><br></i>
+true false
+<i><br></i>
+none
+a&lt;b
+<i><br></i>
+1
+<p>7</p>&lt;7&gt;
+<b>x</b>
+1
+2-3

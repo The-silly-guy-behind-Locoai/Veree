@@ -1,0 +1,5 @@
+# Nor can it start other programs.
+fn main():
+    match run_program("echo", ["hello"], ""):
+        Ok(exit): print(exit.out)
+        Err(why): print(why)

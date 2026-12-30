@@ -1,0 +1,6 @@
+[package]
+name = "cycle"
+version = "1.0.0"
+
+[deps]
+ping = { path = "../libs/ping" }

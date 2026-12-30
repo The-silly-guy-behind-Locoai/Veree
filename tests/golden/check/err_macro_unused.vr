@@ -1,0 +1,8 @@
+# A macro's calls count as uses; a function nobody calls is still found.
+fn used(n: i64) -> i64: n + 1
+
+fn unused(n: i64) -> i64: n + 2
+
+macro next(x) = used(x)
+
+fn main(): print(next!(1))

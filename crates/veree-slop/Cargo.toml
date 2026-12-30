@@ -1,0 +1,13 @@
+[package]
+name = "veree-slop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+veree-ast.workspace = true
+veree-lexer.workspace = true
+veree-diagnostics.workspace = true

@@ -1,0 +1,379 @@
+module wasm.values
+
+# Values in memory as WebAssembly, as crates/veree-codegen-wasm's
+# values.rs and tasks.rs write them: arrays (a header `{len, cap, data}`
+# with 8-byte slots), strings (a 4-byte length, then the bytes),
+# structs (field i at 8 * i), variants (the tag at 0, fields from 8),
+# interpolation, input, files and programs, text from outside, and cells,
+# locks and channels (a cell is one 8-byte slot every copy reaches).
+
+use check.state
+use run.eval
+use wasm.binary
+use wasm.exprs
+use wasm.instr
+use wasm.layout
+use wasm.outside
+use wasm.program
+use wasm.writer
+
+# Whether expressions of kind `k` make or read a value here.
+pub fn makes(k: Str) -> bool:
+    examples: makes("Array")
+    let kinds = [
+        "Interp",
+        "Array",
+        "Index",
+        "Slice",
+        "Push",
+        "Pop",
+        "Join",
+        "Struct",
+        "Variant",
+        "CtEq",
+        "ReadLine",
+        "Random",
+        "Now",
+        "System",
+        "Byte",
+        "SafeText",
+        "ParseInt",
+        "Task",
+    ]
+    for one in kinds:
+        if one == k: return true
+    false
+
+fn ptr() -> i64: instr.i32_ty()
+
+pub fn value(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    let k = n.kind
+    if k == "Interp": interp(&c, &mut w, &n)
+    elif k == "Array":
+        let v = w.slot(layout.elem(&w.g, n.ty))
+        w.code.i32_const(n.kids.len)
+        w.code.call(binary.helper("new_array"))
+        let a = w.stash(ptr())
+        w.code.local_get(a)
+        w.code.load(ptr(), 8)
+        let data = w.stash(ptr())
+        for i in 0..n.kids.len:
+            w.code.local_get(data)
+            exprs.expr(&c, &mut w, &n.kids[i])
+            w.code.store(v, 8 * i)
+        w.code.local_get(a)
+    elif k == "Index":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let a = w.stash(ptr())
+        index_value(&c, &mut w, &n.kids[1])
+        let i = w.stash(instr.i64_ty())
+        if w.g.keeps("op", n.start, n.end): bounds(&mut w, i, a, n.start)
+        w.code.local_get(a)
+        element(&mut w, i, n.ty)
+    elif k == "Slice": slice(&c, &mut w, &n)
+    elif k == "Push":
+        let sv = w.slot(layout.elem(&w.g, n.kids[0].ty))
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let a = w.stash(ptr())
+        exprs.expr(&c, &mut w, &n.kids[1])
+        let x = w.stash(sv)
+        w.code.local_get(a)
+        w.code.call(binary.helper("push_slot"))
+        w.code.local_get(x)
+        w.code.store(sv, 0)
+        w.code.i32_const(0)
+    elif k == "Pop":
+        let sv = w.slot(layout.elem(&w.g, n.kids[0].ty))
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.call(binary.helper("pop_slot"))
+        taken(&mut w, sv)
+    elif k == "Join":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        exprs.expr(&c, &mut w, &n.kids[1])
+        w.code.call(binary.helper("join"))
+    elif k == "Struct":
+        let types = layout.struct_fields(&w.g, n.ty)
+        let p = w.alloc(layout.struct_size(&w.g, n.ty))
+        for i in 0..n.kids.len:
+            w.code.local_get(p)
+            exprs.expr(&c, &mut w, &n.kids[i])
+            w.code.store(w.slot(types[i]), 8 * i)
+        w.code.local_get(p)
+    elif k == "Variant":
+        let types = layout.variant_fields(&w.g, n.ty, n.local)
+        let p = w.alloc(8 + 8 * n.kids.len)
+        w.store_const(p, 0, n.local)
+        for j in 0..n.kids.len:
+            w.code.local_get(p)
+            exprs.expr(&c, &mut w, &n.kids[j])
+            w.code.store(w.slot(types[j]), 8 + 8 * j)
+        w.code.local_get(p)
+    elif k == "CtEq": ct_eq(&c, &mut w, &n)
+    elif k == "ReadLine":
+        w.code.call(5)
+        let s = w.stash(ptr())
+        w.code.local_get(s)
+        w.code.i32_const(0)
+        w.code.op("i32.ne")
+        let some = w.stash(instr.i32_ty())
+        exprs.option(&mut w, some, s, Untrusted("Str"))
+    elif k == "SafeText" or k == "ParseInt": outside.text_op(&c, &mut w, &n)
+    elif k == "Random":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let lo = w.stash(instr.i64_ty())
+        exprs.expr(&c, &mut w, &n.kids[1])
+        let hi = w.stash(instr.i64_ty())
+        w.code.local_get(lo)
+        w.code.local_get(hi)
+        w.code.op("i64.lt_s")
+        w.check(n.start, Untrusted("`random(lo, hi)` needs lo < hi"))
+        w.code.local_get(lo)
+        w.code.local_get(hi)
+        w.code.call(10)
+    elif k == "Now": w.code.call(11)
+    elif k == "System": outside.system(&c, &mut w, &n)
+    elif k == "Byte":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let s = w.stash(ptr())
+        exprs.expr(&c, &mut w, &n.kids[1])
+        let i = w.stash(instr.i64_ty())
+        if w.g.keeps("op", n.start, n.end):
+            let l = w.loc(n.start)
+            w.code.local_get(i)
+            w.code.local_get(s)
+            w.code.load(ptr(), 0)
+            w.code.op("i64.extend_i32_u")
+            w.code.i32_const(l)
+            w.code.call(binary.helper("byte_index"))
+            w.code.op("drop")
+        w.code.local_get(s)
+        w.code.local_get(i)
+        w.code.op("i32.wrap_i64")
+        w.code.op("i32.add")
+        w.code.load8_u(4)
+        w.code.op("i64.extend_i32_u")
+    else: outside.task(&c, &mut w, &n)
+
+# With the address of a taken slot (0 for none) on the stack, push an
+# `Option` of the value there, of slot type `sv`.
+pub fn taken(w: &mut writer.W, sv: i64):
+    examples:
+        program.built("fn main():\n    var a = [1]\n    print(a.pop() == Some(1))\n").len > 0
+    let at = w.stash(ptr())
+    let p = w.alloc(16)
+    w.code.local_get(p)
+    w.code.local_get(at)
+    w.code.i32_const(0)
+    w.code.op("i32.ne")
+    w.code.store(instr.i32_ty(), 0)
+    w.code.local_get(at)
+    w.if_(0)
+    w.code.local_get(p)
+    w.code.local_get(at)
+    w.code.load(sv, 0)
+    w.code.store(sv, 8)
+    w.end()
+    w.code.local_get(p)
+
+# Push an index or slice bound as an i64 (an `i32` is widened).
+pub fn index_value(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    exprs.expr(&c, &mut w, &n)
+    if w.val(n.ty) == instr.i32_ty(): w.code.op("i64.extend_i32_s")
+
+# Trap at `at` unless i64 local `i` indexes the array in local `a`.
+pub fn bounds(w: &mut writer.W, i: i64, a: i64, at: i64):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    let l = w.loc(at)
+    w.code.local_get(i)
+    w.code.local_get(a)
+    w.code.load(ptr(), 0)
+    w.code.op("i64.extend_i32_u")
+    w.code.i32_const(l)
+    w.code.call(binary.helper("index"))
+    w.code.op("drop")
+
+# With an array on the stack, push its element at i64 local `i`, of
+# type `elem`.
+pub fn element(w: &mut writer.W, i: i64, elem: Untrusted[Str]):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    let v = w.slot(elem)
+    w.code.load(ptr(), 8)
+    w.code.local_get(i)
+    w.code.op("i32.wrap_i64")
+    w.code.i32_const(3)
+    w.code.op("i32.shl")
+    w.code.op("i32.add")
+    w.code.load(v, 0)
+
+# `base[lo..hi]`: a new string, or a copy of part of an array (with
+# elements that hold arrays copied too: each has one owner).
+fn slice(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let l_at = w.loc(n.start)
+    exprs.expr(&c, &mut w, &n.kids[0])
+    let b = w.stash(ptr())
+    var next = 1
+    if n.text.len >= 2 and n.text[0..2] == "lo":
+        index_value(&c, &mut w, &n.kids[next])
+        next += 1
+    else: w.code.i64_const(0)
+    let l = w.stash(instr.i64_ty())
+    if n.text.len >= 2 and n.text[n.text.len - 2..n.text.len] == "hi":
+        index_value(&c, &mut w, &n.kids[next])
+    else:
+        w.code.local_get(b)
+        w.code.load(ptr(), 0)
+        w.code.op("i64.extend_i32_u")
+    let h = w.stash(instr.i64_ty())
+    if w.g.base(n.ty) == "Str":
+        for t in [b, l, h]: w.code.local_get(t)
+        w.code.i32_const(l_at)
+        w.code.call(binary.helper("str_slice"))
+        return
+    if w.g.keeps("op", n.start, n.end):
+        let what = w.str(Untrusted("an array"))
+        w.code.local_get(l)
+        w.code.local_get(h)
+        w.code.local_get(b)
+        w.code.load(ptr(), 0)
+        w.code.op("i64.extend_i32_u")
+        w.code.i32_const(what)
+        w.code.i32_const(l_at)
+        w.code.call(binary.helper("slice_check"))
+    let elem = layout.elem(&w.g, n.ty)
+    w.code.local_get(h)
+    w.code.local_get(l)
+    w.code.op("i64.sub")
+    w.code.op("i32.wrap_i64")
+    let count = w.stash(instr.i32_ty())
+    w.code.local_get(count)
+    w.code.call(binary.helper("new_array"))
+    let a = w.stash(ptr())
+    w.code.local_get(b)
+    w.code.load(ptr(), 8)
+    w.code.local_get(l)
+    w.code.op("i32.wrap_i64")
+    w.code.i32_const(3)
+    w.code.op("i32.shl")
+    w.code.op("i32.add")
+    let src = w.stash(ptr())
+    w.code.local_get(a)
+    w.code.load(ptr(), 8)
+    let dst = w.stash(ptr())
+    if c.is_copy(elem):
+        w.code.local_get(dst)
+        w.code.local_get(src)
+        w.code.local_get(count)
+        w.code.i32_const(3)
+        w.code.op("i32.shl")
+        w.code.memory_copy()
+    else:
+        let copy = w.derived("clone", elem)
+        let k = w.temp(instr.i32_ty())
+        count_from_zero(&mut w, k, count)
+        for t in [dst, src]:
+            w.code.local_get(t)
+            w.code.local_get(k)
+            w.code.i32_const(3)
+            w.code.op("i32.shl")
+            w.code.op("i32.add")
+        w.code.load(ptr(), 0)
+        w.code.call(copy)
+        w.code.store(ptr(), 0)
+        count_end(&mut w, k)
+    w.code.local_get(a)
+
+# `for k in 0..count` over i32 locals: the start, then `count_end` after
+# the body.
+pub fn count_from_zero(w: &mut writer.W, k: i64, count: i64):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    w.code.i32_const(0)
+    w.code.local_set(k)
+    w.code.block(0)
+    w.code.loop_()
+    w.code.local_get(k)
+    w.code.local_get(count)
+    w.code.op("i32.ge_s")
+    w.code.br_if(1)
+
+pub fn count_end(w: &mut writer.W, k: i64):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    w.code.local_get(k)
+    w.code.i32_const(1)
+    w.code.op("i32.add")
+    w.code.local_set(k)
+    w.code.br(0)
+    w.code.end()
+    w.code.end()
+
+# `a.ct_eq(b)`: every byte compared, with no early exit. Lengths are
+# public.
+fn ct_eq(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    let t = w.g.base(n.kids[0].ty)
+    let v = w.slot(t)
+    exprs.expr(&c, &mut w, &n.kids[0])
+    let x = w.stash(v)
+    exprs.expr(&c, &mut w, &n.kids[1])
+    let y = w.stash(v)
+    let is_str = t == "Str"
+    if is_str or t.len > 0 and t.byte(0) == 91:
+        for one in [x, y]:
+            w.code.local_get(one)
+            if is_str:
+                w.code.i32_const(4)
+                w.code.op("i32.add")
+            else: w.code.load(ptr(), 8)
+            w.code.local_get(one)
+            w.code.load(ptr(), 0)
+            if not is_str:
+                w.code.i32_const(3)
+                w.code.op("i32.shl")
+        w.code.call(binary.helper("ct_eq"))
+    else:
+        w.code.local_get(x)
+        w.code.local_get(y)
+        if v == instr.i64_ty(): w.code.op("i64.eq")
+        else: w.code.op("i32.eq")
+
+# Push the text `print` and interpolation show for value `n`.
+pub fn text_of(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    let a = [1, 2]\n    print(a[1])\n").len > 0
+    let t = w.g.base(n.ty)
+    exprs.expr(&c, &mut w, &n)
+    if t == "Str": return
+    if t == "f64":
+        w.code.call(3)
+        return
+    if t == "bool":
+        let yes = w.str(Untrusted("true"))
+        let no = w.str(Untrusted("false"))
+        w.if_(ptr())
+        w.code.i32_const(yes)
+        w.code.else_()
+        w.code.i32_const(no)
+        w.end()
+        return
+    if w.slot(t) == instr.i32_ty(): w.code.op("i64.extend_i32_s")
+    w.code.call(binary.helper("i64_text"))
+
+# String interpolation: the parts' texts joined.
+fn interp(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    if n.kids.len == 0:
+        let text = w.str(Untrusted(""))
+        w.code.i32_const(text)
+        return
+    for i in 0..n.kids.len:
+        let part = n.kids[i].clone()
+        if part.kind == "Text":
+            let text = w.str(eval.literal(part.text))
+            w.code.i32_const(text)
+        else: text_of(&c, &mut w, &part)
+        if i > 0: w.code.call(binary.helper("cat"))

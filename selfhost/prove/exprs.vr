@@ -1,0 +1,350 @@
+module prove.exprs
+
+# Expressions without control flow, as crates/veree-prove/src/exprs.rs
+# runs them: literals, arithmetic (each result that could leave its
+# type's range is a goal), comparisons, datatypes, conversions, and what
+# the prover knows nothing about (input, text from outside, cells).
+
+use check.state
+use prove.calls
+use prove.control
+use prove.digits
+use prove.exec
+use prove.heap
+use prove.joins
+use prove.names
+use prove.obligations
+use prove.paths
+use prove.sorts
+use prove.terms
+use prove.text
+use run.arith
+use run.eval
+
+# The value of a contract's expression: calls there are not counted.
+pub fn spec_exec(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    x.spec += 1
+    let v = run(&c, &mut x, &n)
+    x.spec -= 1
+    v
+
+# The term of `n`, or "" when no path gets past it. A long one gets a
+# name (prove/names.vr).
+pub fn run(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let v = term(&c, &mut x, &n)
+    if v.len == 0: return v
+    names.name_state(&c, &mut x)
+    names.named(&mut x, v, sorts.sort(&c, n.ty))
+
+fn term(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let k = n.kind
+    let none = Untrusted("")
+    if k == "Int":
+        return Untrusted(sorts.int_literal(arith.int_literal(n.text, n.flag)))
+    if k == "Float": return sorts.float_literal(n.text)
+    if k == "Bool":
+        if (
+            n.text == "true"
+            or n.text.len == 0 and exec.text(&x, n.start, n.end) == "true"
+        ): return Untrusted("true")
+        return Untrusted("false")
+    if k == "Str": return text.literal(&mut x, eval.literal(n.text))
+    if k == "Unit": return Untrusted("0")
+    if k == "Steps": return "(- {x.state.steps} {x.steps_base})"
+    if k == "Interp": return text.interpolated(&c, &mut x, &n)
+    if k == "Local": return exec.local(&x, n.local)
+    if k == "Call": return calls.call(&c, &mut x, &n)
+    if k == "Print":
+        if n.kids[0].kind == "Interp":
+            # Nothing looks at the text again.
+            for part in n.kids[0].kids:
+                if part.kind != "Text":
+                    if run(&c, &mut x, &part).len == 0: return none
+        elif run(&c, &mut x, &n.kids[0]).len == 0: return none
+        return Untrusted("0")
+    if k == "Neg":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        if sorts.resolve(&c, n.ty) == "f64": return "(fp.neg {v})"
+        let r = "(- {v})"
+        terms.range_goal(&c, &mut x, r, n.ty, n.start, n.end)
+        return r
+    if k == "Not":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        return "(not {v})"
+    if k == "Arith":
+        let a = run(&c, &mut x, &n.kids[0])
+        if a.len == 0: return none
+        let b = run(&c, &mut x, &n.kids[1])
+        if b.len == 0: return none
+        return terms.arith_term(
+            &c,
+            &mut x,
+            n.text,
+            a,
+            b,
+            n.ty,
+            n.start,
+            n.end,
+            &n.kids[1],
+        )
+    if k == "Compare" or k == "CtEq":
+        let a = run(&c, &mut x, &n.kids[0])
+        if a.len == 0: return none
+        let b = run(&c, &mut x, &n.kids[1])
+        if b.len == 0: return none
+        var op = n.text
+        if k == "CtEq": op = Untrusted("==")
+        return terms.compare(&c, &mut x, op, a, b, n.kids[0].ty)
+    if k == "Chain": return chain(&c, &mut x, &n)
+    if k == "Logic":
+        let a = run(&c, &mut x, &n.kids[0])
+        if a.len == 0: return none
+        if n.text == "or":
+            let b = guarded(&c, &mut x, "(not {a})", &n.kids[1])
+            if b.len == 0: return none
+            return "(or {a} {b})"
+        let b = guarded(&c, &mut x, a, &n.kids[1])
+        if b.len == 0: return none
+        if n.text == "and": return "(and {a} {b})"
+        return "(=> {a} {b})"
+    if k == "Array": return heap.array_literal(&c, &mut x, &n)
+    if k == "Index": return heap.index(&c, &mut x, &n)
+    if k == "Len":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        if sorts.resolve(&c, n.kids[0].ty) == "Str": return "(str_len {v})"
+        return heap.array_len(&x, v)
+    if k == "Slice": return heap.slice(&c, &mut x, &n)
+    if k == "Push": return heap.push(&c, &mut x, &n)
+    if k == "Pop": return heap.pop(&c, &mut x, &n)
+    if k == "Join":
+        let r = run(&c, &mut x, &n.kids[0])
+        if r.len == 0: return none
+        let sep = run(&c, &mut x, &n.kids[1])
+        if sep.len == 0: return none
+        return joins.join_text(&c, &mut x, &n.kids[0], r, sep)
+    if k == "Is":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        return "((_ is {sorts.ctor(&c, n.kids[0].ty, n.local)}) {v})"
+    if k == "Field":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        let accs = sorts.accessors(&c, n.kids[0].ty, 0)
+        if n.local >= accs.len:
+            return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("field"))
+        let t = "({accs[n.local]} {v})"
+        calls.typed(&c, &mut x, t, n.ty)
+        return t
+    if k == "Struct" or k == "Variant":
+        var values: [Untrusted[Str]] = []
+        for kid in n.kids:
+            let v = run(&c, &mut x, &kid)
+            if v.len == 0: return none
+            values.push(v)
+        var tag = 0
+        if k == "Variant": tag = n.local
+        let made = sorts.ctor(&c, n.ty, tag)
+        if values.len == 0: return made
+        return "({made} {Str.join(values, " ")})"
+    if k == "Wrap" or k == "Unwrap": return run(&c, &mut x, &n.kids[0])
+    if k == "Near":
+        var parts: [Untrusted[Str]] = []
+        for kid in n.kids:
+            let v = run(&c, &mut x, &kid)
+            if v.len == 0: return none
+            parts.push(v)
+        return "(fp.leq (fp.abs (fp.sub RNE {parts[0]} {parts[1]})) {parts[2]})"
+    if k == "Clone":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        return heap.clone_value(&c, &mut x, v, n.ty)
+    if k == "Refine":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        calls.refine_goal(&c, &mut x, n.ty, v, n.start, n.end)
+        return v
+    if k == "Convert":
+        let from = sorts.resolve(&c, n.kids[0].ty)
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        if sorts.resolve(&c, n.ty) == "f64" and from != "f64":
+            return "((_ to_fp 11 53) RNE (to_real {v}))"
+        return v
+    if k == "ReadLine":
+        return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("line"))
+    if k == "Random":
+        let lo = run(&c, &mut x, &n.kids[0])
+        if lo.len == 0: return none
+        let hi = run(&c, &mut x, &n.kids[1])
+        if hi.len == 0: return none
+        obligations.goal(
+            &c,
+            &mut x,
+            "(< {lo} {hi})",
+            n.start,
+            n.end,
+            Untrusted("random"),
+            Untrusted("the range of `random` is not empty"),
+        )
+        let r = calls.fresh_ty(&c, &mut x, n.ty, Untrusted("random"))
+        exec.assume(&mut x, "(and (<= {lo} {r}) (< {r} {hi}))")
+        return r
+    if k == "Now": return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("now"))
+    if k == "System": return system(&c, &mut x, &n)
+    if k == "Byte":
+        let s = run(&c, &mut x, &n.kids[0])
+        if s.len == 0: return none
+        let i = run(&c, &mut x, &n.kids[1])
+        if i.len == 0: return none
+        let goal = "(and (<= 0 {i}) (< {i} (str_len {s})))"
+        let key = Untrusted("byte {n.kids[1].start} {n.kids[0].start}")
+        let index = exec.said(&x, n.kids[1].start, n.kids[1].end)
+        let written = exec.said(&x, n.kids[0].start, n.kids[0].end)
+        obligations.goal(
+            &c,
+            &mut x,
+            goal,
+            n.start,
+            n.end,
+            key,
+            "byte `{index}` is within the bounds of `{written}`",
+        )
+        if x.slices_text: text.after_whole(&mut x, s, i)
+        return "(str_byte {s} {i})"
+    if k == "ParseInt" or k == "SafeText":
+        let s = run(&c, &mut x, &n.kids[0])
+        if s.len == 0: return none
+        var name = n.text
+        if k == "ParseInt": name = Untrusted("parse_int")
+        return digits.text_function(&c, &mut x, name, s, n.ty)
+    if k == "TryInto":
+        let v = run(&c, &mut x, &n.kids[0])
+        if v.len == 0: return none
+        let range = sorts.int_range(&c, n.ty[7..n.ty.len - 1])
+        let some = sorts.ctor(&c, n.ty, 1)
+        let nothing = sorts.ctor(&c, n.ty, 0)
+        return "(ite (and (<= {range[0]} {v}) (<= {v} {range[1]})) ({some} {v}) {nothing})"
+    if k == "Task": return task(&c, &mut x, &n)
+    control.run(&c, &mut x, &n)
+
+# `exit(code)` ends the path with its code in range; files, programs and
+# the command line give values the prover knows nothing about.
+fn system(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids:
+        let v = run(&c, &mut x, &kid)
+        if v.len == 0: return v
+        values.push(v)
+    if n.text == "exit":
+        let v = values[0]
+        obligations.goal(
+            &c,
+            &mut x,
+            "(and (<= 0 {v}) (<= {v} 255))",
+            n.start,
+            n.end,
+            Untrusted("exit"),
+            Untrusted("the exit code is between 0 and 255"),
+        )
+        return Untrusted("")
+    calls.fresh_ty(&c, &mut x, n.ty, n.text)
+
+# Cells and channels: another task may change them at any time, so each
+# read is unknown; which task holds a lock is not followed.
+fn task(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    for kid in n.kids:
+        if run(&c, &mut x, &kid).len == 0: return Untrusted("")
+    let op = n.text
+    if op == "new": return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("cell"))
+    if op == "get": return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("shared"))
+    if op == "receive":
+        return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("received"))
+    if op == "acquire" or op == "release":
+        let why = "the prover does not follow which task holds a lock"
+        obligations.unsupported(
+            &mut x,
+            n.start,
+            n.end,
+            "lock {op}",
+            "`{op}()` finds the lock as it needs",
+            why,
+        )
+    Untrusted("0")
+
+# Run `n` only where `cond` holds (the right side of `and`, `or` and
+# `implies`); what it changes counts only there.
+pub fn guarded(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    cond: Untrusted[Str],
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let before = x.state.clone()
+    let depth = x.scopes.len
+    exec.assume(&mut x, cond)
+    let v = run(&c, &mut x, &n)
+    let facts = exec.facts_since(&x, depth)
+    exec.truncate(&mut x, depth)
+    # It never ends (`a or exit(1)`): the program goes on only where `cond`
+    # does not hold, and the value is never read.
+    if v.len == 0:
+        x.state = before
+        exec.assume(&mut x, "(not {cond})")
+        return Untrusted("false")
+    x.state = paths.merge(cond, &x.state, &before)
+    exec.assume(&mut x, "(=> {cond} {facts})")
+    v
+
+fn chain(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str]:
+    let ops = words(n.text)
+    var prev = run(&c, &mut x, &n.kids[0])
+    if prev.len == 0: return prev
+    var conj: [Untrusted[Str]] = []
+    for i in 0..ops.len:
+        var next = Untrusted("")
+        if conj.len == 0: next = run(&c, &mut x, &n.kids[i + 1])
+        else:
+            let all = "(and {Str.join(conj.clone(), " ")})"
+            next = guarded(&c, &mut x, all, &n.kids[i + 1])
+        if next.len == 0: return next
+        conj.push(terms.compare(&c, &mut x, ops[i], prev, next, n.kids[0].ty))
+        prev = next
+    "(and {Str.join(conj, " ")})"
+
+fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: words(Untrusted("< <="))[1] == "<="
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len:
+        if s.byte(i) == 32:
+            out.push(s[from..i])
+            from = i + 1
+    out.push(s[from..s.len])
+    out

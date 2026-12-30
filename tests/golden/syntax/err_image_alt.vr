@@ -1,0 +1,4 @@
+# Every image has alt text.
+
+view App():
+    image "photo.png"

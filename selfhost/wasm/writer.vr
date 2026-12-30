@@ -1,0 +1,423 @@
+module wasm.writer
+
+# The state of WebAssembly generation, as crates/veree-codegen-wasm's
+# `Ctx` (the whole module) and `FnGen` (the function being written):
+# constant strings in the data segment, the functions defined so far, the
+# functions made per type on first use, and the current function's code,
+# locals, open blocks and loops. Values are laid out as layout.rs
+# describes: i64 and f64 as themselves; i32, bool and `()` as i32; every
+# other value an i32 pointer into memory.
+
+use emit.gen
+use wasm.binary
+use wasm.instr
+
+pub type W:
+    # Names, places, types and signatures, from the C backend in Veree.
+    g: gen.Gen
+    data: [i64]
+    seen: [Untrusted[Str]]
+    seen_at: [i64]
+    # The defined functions, from index `binary.import_count()`, and
+    # whether each has its code yet.
+    funcs: [binary.Func]
+    ready: [bool]
+    # Each Veree function's wrapper and body (-1 for those not compiled).
+    wrappers: [i64]
+    bodies: [i64]
+    # Functions made per type: `eq`, `clone`, `size`, `move` or `wipe`, the type, the index; the
+    # ones still to build.
+    derived_kinds: [Str]
+    derived_types: [Untrusted[Str]]
+    derived_at: [i64]
+    queue: [i64]
+    # The program reads `steps`, so steps are counted.
+    steps: bool
+    # The function being written, and the Veree function it is for.
+    code: instr.Code
+    fn_index: i64
+    params: [i64]
+    results: [i64]
+    locals: [i64]
+    slots: [i64]
+    # The open blocks: 0 plain, 3n+1 leaves loop n, 3n+2 ends its
+    # iteration, 3n+3 starts the next.
+    labels: [i64]
+    loops: [i64]
+    next_loop: i64
+    # The local holding the step count when the function started, or -1.
+    start: i64
+    # While a call lends `&mut` arguments: the struct boxes already
+    # copied for it.
+    lending: bool
+    owned: [Untrusted[Str]]
+    # Of each Veree function, whether its code allocates and whether it
+    # stores a value with a pointer in a cell (wasm/regions.vr); and
+    # whether memory is overwritten when it is given back.
+    allocates: [bool]
+    leaks: [bool]
+    wipes: bool
+
+# Where the data segment starts; address 0 stays unused.
+pub fn data_base() -> i64:
+    ensures result == 16
+    16
+
+pub fn new(g: gen.Gen) -> W:
+    examples:
+        new(gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])).funcs.len > 20
+    let funcs = binary.runtime_funcs()
+    var ready: [bool] = []
+    for f in funcs: ready.push(true)
+    W(
+        g: g,
+        data: binary.runtime_data(),
+        seen: [],
+        seen_at: [],
+        funcs: funcs,
+        ready: ready,
+        wrappers: [],
+        bodies: [],
+        derived_kinds: [],
+        derived_types: [],
+        derived_at: [],
+        queue: [],
+        steps: false,
+        code: instr.Code.new(),
+        fn_index: 0,
+        params: [],
+        results: [],
+        locals: [],
+        slots: [],
+        labels: [],
+        loops: [],
+        next_loop: 0,
+        start: -1,
+        lending: false,
+        owned: [],
+        allocates: [],
+        leaks: [],
+        wipes: false,
+    )
+
+impl W:
+    # The address of `s` as a constant `Str`: a 4-byte length, then the
+    # bytes, each string once.
+    pub fn str(&mut self, s: Untrusted[Str]) -> i64:
+        examples: interned() == 1
+        for i in 0..self.seen.len:
+            if self.seen[i] == s: return self.seen_at[i]
+        for self.data.len % 4 != 0:
+            decreases 4 - self.data.len % 4
+            self.data.push(0)
+        let at = data_base() + self.data.len
+        var n = s.len
+        for k in 0..4:
+            self.data.push(n % 256)
+            n = n / 256
+        for i in 0..s.len: self.data.push(s.byte(i))
+        self.seen.push(s)
+        self.seen_at.push(at)
+        at
+
+    # The source location of an offset, as a constant string.
+    pub fn loc(&mut self, at: i64) -> i64:
+        examples: located() > 16
+        let place = self.g.place(at)
+        self.str(place)
+
+    # A new function index, defined later.
+    pub fn reserve(&mut self) -> i64:
+        examples: reserved() > 18
+        self.funcs.push(binary.Func(
+            params: [],
+            results: [],
+            locals: [],
+            code: [],
+        ))
+        self.ready.push(false)
+        binary.import_count() + self.funcs.len - 1
+
+    # Give function `index` its code: the function being written.
+    pub fn define(&mut self, index: i64):
+        examples: reserved() > 18
+        let i = index - binary.import_count()
+        self.funcs[i] = binary.Func(
+            params: self.params.clone(),
+            results: self.results.clone(),
+            locals: self.locals.clone(),
+            code: self.code.bytes.clone(),
+        )
+        self.ready[i] = true
+
+    # The index of the `kind` function (`eq`, `clone`, ...) for type `t`,
+    # made on first use.
+    pub fn derived(&mut self, kind: Str, t: Untrusted[Str]) -> i64:
+        examples: twice() == 1
+        for i in 0..self.derived_at.len:
+            if self.derived_kinds[i] == kind and self.derived_types[i] == t:
+                return self.derived_at[i]
+        let index = self.reserve()
+        self.derived_kinds.push(kind)
+        self.derived_types.push(t)
+        self.derived_at.push(index)
+        self.queue.push(self.derived_at.len - 1)
+        index
+
+    # Start writing a function with these parameters and results.
+    pub fn begin(&mut self, params: [i64], results: [i64]):
+        examples: temped() == 1
+        self.code = instr.Code.new()
+        self.params = params
+        self.results = results
+        self.locals = []
+        self.slots = []
+        self.labels = []
+        self.loops = []
+        self.next_loop = 0
+        self.start = -1
+        self.lending = false
+        self.owned = []
+
+    # A new local of type `v`.
+    pub fn temp(&mut self, v: i64) -> i64:
+        examples: temped() == 1
+        self.locals.push(v)
+        self.params.len + self.locals.len - 1
+
+    # Store the value on the stack in a new local and give it.
+    pub fn stash(&mut self, v: i64) -> i64:
+        examples: temped() == 1
+        let t = self.temp(v)
+        self.code.local_set(t)
+        t
+
+    # ---- Blocks and branches.
+
+    pub fn block(&mut self, label: i64, result: i64):
+        examples: branched() == [2, 64, 12, 0, 11]
+        self.labels.push(label)
+        self.code.block(result)
+
+    pub fn loop_(&mut self, label: i64):
+        examples: branched().len == 5
+        self.labels.push(label)
+        self.code.loop_()
+
+    pub fn if_(&mut self, result: i64):
+        examples: branched().len == 5
+        self.labels.push(0)
+        self.code.if_(result)
+
+    pub fn end(&mut self):
+        examples: branched().len == 5
+        self.labels = self.labels[0..self.labels.len - 1]
+        self.code.end()
+
+    # A new loop number, pushed as the innermost loop.
+    pub fn enter_loop(&mut self) -> i64:
+        examples: branched().len == 5
+        self.next_loop += 1
+        self.loops.push(self.next_loop)
+        self.next_loop
+
+    pub fn leave_loop(&mut self):
+        examples: branched().len == 5
+        self.loops = self.loops[0..self.loops.len - 1]
+
+    # Branch to the open block labeled `label`.
+    pub fn br(&mut self, label: i64):
+        examples: branched().len == 5
+        self.code.br(self.depth_of(label))
+
+    pub fn br_if(&mut self, label: i64):
+        examples: branched().len == 5
+        self.code.br_if(self.depth_of(label))
+
+    fn depth_of(self, label: i64) -> i64:
+        var i = self.labels.len - 1
+        for i >= 0:
+            decreases i
+            if self.labels[i] == label: return self.labels.len - 1 - i
+            i -= 1
+        0
+
+    # ---- Locals.
+
+    pub fn local_ty(self, id: i64) -> Untrusted[Str]:
+        examples: temped() == 1
+        self.g.locals[id].ty
+
+    # Push the value of Veree local `id` (a `&mut` parameter holds the
+    # address of its value).
+    pub fn get(&mut self, id: i64):
+        examples: temped() == 1
+        self.code.local_get(self.slots[id])
+        if self.g.lent[id]: self.code.load(self.slot(self.local_ty(id)), 0)
+
+    # Set Veree local `id` to the value in local `from`.
+    pub fn set_from(&mut self, id: i64, from: i64):
+        examples: temped() == 1
+        if self.g.lent[id]:
+            let v = self.slot(self.local_ty(id))
+            self.code.local_get(self.slots[id])
+            self.code.local_get(from)
+            self.code.store(v, 0)
+        else:
+            self.code.local_get(from)
+            self.code.local_set(self.slots[id])
+
+    # Set Veree local `id` to the value on the stack.
+    pub fn set(&mut self, id: i64):
+        examples: temped() == 1
+        let t = self.stash(self.slot(self.local_ty(id)))
+        self.set_from(id, t)
+
+    # ---- Traps and checks.
+
+    # Trap at `at` with a constant message.
+    pub fn trap(&mut self, at: i64, msg: Untrusted[Str]):
+        examples: temped() == 1
+        let l = self.loc(at)
+        let m = self.str(msg)
+        self.code.i32_const(l)
+        self.code.i32_const(m)
+        self.code.call(1)
+        self.code.op("unreachable")
+
+    # Trap at `at` unless the i32 on the stack is true.
+    pub fn check(&mut self, at: i64, msg: Untrusted[Str]):
+        examples: temped() == 1
+        self.code.op("i32.eqz")
+        self.if_(0)
+        self.trap(at, msg)
+        self.end()
+
+    # Like `check`, with the location in local `site`.
+    pub fn check_at_site(&mut self, site: i64, msg: Untrusted[Str]):
+        examples: temped() == 1
+        let m = self.str(msg)
+        self.code.op("i32.eqz")
+        self.if_(0)
+        self.code.local_get(site)
+        self.code.i32_const(m)
+        self.code.call(1)
+        self.code.op("unreachable")
+        self.end()
+
+    # ---- Steps (globals: 0 heap, 1 depth, 2 steps, 3 spec, 4 held,
+    # 5 whether memory is pinned).
+
+    pub fn spec_begin(&mut self):
+        examples: temped() == 1
+        self.spec_add(1)
+
+    pub fn spec_end(&mut self):
+        examples: temped() == 1
+        self.spec_add(-1)
+
+    fn spec_add(&mut self, d: i64):
+        if self.steps:
+            self.code.global_get(3)
+            self.code.i32_const(d)
+            self.code.op("i32.add")
+            self.code.global_set(3)
+
+    # A step: a call starts, or a loop iteration does.
+    pub fn count_step(&mut self):
+        examples: temped() == 1
+        if self.steps:
+            self.code.global_get(3)
+            self.code.op("i32.eqz")
+            self.code.if_(0)
+            self.code.global_get(2)
+            self.code.i64_const(1)
+            self.code.op("i64.add")
+            self.code.global_set(2)
+            self.code.end()
+
+    # Remember the step count, for `steps` in this function's contracts.
+    pub fn init_start(&mut self):
+        examples: temped() == 1
+        if self.start >= 0:
+            self.code.global_get(2)
+            self.code.local_set(self.start)
+
+    # ---- Boxes.
+
+    # Allocate `bytes` and give the local holding the address.
+    pub fn alloc(&mut self, bytes: i64) -> i64:
+        examples: temped() == 1
+        self.code.i32_const(bytes)
+        self.code.call(binary.helper("alloc"))
+        self.stash(instr.i32_ty())
+
+    # Store the i32 constant `v` at `box + offset`.
+    pub fn store_const(&mut self, boxed: i64, offset: i64, v: i64):
+        examples: temped() == 1
+        self.code.local_get(boxed)
+        self.code.i32_const(v)
+        self.code.store(instr.i32_ty(), offset)
+
+    # ---- Layout.
+
+    # The WebAssembly type of a value of type `t`; 0 for `!`.
+    pub fn val(self, t: Untrusted[Str]) -> i64:
+        examples: temped() == 1
+        let b = self.g.base(t)
+        if b == "i64": return instr.i64_ty()
+        if b == "f64": return instr.f64_ty()
+        if b == "!": return 0
+        instr.i32_ty()
+
+    # Like `val`, with `!` stored as an i32.
+    pub fn slot(self, t: Untrusted[Str]) -> i64:
+        examples: temped() == 1
+        let v = self.val(t)
+        if v == 0: return instr.i32_ty()
+        v
+
+# A writer for the examples.
+pub fn blank() -> W:
+    examples: blank().funcs.len > 20
+    new(gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), []))
+
+fn interned() -> i64:
+    var w = blank()
+    let a = w.str(Untrusted("hi"))
+    let b = w.str(Untrusted("hi"))
+    if a == b and a % 4 == 0: return 1
+    0
+
+fn located() -> i64:
+    var w = blank()
+    w.loc(1)
+
+fn reserved() -> i64:
+    var w = blank()
+    let i = w.reserve()
+    w.begin([], [])
+    w.define(i)
+    i
+
+fn twice() -> i64:
+    var w = blank()
+    let a = w.derived("eq", Untrusted("[i64]"))
+    let b = w.derived("eq", Untrusted("[i64]"))
+    if a == b: return w.queue.len
+    0
+
+fn temped() -> i64:
+    var w = blank()
+    w.begin([instr.i32_ty()], [])
+    w.temp(instr.i64_ty())
+
+fn branched() -> [i64]:
+    var w = blank()
+    w.begin([], [])
+    let n = w.enter_loop()
+    w.block(3 * n + 1, 0)
+    w.br(3 * n + 1)
+    w.end()
+    w.leave_loop()
+    w.code.bytes.clone()

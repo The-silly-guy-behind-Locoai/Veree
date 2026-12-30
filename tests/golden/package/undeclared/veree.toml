@@ -1,0 +1,6 @@
+[package]
+name = "undeclared"
+version = "1.0.0"
+
+[deps]
+mathx = { path = "../libs/mathx" }

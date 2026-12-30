@@ -1,0 +1,10 @@
+use std.text
+
+fn sum_fields(line: Str) -> Result[i64, Str]:
+    var total = 0
+    for raw in text.split(line, ","):
+        let field = text.trim(raw)
+        match field.to_i64():
+            Some(n): total += n
+            None: return Err("bad number: {field}")
+    Ok(total)

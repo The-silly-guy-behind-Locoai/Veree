@@ -1,0 +1,7 @@
+fn reverse(s: Str) -> Str:
+    var parts: [Str] = []
+    var i = s.len
+    for i > 1:
+        parts.push(s[i - 1..i])
+        i -= 1
+    Str.join(parts, "")

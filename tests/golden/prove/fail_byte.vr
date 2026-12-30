@@ -1,0 +1,7 @@
+# The last byte of a string is at `s.len - 1`, not `s.len`.
+
+fn last(s: Str) -> i64:
+    requires s.len <= 0
+    s.byte(s.len)
+
+fn main(): print(last(""))

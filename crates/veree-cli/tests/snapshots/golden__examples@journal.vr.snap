@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/journal.vr
+---
+20000 lines, 515554 bytes
+the longest: day 10002: a quiet one!!!!!!!!!!

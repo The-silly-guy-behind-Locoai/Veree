@@ -1,0 +1,101 @@
+module native.decode
+
+# The instructions of a function body, decoded from the bytes the
+# WebAssembly backend wrote, as crates/veree-codegen-native/src/decode.rs
+# reads them: exactly the instructions that backend uses.
+
+# One instruction: its opcode (252 for `memory.copy`), its immediate (a
+# local, global, function, depth, offset, or block type with 0 for none)
+# and, for a constant, its value in 16-bit parts, low first.
+pub type Instr:
+    op: i64
+    imm: i64
+    parts: [i64]
+
+type Reader:
+    bytes: [i64]
+    at: i64
+
+impl Reader:
+    fn byte(&mut self) -> i64:
+        let b = self.bytes[self.at]
+        self.at += 1
+        b
+
+    fn uleb(&mut self) -> i64:
+        var v = 0
+        var scale = 1
+        for k in 0..10:
+            let b = self.byte()
+            v += b % 128 * scale
+            if b < 128: return v
+            scale *= 128
+        v
+
+    # A signed LEB128 number of `bits` bits, as 16-bit parts.
+    fn sleb_parts(&mut self, bits: i64) -> [i64]:
+        var all: [i64] = []
+        for k in 0..10:
+            let b = self.byte()
+            var x = b % 128
+            for j in 0..7:
+                all.push(x % 2)
+                x = x / 2
+            if b < 128:
+                let sign = all[all.len - 1]
+                for all.len < bits:
+                    decreases bits - all.len
+                    all.push(sign)
+                return to_parts(&all, bits)
+        to_parts(&all, bits)
+
+    # A memory access's alignment (ignored) and offset.
+    fn offset(&mut self) -> i64:
+        self.uleb()
+        self.uleb()
+
+fn to_parts(bits: &[i64], count: i64) -> [i64]:
+    var out: [i64] = []
+    for k in 0..count / 16:
+        var v = 0
+        var j = 15
+        for j >= 0:
+            decreases j
+            v = v * 2 + bits[16 * k + j]
+            j -= 1
+        out.push(v)
+    out
+
+# Decode a function body (without its final `end`).
+pub fn decode(bytes: &[i64]) -> [Instr]:
+    examples:
+        decode(&[65, 127])[0].parts == [65535, 65535]
+        decode(&[66, 128, 128, 128, 128, 128, 128, 128, 128, 128, 127])[0].parts == [0, 0, 0, 32768]
+        decode(&[40, 2, 172, 2])[0].imm == 300
+        decode(&[2, 64, 13, 3, 11]).len == 3
+    var r = Reader(bytes: bytes.clone(), at: 0)
+    var out: [Instr] = []
+    for r.at < bytes.len:
+        decreases bytes.len - r.at
+        let op = r.byte()
+        var imm = 0
+        var parts: [i64] = []
+        if op == 2 or op == 3 or op == 4:
+            imm = r.byte()
+            if imm == 64: imm = 0
+        elif op == 12 or op == 13 or op == 16 or op >= 32 and op <= 36:
+            imm = r.uleb()
+        elif op >= 40 and op <= 58: imm = r.offset()
+        elif op == 63 or op == 64: r.byte()
+        elif op == 65: parts = r.sleb_parts(32)
+        elif op == 66: parts = r.sleb_parts(64)
+        elif op == 68:
+            for k in 0..4:
+                let lo = r.byte()
+                parts.push(lo + 256 * r.byte())
+        elif op == 252:
+            r.uleb()
+            r.byte()
+            r.byte()
+        out.push(Instr(op: op, imm: imm, parts: parts))
+    out

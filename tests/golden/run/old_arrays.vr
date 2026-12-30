@@ -1,0 +1,44 @@
+# `old` of an array is the array as it was on entry, whatever the body
+# does to it: pushes, elements set, a new array in its place.
+type Shelf:
+    boxes: [[i64]]
+    name: Str
+
+fn swap(xs: &mut [i64], i: i64, j: i64):
+    requires 0 <= i < xs.len and 0 <= j < xs.len
+    ensures xs.len == old(xs).len
+    ensures xs[i] == old(xs)[j] and xs[j] == old(xs)[i]
+    let kept = xs[i]
+    xs[i] = xs[j]
+    xs[j] = kept
+
+fn add(xs: &mut [i64], x: i64):
+    ensures xs.len == old(xs).len + 1
+    ensures xs[old(xs).len] == x
+    ensures forall i in 0..old(xs).len: xs[i] == old(xs)[i]
+    xs.push(x)
+
+fn renew(s: &mut Shelf):
+    ensures s.boxes.len == 0 and old(s).boxes.len >= 0
+    ensures s.name == old(s).name
+    s = Shelf(boxes: [], name: s.name)
+
+fn fill(s: &mut Shelf):
+    requires s.boxes.len > 0 and s.name == "low"
+    ensures s.boxes.len == old(s.boxes).len + 1
+    ensures s.boxes[0].len == old(s).boxes[0].len + 1
+    ensures old(s.name) == "low"
+    s.boxes[0].push(5)
+    s.boxes.push([])
+    s.name = "high"
+
+fn main():
+    var xs = [1, 2, 3]
+    swap(&mut xs, 0, 2)
+    add(&mut xs, 4)
+    print("{xs[0]} {xs[1]} {xs[2]} {xs[3]}")
+    var s = Shelf(boxes: [[1], [2]], name: "low")
+    fill(&mut s)
+    print("{s.boxes.len} {s.boxes[0].len} {s.name}")
+    renew(&mut s)
+    print("{s.boxes.len} {s.name}")

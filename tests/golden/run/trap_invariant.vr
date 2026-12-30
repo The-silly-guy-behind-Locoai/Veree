@@ -1,0 +1,6 @@
+fn main():
+    var total: i64 = 0
+    for i in 0..5:
+        invariant total < 6
+        total += i
+    print(total)

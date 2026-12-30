@@ -1,0 +1,9 @@
+# A contract that is false: Lean does not accept its proof either.
+
+fn sign(x: i64) -> i64:
+    ensures result == 1 or result == -1
+    if x < 0: -1
+    elif x > 0: 1
+    else: 0
+
+fn main(): print(sign(0))

@@ -1,0 +1,170 @@
+module prove.digits
+
+# Numbers as text in the solver, and what is read from text, as
+# crates/veree-prove/src/digits.rs has it. The text of a number, `(int_text
+# n)`, gives the number back: `(text_int (int_text n))` is `n`, so
+# different numbers have different text, and `to_i64` of a number's text is
+# that number. The functions on text (`to_i64`, `Html.escape` and the
+# others) give the same result for the same text.
+
+use check.state
+use prove.calls
+use prove.exec
+use prove.heap
+use prove.sorts
+use prove.text
+
+# How many of the last numbers written, and of the last texts read, a new
+# one is compared with.
+fn most() -> i64: 8
+
+# What the solver was told about numbers in text so far: the texts of
+# numbers, the texts read as numbers, and the functions on text declared.
+pub type Digits:
+    written: [Untrusted[Str]]
+    read: [Untrusted[Str]]
+    declared: [Untrusted[Str]]
+
+pub fn none_yet() -> Digits:
+    examples: none_yet().read.len == 0
+    Digits(written: [], read: [], declared: [])
+
+fn declare(x: &mut exec.Exec, name: Untrusted[Str], ret: Untrusted[Str]):
+    if has(&x.digits.declared, name): return
+    x.digits.declared.push(name)
+    x.smt.send("(declare-fun {name} (Str) {ret})")
+
+fn has(names: &[Untrusted[Str]], name: Untrusted[Str]) -> bool:
+    for n in names:
+        if n == name: return true
+    false
+
+fn recent(texts: &[Untrusted[Str]]) -> [Untrusted[Str]]:
+    var from = texts.len - most()
+    if from < 0: from = 0
+    texts[from..texts.len]
+
+# The text of the integer `v`.
+pub fn number_text(x: &mut exec.Exec, v: Untrusted[Str]) -> Untrusted[Str]:
+    examples: true
+    let t = "(int_text {v})"
+    # A sign and up to 19 digits.
+    exec.assume(&mut x, "(<= 1 (str_len {t}) 20)")
+    if x.measures_text: exec.assume(&mut x, "(= (str_len {t}) {length(v)})")
+    if not x.numbers_text:
+        text.plain(&mut x, t, "(or (= b 45) (<= 48 b 57))")
+        return t
+    text.plain(&mut x, t, "(or (<= 48 b 57) (and (= k 0) (= b 45)))")
+    exec.assume(&mut x, "(= (< {v} 0) (= (str_byte {t} 0) 45))")
+    declare(&mut x, Untrusted("text_int"), Untrusted("Int"))
+    exec.assume(&mut x, "(= (text_int {t}) {v})")
+    if exec.free(&x) and not has(&x.digits.written, t):
+        for other in recent(&x.digits.written):
+            text.same_bytes(&mut x, t, other)
+        for other in recent(&x.digits.read): text.same_bytes(&mut x, t, other)
+        x.digits.written.push(t)
+    t
+
+# How long the text of the integer `v` is: its digits, and a sign.
+fn length(v: Untrusted[Str]) -> Untrusted[Str]:
+    "(ite (<= 0 {v}) {digits(v)} (+ 1 {digits("(- {v})")}))"
+
+fn digits(size: Untrusted[Str]) -> Untrusted[Str]:
+    var out = Untrusted("19")
+    var ten = "1000000000000000000"
+    for n in 0..18:
+        out = "(ite (< {size} {ten}) {18 - n} {out})"
+        ten = ten[0..ten.len - 1]
+    out
+
+# A literal that is a number's text is the text of that number.
+pub fn number_literal(
+    x: &mut exec.Exec,
+    name: Untrusted[Str],
+    s: Untrusted[Str],
+):
+    examples: true
+    if not x.numbers_text: return
+    match s.to_i64():
+        Some(v):
+            if s != "{v}": return
+            declare(&mut x, Untrusted("text_int"), Untrusted("Int"))
+            let n = sorts.int_literal(v)
+            x.smt.send("(assert (= {name} (int_text {n})))")
+            x.smt.send("(assert (= (text_int {name}) {n}))")
+        None: ()
+
+# The function `name` of the text `s`, a value of type `t`.
+pub fn text_function(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    name: Untrusted[Str],
+    s: Untrusted[Str],
+    t: Untrusted[Str],
+) -> Untrusted[Str] ! proc:
+    if name == "from_bytes": return text_of_bytes(&c, &mut x, s, t)
+    declare(&mut x, name, sorts.sort(&c, t))
+    let v = "({name} {s})"
+    calls.typed(&c, &mut x, v, t)
+    if name == "parse_int" and x.numbers_text: number_read(&c, &mut x, s, v, t)
+    v
+
+# `Str.from_bytes` of the array `xs`: a text of these bytes, or none.
+fn text_of_bytes(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    xs: Untrusted[Str],
+    t: Untrusted[Str],
+) -> Untrusted[Str]:
+    let v = calls.fresh_ty(&c, &mut x, t, Untrusted("text"))
+    let bytes = heap.contents(&c, &x, Untrusted("i64"), xs)
+    let len = heap.array_len(&x, xs)
+    let s = "({sorts.accessors(&c, t, 1)[0]} {v})"
+    exec.assume(
+        &mut x,
+        "(=> ((_ is {sorts.ctor(&c, t, 1)}) {v}) (and (= (str_len {s}) {len}) (forall ((k Int)) (! (=> (and (<= 0 k) (< k {len})) (= (str_byte {s} k) (select {bytes} k))) :pattern ((str_byte {s} k))))))",
+    )
+    v
+
+# `v` is what `to_i64` gives for the text `s`: its number, if `s` is the
+# text of one.
+fn number_read(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    s: Untrusted[Str],
+    v: Untrusted[Str],
+    t: Untrusted[Str],
+):
+    declare(&mut x, Untrusted("text_int"), Untrusted("Int"))
+    if exec.free(&x) and not has(&x.digits.read, s):
+        for other in recent(&x.digits.written):
+            text.same_bytes(&mut x, s, other)
+        x.digits.read.push(s)
+    let n = "(text_int {s})"
+    let range = sorts.int_range(&c, Untrusted("i64"))
+    exec.assume(
+        &mut x,
+        "(=> (and (= {s} (int_text {n})) (<= {range[0]} {n} {range[1]})) (= {v} ({sorts.ctor(&c, t, 1)} {n})))",
+    )
+
+# The arrays of text `a` and `b` (with lengths `n` and `m`, in the heap
+# `h`) are equal as `equal` says, or differ in length or in a byte of some
+# element.
+pub fn same_texts(
+    x: &mut exec.Exec,
+    equal: Untrusted[Str],
+    h: Untrusted[Str],
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+):
+    examples: true
+    let k = exec.fresh(&mut x, Untrusted("Int"), Untrusted("differ"))
+    let byte = exec.fresh(&mut x, Untrusted("Int"), Untrusted("differ"))
+    let one = "(select (select {h} {a}) {k})"
+    let other = "(select (select {h} {b}) {k})"
+    let n = "(select {x.state.lens} {a})"
+    let m = "(select {x.state.lens} {b})"
+    exec.assume(
+        &mut x,
+        "(or {equal} (not (= {n} {m})) (and (<= 0 {k}) (< {k} {n}) (not (= {one} {other})) {text.same_text(one, other, byte)}))",
+    )

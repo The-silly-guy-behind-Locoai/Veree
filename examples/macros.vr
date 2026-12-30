@@ -1,0 +1,32 @@
+# Macros: `macro name(params) = expr` stands for a value and
+# `macro name(params):` with a block for statements; a call is written
+# `name!(args)`. Expansion happens on the syntax tree before checking, so
+# the expanded code is checked, run and proved like any other, and
+# `veree expand macros.vr` prints it.
+
+macro square(x) = x * x
+
+macro between(x, lo, hi) = lo <= x and x <= hi
+
+# Put two variables in order. `t` is renamed in each copy, so it never
+# clashes with a name of the caller.
+macro order(a, b):
+    if a > b:
+        let t = a
+        a = b
+        b = t
+
+fn distance2(x: i64, y: i64) -> i64:
+    requires -1000 <= x <= 1000 and -1000 <= y <= 1000
+    ensures result >= 0
+    examples: distance2(3, 4) == 25
+    square!(x) + square!(y)
+
+fn main():
+    var lo = 10
+    var hi = 2
+    order!(lo, hi)
+    print("{lo}..{hi}")
+    print(distance2(3, 4))
+    print(between!(5, lo, hi))
+    print(between!(square!(4), lo, hi))

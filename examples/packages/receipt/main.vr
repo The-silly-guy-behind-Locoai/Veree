@@ -1,0 +1,11 @@
+# A program with a dependency. Run it from the repository root with
+# `veree run examples/packages/receipt/main.vr`.
+use currency.cents
+
+fn main():
+    let prices = [250, 1999, 5]
+    var total = 0
+    for p in prices:
+        total += p
+        print(cents.show(p))
+    print("total {cents.show(total)}")

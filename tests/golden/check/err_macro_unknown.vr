@@ -1,0 +1,2 @@
+# A call of a macro that no `macro` line declares.
+fn main(): print(cube!(3))

@@ -1,0 +1,4 @@
+# A layout's gap is written out, not computed.
+view App():
+    state size = 8
+    column(gap: size): text "Hello"

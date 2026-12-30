@@ -1,0 +1,358 @@
+module check.views
+
+# `view` declarations, checked as veree-check does. Each expression of a
+# view, and each click handler, becomes a function of the names in scope
+# at that point: the view's parameters, its states, then the variables
+# of enclosing `for` lines. Handlers take the states `&mut`; the rest is
+# read only, and a value read is copied out. The functions' bodies come
+# after the other bodies (`sig` -2 - index, `Checker.views`), and once
+# effects are known each must have none (V0153).
+
+use check.code
+use check.decls
+use check.state
+use check.ty
+use check.ui
+use check.view_fns
+use check.view_uses
+use syntax.tree
+
+pub fn check_views(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: first_code("view App():\n    text \"hi\"\n") == "ok"
+    var sigs: [view_uses.Sig] = []
+    var homes: [i64] = []
+    var items: [tree.Node] = []
+    for m in 0..files.len:
+        c.enter(m)
+        for i in 0..files[m].len:
+            let item = files[m][i].clone()
+            if item.kind == "View":
+                let key = c.key(item.info[0].text)
+                if i > 0 and files[m][i - 1].kind == "Pub":
+                    c.ui_public.push(key)
+                var s = view_uses.Sig(key: key, names: [], types: [])
+                for p in item.info[1..item.info.len]:
+                    s.names.push(p.info[0].text)
+                    s.types.push(decls.resolve(&mut c, &p.kids[0]))
+                for other in sigs:
+                    if other.key == key:
+                        let name = item.info[0].clone()
+                        let message = "view `{name.text}` is defined twice"
+                        c.say(
+                            "V0102",
+                            name.start,
+                            name.end,
+                            message,
+                            Untrusted(""),
+                        )
+                sigs.push(s)
+                homes.push(m)
+                items.push(item)
+    for i in 0..items.len:
+        c.enter(homes[i])
+        check_view(&mut c, &items[i], &sigs[i], &sigs)
+    c.enter(0)
+
+# After effects are known: a view's code has none.
+pub fn check_view_effects(c: &mut state.Checker):
+    examples: first_code("view App():\n    text \"hi\"\n") == "ok"
+    for i in 0..c.bodies.len:
+        let sig = c.bodies[i].sig
+        if sig <= -2 and i < c.effects.len and c.effects[i].len > 0:
+            let f = c.views[-2 - sig].clone()
+            c.say(
+                "V0153",
+                f.start,
+                f.end,
+                Untrusted("a view's code has the effect `{c.effects[i][0]}`"),
+                Untrusted(
+                    "a view only computes what it shows; it cannot print, read input, loop forever or start tasks",
+                ),
+            )
+
+fn check_view(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    sig: &view_uses.Sig,
+    sigs: &[view_uses.Sig],
+):
+    var scope: [view_fns.Named] = []
+    for i in 0..sig.names.len:
+        let p = item.info[i + 1].info[0].clone()
+        scope.push(view_fns.Named(
+            name: sig.names[i],
+            ty: sig.types[i],
+            start: p.start,
+            end: p.end,
+            state: false,
+        ))
+    let params = scope.clone()
+    let first = c.views.len
+    var body: [tree.Node] = []
+    var keeps: [tree.Node] = []
+    var drawn = ui.View(
+        name: sig.key,
+        params: sig.names.len,
+        needs: [],
+        states: [],
+        keeps: [],
+        body: [],
+    )
+    for kid in item.kids:
+        if kid.kind == "Requires":
+            view_fns.rule(&mut c, &params, &kid.kids[0])
+            drawn.needs.push(view_uses.last(&c))
+    if params.len == 0 and drawn.needs.len > 0:
+        let f = c.views[drawn.needs[0]].clone()
+        c.say(
+            "V0153",
+            f.start,
+            f.end,
+            Untrusted(
+                "a view without parameters needs nothing from where it is shown",
+            ),
+            Untrusted(
+                "state what holds of its states with `invariant`, after the `state` lines",
+            ),
+        )
+    for kid in item.kids:
+        if kid.kind == "State":
+            let t = view_fns.view_fn(
+                &mut c,
+                &params,
+                &kid.kids[0],
+                Untrusted(""),
+                "",
+            )
+            drawn.states.push(view_uses.last(&c))
+            let name = kid.info[0].clone()
+            add_name(
+                &mut c,
+                &mut scope,
+                view_fns.Named(
+                    name: name.text,
+                    ty: t,
+                    start: name.start,
+                    end: name.end,
+                    state: true,
+                ),
+            )
+        elif kid.kind == "Invariant": keeps.push(kid.kids[0].clone())
+        elif kid.kind != "Requires": body.push(kid.clone())
+    drawn.keeps = view_uses.invariants(&mut c, &keeps, &scope)
+    drawn.body = nodes(&mut c, &body, &mut scope, &sigs)
+    c.ui.push(drawn)
+    for j in first..c.views.len: c.views[j].of_view = sig.key
+
+# The kind of a node, as the web target names it.
+fn kind_name(k: Str) -> Str:
+    examples: kind_name("Column") == "column"
+    let kinds = [
+        "text",
+        "button",
+        "image",
+        "input",
+        "link",
+        "column",
+        "row",
+        "if",
+    ]
+    for kind in kinds:
+        if k.len == kind.len and k[1..k.len] == kind[1..kind.len]: return kind
+    "else"
+
+# Add `n` to the scope unless the name is taken.
+fn add_name(
+    c: &mut state.Checker,
+    scope: &mut [view_fns.Named],
+    n: view_fns.Named,
+):
+    for m in scope:
+        if m.name == n.name:
+            c.say(
+                "V0113",
+                n.start,
+                n.end,
+                "`{n.name}` is already defined in this view",
+                Untrusted("choose a different name"),
+            )
+            return
+    scope.push(n)
+
+fn nodes(
+    c: &mut state.Checker,
+    list: &[tree.Node],
+    scope: &mut [view_fns.Named],
+    sigs: &[view_uses.Sig],
+) -> [ui.Node]:
+    var out: [ui.Node] = []
+    for n in list:
+        let made = node(&mut c, &n, &mut scope, &sigs)
+        # `elif` and `else` lines are parts of the `if` before them.
+        let part = n.kind == "Elif" or n.kind == "Else"
+        if part and out.len > 0 and out[out.len - 1].kind == "if":
+            out[out.len - 1].kids.push(made)
+        else: out.push(made)
+    out
+
+fn node(
+    c: &mut state.Checker,
+    n: &tree.Node,
+    scope: &mut [view_fns.Named],
+    sigs: &[view_uses.Sig],
+) -> ui.Node:
+    let k = n.kind
+    let text = Untrusted("Str")
+    var made = ui.node(kind_name(k))
+    if k == "Text":
+        view_fns.view_fn(&mut c, &scope, &n.kids[0], text, "the text shown")
+        made.fns.push(view_uses.last(&c))
+        made.style = view_fns.style_ref(&mut c, &n)
+    elif k == "Button":
+        view_fns.view_fn(&mut c, &scope, &n.kids[0], text, "button label")
+        made.fns.push(view_uses.last(&c))
+        made.style = view_fns.style_ref(&mut c, &n)
+        view_fns.handler(&mut c, &scope, &n.kids[1].kids[0])
+        made.fns.push(view_uses.last(&c))
+    elif k == "Image":
+        let alt = n.kids[1].kids[0].clone()
+        if view_fns.blank(&alt):
+            c.say(
+                "V0154",
+                alt.start,
+                alt.end,
+                Untrusted("an image's `alt` text is empty"),
+                Untrusted(
+                    "say what the image shows, for people who cannot see it",
+                ),
+            )
+        view_fns.view_fn(&mut c, &scope, &n.kids[0], text, "image source")
+        made.fns.push(view_uses.last(&c))
+        view_fns.view_fn(&mut c, &scope, &alt, text, "image alt text")
+        made.fns.push(view_uses.last(&c))
+    elif k == "Input":
+        if view_fns.blank(&n.kids[0]):
+            c.say(
+                "V0154",
+                n.kids[0].start,
+                n.kids[0].end,
+                Untrusted("an input's label is empty"),
+                Untrusted(
+                    "say what goes in the field, such as `input \"Your name\" bind: name`",
+                ),
+            )
+        view_fns.view_fn(&mut c, &scope, &n.kids[0], text, "an input's label")
+        made.fns.push(view_uses.last(&c))
+        made.state = view_fns.bound_state(&mut c, &n.info[0], &scope)
+        made.start = n.info[1].start
+        made.end = n.info[1].end
+    elif k == "Link":
+        view_fns.view_fn(&mut c, &scope, &n.kids[0], text, "link")
+        made.fns.push(view_uses.last(&c))
+        made.name = view_uses.link_target(&mut c, &n.info[0], &sigs)
+        if made.name.len > 0: made.style = view_fns.style_ref(&mut c, &n)
+    elif k == "Column" or k == "Row":
+        var rest = n.kids.clone()
+        if rest.len > 0 and rest[0].kind == "Gap":
+            let g = rest[0].kids[0].clone()
+            var ok = false
+            match g.text.to_i64():
+                Some(v):
+                    ok = g.kind == "Int" and v <= 10000
+                    made.gap = v
+                None: ()
+            if not ok:
+                c.say(
+                    "V0153",
+                    g.start,
+                    g.end,
+                    Untrusted(
+                        "`gap` needs a whole number of pixels, such as `8`",
+                    ),
+                    Untrusted("a layout's sizes are written out, not computed"),
+                )
+            rest = rest[1..rest.len]
+        made.style = view_fns.style_ref(&mut c, &n)
+        made.kids = nodes(&mut c, &rest, &mut scope, &sigs)
+    elif k == "If" or k == "Elif":
+        view_fns.view_fn(
+            &mut c,
+            &scope,
+            &n.kids[0],
+            Untrusted("bool"),
+            "a condition",
+        )
+        var branch = ui.node("branch")
+        branch.fns.push(view_uses.last(&c))
+        branch.kids = nodes(&mut c, &n.kids[1..n.kids.len], &mut scope, &sigs)
+        if k == "Elif": return branch
+        made.kids.push(branch)
+    elif k == "Else": made.kids = nodes(&mut c, &n.kids, &mut scope, &sigs)
+    elif k == "For": return view_for(&mut c, &n, &mut scope, &sigs)
+    elif k == "Use":
+        return view_uses.view_use(&mut c, &n.kids[0], &scope, &sigs)
+    made
+
+fn view_for(
+    c: &mut state.Checker,
+    n: &tree.Node,
+    scope: &mut [view_fns.Named],
+    sigs: &[view_uses.Sig],
+) -> ui.Node:
+    var made = ui.node("for")
+    var elem = Untrusted("i64")
+    var start = 1
+    if n.kids.len > 1 and n.kids[1].kind == "To":
+        view_fns.view_fn(
+            &mut c,
+            &scope,
+            &n.kids[0],
+            Untrusted("i64"),
+            "a range",
+        )
+        made.fns.push(view_uses.last(&c))
+        view_fns.view_fn(
+            &mut c,
+            &scope,
+            &n.kids[1].kids[0],
+            Untrusted("i64"),
+            "a range",
+        )
+        made.fns.push(view_uses.last(&c))
+        start = 2
+    else:
+        let t = view_fns.view_fn(&mut c, &scope, &n.kids[0], Untrusted(""), "")
+        made.fns.push(view_uses.last(&c))
+        elem = Untrusted("?")
+        if ty.is_array(t): elem = ty.elem(t)
+        elif t != "?":
+            c.say(
+                "V0153",
+                n.kids[0].start,
+                n.kids[0].end,
+                "`for` in a view goes over an array, not `{ty.shown(t)}`",
+                Untrusted("write `for x in xs:` or `for i in 0..n:`"),
+            )
+    # The variable is in scope only inside the loop.
+    var inner = scope.clone()
+    let name = n.info[0].clone()
+    add_name(
+        &mut c,
+        &mut inner,
+        view_fns.Named(
+            name: name.text,
+            ty: elem,
+            start: name.start,
+            end: name.end,
+            state: false,
+        ),
+    )
+    made.kids = nodes(&mut c, &n.kids[start..n.kids.len], &mut inner, &sigs)
+    made
+
+fn first_code(src: Str) -> Str:
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    check_views(&mut c, &files)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"

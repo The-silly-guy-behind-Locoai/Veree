@@ -1,0 +1,6 @@
+# A block macro stands for statements, not a value.
+macro show(x):
+    print(x)
+
+fn main():
+    let y = show!(1)

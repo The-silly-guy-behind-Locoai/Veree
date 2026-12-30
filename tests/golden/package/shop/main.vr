@@ -1,0 +1,8 @@
+# A program with two dependencies: `log` may print, and `mathx`, whose own
+# code is pure, needs no effects.
+use log.fmt
+use mathx.ops
+
+fn main():
+    fmt.line("starting")
+    print(ops.named(7))

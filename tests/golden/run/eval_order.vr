@@ -1,0 +1,68 @@
+type Pair:
+    a: i64
+    b: i64
+
+type Tree = Leaf(value: i64) or Node(left: [Tree], right: [Tree])
+
+fn trace(label: Str, v: i64) -> i64:
+    print("eval {label}")
+    v
+
+fn yes(label: Str) -> bool:
+    print("test {label}")
+    true
+
+fn no(label: Str) -> bool:
+    print("test {label}")
+    false
+
+fn sum_tree(t: &Tree) -> i64:
+    match t:
+        Leaf(value): value
+        Node(left, right): sum_tree(&left[0]) + sum_tree(&right[0])
+
+fn find(xs: &[i64], target: i64) -> Option[i64]:
+    ensures xs.len >= 0
+    for i in 0..xs.len:
+        if xs[i] == target: return Some(i)
+    None
+
+fn sign(x: i64) -> Str:
+    ensures result != ""
+    if x < 0: return "negative"
+    if x == 0: "zero"
+    else: "positive"
+
+fn main():
+    print(trace("a", 1) + trace("b", 2) * trace("c", 3))
+    let p = Pair(a: trace("a", 10), b: trace("b", 20))
+    print(p.a - p.b)
+    var xs = [0, 0, 0]
+    xs[trace("index", 1)] = trace("value", 5)
+    print(xs[1])
+    print(no("1") and yes("2"))
+    print(yes("3") or no("4"))
+    print(yes("5") and no("6") or yes("7"))
+    print(trace("x", 1) < trace("y", 0) < trace("z", 5))
+    let label = if p.a > 5: "big"
+    else: "small"
+    print("label {label}, sign {sign(-3)} {sign(0)} {sign(8)}")
+    let n = match find(&xs, 5):
+        Some(i): i
+        None: -1
+    print(n)
+    let t = Node(
+        left: [Leaf(value: 3)],
+        right: [Node(left: [Leaf(value: 4)], right: [Leaf(value: 5)])],
+    )
+    print(sum_tree(&t))
+    let v = for i in 0..3: print(i)
+    print("{v == ()}")
+    let total: i32 = 0
+    var acc = total
+    for i in 0..5:
+        acc += if i % 2 == 0: 10
+        else: 1
+    print(acc)
+    print(f64(acc) / 3.0)
+    print("{1.0e-7} {123456789.125} {-1.5e300} {2.0 * 0.1}")

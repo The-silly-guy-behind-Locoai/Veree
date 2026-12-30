@@ -1,0 +1,341 @@
+module check.styles
+
+# `style` and `theme:` declarations, checked as veree-check does: a
+# style's values are written out (sizes whole pixels, colors `#rgb` or
+# `#rrggbb`, `bold` and `italic` true or false, `align` left, center or
+# right), or taken from the main file's theme as `theme.name`; a style
+# that sets a text color or a background must meet the WCAG AA contrast
+# ratio, 4.5 to 1, against the page's black on white for the other.
+# Styles are keyed by qualified name in `Checker.styles`; `pub` ones are
+# also in `Checker.ui_public`.
+
+use check.state
+use syntax.tree
+
+pub fn check_styles(c: &mut state.Checker, files: &[[tree.Node]]):
+    examples: first("style s:\n    padding: 4\n    bold: true\n") == "ok"
+    c.enter(0)
+    let theme = theme_of(&mut c, &files[0])
+    for m in 0..files.len:
+        c.enter(m)
+        for i in 0..files[m].len:
+            let item = files[m][i].clone()
+            if item.kind == "Style" and item.parts.len > 0 and m != 0:
+                c.say(
+                    "V0151",
+                    item.start,
+                    item.end,
+                    Untrusted("a module has no `theme:`"),
+                    Untrusted(
+                        "the theme belongs to the program: put it in the main file, and use `theme.name` in any module's styles",
+                    ),
+                )
+            elif item.kind == "Style" and item.parts.len == 0:
+                let key = c.key(item.text)
+                if has(&c.styles, key):
+                    let message = "style `{item.text}` is defined twice"
+                    c.say(
+                        "V0102",
+                        item.info[0].start,
+                        item.info[0].end,
+                        message,
+                        Untrusted(""),
+                    )
+                if i > 0 and files[m][i - 1].kind == "Pub":
+                    c.ui_public.push(key)
+                c.styles.push(key)
+                let css = style(&mut c, &item, &theme)
+                c.css.push(css)
+    c.enter(0)
+
+fn has(list: &[Untrusted[Str]], s: Untrusted[Str]) -> bool:
+    for x in list:
+        if x == s: return true
+    false
+
+# The values of the file's `theme:`, as `Prop` nodes.
+fn theme_of(c: &mut state.Checker, items: &[tree.Node]) -> [tree.Node]:
+    var theme: [tree.Node] = []
+    var seen = false
+    for item in items:
+        if item.kind == "Style" and item.parts.len > 0:
+            if seen:
+                c.say(
+                    "V0102",
+                    item.start,
+                    item.end,
+                    Untrusted("a program has one `theme:`"),
+                    Untrusted("put every value in the first `theme:`"),
+                )
+            seen = true
+            for p in item.kids:
+                if p.kind == "Prop":
+                    var known = false
+                    for t in theme:
+                        if t.text == p.text: known = true
+                    if known:
+                        let message = "`theme.{p.text}` is set twice"
+                        c.say(
+                            "V0102",
+                            p.info[0].start,
+                            p.info[0].end,
+                            message,
+                            Untrusted(""),
+                        )
+                    else: theme.push(p.clone())
+    theme
+
+# What kind of value a property takes, or "" for no property.
+fn kind_of(prop: Untrusted[Str]) -> Str:
+    examples: kind_of(Untrusted("radius")) == "size"
+    let sizes = [
+        "padding",
+        "margin",
+        "gap",
+        "radius",
+        "font_size",
+        "width",
+        "max_width",
+        "border",
+    ]
+    for s in sizes:
+        if prop == s: return "size"
+    if prop == "color" or prop == "background" or prop == "border_color":
+        return "color"
+    if prop == "bold" or prop == "italic": return "flag"
+    if prop == "align": return "align"
+    ""
+
+# The CSS name of a property.
+fn css_name(prop: Untrusted[Str]) -> Untrusted[Str]:
+    examples: css_name(Untrusted("font_size")) == "font-size"
+    if prop == "radius": return Untrusted("border-radius")
+    if prop == "font_size": return Untrusted("font-size")
+    if prop == "max_width": return Untrusted("max-width")
+    if prop == "border": return Untrusted("border-width")
+    if prop == "background": return Untrusted("background-color")
+    if prop == "border_color": return Untrusted("border-color")
+    if prop == "bold": return Untrusted("font-weight")
+    if prop == "italic": return Untrusted("font-style")
+    if prop == "align": return Untrusted("text-align")
+    prop
+
+# A style's CSS declarations, `name: value;` each.
+fn style(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    theme: &[tree.Node],
+) -> [Untrusted[Str]]:
+    var css: [Untrusted[Str]] = []
+    var seen: [Untrusted[Str]] = []
+    var color: [i64] = []
+    var background: [i64] = []
+    for p in item.kids:
+        if p.kind == "Prop":
+            let name = p.info[0].clone()
+            let kind = kind_of(p.text)
+            if kind.len == 0:
+                c.say(
+                    "V0151",
+                    name.start,
+                    name.end,
+                    "`{p.text}` is not a style property",
+                    Untrusted(
+                        "a style sets padding, margin, gap, radius, font_size, width, max_width, border, color, background, border_color, bold, italic, align",
+                    ),
+                )
+            elif has(&seen, p.text):
+                let message = "`{p.text}` is set twice in this style"
+                c.say("V0102", name.start, name.end, message, Untrusted(""))
+            else:
+                seen.push(p.text)
+                match value(&mut c, p.text, kind, &p.kids[0], &theme):
+                    Some(text):
+                        if p.text == "color": color = rgb(text)
+                        if p.text == "background": background = rgb(text)
+                        if p.text == "border":
+                            css.push(Untrusted("border-style: solid;"))
+                        var shown = text
+                        if shown == "on": shown = p.text
+                        css.push("{css_name(p.text)}: {shown};")
+                    None: ()
+    if color.len == 0 and background.len == 0: return css
+    let one = color.len == 0 or background.len == 0
+    if color.len == 0: color = [0, 0, 0]
+    if background.len == 0: background = [255, 255, 255]
+    let ratio = contrast(&color, &background)
+    if ratio < 4.5:
+        # Hundredths, rounded down.
+        var n: i32 = 0
+        for n < 2200 and f64(n + 1) <= ratio * 100.0:
+            decreases 2200 - n
+            n += 1
+        var cents = "{n % 100}"
+        if n % 100 < 10: cents = "0{cents}"
+        var black = ""
+        if one: black = " (the page's text is black on white)"
+        c.say(
+            "V0152",
+            item.start,
+            item.end,
+            "style `{item.text}` has text that is hard to read: contrast {n / 100}.{cents} to 1",
+            Untrusted(
+                "text and its background need a contrast of at least 4.5 to 1; make one darker or the other lighter{black}",
+            ),
+        )
+    css
+
+# The CSS text of a value written out, maybe taken from the theme; None
+# after an error.
+fn value(
+    c: &mut state.Checker,
+    prop: Untrusted[Str],
+    kind: Str,
+    written: &tree.Node,
+    theme: &[tree.Node],
+) -> Option[Untrusted[Str]]:
+    var v = written.clone()
+    let from_theme = (
+        v.kind == "Field"
+        and v.kids[0].kind == "Name"
+        and v.kids[0].text == "theme"
+    )
+    if from_theme:
+        var found = false
+        for t in theme:
+            if not found and t.text == written.text:
+                v = t.kids[0].clone()
+                found = true
+        if not found:
+            var names: [Untrusted[Str]] = []
+            for t in theme: names.push("`{t.text}`")
+            var hint = Untrusted(
+                "declare values in a `theme:` block, such as `text: \"#1a1a1a\"`",
+            )
+            if names.len > 0: hint = "the theme has {Str.join(names, ", ")}"
+            let message = "the theme has no `{written.text}`"
+            c.say(
+                "V0151",
+                written.info[0].start,
+                written.info[0].end,
+                message,
+                hint,
+            )
+            return None
+    let text = literal(&v)
+    var ok = false
+    if kind == "size":
+        match v.text.to_i64():
+            Some(n): ok = v.kind == "Int" and n <= 10000
+            None: ()
+    elif kind == "flag": ok = v.kind == "Bool"
+    elif kind == "color": ok = v.kind == "Str" and rgb(text).len == 3
+    else:
+        ok = (
+            v.kind == "Str"
+            and (text == "left" or text == "center" or text == "right")
+        )
+    if ok and kind == "size": return Some("{v.text}px")
+    if ok and kind == "flag":
+        if v.text == "false": return Some(Untrusted("normal"))
+        return Some(Untrusted("on"))
+    if ok: return Some(text)
+    var want = "`\"left\"`, `\"center\"` or `\"right\"`"
+    if kind == "size": want = "a whole number of pixels, such as `16`"
+    if kind == "flag": want = "`true` or `false`"
+    if kind == "color": want = "a color written `\"#rrggbb\"` or `\"#rgb\"`"
+    if from_theme:
+        c.say(
+            "V0151",
+            written.start,
+            written.end,
+            "`{prop}` needs {want}, and `theme.{written.text}` is not one",
+            Untrusted(
+                "use a theme value of the right kind, or write the value here",
+            ),
+        )
+    else:
+        c.say(
+            "V0151",
+            v.start,
+            v.end,
+            "`{prop}` needs {want}",
+            Untrusted("a style's values are written out, not computed"),
+        )
+    None
+
+# The text of a string with no interpolation, without its quotes.
+fn literal(v: &tree.Node) -> Untrusted[Str]:
+    examples: literal(&tree.node("Int", Untrusted("1"))) == ""
+    if v.kind != "Str" or v.kids.len != 1 or v.kids[0].kind != "Text":
+        return Untrusted("")
+    let t = v.kids[0].text
+    t[1..t.len - 1]
+
+# `#rgb` or `#rrggbb` as red, green and blue; none for anything else.
+fn rgb(text: Untrusted[Str]) -> [i64]:
+    examples: rgb(Untrusted("#fff"))[2] == 255
+    var digits: [i64] = []
+    if text.len == 0 or text.byte(0) != 35: return []
+    for i in 1..text.len:
+        let d = hex(text.byte(i))
+        if d < 0: return []
+        digits.push(d)
+    if digits.len == 3: return [digits[0] * 17, digits[1] * 17, digits[2] * 17]
+    if digits.len == 6:
+        return [
+            digits[0] * 16 + digits[1],
+            digits[2] * 16 + digits[3],
+            digits[4] * 16 + digits[5],
+        ]
+    []
+
+fn hex(b: i64) -> i64:
+    examples: hex(70) == 15
+    if b >= 48 and b <= 57: return b - 48
+    if b >= 97 and b <= 102: return b - 87
+    if b >= 65 and b <= 70: return b - 55
+    -1
+
+# The WCAG contrast ratio of two colors, from 1 to 21.
+fn contrast(a: &[i64], b: &[i64]) -> f64:
+    examples: contrast(&[0, 0, 0], &[255, 255, 255]) > 20.9
+    let la = luminance(&a)
+    let lb = luminance(&b)
+    if la > lb: (la + 0.05) / (lb + 0.05)
+    else: (lb + 0.05) / (la + 0.05)
+
+# Relative luminance, as WCAG 2 defines it.
+fn luminance(c: &[i64]) -> f64:
+    examples: luminance(&[255, 255, 255]) > 0.99
+    0.2126 * channel(c[0]) + 0.7152 * channel(c[1]) + 0.0722 * channel(c[2])
+
+fn channel(v: i64) -> f64:
+    examples: channel(0) < 0.001
+    var x = 0.0
+    match v.try_into[i32]():
+        Some(n): x = f64(n) / 255.0
+        None: ()
+    if x <= 0.03928: return x / 12.92
+    let y = (x + 0.055) / 1.055
+    y * y * fifth_root(y * y)
+
+# The fifth root of `a`, for 0 < a <= 1, by Newton's method from above.
+fn fifth_root(a: f64) -> f64:
+    examples: fifth_root(0.03125) < 0.5000001
+    var y = 1.0
+    for i in 0..60:
+        let y4 = y * y * y * y
+        y = (4.0 * y + a / y4) / 5.0
+    y
+
+fn first(src: Str) -> Str:
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    check_styles(&mut c, &files)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"
+
+test "contrast at the edge":
+    assert contrast(&[119, 119, 119], &[255, 255, 255]) < 4.5
+    assert contrast(&[118, 118, 118], &[255, 255, 255]) >= 4.5

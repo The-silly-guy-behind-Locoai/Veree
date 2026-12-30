@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_value.vr
+---
+--- stderr ---
+[V0160] Error: `twice!` gave statements where a value is wanted
+   ╭─[ err_code_macro_value.vr:4:20 ]
+   │
+ 4 │ fn main(): let x = twice!(1)
+   │                    ────┬────  
+   │                        ╰────── bad_macro
+   │ 
+   │ Help: call it on a line of its own
+───╯
+--- exit code 1 ---

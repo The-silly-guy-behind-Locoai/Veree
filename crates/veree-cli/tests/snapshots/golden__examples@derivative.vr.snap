@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 152
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/derivative.vr
+---
+x = 0: y = 0, dy/dx = -2
+x = 1: y = -1, dy/dx = 1
+x = 2: y = 4, dy/dx = 10
+x = 3: y = 21, dy/dx = 25

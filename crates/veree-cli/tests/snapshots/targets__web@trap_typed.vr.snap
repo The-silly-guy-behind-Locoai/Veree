@@ -1,0 +1,12 @@
+---
+source: crates/veree-cli/tests/targets.rs
+expression: "drive_page(path, &work)"
+input_file: tests/golden/web/trap_typed.vr
+---
+--- start
+label class="v-input"
+  "Name"
+  input value="a"
+p "Hello, a"
+--- type Name: bc
+pre role="alert" "runtime error at trap_typed.vr:6:15: invariant of `App` failed: name.len < 3"

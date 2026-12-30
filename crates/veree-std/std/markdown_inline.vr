@@ -1,0 +1,476 @@
+@level proved
+module std.markdown_inline
+
+use std.markdown_links
+use std.markdown_text
+
+## A part of a paragraph. Open and close parts come in matched pairs.
+pub type Inline = Text(text: Untrusted[Str]) or Code(text: Untrusted[Str]) or Soft or Hard or EmphOpen or EmphClose or StrongOpen or StrongClose or LinkOpen(url: Untrusted[Str], title: Untrusted[Str]) or LinkClose or ImageOpen(url: Untrusted[Str], title: Untrusted[Str]) or ImageClose
+
+type Kind = KText or KCode or KDelim or KOpen or KImgOpen or KSoft or KHard or KLink or KLinkEnd or KImg or KImgEnd
+
+# One piece of the paragraph, in order. A text or delimiter item names the
+# bytes `a` to `b`; a delimiter run counts the characters its matches used
+# on the left (`uc`, as a closer) and on the right (`uo`, as an opener).
+# `first` and `closes` give the events where it closed; `opens` is the
+# newest event where it opened (older ones follow through `Scan.ev_next`).
+type Item:
+    kind: Kind
+    a: i64
+    b: i64
+    ch: i64
+    orig: i64
+    uc: i64
+    uo: i64
+    can_open: bool
+    can_close: bool
+    first: i64
+    closes: i64
+    opens: i64
+    u0: i64
+    u1: i64
+    t0: i64
+    t1: i64
+
+type Bracket:
+    item: i64
+    dstart: i64
+
+type Scan:
+    items: [Item]
+    dl: [i64]
+    brs: [Bracket]
+    below: i64
+    ev_strong: [bool]
+    ev_next: [i64]
+
+type Flank:
+    open: bool
+    close: bool
+
+type Runs:
+    pos: [i64]
+    len: [i64]
+    next: [i64]
+
+fn max_depth() -> i64: 24
+
+fn blank(kind: Kind, a: i64, b: i64) -> Item:
+    Item(
+        kind: kind,
+        a: a,
+        b: b,
+        ch: 0,
+        orig: 0,
+        uc: 0,
+        uo: 0,
+        can_open: false,
+        can_close: false,
+        first: 0,
+        closes: 0,
+        opens: -1,
+        u0: 0,
+        u1: 0,
+        t0: 0,
+        t1: 0,
+    )
+
+fn item(s: &Scan, i: i64) -> Item:
+    if 0 <= i and i < s.items.len: s.items[i]
+    else: blank(KText, 0, 0)
+
+fn add(s: &mut Scan, it: Item): s.items.push(it)
+
+# Plain text from `a` to `b`, if any.
+fn flush(s: &mut Scan, a: i64, b: i64):
+    if a < b: add(&mut s, blank(KText, a, b))
+
+fn rem(it: Item) -> i64:
+    markdown_text.lim(it.orig) - markdown_text.lim(it.uc) - markdown_text.lim(it.uo)
+
+# The runs of backticks, and for each the next run of the same length.
+fn backtick_runs(t: Untrusted[Str]) -> Runs:
+    requires t.len <= 1000000000
+    ensures result.pos.len == result.next.len
+    var pos: [i64] = []
+    var most = 0
+    var i = 0
+    var lens: [i64] = []
+    for i < t.len:
+        invariant 0 <= i <= t.len
+        invariant 0 <= most <= i
+        invariant pos.len == lens.len
+        decreases t.len - i
+        if t.byte(i) == 96:
+            var j = i
+            for j < t.len and t.byte(j) == 96:
+                invariant i <= j <= t.len
+                decreases t.len - j
+                j += 1
+            pos.push(i)
+            lens.push(j - i)
+            if j - i > most: most = j - i
+            i = j
+        else: i += 1
+    var last: [i64] = []
+    for k in 0..most + 1:
+        invariant last.len == k
+        last.push(-1)
+    var next: [i64] = []
+    for r in 0..pos.len:
+        invariant next.len == r
+        next.push(-1)
+    for r in 0..pos.len:
+        invariant next.len == pos.len
+        invariant pos.len == lens.len
+        let idx = pos.len - 1 - r
+        let n = lens[idx]
+        if 0 <= n and n < last.len:
+            next[idx] = last[n]
+            last[n] = idx
+    Runs(pos: pos, len: lens, next: next)
+
+# Whether a delimiter run of `ch` between the bytes `before` and `after`
+# (-1 at the edges) can open and close emphasis (CommonMark's flanking).
+fn flanking(ch: i64, before: i64, after: i64) -> Flank:
+    let ws_b = before < 0 or markdown_text.is_space(before)
+    let ws_a = after < 0 or markdown_text.is_space(after)
+    let p_b = before >= 0 and markdown_text.is_punct(before)
+    let p_a = after >= 0 and markdown_text.is_punct(after)
+    let left = not ws_a and (not p_a or ws_b or p_b)
+    let right = not ws_b and (not p_b or ws_a or p_a)
+    if ch == 95:
+        Flank(
+            open: left and (not right or p_b),
+            close: right and (not left or p_a),
+        )
+    else: Flank(open: left, close: right)
+
+# Where the run of `ch` that starts at `i` ends.
+fn run_end(t: Untrusted[Str], i: i64, ch: i64) -> i64:
+    requires 0 <= i and i < t.len
+    ensures i < result and result <= t.len
+    var j = i + 1
+    for j < t.len and t.byte(j) == ch:
+        invariant i < j <= t.len
+        decreases t.len - j
+        j += 1
+    j
+
+# CommonMark's "rule of 3": runs that could both open and close do not
+# match when their lengths add up to a multiple of 3.
+fn odd_match(o: Item, c: Item) -> bool:
+    (
+        (c.can_open or o.can_close)
+        and markdown_text.lim(c.orig) % 3 != 0
+        and (markdown_text.lim(o.orig) + markdown_text.lim(c.orig)) % 3 == 0
+    )
+
+# Which of twelve "nothing to find below here" marks a closer uses.
+fn mark_of(c: Item) -> i64:
+    ensures 0 <= result and result < 12
+    var m = 0
+    if c.ch == 95: m = 6
+    if c.can_open: m += 3
+    m + markdown_text.lim(c.orig) % 3
+
+# The place in `st` of the nearest opener `c` can close, not below `bottom`.
+fn find_opener(s: &Scan, st: &[i64], c: Item, bottom: i64) -> i64:
+    ensures -1 <= result and result < st.len
+    var p = st.len - 1
+    for step in 0..st.len:
+        invariant -1 <= p and p < st.len
+        if p < 0 or p < bottom: return -1
+        let o = item(&s, st[p])
+        if o.ch == c.ch and o.can_open and rem(o) > 0 and not odd_match(o, c):
+            return p
+        p -= 1
+    -1
+
+# Match the delimiter runs `s.dl[from..]` as emphasis, with a stack of runs
+# that can still open. Each run is looked at once, so this takes time
+# linear in their number (the marks stop repeated fruitless searches).
+fn emphasis(s: &mut Scan, from: i64):
+    requires 0 <= from
+    var st: [i64] = []
+    var marks: [i64] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+    for k in from..s.dl.len:
+        invariant marks.len == 12
+        let c = s.dl[k]
+        let cur = item(&s, c)
+        var left = rem(cur)
+        var used = 0
+        var first = -1
+        var closes = 0
+        if cur.can_close and left > 0:
+            let key = mark_of(cur)
+            for step in 0..markdown_text.lim(cur.orig):
+                invariant marks.len == 12
+                invariant 0 <= used and used <= 2 * step
+                invariant 0 <= closes and closes <= step
+                if left <= 0: break
+                let p = find_opener(&s, &st, cur, marks[key])
+                if p < 0:
+                    marks[key] = st.len
+                    break
+                let at = st[p]
+                let o = item(&s, at)
+                var n = 1
+                if rem(o) >= 2 and left >= 2: n = 2
+                let ev = s.ev_strong.len
+                s.ev_strong.push(n == 2)
+                s.ev_next.push(o.opens)
+                if 0 <= at and at < s.items.len:
+                    s.items[at].opens = ev
+                    s.items[at].uo = markdown_text.lim(o.uo) + n
+                if first < 0: first = ev
+                closes += 1
+                used += n
+                left -= n
+                markdown_text.truncate(&mut st, p + 1)
+                if rem(item(&s, at)) <= 0: markdown_text.truncate(&mut st, p)
+                for q in 0..12:
+                    invariant marks.len == 12
+                    if marks[q] > st.len: marks[q] = st.len
+        if 0 <= c and c < s.items.len:
+            s.items[c].uc = used
+            s.items[c].first = first
+            s.items[c].closes = closes
+        if left > 0 and cur.can_open: st.push(c)
+
+# The `]` at `i`: it closes a link or image if the nearest `[` is open
+# and `(...)` follows, else it is text. Gives the place to go on from.
+fn close_bracket(s: &mut Scan, t: Untrusted[Str], i: i64) -> i64:
+    requires 0 <= i and i < t.len and t.len <= 1000000000
+    ensures i < result and result <= t.len
+    if s.brs.len == 0:
+        add(&mut s, blank(KText, i, i + 1))
+        return i + 1
+    let top = s.brs.len - 1
+    let br = s.brs[top]
+    let o = item(&s, br.item)
+    let inactive = o.kind is KOpen and top < s.below
+    markdown_text.drop_last(&mut s.brs)
+    if s.below > s.brs.len: s.below = s.brs.len
+    if not inactive and i + 1 < t.len and t.byte(i + 1) == 40:
+        let tail = markdown_links.link_tail(t, i + 1)
+        if tail.ok:
+            let from = markdown_text.lim(br.dstart)
+            emphasis(&mut s, from)
+            markdown_text.truncate(&mut s.dl, from)
+            if 0 <= br.item and br.item < s.items.len:
+                var kind = KLink
+                var end_kind = KLinkEnd
+                if o.kind is KImgOpen:
+                    kind = KImg
+                    end_kind = KImgEnd
+                s.items[br.item].kind = kind
+                s.items[br.item].u0 = tail.u0
+                s.items[br.item].u1 = tail.u1
+                s.items[br.item].t0 = tail.t0
+                s.items[br.item].t1 = tail.t1
+                add(&mut s, blank(end_kind, i, tail.end))
+                if o.kind is KOpen: s.below = s.brs.len
+                return tail.end
+    add(&mut s, blank(KText, i, i + 1))
+    i + 1
+
+fn scan(t: Untrusted[Str], s: &mut Scan):
+    requires t.len <= 1000000000
+    let runs = backtick_runs(t)
+    var ri = 0
+    var ts = 0
+    var i = 0
+    for i < t.len:
+        invariant 0 <= ts and ts <= i and i <= t.len
+        invariant 0 <= ri
+        decreases t.len - i
+        let b = t.byte(i)
+        if b == 92:
+            let nb = markdown_text.byte_at(t, i + 1)
+            if nb == 10:
+                flush(&mut s, ts, i)
+                add(&mut s, blank(KHard, i, i + 2))
+                i += 2
+                ts = i
+            elif nb >= 0 and markdown_text.is_punct(nb):
+                flush(&mut s, ts, i)
+                add(&mut s, blank(KText, i + 1, i + 2))
+                i += 2
+                ts = i
+            else: i += 1
+        elif b == 96:
+            let j = run_end(t, i, 96)
+            for ri < runs.pos.len and runs.pos[ri] < i:
+                invariant 0 <= ri
+                decreases runs.pos.len - ri
+                ri += 1
+            var done = false
+            if ri < runs.pos.len and ri < runs.next.len and runs.pos[ri] == i:
+                let nx = runs.next[ri]
+                if 0 <= nx and nx < runs.pos.len:
+                    let c0 = runs.pos[nx]
+                    if c0 >= j and c0 <= t.len and c0 + (j - i) <= t.len:
+                        flush(&mut s, ts, i)
+                        add(&mut s, blank(KCode, j, c0))
+                        i = c0 + (j - i)
+                        ts = i
+                        done = true
+            if not done: i = j
+        elif b == 42 or b == 95:
+            let j = run_end(t, i, b)
+            let f = flanking(
+                b,
+                markdown_text.byte_at(t, i - 1),
+                markdown_text.byte_at(t, j),
+            )
+            if f.open or f.close:
+                flush(&mut s, ts, i)
+                var d = blank(KDelim, i, j)
+                d.ch = b
+                d.orig = j - i
+                d.can_open = f.open
+                d.can_close = f.close
+                s.dl.push(s.items.len)
+                add(&mut s, d)
+                ts = j
+            i = j
+        elif b == 91 or b == 33 and markdown_text.byte_at(t, i + 1) == 91:
+            flush(&mut s, ts, i)
+            s.brs.push(Bracket(item: s.items.len, dstart: s.dl.len))
+            if b == 91:
+                add(&mut s, blank(KOpen, i, i + 1))
+                i += 1
+            else:
+                add(&mut s, blank(KImgOpen, i, i + 2))
+                i += 2
+            ts = i
+        elif b == 93:
+            flush(&mut s, ts, i)
+            i = close_bracket(&mut s, t, i)
+            ts = i
+        elif b == 60:
+            let tail = markdown_links.autolink(t, i)
+            if tail.ok:
+                flush(&mut s, ts, i)
+                var l = blank(KLink, i, tail.end)
+                l.u0 = tail.u0
+                l.u1 = tail.u1
+                l.ch = tail.t0
+                add(&mut s, l)
+                add(&mut s, blank(KText, tail.u0, tail.u1))
+                add(&mut s, blank(KLinkEnd, tail.u1, tail.end))
+                i = tail.end
+                ts = i
+            else: i += 1
+        elif b == 10:
+            var e = i
+            for e > ts and t.byte(e - 1) == 32:
+                invariant ts <= e and e <= i
+                decreases e
+                e -= 1
+            flush(&mut s, ts, e)
+            if i - e >= 2: add(&mut s, blank(KHard, e, i + 1))
+            else: add(&mut s, blank(KSoft, e, i + 1))
+            i += 1
+            ts = i
+        else: i += 1
+    flush(&mut s, ts, t.len)
+    emphasis(&mut s, 0)
+
+# The parts, in order. A delimiter run gives the closing parts of its
+# matches, then the characters left over, then the opening parts (the
+# match made last is the outermost). Pairs nested more than `max_depth`
+# deep are left out, both halves.
+fn emit(t: Untrusted[Str], s: &Scan) -> [Inline]:
+    requires t.len <= 1000000000
+    var out: [Inline] = []
+    var skip: [bool] = []
+    for e in 0..s.ev_strong.len:
+        invariant skip.len == e
+        skip.push(false)
+    var depth = 0
+    for k in 0..s.items.len:
+        invariant skip.len == s.ev_strong.len
+        invariant 0 <= depth and depth <= max_depth()
+        let it = s.items[k]
+        match it.kind:
+            KText:
+                out.push(Text(text: markdown_text.cooked(t, it.a, it.b, false)))
+            KCode: out.push(Code(text: markdown_text.code_text(t, it.a, it.b)))
+            KSoft: out.push(Soft)
+            KHard: out.push(Hard)
+            KOpen: out.push(Text(text: markdown_text.piece(t, it.a, it.b)))
+            KImgOpen: out.push(Text(text: markdown_text.piece(t, it.a, it.b)))
+            KLinkEnd: out.push(LinkClose)
+            KImgEnd: out.push(ImageClose)
+            KLink: out.push(link_open(t, it))
+            KImg:
+                out.push(ImageOpen(
+                    url: markdown_text.unescaped(t, it.u0, it.u1),
+                    title: markdown_text.unescaped(t, it.t0, it.t1),
+                ))
+            KDelim:
+                for q in 0..markdown_text.lim(it.closes):
+                    invariant skip.len == s.ev_strong.len
+                    invariant 0 <= depth and depth <= max_depth()
+                    let e = markdown_text.lim(it.first) + q
+                    if e < skip.len and e < s.ev_strong.len and not skip[e]:
+                        if s.ev_strong[e]: out.push(StrongClose)
+                        else: out.push(EmphClose)
+                        if depth > 0: depth -= 1
+                let a2 = markdown_text.lim(it.a) + markdown_text.lim(it.uc)
+                let b2 = markdown_text.lim(it.b) - markdown_text.lim(it.uo)
+                if a2 < b2: out.push(Text(text: markdown_text.piece(t, a2, b2)))
+                var e = it.opens
+                for step in 0..s.ev_next.len:
+                    invariant skip.len == s.ev_strong.len
+                    invariant 0 <= depth and depth <= max_depth()
+                    if e < 0 or e >= s.ev_next.len or e >= skip.len: break
+                    if depth < max_depth():
+                        if s.ev_strong[e]: out.push(StrongOpen)
+                        else: out.push(EmphOpen)
+                        depth += 1
+                    else: skip[e] = true
+                    e = s.ev_next[e]
+    out
+
+# The opening part of a link: inline links have an address and a title
+# (escapes undone); `<https://...>` takes the text as it is, and
+# `<name@host>` gets `mailto:`.
+fn link_open(t: Untrusted[Str], it: Item) -> Inline:
+    requires t.len <= 1000000000
+    if it.ch == 1:
+        LinkOpen(
+            url: markdown_text.piece(t, it.u0, it.u1),
+            title: Untrusted(""),
+        )
+    elif it.ch == 2:
+        LinkOpen(
+            url: "mailto:{markdown_text.piece(t, it.u0, it.u1)}",
+            title: Untrusted(""),
+        )
+    else:
+        LinkOpen(
+            url: markdown_text.unescaped(t, it.u0, it.u1),
+            title: markdown_text.unescaped(t, it.t0, it.t1),
+        )
+
+## The inline parts of `text`, which is the text of one paragraph (its
+## lines joined with line feeds). Any text is accepted. Text over a
+## billion bytes is not parsed: it comes back as one `Text`.
+pub fn parse_inline(text: Untrusted[Str]) -> [Inline]:
+    examples:
+        parse_inline(Untrusted("")) == []
+        parse_inline(Untrusted("a *b*")) == [Text(text: Untrusted("a ")), EmphOpen, Text(text: Untrusted("b")), EmphClose]
+    if text.len > 1000000000: return [Text(text: text)]
+    var s = Scan(
+        items: [],
+        dl: [],
+        brs: [],
+        below: 0,
+        ev_strong: [],
+        ev_next: [],
+    )
+    scan(text, &mut s)
+    emit(text, &s)

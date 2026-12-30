@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_bound.vr
+---
+--- stderr ---
+[V0134] Error: `Point` does not implement `Show`, which `describe` needs for `T`
+    ╭─[ err_trait_bound.vr:10:18 ]
+    │
+ 10 │ fn main(): print(describe(Point(x: 1)))
+    │                  ──────────┬──────────  
+    │                            ╰──────────── missing_impl
+    │ 
+    │ Help: add `impl Show for Point:` with the trait's functions
+────╯
+--- exit code 1 ---

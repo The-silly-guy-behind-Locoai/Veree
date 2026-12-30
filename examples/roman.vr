@@ -1,0 +1,65 @@
+# Roman numerals. They have no zero and nothing past 3999, so the years
+# they can write are a refinement type, and the checker makes every
+# caller show that a year is in range.
+
+type Year = i64 where 1 <= self <= 3999
+
+pub fn roman(year: Year) -> Str:
+    examples:
+        roman(1994) == "MCMXCIV"
+        roman(2026) == "MMXXVI"
+        roman(3999) == "MMMCMXCIX"
+    let values = [1000, 900, 500, 400, 100, 90, 50, 40, 10, 9, 5, 4, 1]
+    let symbols = [
+        "M",
+        "CM",
+        "D",
+        "CD",
+        "C",
+        "XC",
+        "L",
+        "XL",
+        "X",
+        "IX",
+        "V",
+        "IV",
+        "I",
+    ]
+    var left = year
+    var out: [Str] = []
+    for i in 0..values.len:
+        for left >= values[i]:
+            decreases left
+            out.push(symbols[i])
+            left -= values[i]
+    Str.join(out, "")
+
+# The value of one numeral letter, 0 for any other byte.
+fn letter(b: i64) -> i64:
+    if b == 73: 1
+    elif b == 86: 5
+    elif b == 88: 10
+    elif b == 76: 50
+    elif b == 67: 100
+    elif b == 68: 500
+    elif b == 77: 1000
+    else: 0
+
+# A letter before a larger one is taken away: `IV` is 4, `XC` is 90.
+pub fn value(s: Str) -> i64:
+    examples:
+        value("MCMXCIV") == 1994
+        value("XLII") == 42
+    var total = 0
+    for i in 0..s.len:
+        let here = letter(s.byte(i))
+        if i + 1 < s.len and here < letter(s.byte(i + 1)): total -= here
+        else: total += here
+    total
+
+test "every year reads back as itself":
+    for year in 1..4000: assert value(roman(year)) == year
+
+fn main():
+    for year in [1066, 1492, 1969, 2026]: print("{year} is {roman(year)}")
+    print("MMXXVI is {value("MMXXVI")}")

@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/err_examples_statement.vr
+---
+--- stderr ---
+[V0010] Error: each line of `examples:` is a `bool` expression
+   ╭─[ err_examples_statement.vr:5:9 ]
+   │
+ 5 │         let y = double(2)
+   │         ────────┬────────  
+   │                 ╰────────── unexpected_token
+   │ 
+   │ Help: write a call and its expected result, such as `double(2) == 4`
+───╯
+--- exit code 1 ---

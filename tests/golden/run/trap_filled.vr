@@ -1,0 +1,8 @@
+# A negative count breaks the `requires` of `collections.filled`.
+
+use std.collections
+
+fn main():
+    let n = 2 - 3
+    let xs = collections.filled(0, n)
+    print("{xs.len}")

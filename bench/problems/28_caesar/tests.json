@@ -1,0 +1,23 @@
+{
+  "tier": 4,
+  "functions": [
+    "caesar"
+  ],
+  "cases": [
+    "caesar(\"abc\", 1) == \"bcd\"",
+    "caesar(\"xyz\", 3) == \"abc\"",
+    "caesar(\"Hello, World!\", 13) == \"Uryyb, Jbeyq!\"",
+    "caesar(\"abc\", -1) == \"zab\"",
+    "caesar(\"\", 5) == \"\"",
+    "caesar(\"ABC xyz\", 26) == \"ABC xyz\"",
+    "caesar(\"Zebra-123\", 27) == \"Afcsb-123\"",
+    "caesar(\"The Quick Brown Fox\", -30) == \"Pda Mqeyg Xnksj Bkt\"",
+    "caesar(\"a.b,c!\", 1000) == \"m.n,o!\"",
+    "caesar(\"mixed CASE\", -1000) == \"awlsr QOGS\"",
+    "caesar(\"nothing to change 42\", 0) == \"nothing to change 42\""
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

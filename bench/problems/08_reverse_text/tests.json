@@ -1,0 +1,21 @@
+{
+  "tier": 1,
+  "functions": [
+    "reverse"
+  ],
+  "cases": [
+    "reverse(\"\") == \"\"",
+    "reverse(\"a\") == \"a\"",
+    "reverse(\"ab\") == \"ba\"",
+    "reverse(\"abc\") == \"cba\"",
+    "reverse(\"Veree 1\") == \"1 eereV\"",
+    "reverse(\"racecar\") == \"racecar\"",
+    "reverse(\"Hello, World!\") == \"!dlroW ,olleH\"",
+    "reverse(\"  x  \") == \"  x  \"",
+    "reverse(\"12345678901234567890\") == \"09876543210987654321\""
+  ],
+  "expect_wrong": {
+    "wrong_1.vr": "wrong answer",
+    "wrong_2.vr": "wrong answer"
+  }
+}

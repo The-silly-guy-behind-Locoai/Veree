@@ -1,0 +1,108 @@
+module emit.arrays
+
+# Arrays in the C backend: new ones, slices, `push` and `pop`.
+
+use check.state
+use emit.counts
+use emit.drops
+use emit.exprs
+use emit.gen
+use emit.news
+use emit.types
+
+# A new array of `count` elements, not yet set.
+pub fn new_array(
+    g: &mut gen.Gen,
+    t: Untrusted[Str],
+    count: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: made_array() > 0
+    let a = g.temp()
+    g.line(
+        "{types.cname(t)} {a} = veree_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
+    )
+    g.line("{a}->len = {count};")
+    g.line("{a}->cap = {count};")
+    let e = types.cname(elem_of(t))
+    g.line("{a}->ptr = veree_alloc({count} * (int64_t)sizeof({e}));")
+    a
+
+fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
+
+# `[a, b]`.
+pub fn array(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: made_array() > 0
+    var values: [Untrusted[Str]] = []
+    for kid in n.kids: values.push(drops.given(&mut g, &kid))
+    let a = new_array(&mut g, n.ty, Untrusted("{values.len}"))
+    for i in 0..values.len:
+        g.line("{a}->ptr[{i}] = {values[i]};")
+        counts.count(&mut g, n.kids[i].ty, "{a}->ptr[{i}]", "KEEP")
+    a
+
+fn made_array() -> i64:
+    var g = gen.Gen.new(Untrusted(""), Untrusted("a.vr"), [])
+    new_array(&mut g, Untrusted("[i64]"), Untrusted("2")).len
+
+# `xs[lo..hi]`: a copy of part of an array, or a view of a string.
+pub fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: made_array() > 0
+    let b = exprs.expr(&mut g, &n.kids[0])
+    let whole = news.of(&g, &n.kids[0])
+    let str = g.base(n.ty) == "Str"
+    var len = "{b}->len"
+    if str: len = "{b}.len"
+    var next = 1
+    var lo = Untrusted("INT64_C(0)")
+    if n.text[0..2] == "lo":
+        lo = exprs.expr(&mut g, &n.kids[next])
+        next += 1
+    lo = g.bind(Untrusted("i64"), lo)
+    var hi = len
+    if n.text[n.text.len - 2..n.text.len] == "hi":
+        hi = exprs.expr(&mut g, &n.kids[next])
+    hi = g.bind(Untrusted("i64"), hi)
+    let at = g.loc(n.start)
+    if str: return g.bind(n.ty, "veree_str_slice({b}, {lo}, {hi}, {at})")
+    if g.keeps("op", n.start, n.end):
+        g.line("veree_slice_check({lo}, {hi}, {len}, \"an array\", {at});")
+    let count = "({hi} - {lo})"
+    let a = new_array(&mut g, n.ty, count)
+    let e = elem_of(n.ty)
+    g.line(
+        "for (int64_t k = 0; k < {count}; k++) {a}->ptr[k] = vclone_{types.mangle(e)}({b}->ptr[{lo} + k]);",
+    )
+    news.free(&mut g, whole)
+    a
+
+# `xs.push(v)`: grow the buffer when it is full, then append.
+pub fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: made_array() > 0
+    let a = exprs.expr(&mut g, &n.kids[0])
+    let v = exprs.expr(&mut g, &n.kids[1])
+    let elem = elem_of(n.kids[0].ty)
+    let e = types.cname(elem)
+    g.open("if ({a}->len == {a}->cap)")
+    g.line("{a}->cap = {a}->cap * 2 + 4;")
+    g.line(
+        "{a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
+    )
+    g.close()
+    # Two lines: `v` may read the length, as `xs.push(xs.len)` does.
+    g.line("{a}->ptr[{a}->len] = {v};")
+    g.line("{a}->len++;")
+    counts.count(&mut g, elem, "{a}->ptr[{a}->len - 1]", "KEEP")
+    Untrusted("0")
+
+# `xs.pop()`: the last element, which leaves the array.
+pub fn pop(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: made_array() > 0
+    let a = exprs.expr(&mut g, &n.kids[0])
+    let t = g.temp()
+    g.line("{types.cname(n.ty)} {t} = \{0\};")
+    g.open("if ({a}->len > 0)")
+    g.line("{t}.tag = 1;")
+    g.line("{t}.value = {a}->ptr[--{a}->len];")
+    g.close()
+    counts.count(&mut g, n.ty, t, "GIVE")
+    t

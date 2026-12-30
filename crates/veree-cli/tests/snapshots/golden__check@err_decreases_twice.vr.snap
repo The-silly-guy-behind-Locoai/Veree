@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_decreases_twice.vr
+---
+--- stderr ---
+[V0014] Error: a function has one `decreases` line
+   ╭─[ err_decreases_twice.vr:5:5 ]
+   │
+ 5 │     decreases n + 1
+   │     ───────┬───────  
+   │            ╰───────── misplaced_contract
+   │ 
+   │ Help: keep the measure that shrinks every time
+───╯
+[V0014] Error: a loop has one `decreases` line
+    ╭─[ err_decreases_twice.vr:13:9 ]
+    │
+ 13 │         decreases 20 - i
+    │         ────────┬───────  
+    │                 ╰───────── misplaced_contract
+    │ 
+    │ Help: keep the measure that shrinks every time
+────╯
+--- exit code 1 ---

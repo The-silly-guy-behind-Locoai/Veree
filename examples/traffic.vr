@@ -1,0 +1,55 @@
+# A traffic light as a sum type, with contracts that Veree's prover
+# proves and Lean checks again: `veree export --lean examples/traffic.vr`.
+
+type Light = Red or Green or Amber(seconds: i64)
+
+## Seconds left before an amber light turns red; 0 for red and green.
+fn wait(l: Light) -> i64:
+    match l:
+        Red: 0
+        Green: 0
+        Amber(seconds): seconds
+
+## The light one second later.
+fn tick(l: Light) -> Light:
+    requires 0 <= wait(l) <= 10
+    ensures 0 <= wait(result) <= 10
+    ensures l is Red implies result is Green
+    match l:
+        Red: Green
+        Green: Amber(seconds: 3)
+        Amber(seconds):
+            if seconds > 1: Amber(seconds: seconds - 1)
+            else: Red
+
+## Whether cars may go.
+fn go(l: Light) -> bool:
+    ensures result == (l is Green)
+    match l:
+        Green: true
+        Red: false
+        Amber: false
+
+fn after(l: Light, n: i64) -> Light:
+    requires 0 <= n <= 100
+    requires 0 <= wait(l) <= 10
+    ensures 0 <= wait(result) <= 10
+    var now = l
+    for i in 0..n:
+        invariant 0 <= wait(now) <= 10
+        now = tick(now)
+    now
+
+fn show(l: Light) -> Str:
+    match l:
+        Red: "red"
+        Green: "green"
+        Amber(seconds): "amber, {seconds} s left"
+
+fn main():
+    var l = Red
+    for i in 0..7:
+        invariant 0 <= wait(l) <= 10
+        print("{i}: {show(l)}")
+        l = tick(l)
+    print(go(after(Red, 9)))

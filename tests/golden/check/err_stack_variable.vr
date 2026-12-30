@@ -1,0 +1,10 @@
+fn depth(stack: i64) -> i64:
+    ensures stack <= 64
+    stack + 1
+
+fn twice(n: i64) -> i64:
+    ensures stack <= 512
+    ensures stack <= 512
+    n * 2
+
+fn main(): print(depth(1) + twice(2))

@@ -1,0 +1,6 @@
+# `use std.NAME` loads a module of the standard library, which has only
+# the modules it lists.
+
+use std.lists
+
+fn main(): print("nothing")

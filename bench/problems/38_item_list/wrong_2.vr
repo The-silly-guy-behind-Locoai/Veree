@@ -1,0 +1,16 @@
+fn no_items() -> [Str]:
+    []
+
+view App():
+    state items = no_items()
+    state draft = ""
+    invariant items.len <= 5
+    column(gap: 8):
+        text "Items: {items.len}"
+        input "New item" bind: draft
+        button "Add" on click:
+            if draft.len > 0 and items.len < 5:
+                items.push(draft)
+        for i in 0..items.len:
+            text items[i]
+        button "Clear" on click: items = no_items()

@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/random.vr
+---
+6 2 1 6 4 3 4 4 1 5
+2 4 5 6 3 8 1 7
+5817191504886344434
+1 ms between two readings

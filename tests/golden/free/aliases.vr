@@ -1,0 +1,73 @@
+# Loop variables and `match` bindings read a value while the code around
+# them replaces, lends or takes parts of it.
+
+type Node:
+    name: Str
+    items: [i64]
+
+type Kind = Leaf or Many(items: [i64])
+
+type Tree:
+    kind: Kind
+
+fn reset(nodes: &mut [Node]):
+    for i in 0..nodes.len: nodes[i] = Node(name: "z", items: [])
+
+fn replaced():
+    var nodes = [Node(name: "a", items: [1, 2]), Node(name: "b", items: [3])]
+    for n in nodes:
+        nodes[0] = Node(name: "c", items: [9, 9, 9])
+        print(n.name)
+        print(n.items.len)
+
+fn lent() -> i64:
+    var nodes = [Node(name: "a", items: [1, 2]), Node(name: "b", items: [3])]
+    for n in nodes:
+        reset(&mut nodes)
+        if n.items.len == 2: return n.items[1]
+    0
+
+fn whole() -> i64:
+    var xs = [1, 2, 3]
+    var sum = 0
+    for x in xs:
+        xs = [x, 5, 6]
+        if x == 3: break
+        sum += x
+    sum + xs[1]
+
+fn matched(t: &mut Tree):
+    match t.kind:
+        Leaf: print("leaf")
+        Many(items):
+            t.kind = Leaf
+            print(items.len)
+            print(items[0])
+
+fn moved() -> [i64]:
+    var kind = Many(items: [6, 7])
+    match kind:
+        Leaf: []
+        Many(items):
+            kind = Leaf
+            items
+
+fn taken():
+    var stack = [Node(name: "a", items: [1]), Node(name: "b", items: [2])]
+    for n in stack:
+        match stack.pop():
+            Some(top): print(top.items[0])
+            None: ()
+        print(n.items[0])
+        break
+
+fn main():
+    replaced()
+    print(lent())
+    print(whole())
+    var t = Tree(kind: Many(items: [4, 5]))
+    matched(&mut t)
+    matched(&mut t)
+    let items = moved()
+    print(items[1])
+    taken()

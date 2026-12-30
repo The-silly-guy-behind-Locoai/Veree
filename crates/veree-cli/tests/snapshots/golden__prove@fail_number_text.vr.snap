@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_number_text.vr
+---
+proved 3 of 6 checks
+--- stderr ---
+[V0300] Error: in `pairs`, could not prove that `ensures` holds: not result
+   ╭─[ fail_number_text.vr:7:5 ]
+   │
+ 7 │     ensures not result
+   │     ─────────┬────────  
+   │              ╰────────── not_proved
+   │ 
+   │ Help: it fails when a = 1, b = 23; running `pairs(1, 23)` traps: ensures of `pairs` failed: not result
+───╯
+[V0300] Error: in `again`, could not prove that `ensures` holds: result
+    ╭─[ fail_number_text.vr:13:5 ]
+    │
+ 13 │     ensures result
+    │     ───────┬──────  
+    │            ╰──────── not_proved
+    │ 
+    │ Help: it fails when s = "07"; running `again("07")` traps: ensures of `again` failed: result
+────╯
+[V0300] Error: in `short`, could not prove that `ensures` holds: result.len == 2
+    ╭─[ fail_number_text.vr:20:5 ]
+    │
+ 20 │     ensures result.len == 2
+    │     ───────────┬───────────  
+    │                ╰───────────── not_proved
+    │ 
+    │ Help: it fails when n = 100; running `short(100)` traps: ensures of `short` failed: result.len == 2
+────╯
+--- exit code 1 ---

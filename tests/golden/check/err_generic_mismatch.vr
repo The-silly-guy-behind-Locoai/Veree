@@ -1,0 +1,10 @@
+type Pair[A, B]:
+    first: A
+    second: B
+
+fn same[T](a: T, b: T) -> bool: a == b
+
+fn main():
+    let p: Pair[i64, Str] = Pair(first: "one", second: 1)
+    let q = same(1, "one")
+    let r: Pair[i64] = Pair(first: 1, second: 2)

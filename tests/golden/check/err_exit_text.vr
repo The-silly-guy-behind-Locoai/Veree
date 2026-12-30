@@ -1,0 +1,2 @@
+# The exit code is a number.
+fn main(): exit("failed")

@@ -1,0 +1,347 @@
+@level proved
+module std.regex_vm
+
+# The machine that runs a program (regex_code.vr) over a text, in the way of
+# Pike: at each place it holds every thread that is still alive, one for
+# each instruction that waits for a character, in the order of their
+# priority (the order a backtracking matcher would try them). A character
+# moves each thread on; the first thread to reach MATCH ends the search and
+# cuts off all below it. A text of n bytes and a program of m instructions
+# take at most about n * m steps, whatever the pattern: no thread is
+# started twice in one place, so there is nothing to blow up.
+
+use std.collections
+use std.regex_code
+
+# The threads of two lists (the current place's and the next one's), their
+# captured places, the marks that keep a thread from starting twice in a
+# place, and the stack of the walk that follows jumps.
+pub type Work:
+    n: i64
+    ncap: i64
+    base: i64
+    gen: i64
+    pcs: [i64]
+    caps: [i64]
+    counts: [i64]
+    marks: [i64]
+    stack: [i64]
+    sp: i64
+    cur: [i64]
+    best: [i64]
+
+## How many instructions the machine looks at (at most `max_program()`).
+pub fn size(code: &regex_code.Code) -> i64:
+    ensures 1 <= result <= 10000
+    let n = code.prog.len / 3
+    if n < 1: 1
+    elif n > regex_code.max_program(): regex_code.max_program()
+    else: n
+
+## How many places the machine keeps for each thread: two for each group
+## and the whole match, then one for each loop that needs one.
+pub fn width(code: &regex_code.Code) -> i64:
+    ensures 2 <= result <= 250
+    2 * base(&code) + loops(&code)
+
+## How many groups there are, and the whole match.
+pub fn base(code: &regex_code.Code) -> i64:
+    ensures 1 <= result <= 100
+    let g = regex_code.small(code.groups)
+    if g < 0: 1
+    elif g > regex_code.max_groups(): regex_code.max_groups() + 1
+    else: g + 1
+
+pub fn loops(code: &regex_code.Code) -> i64:
+    ensures 0 <= result <= 50
+    let l = regex_code.small(code.loops)
+    if l < 0: 0
+    elif l > regex_code.max_loops(): regex_code.max_loops()
+    else: l
+
+## The room for searching with `code`, to be used for any number of
+## searches (of any texts).
+pub fn machine(code: &regex_code.Code) -> Work:
+    ensures result.gen == 0
+    ensures 1 <= result.n <= 10000 and 2 <= result.ncap <= 250
+    let n = size(&code)
+    let ncap = width(&code)
+    Work(
+        n: n,
+        ncap: ncap,
+        base: 2 * base(&code),
+        gen: 0,
+        pcs: collections.filled(0, 2 * n),
+        caps: collections.filled(0, 2 * n * ncap),
+        counts: [0, 0],
+        marks: collections.filled(0, n),
+        stack: collections.filled(0, 3 * (2 * n + 4)),
+        sp: 0,
+        cur: collections.filled(-1, ncap),
+        best: collections.filled(-1, ncap),
+    )
+
+fn push(w: &mut Work, kind: i64, a: i64, b: i64):
+    let sp = regex_code.small(w.sp)
+    if sp < 0 or 3 * sp + 2 >= w.stack.len: return
+    regex_code.put(&mut w.stack, 3 * sp, kind)
+    regex_code.put(&mut w.stack, 3 * sp + 1, a)
+    regex_code.put(&mut w.stack, 3 * sp + 2, b)
+    w.sp = sp + 1
+
+# Whether the anchor `kind` holds at byte `pos` of the text.
+fn holds(kind: i64, text: Untrusted[Str], pos: i64) -> bool:
+    requires 0 <= pos <= text.len
+    let before = pos > 0 and regex_code.is_word(text.byte(pos - 1))
+    let after = pos < text.len and regex_code.is_word(text.byte(pos))
+    if kind == 0: pos == 0
+    elif kind == 1:
+        pos == text.len or pos == text.len - 1 and text.byte(pos) == 10
+    elif kind == 2: before != after
+    else: before == after
+
+# Put thread `k` of list `list` into `w.cur`.
+fn load(w: &mut Work, n: i64, ncap: i64, list: i64, k: i64):
+    requires 1 <= n <= 10000
+    requires 2 <= ncap <= 250
+    requires list == 0 or list == 1
+    requires 0 <= k <= 10000
+    for j in 0..ncap:
+        let v = regex_code.slot(&w.caps, (list * n + k) * ncap + j)
+        regex_code.put(&mut w.cur, j, v)
+
+# Follow the jumps from `pc0` at byte `pos`, as the machine does, and add
+# the threads waiting for a character (and MATCH) to list `list`, in
+# order. `w.cur` holds the places captured so far. Every instruction is
+# looked at once in a place (`gen` marks it), and a stack of at most two
+# entries for each instruction replaces recursion.
+fn add(
+    code: &regex_code.Code,
+    text: Untrusted[Str],
+    w: &mut Work,
+    n: i64,
+    ncap: i64,
+    list: i64,
+    pc0: i64,
+    pos: i64,
+    gen: i64,
+):
+    requires 1 <= n <= 10000
+    requires 2 <= ncap <= 250
+    requires list == 0 or list == 1
+    requires 0 <= pos <= text.len
+    w.sp = 0
+    push(&mut w, 0, pc0, 0)
+    for step in 0..2 * n + 2:
+        let sp = regex_code.small(w.sp)
+        if sp <= 0: break
+        w.sp = sp - 1
+        let kind = regex_code.slot(&w.stack, 3 * (sp - 1))
+        let pc = regex_code.slot(&w.stack, 3 * (sp - 1) + 1)
+        let b = regex_code.slot(&w.stack, 3 * (sp - 1) + 2)
+        if kind == 1:
+            regex_code.put(&mut w.cur, pc, b)
+            continue
+        if pc < 0 or pc >= n or regex_code.slot(&w.marks, pc) == gen: continue
+        regex_code.put(&mut w.marks, pc, gen)
+        let op = regex_code.slot(&code.prog, 3 * pc)
+        let x = regex_code.slot(&code.prog, 3 * pc + 1)
+        let y = regex_code.slot(&code.prog, 3 * pc + 2)
+        if op == 3:
+            push(&mut w, 0, pc + y, 0)
+            push(&mut w, 0, pc + x, 0)
+        elif op == 4: push(&mut w, 0, pc + x, 0)
+        elif op == 5:
+            if 0 <= x < ncap:
+                push(&mut w, 1, x, regex_code.slot(&w.cur, x))
+                regex_code.put(&mut w.cur, x, pos)
+            push(&mut w, 0, pc + 1, 0)
+        elif op == 6:
+            if holds(x, text, pos): push(&mut w, 0, pc + 1, 0)
+        elif op == 8:
+            let at = regex_code.small(w.base) + x
+            if 0 <= at < ncap:
+                push(&mut w, 1, at, regex_code.slot(&w.cur, at))
+                regex_code.put(&mut w.cur, at, pos)
+            push(&mut w, 0, pc + 1, 0)
+        elif op == 9:
+            if pos > regex_code.slot(&w.cur, regex_code.small(w.base) + y):
+                push(&mut w, 0, pc + 1, 0)
+            else: push(&mut w, 0, pc + x, 0)
+        else:
+            let c = regex_code.slot(&w.counts, list)
+            if 0 <= c < n:
+                regex_code.put(&mut w.pcs, list * n + c, pc)
+                for j in 0..ncap:
+                    let v = regex_code.slot(&w.cur, j)
+                    regex_code.put(&mut w.caps, (list * n + c) * ncap + j, v)
+                regex_code.put(&mut w.counts, list, c + 1)
+
+# Whether the character `ch` is what instruction `pc` waits for.
+fn takes(code: &regex_code.Code, pc: i64, ch: &regex_code.Ch) -> bool:
+    requires 0 <= pc <= 10000
+    let op = regex_code.slot(&code.prog, 3 * pc)
+    let x = regex_code.slot(&code.prog, 3 * pc + 1)
+    if op == 0: ch.cp == x
+    elif op == 1: ch.cp != 10
+    elif op == 2: x >= 0 and regex_code.in_class(&code, x, ch.cp)
+    else: false
+
+# Whether `i` is where a character starts or the text ends.
+pub fn at_boundary(text: Untrusted[Str], i: i64) -> bool:
+    requires 0 <= i <= text.len
+    ensures (
+        result
+        implies i == text.len or text.byte(i) < 128 or text.byte(i) >= 192
+    )
+    ensures result == (i == text.len or text.byte(i) < 128 or text.byte(i) >= 192)
+    i == text.len or text.byte(i) < 128 or text.byte(i) >= 192
+
+# Whether `spans` are the places of groups in the text: the first group has
+# both ends from `from` on, on character boundaries, and not both at `from`
+# if `must`; any other group has none or both, in the text and in order.
+fn valid(spans: &[i64], text: Untrusted[Str], from: i64, must: bool) -> bool:
+    requires 0 <= from <= text.len
+    ensures result implies spans.len >= 2 and spans.len % 2 == 0
+    ensures result implies from <= spans[0] <= spans[1] <= text.len
+    ensures (
+        result
+        implies (
+            spans[1] == text.len
+            or text.byte(spans[1]) < 128
+            or text.byte(spans[1]) >= 192
+        )
+    )
+    ensures (
+        result
+        implies (
+            spans[0] == text.len
+            or text.byte(spans[0]) < 128
+            or text.byte(spans[0]) >= 192
+        )
+    )
+    ensures result and must and spans[0] == from implies spans[1] > from
+    if spans.len < 2 or spans.len % 2 != 0: return false
+    let s = spans[0]
+    let e = spans[1]
+    if s < from or e < s or e > text.len: return false
+    if must and s == from and e == from: return false
+    if not at_boundary(text, s) or not at_boundary(text, e): return false
+    for g in 1..spans.len / 2:
+        invariant 1 <= g
+        let a = spans[2 * g]
+        let b = spans[2 * g + 1]
+        if (a == -1) != (b == -1): return false
+        if a != -1 and (a < 0 or b < a or b > text.len): return false
+    true
+
+# Copy the places of thread `k` of list `list` into `w.best`.
+fn keep(w: &mut Work, n: i64, ncap: i64, list: i64, k: i64):
+    requires 1 <= n <= 10000
+    requires 2 <= ncap <= 250
+    requires list == 0 or list == 1
+    requires 0 <= k <= 10000
+    for j in 0..ncap:
+        let v = regex_code.slot(&w.caps, (list * n + k) * ncap + j)
+        regex_code.put(&mut w.best, j, v)
+
+## The place where a search of any text may start: the beginning, which is
+## where a character starts or the text ends.
+pub fn first_place(text: Untrusted[Str]) -> i64:
+    ensures result == 0
+    ensures (
+        result == text.len
+        or text.byte(result) < 128
+        or text.byte(result) >= 192
+    )
+    # Slicing is what tells the prover that a text begins with a character.
+    let empty = text[0..0]
+    assert empty.len == 0
+    0
+
+## Look for the leftmost match that starts at or after byte `from` (a
+## character boundary); of those starting there, the one that a
+## backtracking matcher (Perl, Python) would find first. With `must` a match
+## that is empty and at `from` does not count. The groups are as many as `w` was made for. The result is the places of
+## the groups, the whole match first, or nothing. Any text and any program
+## are safe; a program that did not come from `regex_parse.compile` finds nothing, or something odd, but
+## always places inside the text.
+pub fn search(
+    code: &regex_code.Code,
+    text: Untrusted[Str],
+    from: i64,
+    must: bool,
+    w: &mut Work,
+) -> [i64]:
+    requires 0 <= from <= text.len
+    requires from == text.len or text.byte(from) < 128 or text.byte(from) >= 192
+    ensures result.len == 0 or result.len >= 2
+    ensures result.len >= 2 implies from <= result[0] <= result[1] <= text.len
+    ensures (
+        result.len >= 2
+        implies (
+            result[1] == text.len
+            or text.byte(result[1]) < 128
+            or text.byte(result[1]) >= 192
+        )
+    )
+    ensures (
+        result.len >= 2
+        implies (
+            result[0] == text.len
+            or text.byte(result[0]) < 128
+            or text.byte(result[0]) >= 192
+        )
+    )
+    ensures (
+        result.len >= 2 and must and result[0] == from
+        implies result[1] > from
+    )
+    let n = regex_code.small(w.n)
+    let ncap = regex_code.small(w.ncap)
+    if n < 1 or n > 10000 or ncap < 2 or ncap > 250: return []
+    if w.gen >= 1000000000:
+        for i in 0..n: regex_code.put(&mut w.marks, i, 0)
+        w.gen = 0
+    var gen = 1
+    if w.gen > 0: gen = regex_code.small(w.gen) + 1
+    regex_code.put(&mut w.counts, 0, 0)
+    regex_code.put(&mut w.counts, 1, 0)
+    var pos = from
+    var list = 0
+    var found = false
+    for step in 0..text.len + 2:
+        invariant 0 <= pos <= text.len
+        invariant list == 0 or list == 1
+        invariant gen >= 1
+        invariant at_boundary(text, pos)
+        if not found:
+            for j in 0..ncap: regex_code.put(&mut w.cur, j, -1)
+            add(&code, text, &mut w, n, ncap, list, 0, pos, gen)
+        let ch = regex_code.char_at(text, pos)
+        let next = ch.end
+        let other = 1 - list
+        regex_code.put(&mut w.counts, other, 0)
+        var live = regex_code.slot(&w.counts, list)
+        if live > n: live = n
+        for k in 0..live:
+            let pc = regex_code.slot(&w.pcs, list * n + k)
+            if pc < 0 or pc >= n: continue
+            if regex_code.slot(&code.prog, 3 * pc) == 7:
+                if must and pos == from: continue
+                keep(&mut w, n, ncap, list, k)
+                found = true
+                break
+            elif pos < text.len and takes(&code, pc, &ch):
+                load(&mut w, n, ncap, list, k)
+                add(&code, text, &mut w, n, ncap, other, pc + 1, next, gen + 1)
+        if pos >= text.len: break
+        if found and regex_code.slot(&w.counts, other) == 0: break
+        pos = next
+        list = other
+        gen += 1
+    w.gen = gen + 1
+    var spans = w.best.clone()
+    if 0 <= w.base <= spans.len: spans = spans[..w.base]
+    if found and valid(&spans, text, from, must): spans
+    else: []

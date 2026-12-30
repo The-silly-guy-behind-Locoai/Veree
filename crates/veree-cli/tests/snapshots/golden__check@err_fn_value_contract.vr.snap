@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_contract.vr
+---
+--- stderr ---
+[V0161] Error: a contract cannot make a function value
+   ╭─[ err_fn_value_contract.vr:5:20 ]
+   │
+ 5 │     requires holds(fn(y: i64) -> bool: y > 0, x)
+   │                    ────────────┬────────────  
+   │                                ╰────────────── bad_function_value
+   │ 
+   │ Help: say what must hold with plain expressions, or call a named function
+───╯
+--- exit code 1 ---

@@ -1,0 +1,15 @@
+# Strings that tasks put in a cell and a channel, and replace there.
+
+fn main():
+    let cell = Shared.new("start {1}")
+    let words: Channel[Str] = Channel.new()
+    scope:
+        spawn:
+            for i in 0..3:
+                cell.set("{cell.get()}{i}")
+                words.send("word {i}")
+    print(cell.get())
+    for:
+        match words.receive():
+            Some(w): print(w)
+            None: break

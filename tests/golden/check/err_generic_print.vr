@@ -1,0 +1,7 @@
+# A generic body may only do what works for every type: no printing,
+# arithmetic or ordering on a type parameter.
+fn show[T](x: T): print(x)
+
+fn bigger[T](a: T, b: T) -> bool: a > b
+
+fn sum[T](a: T, b: T) -> T: a + b

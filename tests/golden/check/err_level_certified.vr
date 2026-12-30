@@ -1,0 +1,6 @@
+@level certified
+
+# Code calls only code at its own level or higher: std.math is `proved`.
+use std.math
+
+fn main(): print(math.abs(-1))

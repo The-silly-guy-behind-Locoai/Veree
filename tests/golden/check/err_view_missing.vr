@@ -1,0 +1,6 @@
+# A view used must be given every parameter.
+view Badge(label: Str, count: i64):
+    text "{label}: {count}"
+
+view App():
+    Badge(label: "Mail")

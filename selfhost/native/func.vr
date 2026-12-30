@@ -1,0 +1,332 @@
+module native.func
+
+# One WebAssembly function as the steps of native/step.vr, as
+# crates/veree-codegen-native/src/func.rs translates it. The operand stack
+# lives in the frame: its height at every instruction is known (the
+# module is valid), so stack slot k is the fixed place
+# `sp + 8 * (locals + k)`, and local i is `sp + 8 * i`. Each step loads
+# its operands, computes and stores its result, so no register allocation
+# is needed and every value survives calls.
+#
+# Between generated functions, a register points at the arguments in the
+# caller's stack slots, which the callee copies into its locals; the
+# result comes back in a register. Imports are C functions called with
+# the platform's convention.
+
+use native.asm
+use native.decode
+use native.step
+use wasm.instr
+
+# The types of every function of the module: imports (with their C
+# names) first, then the defined ones.
+pub type Info:
+    names: [Str]
+    params: [[i64]]
+    results: [i64]
+    imports: i64
+
+type Frame:
+    # The stack height when the construct started.
+    entry: i64
+    result: i64
+    # A loop's branch target is its start; others branch to their end.
+    start: Str
+    end: Str
+    # An `if`'s label for its `else` part, while it has none yet.
+    else_label: Str
+    # The construct began in reachable code.
+    live: bool
+
+pub type Trans:
+    mac: bool
+    steps: [step.Step]
+    index: i64
+    locals: i64
+    depth: i64
+    max_depth: i64
+    live: bool
+    frames: [Frame]
+    labels: i64
+
+# The label of defined function `index`.
+pub fn fn_label(mac: bool, index: i64) -> Str:
+    examples: fn_label(true, 20) == "Lf20"
+    asm.local(mac, "f{index}")
+
+# Function `index` with these types and body, for macOS (`mac`) or Linux.
+pub fn translate(
+    mac: bool,
+    info: &Info,
+    index: i64,
+    locals: &[i64],
+    code: &[decode.Instr],
+) -> step.Body:
+    examples: steps_of(&[65, 7]).len == 3
+    let params = info.params[index].len
+    let total = params + locals.len
+    var t = Trans(
+        mac: mac,
+        steps: [],
+        index: index,
+        locals: total,
+        depth: 0,
+        max_depth: 0,
+        live: true,
+        frames: [],
+        labels: 0,
+    )
+    for ins in code: t.instr(&info, &ins)
+    if t.live: t.give(info.results[index])
+    t.steps.push(step.Label(name: asm.local(mac, "f{index}_ret")))
+    step.Body(
+        name: fn_label(mac, index),
+        params: params,
+        total: total,
+        frame: (8 * (total + t.max_depth + 1) + 15) / 16 * 16,
+        steps: t.steps.clone(),
+    )
+
+fn i32v() -> i64: instr.i32_ty()
+
+impl Trans:
+    fn new_label(&mut self) -> Str:
+        self.labels += 1
+        asm.local(self.mac, "f{self.index}_{self.labels}")
+
+    fn slot(self, k: i64) -> i64: 8 * (self.locals + k)
+
+    fn push(&mut self) -> i64:
+        self.depth += 1
+        if self.depth > self.max_depth: self.max_depth = self.depth
+        self.depth - 1
+
+    fn pop(&mut self) -> i64:
+        self.depth -= 1
+        self.depth
+
+    # Copy 8 bytes between frame places.
+    fn copy(&mut self, from: i64, to: i64):
+        if from != to: self.steps.push(step.Copy(from: from, to: to))
+
+    # Put the value on top of the stack in the result register.
+    fn give(&mut self, result: i64):
+        if result != 0:
+            let at = self.slot(self.depth - 1)
+            self.steps.push(step.Give(ty: result, at: at))
+
+    fn jump(&mut self, label: Str): self.steps.push(step.Jump(label: label))
+
+    fn label(&mut self, name: Str): self.steps.push(step.Label(name: name))
+
+    fn open(&mut self, result: i64, start: Str, else_label: Str):
+        let end = self.new_label()
+        self.frames.push(Frame(
+            entry: self.depth,
+            result: result,
+            start: start,
+            end: end,
+            else_label: else_label,
+            live: self.live,
+        ))
+
+    fn ret(&mut self, info: &Info):
+        self.give(info.results[self.index])
+        self.jump(asm.local(self.mac, "f{self.index}_ret"))
+
+    # Branch to the target `n` frames out: move a block's result into
+    # place, then jump.
+    fn branch(&mut self, info: &Info, n: i64):
+        let i = self.frames.len - n - 1
+        if i < 0:
+            self.ret(&info)
+            return
+        let f = self.frames[i]
+        if f.start.len > 0:
+            self.jump(f.start)
+            return
+        if f.result != 0:
+            self.copy(self.slot(self.depth - 1), self.slot(f.entry))
+        self.jump(f.end)
+
+    fn instr(&mut self, info: &Info, ins: &decode.Instr):
+        if not self.live:
+            self.dead(&ins)
+            return
+        let op = ins.op
+        if op == 0:
+            self.steps.push(step.Trap)
+            self.live = false
+        elif op == 15:
+            self.ret(&info)
+            self.live = false
+        elif op == 26: self.pop()
+        elif op == 2: self.open(ins.imm, "", "")
+        elif op == 3:
+            let start = self.new_label()
+            self.label(start)
+            self.open(ins.imm, start, "")
+        elif op == 4:
+            let k = self.pop()
+            let else_label = self.new_label()
+            self.steps.push(step.Zero(at: self.slot(k), label: else_label))
+            self.open(ins.imm, "", else_label)
+        elif op == 5: self.else_()
+        elif op == 11: self.end()
+        elif op == 12:
+            self.branch(&info, ins.imm)
+            self.live = false
+        elif op == 13:
+            let k = self.pop()
+            let skip = self.new_label()
+            self.steps.push(step.Zero(at: self.slot(k), label: skip))
+            self.branch(&info, ins.imm)
+            self.label(skip)
+        elif op == 16: self.call(&info, ins.imm)
+        elif op == 32:
+            let k = self.push()
+            self.copy(8 * ins.imm, self.slot(k))
+        elif op == 33:
+            let k = self.pop()
+            self.copy(self.slot(k), 8 * ins.imm)
+        elif op == 34: self.copy(self.slot(self.depth - 1), 8 * ins.imm)
+        elif op == 35:
+            let k = self.push()
+            self.steps.push(step.GetGlobal(index: ins.imm, to: self.slot(k)))
+        elif op == 36:
+            let k = self.pop()
+            self.steps.push(step.SetGlobal(index: ins.imm, from: self.slot(k)))
+        elif op >= 40 and op <= 58: self.memory(op, ins.imm)
+        elif op == 63: self.host("veree_host_memory_size", &[], i32v())
+        elif op == 64: self.host("veree_host_memory_grow", &[i32v()], i32v())
+        elif op == 252:
+            self.host("veree_host_memory_copy", &[i32v(), i32v(), i32v()], 0)
+        elif op == 65: self.constant(i32v(), &ins.parts)
+        elif op == 66 or op == 68: self.constant(instr.i64_ty(), &ins.parts)
+        else: self.num(instr.name_of(op))
+
+    fn constant(&mut self, ty: i64, parts: &[i64]):
+        let to_place = self.push()
+        let to = self.slot(to_place)
+        self.steps.push(step.Const(ty: ty, parts: parts.clone(), to: to))
+
+    fn num(&mut self, name: Str):
+        var y = self.slot(self.depth - 1)
+        if not one_operand(name): self.pop()
+        let x = self.slot(self.depth - 1)
+        if one_operand(name): y = x
+        self.steps.push(step.Num(name: name, x: x, y: y, to: x))
+
+    # Loads and stores: 40 i32, 41 i64, 43 f64, 45 a byte; 54 i32, 55
+    # i64, 57 f64, 58 a byte.
+    fn memory(&mut self, op: i64, off: i64):
+        var ty = instr.i64_ty()
+        if op == 40 or op == 54: ty = i32v()
+        elif op == 43 or op == 57: ty = instr.f64_ty()
+        elif op == 45 or op == 58: ty = 0
+        if op < 54:
+            let k = self.slot(self.depth - 1)
+            self.steps.push(step.Load(ty: ty, at: k, offset: off, to: k))
+            return
+        let from_place = self.pop()
+        let from = self.slot(from_place)
+        let at_place = self.pop()
+        let at = self.slot(at_place)
+        self.steps.push(step.Store(ty: ty, at: at, offset: off, from: from))
+
+    # In unreachable code only the nesting matters.
+    fn dead(&mut self, ins: &decode.Instr):
+        let op = ins.op
+        if op == 2 or op == 3 or op == 4:
+            self.frames.push(Frame(
+                entry: self.depth,
+                result: ins.imm,
+                start: "",
+                end: "",
+                else_label: "",
+                live: false,
+            ))
+        elif op == 5:
+            if self.frames.len > 0 and self.frames[self.frames.len - 1].live:
+                self.else_()
+        elif op == 11:
+            if self.frames.len > 0 and self.frames[self.frames.len - 1].live:
+                self.end()
+            else: self.frames = self.frames[0..self.frames.len - 1]
+
+    fn else_(&mut self):
+        let last = self.frames.len - 1
+        let f = self.frames[last]
+        self.frames[last].else_label = ""
+        if self.live: self.jump(f.end)
+        self.label(f.else_label)
+        self.depth = f.entry
+        self.live = true
+
+    fn end(&mut self):
+        let f = self.frames[self.frames.len - 1]
+        self.frames = self.frames[0..self.frames.len - 1]
+        if f.else_label.len > 0: self.label(f.else_label)
+        self.label(f.end)
+        self.depth = f.entry
+        if f.result != 0: self.push()
+        self.live = true
+
+    # A call to a defined function or an import.
+    fn call(&mut self, info: &Info, f: i64):
+        let params = info.params[f].clone()
+        if f < info.imports:
+            self.host(info.names[f], &params, info.results[f])
+            return
+        self.depth -= params.len
+        self.steps.push(step.Call(
+            label: fn_label(self.mac, f),
+            args: self.slot(self.depth),
+            count: params.len,
+        ))
+        self.take(info.results[f])
+
+    # A call to C function `name` with the platform's convention.
+    fn host(&mut self, name: Str, params: &[i64], result: i64):
+        self.depth -= params.len
+        self.steps.push(step.Host(
+            name: name,
+            params: params.clone(),
+            args: self.slot(self.depth),
+            result: result,
+        ))
+        self.take(result)
+
+    fn take(&mut self, result: i64):
+        if result == 0: return
+        let at_place = self.push()
+        let at = self.slot(at_place)
+        self.steps.push(step.Take(ty: result, at: at))
+
+# Whether numeric instruction `name` takes one operand, not two.
+fn one_operand(name: Str) -> bool:
+    examples: one_operand("i64.eqz") and not one_operand("i64.add")
+    let ones = [
+        "i32.eqz",
+        "i64.eqz",
+        "f64.abs",
+        "f64.neg",
+        "i32.wrap_i64",
+        "i64.extend_i32_s",
+        "i64.extend_i32_u",
+        "f64.convert_i32_s",
+        "f64.convert_i64_s",
+    ]
+    for o in ones:
+        if o == name: return true
+    false
+
+# The steps of a function from nothing to an i32 with body `code`.
+fn steps_of(code: &[i64]) -> [step.Step]:
+    let info = Info(
+        names: [],
+        params: [[]],
+        results: [instr.i32_ty()],
+        imports: 0,
+    )
+    translate(false, &info, 0, &[], &decode.decode(&code)).steps.clone()

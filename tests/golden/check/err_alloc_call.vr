@@ -1,0 +1,5 @@
+fn grow(xs: &mut [i64]): xs.push(1)
+
+fn fill(xs: &mut [i64]):
+    ensures alloc 0
+    grow(&mut xs)

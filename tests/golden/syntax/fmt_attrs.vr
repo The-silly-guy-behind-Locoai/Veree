@@ -1,0 +1,6 @@
+@must_use
+@linear
+type Tx:
+    id: i64
+@must_use
+type Receipt = Paid(cents: i64) or Refused

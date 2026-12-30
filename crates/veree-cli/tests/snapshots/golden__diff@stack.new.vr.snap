@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: show(&out)
+input_file: tests/golden/diff/stack.new.vr
+---
+spec changes:
+  half: stack contract changed [review]
+  twice: stack contract changed
+  same: stack contract changed
+version bump: major

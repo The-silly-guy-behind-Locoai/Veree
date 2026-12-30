@@ -1,0 +1,7 @@
+@level proved
+
+# At level `proved`, a check that cannot be proved stops the build.
+
+fn half(n: i64) -> i64: 100 / n
+
+fn main(): print(half(4))

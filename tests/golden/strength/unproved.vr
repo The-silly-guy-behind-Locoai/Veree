@@ -1,0 +1,6 @@
+# Functions with checks that are not proved yet are skipped.
+fn inc(x: i64) -> i64:
+    ensures result > x
+    x + 1
+
+fn main(): print(inc(1))

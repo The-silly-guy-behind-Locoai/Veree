@@ -1,0 +1,33 @@
+# Total the scores in a small table of comma-separated lines, using the
+# standard library: `std.text` splits and trims, `std.math` keeps the
+# best score.
+
+use std.math
+use std.text
+
+type Row:
+    name: Str
+    score: i64
+
+pub fn parse_row(line: Str) -> Result[Row, Str]:
+    examples:
+        parse_row("ana, 7") == Ok(Row(name: "ana", score: 7))
+        parse_row("bo") is Err
+    let fields = text.split(line, ",")
+    if fields.len != 2: return Err("expected `name, score`: {line}")
+    let name = text.trim(fields[0])
+    match text.trim(fields[1]).to_i64():
+        Some(score): Ok(Row(name: name, score: score))
+        None: Err("not a number in: {line}")
+
+fn main():
+    let table = "ana, 7\nbo, 12\ncy,9\ndee, twelve"
+    var total = 0
+    var best = 0
+    for line in text.split(table, "\n"):
+        match parse_row(line):
+            Ok(row):
+                total += row.score
+                best = math.max(best, row.score)
+            Err(msg): print("skipped: {msg}")
+    print("total {total}, best {best}")

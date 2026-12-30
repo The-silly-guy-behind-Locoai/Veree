@@ -1,0 +1,13 @@
+# The `invariant`s of a view read its states only, a view without
+# parameters has no `requires`, and both are conditions.
+
+view Counter(limit: i64):
+    requires limit
+    state count = 0
+    invariant count <= limit
+    invariant count + 1
+    text "{count} of {limit}"
+
+view App():
+    requires 1 < 2
+    text "hi"

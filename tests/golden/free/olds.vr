@@ -1,0 +1,31 @@
+# What `old` keeps of a value holding arrays is freed after the checks:
+# the value itself, a copy written out, a new value, a part of one.
+type Box:
+    xs: [i64]
+
+fn twice(xs: &[i64]) -> [i64]:
+    var out: [i64] = []
+    for x in xs: out.push(x % 1000 * 2)
+    out
+
+fn wrapped(xs: &[i64]) -> Box: Box(xs: twice(&xs))
+
+fn grow(xs: &mut [i64]):
+    requires xs.len > 0
+    ensures xs.len == old(xs).len + 1
+    ensures xs.len == old(xs.clone()).len + 1
+    ensures xs[0] == old(xs[0..]).len + 100
+    ensures old(twice(&xs))[0] == old(xs)[0] * 2
+    ensures old(wrapped(&xs)).xs.len == old(xs.len)
+    ensures old(wrapped(&xs).xs).len == old(xs.len)
+    ensures old(Box(xs: xs)).xs[0] == old(xs[0])
+    xs[0] = xs.len + 100
+    xs.push(1)
+
+fn main():
+    var total = 0
+    for i in 0..500:
+        var xs = [i, 2, 3]
+        grow(&mut xs)
+        total += xs[0]
+    print(total)

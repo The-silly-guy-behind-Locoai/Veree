@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 139
+expression: "show(&veree_cli::test_found(&load(path)))"
+input_file: tests/golden/test/passing.vr
+---
+test "push adds to the end" ok
+property Stack.empty: ok (100 calls)
+property Stack.push: ok (100 calls)
+3 passed, 0 failed

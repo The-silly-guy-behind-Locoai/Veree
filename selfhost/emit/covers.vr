@@ -1,0 +1,97 @@
+module emit.covers
+
+# What the backend in Veree compiles: everything the checker in Veree
+# covers. `missing` names the first thing a checked program uses beyond
+# that, should the checker grow before the backend does.
+
+use check.state
+
+pub fn missing(c: &state.Checker) -> Untrusted[Str]:
+    examples: missing(&state.Checker.new()) == ""
+    for b in c.bodies:
+        if b.sig >= 0:
+            let found = node(&c, &b.body)
+            if found.len > 0: return found
+            for k in b.contracts:
+                let more = node(&c, &k)
+                if more.len > 0: return more
+    Untrusted("")
+
+fn node(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
+    if not known(n.kind): return Untrusted(n.kind)
+    for k in n.kids:
+        let found = node(&c, &k)
+        if found.len > 0: return found
+    Untrusted("")
+
+fn known(kind: Str) -> bool:
+    let kinds = [
+        "Int",
+        "Float",
+        "Bool",
+        "Unit",
+        "Str",
+        "Text",
+        "Interp",
+        "Local",
+        "Print",
+        "Not",
+        "Neg",
+        "Convert",
+        "Arith",
+        "Compare",
+        "Chain",
+        "Logic",
+        "Call",
+        "Block",
+        "If",
+        "Loop",
+        "Let",
+        "Assign",
+        "Return",
+        "Break",
+        "Continue",
+        "Assert",
+        "Todo",
+        "Requires",
+        "Ensures",
+        "Old",
+        "Invariant",
+        "Decreases",
+        "Wrap",
+        "Unwrap",
+        "CtEq",
+        "Steps",
+        "Task",
+        "SafeText",
+        "Scope",
+        "Spawn",
+        "Struct",
+        "Variant",
+        "Field",
+        "Is",
+        "Len",
+        "Index",
+        "Slice",
+        "Array",
+        "Push",
+        "Pop",
+        "Join",
+        "Clone",
+        "TryInto",
+        "ParseInt",
+        "Near",
+        "Byte",
+        "Match",
+        "Arm",
+        "Forall",
+        "Exists",
+        "Random",
+        "Now",
+        "System",
+        "Refine",
+        "ReadLine",
+    ]
+    for k in kinds:
+        if kind == k: return true
+    false

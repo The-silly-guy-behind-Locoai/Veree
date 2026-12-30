@@ -1,0 +1,266 @@
+module emit.program
+
+# A checked program as C, after the runtime of crates/veree-codegen-c:
+# two C functions per Veree function, as the Rust backend writes them:
+# `vb_` runs the body, and `v_` counts the call depth, checks `requires`,
+# saves `old(...)` values, calls the body and checks `ensures`. It gets
+# the caller's location, so a failed `requires` points at the call.
+
+use check.bodies
+use check.decls
+use check.effects
+use check.levels
+use check.owner
+use check.signatures
+use check.state
+use emit.counts
+use emit.drops
+use emit.exprs
+use emit.gen
+use emit.news
+use emit.stmts
+use emit.text
+use emit.threads
+use emit.types
+use syntax.tree
+
+# The C program, after checking a source file the checker covers.
+pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
+    examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
+    g.types = c.types.clone()
+    g.reads = c.reads.clone()
+    for b in c.bodies:
+        if uses_steps(&b.body): g.steps = true
+        for line in b.contracts:
+            if uses_steps(&line): g.steps = true
+    let set = types.used(&c)
+    types.define(&mut g, &c, &set)
+    types.equalities(&mut g, &c, &set)
+    g.dropped = drops.holding(&c, &set)
+    g.counted = counts.counted(&c, &set, &g.dropped)
+    counts.define(&mut g, &c)
+    drops.define(&mut g, &c)
+    types.copies(&mut g, &c, &set)
+    # The marker, then the prototypes up to a blank line, as the Rust
+    # backend writes them: a large program is compiled in parts there.
+    g.out.push(Untrusted("/* ---- Functions ---- */"))
+    g.out.push(Untrusted(""))
+    # Generic functions are compiled as their copies.
+    for k in 0..c.fns.len:
+        if c.fns[k].generics.len == 0:
+            let head = heads(&mut g, &c.bodies[k], k)
+            g.line("{head[0]};")
+            g.line("{head[1]};")
+    g.out.push(Untrusted(""))
+    for k in 0..c.fns.len:
+        if c.fns[k].generics.len == 0:
+            # The body owns the parameters it takes by value. A function
+            # that calls a function value hands them on.
+            g.predicate = drops.is_predicate(&g, k)
+            g.frees = not g.predicate and not c.is_dispatch(k)
+            let at = g.out.len
+            g.threads.label = g.fn_name(k)
+            g.threads.count = 0
+            body_fn(&mut g, &c.bodies[k], k)
+            threads.place_tasks(&mut g, at)
+            # The contracts' own new values are freed once they are read.
+            g.frees = true
+            g.predicate = false
+            wrapper_fn(&mut g, &c.bodies[k], k)
+            g.frees = false
+    for k in 0..c.fns.len:
+        let f = c.fns[k].clone()
+        if f.owner.len == 0 and f.name == "main":
+            let at = g.loc(state.fn_node(&c, &files, k).start)
+            g.open(Untrusted("static void veree_main(void)"))
+            g.line("v_{g.fn_name(k)}({at});")
+            g.close()
+            g.out.push(Untrusted(""))
+            g.open(Untrusted("int main(int argc, char **argv)"))
+            g.line(Untrusted("return veree_run_main(argc, argv, veree_main);"))
+            g.close()
+    g.out = counts.filled(&g.out)
+
+# The heads of a function's body and wrapper.
+fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
+    start(&mut g, &b)
+    let f = g.fns[k].clone()
+    var params = Untrusted("")
+    for i in 0..f.params.len:
+        var star = ""
+        if g.lent[i]: star = "*"
+        let p = "{types.cname(f.params[i])} {star}{g.raw_local(i)}"
+        if i == 0: params = p
+        else: params = "{params}, {p}"
+    var inner = params
+    if params.len == 0: inner = Untrusted("void")
+    var outer = Untrusted("const char *site")
+    if params.len > 0: outer = "{outer}, {params}"
+    let ret = types.cname(f.ret)
+    let name = g.fn_name(k)
+    ["static {ret} vb_{name}({inner})", "static {ret} v_{name}({outer})"]
+
+# Make `g` ready for a function: its locals, and which are pointers
+# (C) or references (JavaScript).
+pub fn start(g: &mut gen.Gen, b: &state.Body):
+    examples: emitted("fn f(x: &mut i64): x += 1\n").len > 0
+    let f = g.fns[b.sig].clone()
+    g.locals = b.locals.clone()
+    g.shared = []
+    g.scopes = []
+    g.mark = counts.mark()
+    g.marks = 0
+    g.pooled = 0
+    g.disturbed = []
+    g.outer = []
+    g.lent = []
+    for i in 0..b.locals.len:
+        g.lent.push(i < f.modes.len and f.modes[i] == "mut")
+    g.temps = 0
+
+fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    g.owner = k
+    let head = heads(&mut g, &b, k)
+    g.open(head[0])
+    let at = counts.reserve(&mut g)
+    if g.steps:
+        g.line(Untrusted(
+            "int64_t veree_start = veree_steps; (void)veree_start;",
+        ))
+    let f = g.fns[k].clone()
+    let ret = f.ret
+    drops.open_scope(&mut g, false)
+    for i in 0..f.params.len:
+        # The caller keeps the strings of a counted one.
+        if f.modes[i] == "owned" and drops.needs_drop(&g, f.params[i]):
+            drops.own(&mut g, i)
+    if ret == "()" or ret == "!":
+        stmts.into(&mut g, &b.body, Untrusted(""))
+        drops.close_scope(&mut g, &[])
+        if g.pooled > 0: counts.drain(&mut g, counts.mark())
+        g.line(Untrusted("return 0;"))
+    else:
+        g.line("{types.cname(ret)} t0;")
+        stmts.into(&mut g, &b.body, Untrusted("t0"))
+        counts.give_result(&mut g, &b.body, ret, Untrusted("t0"))
+        g.line(Untrusted("return t0;"))
+    counts.place_mark(&mut g, counts.mark(), at)
+    g.close()
+
+fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
+    g.owner = k
+    let head = heads(&mut g, &b, k)
+    let f = g.fns[k].clone()
+    g.open(head[1])
+    let top = counts.reserve(&mut g)
+    drops.open_scope(&mut g, false)
+    g.line(Untrusted("veree_enter(site);"))
+    g.count_step()
+    if g.steps:
+        g.line(Untrusted(
+            "int64_t veree_start = veree_steps; (void)veree_start;",
+        ))
+    g.spec_begin()
+    for line in b.contracts:
+        let cond = line.kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Requires" and kept:
+            let msg = text.quote(
+                "requires of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
+            )
+            let v = exprs.expr(&mut g, &cond)
+            g.line("veree_check({v}, site, {msg});")
+    # The body may free or change what it is given, so `old(x)` is a copy
+    # made before it runs, freed after the checks.
+    var copies: [drops.Lent] = []
+    for line in b.contracts:
+        if line.kind == "Old":
+            # A copy of a new value would leave the value to nobody.
+            var kept = line.kids[0].clone()
+            if kept.kind == "Clone" and drops.fresh(&kept.kids[0]):
+                kept = kept.kids[0].clone()
+            var v = exprs.expr(&mut g, &kept)
+            let name = g.raw_local(line.local)
+            if drops.needs_drop(&g, line.ty):
+                if not drops.fresh(&kept):
+                    let whole = news.of(&g, &kept)
+                    v = g.bind(line.ty, "vclone_{types.mangle(line.ty)}({v})")
+                    news.free(&mut g, whole)
+                copies.push(drops.Lent(ty: line.ty, value: name))
+            g.line("{types.cname(line.ty)} {name} = {v};")
+            if counts.counts(&g, line.ty):
+                counts.count(&mut g, line.ty, name, "KEEP")
+                copies.push(drops.Lent(ty: line.ty, value: name))
+    var args = Untrusted("")
+    for i in 0..f.params.len:
+        if i == 0: args = g.raw_local(i)
+        else: args = "{args}, {g.raw_local(i)}"
+    let result = g.raw_local(result_local(&b, f.params.len))
+    g.spec_end()
+    if g.pooled > 0: counts.drain(&mut g, counts.mark())
+    let defers = drops.defers(&g, &b)
+    if defers: g.line(Untrusted("veree_defer++;"))
+    g.line("{types.cname(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
+    # The result stays in the pool, for the caller.
+    let after = counts.reserve(&mut g)
+    let pooled = g.pooled
+    g.spec_begin()
+    for line in b.contracts:
+        let cond = line.kids[0].clone()
+        let kept = g.keeps("contract", cond.start, cond.end)
+        if line.kind == "Ensures" and kept:
+            let msg = text.quote(
+                "ensures of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
+            )
+            let v = exprs.expr(&mut g, &cond)
+            g.line("veree_check({v}, {g.loc(line.start)}, {msg});")
+    g.spec_end()
+    if g.pooled > pooled:
+        counts.drain(&mut g, Untrusted("veree_after"))
+        counts.place_mark(&mut g, Untrusted("veree_after"), after)
+    if defers: g.line(Untrusted("veree_defer_end();"))
+    for l in copies: drops.drop_value(&mut g, l.ty, l.value)
+    g.line(Untrusted("veree_depth--;"))
+    g.line("return {result};")
+    counts.place_mark(&mut g, counts.mark(), top)
+    g.close()
+
+# Whether `steps` is read anywhere in `n`.
+pub fn uses_steps(n: &state.TNode) -> bool:
+    examples: not uses_steps(&state.error_node(0, 0))
+    if n.kind == "Steps": return true
+    for k in n.kids:
+        if uses_steps(&k): return true
+    false
+
+# The hidden local that holds the result: the first `result` after the
+# parameters.
+pub fn result_local(b: &state.Body, params: i64) -> i64:
+    examples: emitted("fn f() -> i64:\n    ensures result > 0\n    1\n").len > 0
+    for i in params..b.locals.len:
+        if b.locals[i].name == "result": return i
+    0
+
+# The C a source text compiles to (without the runtime), or an empty
+# list; for examples.
+pub fn emitted(src: Str) -> [Untrusted[Str]] ! diverge:
+    examples: emitted("fn f() -> i64:\n    1\n").len > 3
+    emitted_with(src, false)
+
+# The same, with tasks on threads if `lifted`.
+pub fn emitted_with(src: Str, lifted: bool) -> [Untrusted[Str]] ! diverge:
+    examples: emitted_with("fn f() -> i64:\n    1\n", true).len > 3
+    let file = state.parsed(src)
+    var c = state.Checker.new()
+    levels.read_level(&mut c, &file)
+    let files = [file.clone()]
+    decls.declare_types(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
+    effects.check_effects(&mut c, &files)
+    owner.check_ownership(&mut c, &files)
+    var g = gen.Gen.new(Untrusted(src), Untrusted("t.vr"), c.fns.clone())
+    if c.diags.len > 0: return []
+    g.threads.on = lifted
+    generate(&c, &files, &mut g)
+    g.out.clone()

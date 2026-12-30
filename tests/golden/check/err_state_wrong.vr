@@ -1,0 +1,10 @@
+type Door[S: Closed or Open]:
+    name: Str
+
+fn open(d: Door[Closed]) -> Door[Open]: Door(name: d.name)
+
+fn walk_through(d: &Door[Open]): print("through {d.name}")
+
+fn main():
+    let d: Door[Closed] = Door(name: "front")
+    walk_through(&d)

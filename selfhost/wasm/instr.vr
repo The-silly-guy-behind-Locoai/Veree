@@ -1,0 +1,430 @@
+module wasm.instr
+
+# The instructions of one WebAssembly function body, as bytes, as
+# crates/veree-codegen-wasm/src/encode.rs writes them. A value type is
+# its byte: 127 for i32, 126 for i64, 124 for f64; 0 stands for none.
+
+pub fn i32_ty() -> i64:
+    ensures result == 127
+    127
+
+pub fn i64_ty() -> i64:
+    ensures result == 126
+    126
+
+pub fn f64_ty() -> i64:
+    ensures result == 124
+    124
+
+pub type Code:
+    bytes: [i64]
+
+impl Code:
+    pub fn new() -> Code:
+        examples: Code.new().bytes.len == 0
+        Code(bytes: [])
+
+    # The instruction named as in the WebAssembly text format.
+    pub fn op(&mut self, name: Str):
+        examples: added() == [106]
+        self.bytes.push(opcode(name))
+
+    pub fn i32_const(&mut self, v: i64):
+        examples: constant(-1) == [65, 127]
+        self.bytes.push(65)
+        sleb(&mut self.bytes, v)
+
+    pub fn i64_const(&mut self, v: i64):
+        examples: wide(64) == [66, 192, 0]
+        self.bytes.push(66)
+        sleb(&mut self.bytes, v)
+
+    # An f64 constant: the value's IEEE 754 bits, little end first.
+    pub fn f64_const(&mut self, v: f64):
+        examples: real(1.0) == [68, 0, 0, 0, 0, 0, 0, 240, 63]
+        self.bytes.push(68)
+        for b in float_bytes(v): self.bytes.push(b)
+
+    pub fn local_get(&mut self, i: i64):
+        examples: indexed(0) == [32, 0]
+        self.with_index(32, i)
+
+    pub fn local_set(&mut self, i: i64):
+        examples: indexed(1) == [33, 1]
+        self.with_index(33, i)
+
+    pub fn local_tee(&mut self, i: i64):
+        examples: indexed(2) == [34, 2]
+        self.with_index(34, i)
+
+    pub fn global_get(&mut self, i: i64):
+        examples: indexed(3) == [35, 3]
+        self.with_index(35, i)
+
+    pub fn global_set(&mut self, i: i64):
+        examples: indexed(4) == [36, 4]
+        self.with_index(36, i)
+
+    pub fn call(&mut self, f: i64):
+        examples: indexed(5) == [16, 5]
+        self.with_index(16, f)
+
+    pub fn block(&mut self, result: i64):
+        examples: opened(0) == [2, 64]
+        self.block_type(2, result)
+
+    pub fn loop_(&mut self):
+        examples: opened(1) == [3, 64]
+        self.block_type(3, 0)
+
+    pub fn if_(&mut self, result: i64):
+        examples: opened(2) == [4, 127]
+        self.block_type(4, result)
+
+    pub fn else_(&mut self):
+        examples: opened(3) == [5]
+        self.bytes.push(5)
+
+    pub fn end(&mut self):
+        examples: opened(4) == [11]
+        self.bytes.push(11)
+
+    pub fn br(&mut self, depth: i64):
+        examples: indexed(6) == [12, 6]
+        self.with_index(12, depth)
+
+    pub fn br_if(&mut self, depth: i64):
+        examples: indexed(7) == [13, 7]
+        self.with_index(13, depth)
+
+    # Load a value of type `v` from the address on the stack plus `offset`.
+    pub fn load(&mut self, v: i64, offset: i64):
+        examples: loaded() == [41, 3, 8]
+        if v == i32_ty(): self.mem(40, 2, offset)
+        elif v == i64_ty(): self.mem(41, 3, offset)
+        else: self.mem(43, 3, offset)
+
+    # Store a value of type `v` at the address below it plus `offset`.
+    pub fn store(&mut self, v: i64, offset: i64):
+        examples: stored() == [54, 2, 0]
+        if v == i32_ty(): self.mem(54, 2, offset)
+        elif v == i64_ty(): self.mem(55, 3, offset)
+        else: self.mem(57, 3, offset)
+
+    pub fn load8_u(&mut self, offset: i64):
+        examples: byte_loaded() == [45, 0, 4]
+        self.mem(45, 0, offset)
+
+    # `memory.copy`: destination, source, length.
+    pub fn memory_copy(&mut self):
+        examples: copied().len == 4
+        for b in [252, 10, 0, 0]: self.bytes.push(b)
+
+    fn with_index(&mut self, op: i64, i: i64):
+        self.bytes.push(op)
+        uleb(&mut self.bytes, i)
+
+    fn block_type(&mut self, op: i64, result: i64):
+        self.bytes.push(op)
+        if result == 0: self.bytes.push(64)
+        else: self.bytes.push(result)
+
+    fn mem(&mut self, op: i64, align: i64, offset: i64):
+        self.bytes.push(op)
+        uleb(&mut self.bytes, align)
+        uleb(&mut self.bytes, offset)
+
+fn added() -> [i64]:
+    var c = Code.new()
+    c.op("i32.add")
+    c.bytes.clone()
+
+fn constant(v: i64) -> [i64]:
+    var c = Code.new()
+    c.i32_const(v)
+    c.bytes.clone()
+
+fn wide(v: i64) -> [i64]:
+    var c = Code.new()
+    c.i64_const(v)
+    c.bytes.clone()
+
+fn real(v: f64) -> [i64]:
+    var c = Code.new()
+    c.f64_const(v)
+    c.bytes.clone()
+
+fn indexed(which: i64) -> [i64]:
+    var c = Code.new()
+    if which == 0: c.local_get(0)
+    elif which == 1: c.local_set(1)
+    elif which == 2: c.local_tee(2)
+    elif which == 3: c.global_get(3)
+    elif which == 4: c.global_set(4)
+    elif which == 5: c.call(5)
+    elif which == 6: c.br(6)
+    else: c.br_if(7)
+    c.bytes.clone()
+
+fn opened(which: i64) -> [i64]:
+    var c = Code.new()
+    if which == 0: c.block(0)
+    elif which == 1: c.loop_()
+    elif which == 2: c.if_(i32_ty())
+    elif which == 3: c.else_()
+    else: c.end()
+    c.bytes.clone()
+
+fn loaded() -> [i64]:
+    var c = Code.new()
+    c.load(i64_ty(), 8)
+    c.bytes.clone()
+
+fn stored() -> [i64]:
+    var c = Code.new()
+    c.store(i32_ty(), 0)
+    c.bytes.clone()
+
+fn byte_loaded() -> [i64]:
+    var c = Code.new()
+    c.load8_u(4)
+    c.bytes.clone()
+
+fn copied() -> [i64]:
+    var c = Code.new()
+    c.memory_copy()
+    c.bytes.clone()
+
+# An unsigned number in LEB128.
+pub fn uleb(out: &mut [i64], v: i64):
+    examples: unsigned(624485) == [229, 142, 38]
+    var n = v
+    for k in 0..10:
+        let b = n % 128
+        n = n / 128
+        if n == 0:
+            out.push(b)
+            return
+        out.push(b + 128)
+
+fn unsigned(v: i64) -> [i64]:
+    var out: [i64] = []
+    uleb(&mut out, v)
+    out
+
+# A signed number in LEB128 (an arithmetic shift is a division rounded
+# down).
+pub fn sleb(out: &mut [i64], v: i64):
+    examples:
+        signed(-65) == [191, 127]
+        signed(64) == [192, 0]
+        signed(-9223372036854775807 - 1).len == 10
+    var n = v
+    for k in 0..10:
+        var b = n % 128
+        if b < 0: b += 128
+        n = (n - b) / 128
+        let done = n == 0 and b < 64 or n == -1 and b >= 64
+        if done:
+            out.push(b)
+            return
+        out.push(b + 128)
+
+fn signed(v: i64) -> [i64]:
+    var out: [i64] = []
+    sleb(&mut out, v)
+    out
+
+# The eight bytes of an f64, little end first, found by scaling by
+# powers of two (which is exact).
+pub fn float_bytes(v: f64) -> [i64]:
+    examples:
+        float_bytes(-2.0) == [0, 0, 0, 0, 0, 0, 0, 192]
+        float_bytes(0.5)[6] == 224
+    var sign = 0
+    var x = v
+    let zero = not (x > 0.0 or x < 0.0)
+    if x < 0.0 or zero and 1.0 / x < 0.0:
+        sign = 1
+        x = -x
+    var exp = 0
+    var man = 0
+    if not zero:
+        let size = x
+        var e = 0
+        for x >= 2.0 and e < 1024:
+            decreases 1024 - e
+            x = x / 2.0
+            e += 1
+        for x < 1.0 and e > -1075:
+            decreases e + 1075
+            x *= 2.0
+            e -= 1
+        if e < -1022:
+            # Subnormal: the value is man * 2^-1074.
+            var y = size
+            for k in 0..1074: y *= 2.0
+            man = whole(y)
+        else:
+            exp = e + 1023
+            man = whole((x - 1.0) * 4503599627370496.0)
+    var out: [i64] = []
+    var m = man
+    for k in 0..6:
+        out.push(m % 256)
+        m = m / 256
+    out.push(m + exp % 16 * 16)
+    out.push(sign * 128 + exp / 16)
+    out
+
+# A whole f64 below 2^53 as an i64, by its binary digits.
+fn whole(x: f64) -> i64:
+    examples: whole(5.0) == 5
+    var rest = x
+    var n = 0
+    var bit = 4503599627370496
+    var value = 4503599627370496.0
+    for bit > 0:
+        decreases bit
+        if rest >= value:
+            rest -= value
+            n += bit
+        bit = bit / 2
+        value = value / 2.0
+    n
+
+# The byte of an instruction, by its name in the text format.
+pub fn opcode(name: Str) -> i64:
+    examples: opcode("f64.convert_i64_s") == 185
+    let names = names()
+    let codes = codes()
+    for i in 0..names.len:
+        if names[i] == name: return codes[i]
+    0
+
+# The name of an instruction in the text format, by its byte.
+pub fn name_of(op: i64) -> Str:
+    examples: name_of(106) == "i32.add"
+    let names = names()
+    let codes = codes()
+    for i in 0..codes.len:
+        if codes[i] == op: return names[i]
+    ""
+
+# The instructions the backend uses without immediates, by name.
+fn names() -> [Str]:
+    [
+        "unreachable",
+        "return",
+        "drop",
+        "i32.eqz",
+        "i32.eq",
+        "i32.ne",
+        "i32.lt_s",
+        "i32.gt_s",
+        "i32.gt_u",
+        "i32.le_s",
+        "i32.ge_s",
+        "i64.eqz",
+        "i64.eq",
+        "i64.ne",
+        "i64.lt_s",
+        "i64.gt_s",
+        "i64.le_s",
+        "i64.ge_s",
+        "f64.eq",
+        "f64.ne",
+        "f64.lt",
+        "f64.gt",
+        "f64.le",
+        "f64.ge",
+        "i32.add",
+        "i32.sub",
+        "i32.mul",
+        "i32.div_s",
+        "i32.rem_s",
+        "i32.and",
+        "i32.or",
+        "i32.xor",
+        "i32.shl",
+        "i32.shr_u",
+        "i64.add",
+        "i64.sub",
+        "i64.mul",
+        "i64.div_s",
+        "i64.div_u",
+        "i64.rem_s",
+        "i64.rem_u",
+        "i64.and",
+        "i64.xor",
+        "f64.abs",
+        "f64.neg",
+        "f64.add",
+        "f64.sub",
+        "f64.mul",
+        "f64.div",
+        "i32.wrap_i64",
+        "i64.extend_i32_s",
+        "i64.extend_i32_u",
+        "f64.convert_i32_s",
+        "f64.convert_i64_s",
+    ]
+
+# Their bytes, in the same order.
+fn codes() -> [i64]:
+    [
+        0,
+        15,
+        26,
+        69,
+        70,
+        71,
+        72,
+        74,
+        75,
+        76,
+        78,
+        80,
+        81,
+        82,
+        83,
+        85,
+        87,
+        89,
+        97,
+        98,
+        99,
+        100,
+        101,
+        102,
+        106,
+        107,
+        108,
+        109,
+        111,
+        113,
+        114,
+        115,
+        116,
+        118,
+        124,
+        125,
+        126,
+        127,
+        128,
+        129,
+        130,
+        131,
+        133,
+        153,
+        154,
+        160,
+        161,
+        162,
+        163,
+        167,
+        172,
+        173,
+        183,
+        185,
+    ]

@@ -1,0 +1,14 @@
+# True of real numbers, not of floats: each has a counterexample.
+fn half(x: f64) -> f64:
+    requires 0.0 < x <= 1.0
+    ensures 0.0 < result
+    x / 2.0
+
+fn grown(x: f64) -> f64:
+    requires 0.0 <= x
+    ensures result > x
+    x + 1.0
+
+fn main():
+    print(half(0.5))
+    print(grown(1.0))

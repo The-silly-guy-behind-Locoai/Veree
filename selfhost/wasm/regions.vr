@@ -1,0 +1,330 @@
+module wasm.regions
+
+# Giving memory back, as crates/veree-codegen-wasm/src/regions.rs: all a
+# call or an iteration of a loop allocates lies above a mark, the end of
+# the heap when it started. When it is over, only a call's result and
+# what its `&mut` parameters lend, or the variables from outside the loop
+# that its code changes, can lead there. Without pointers in those the
+# heap ends at the mark again; with them, what they hold is moved down to
+# the mark (wasm/moving.vr) if that is at most half of the memory above.
+#
+# Code that puts a value with a pointer into a cell or a channel frees
+# nothing, and neither does anything that runs in a loop over an array
+# its body may replace, move or lend (global 5 is 1 there).
+
+use check.changed
+use check.state
+use wasm.instr
+use wasm.layout
+use wasm.program
+use wasm.writer
+
+# Where the heap ended when a region started (-1 if its memory cannot be
+# given back), the locals that lead into it when it is over, and for a
+# loop with such locals the local holding how large it may get before the
+# next look at them.
+pub type Region:
+    mark: i64
+    roots: [i64]
+    limit: i64
+
+# What the analysis needs of each function: whether its code allocates or
+# stores a value with a pointer in a cell, itself or through its calls.
+type Facts:
+    allocates: bool
+    leaks: bool
+    calls: [i64]
+
+fn no_facts() -> Facts: Facts(allocates: false, leaks: false, calls: [])
+
+# Fill `w.allocates` and `w.leaks` for every function.
+pub fn analyze(c: &state.Checker, w: &mut writer.W):
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    var facts: [Facts] = []
+    for k in 0..c.fns.len: facts.push(no_facts())
+    for b in c.bodies:
+        if 0 <= b.sig < c.fns.len:
+            var f = no_facts()
+            learn(&c, &w, &b.body, &mut f)
+            for line in b.contracts: learn(&c, &w, &line, &mut f)
+            facts[b.sig] = f
+    var more = true
+    for more:
+        decreases facts.len * 2 - known(&facts)
+        more = false
+        for k in 0..facts.len:
+            for to in facts[k].calls:
+                if facts[to].allocates and not facts[k].allocates:
+                    facts[k].allocates = true
+                    more = true
+                if facts[to].leaks and not facts[k].leaks:
+                    facts[k].leaks = true
+                    more = true
+    w.allocates = []
+    w.leaks = []
+    for f in facts:
+        w.allocates.push(f.allocates)
+        w.leaks.push(f.leaks)
+
+# How many facts are known: each pass but the last finds more.
+fn known(facts: &[Facts]) -> i64:
+    var n = 0
+    for f in facts:
+        if f.allocates: n += 1
+        if f.leaks: n += 1
+    n
+
+# Add what `n` does to `f`.
+fn learn(c: &state.Checker, w: &writer.W, n: &state.TNode, f: &mut Facts):
+    if n.kind == "Call":
+        f.calls.push(n.local)
+        for m in c.fns[n.local].modes:
+            if m == "mut": f.allocates = true
+    elif n.kind == "Task":
+        f.allocates = true
+        if n.text == "send": f.leaks = true
+        if n.text == "set" and not flat(&w, n.kids[1].ty): f.leaks = true
+    elif allocating(&n): f.allocates = true
+    for kid in n.kids: learn(&c, &w, &kid, &mut f)
+
+# Whether `n` itself may allocate.
+fn allocating(n: &state.TNode) -> bool:
+    let k = n.kind
+    if k == "Assign": return n.kids[0].kind != "Local"
+    for quiet in ["Int", "Float", "Bool", "Str", "Unit", "Local", "Neg", "Not", "Arith", "Compare", "Chain", "Logic", "Index", "Len", "Is", "Field", "Wrap", "Unwrap", "Refine", "Byte", "CtEq", "Near", "Convert", "Block", "If", "Match", "Arm", "Loop", "Invariant", "Decreases", "Let", "Return", "Break", "Continue", "Assert", "Forall", "Exists", "Steps", "Requires", "Ensures", "Old"]:
+        if k == quiet: return false
+    true
+
+# Whether a value of type `t` is no pointer.
+pub fn flat(w: &writer.W, t: Untrusted[Str]) -> bool:
+    examples: flat(&writer.blank(), Untrusted("i64"))
+    let b = w.g.base(t)
+    for one in ["i64", "f64", "i32", "bool", "()", "!"]:
+        if b == one: return true
+    false
+
+# Whether values of type `t` can be moved: no cell is in them, which
+# others may hold too. `seen` are the types looked at.
+fn movable(
+    w: &writer.W,
+    t: Untrusted[Str],
+    seen: &mut [Untrusted[Str]],
+) -> bool:
+    let b = w.g.base(t)
+    if layout.starts(b, "Shared["): return false
+    for s in seen:
+        if s == b: return true
+    seen.push(b)
+    var parts = layout.struct_fields(&w.g, b)
+    if b.len > 0 and b.byte(0) == 91: parts.push(layout.elem(&w.g, b))
+    for k in 0..layout.variant_count(&w.g, b):
+        for one in layout.variant_fields(&w.g, b, k): parts.push(one)
+    for one in parts:
+        if not movable(&w, one, &mut seen): return false
+    true
+
+# The region of a call of function `k` (in its wrapper), whose result is
+# in Veree local `result`.
+pub fn call_region(
+    c: &state.Checker,
+    w: &mut writer.W,
+    k: i64,
+    result: i64,
+) -> Region:
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    let f = c.fns[k].clone()
+    let main = f.owner.len == 0 and f.name == "main"
+    if main or not w.allocates[k] or w.leaks[k]: return none()
+    var roots: [i64] = []
+    for i in 0..f.params.len:
+        if i < f.modes.len and f.modes[i] == "mut": roots.push(i)
+    roots.push(result)
+    region(&mut w, roots, false)
+
+# The region of each iteration of loop `n`.
+pub fn loop_region(
+    c: &state.Checker,
+    w: &mut writer.W,
+    n: &state.TNode,
+) -> Region:
+    examples:
+        program.built("fn main():\n    for i in 0..3: print(\"a\")\n").len > 0
+    # The bounds of a range and the array of a loop are read before it.
+    var first = n.local
+    if n.text == "while": first = 0
+    var f = no_facts()
+    var own: [bool] = []
+    var given: [bool] = []
+    for l in 0..w.g.locals.len:
+        own.push(false)
+        given.push(false)
+    for i in first..n.kids.len:
+        learn(&c, &w, &n.kids[i], &mut f)
+        locals_of(&c, &n.kids[i], &mut own, &mut given)
+    for to in f.calls:
+        if w.allocates[to]: f.allocates = true
+        if w.leaks[to]: f.leaks = true
+    if not f.allocates or f.leaks: return none()
+    var roots: [i64] = []
+    for l in 0..own.len:
+        if given[l] and not own[l]: roots.push(l)
+    region(&mut w, roots, true)
+
+# Mark the locals declared in `n`, and those its code may give a new
+# value or change something in.
+fn locals_of(
+    c: &state.Checker,
+    n: &state.TNode,
+    own: &mut [bool],
+    given: &mut [bool],
+):
+    let k = n.kind
+    if k == "Let": own[n.local] = true
+    if k == "Arm" or k == "Loop" or k == "Forall" or k == "Exists":
+        for l in n.locals: own[l] = true
+    for l in changed.touched(&c, &n): given[l] = true
+    if k == "Push":
+        let l = changed.root(&n.kids[0])
+        if l >= 0: given[l] = true
+    for kid in n.kids: locals_of(&c, &kid, &mut own, &mut given)
+
+# No region: `collect` does nothing.
+pub fn none() -> Region:
+    ensures result.mark == -1
+    Region(mark: -1, roots: [], limit: -1)
+
+fn region(w: &mut writer.W, roots: [i64], again: bool) -> Region:
+    var kept: [i64] = []
+    for l in roots:
+        let t = w.local_ty(l)
+        if not flat(&w, t):
+            var seen: [Untrusted[Str]] = []
+            if not movable(&w, t, &mut seen): return none()
+            kept.push(l)
+    w.code.global_get(0)
+    let mark = w.stash(instr.i32_ty())
+    var limit = -1
+    if again and kept.len > 0:
+        w.code.i64_const(0)
+        limit = w.stash(instr.i64_ty())
+    Region(mark: mark, roots: kept, limit: limit)
+
+# The end of a region: give back what nothing leads to.
+pub fn collect(w: &mut writer.W, r: &Region):
+    examples: program.built("fn main():\n    print(\"a{1}\")\n").len > 0
+    if r.mark < 0: return
+    w.code.global_get(5)
+    w.code.op("i32.eqz")
+    w.code.if_(0)
+    if r.roots.len == 0:
+        wipe(&mut w, r.mark)
+        w.code.local_get(r.mark)
+        w.code.global_set(0)
+    else:
+        heap_above(&mut w, r.mark)
+        if r.limit >= 0: w.code.local_get(r.limit)
+        else: w.code.i64_const(0)
+        # Less than this is not worth looking at what is live.
+        w.code.i64_const(65536)
+        w.code.op("i64.add")
+        w.code.op("i64.gt_s")
+        w.code.if_(0)
+        move_down(&mut w, &r)
+        w.code.end()
+    w.code.end()
+
+# Push how many bytes of the heap lie above `mark`, as an i64.
+fn heap_above(w: &mut writer.W, mark: i64):
+    w.code.global_get(0)
+    w.code.local_get(mark)
+    w.code.op("i32.sub")
+    w.code.op("i64.extend_i32_u")
+
+# Copy what the roots hold above the mark to the end of the heap, then
+# down to the mark, unless it is more than half of the memory there.
+# Looking at it stops at that many bytes too, so the work is at most in
+# proportion to what was allocated.
+fn move_down(w: &mut writer.W, r: &Region):
+    heap_above(&mut w, r.mark)
+    w.code.i64_const(2)
+    w.code.op("i64.div_u")
+    for l in r.roots:
+        let budget = w.stash(instr.i64_ty())
+        w.get(l)
+        w.code.local_get(r.mark)
+        w.code.local_get(budget)
+        let size = w.derived("size", w.local_ty(l))
+        w.code.call(size)
+    w.code.i64_const(0)
+    w.code.op("i64.ge_s")
+    w.code.if_(0)
+    w.code.global_get(0)
+    let top = w.stash(instr.i32_ty())
+    for l in r.roots:
+        w.get(l)
+        w.code.local_get(r.mark)
+        w.code.local_get(top)
+        let moved = w.derived("move", w.local_ty(l))
+        w.code.call(moved)
+        w.set(l)
+    w.code.global_get(0)
+    w.code.local_get(top)
+    w.code.op("i32.sub")
+    let live = w.stash(instr.i32_ty())
+    w.code.local_get(r.mark)
+    w.code.local_get(top)
+    w.code.local_get(live)
+    w.code.memory_copy()
+    w.code.local_get(r.mark)
+    w.code.local_get(live)
+    w.code.op("i32.add")
+    let end = w.stash(instr.i32_ty())
+    wipe(&mut w, end)
+    w.code.local_get(end)
+    w.code.global_set(0)
+    w.code.end()
+    if r.limit >= 0:
+        # Look again when the loop holds twice what it does now.
+        heap_above(&mut w, r.mark)
+        w.code.i64_const(2)
+        w.code.op("i64.mul")
+        w.code.local_set(r.limit)
+
+# In a program with secrets, overwrite the heap from `from` to its end.
+fn wipe(w: &mut writer.W, from: i64):
+    if w.wipes:
+        let f = w.derived("wipe", Untrusted("()"))
+        w.code.local_get(from)
+        w.code.call(f)
+
+# Whether loop `n` goes over an array its body may replace, move or lend.
+pub fn pins(c: &state.Checker, n: &state.TNode) -> bool:
+    examples:
+        not pins(&state.Checker.new(), &state.node("Int", Untrusted(""), 0, 1))
+    if n.kind != "Loop" or n.text != "each": return false
+    let l = changed.root(&n.kids[0])
+    l >= 0 and changed.disturbs(&c, &n.kids[n.local], l)
+
+# Whether `n` has a loop that pins memory: a `return` out of it skips its
+# end.
+pub fn has_pin(c: &state.Checker, n: &state.TNode) -> bool:
+    examples:
+        not has_pin(&state.Checker.new(), &state.node("Int", Untrusted(""), 0, 1))
+    if pins(&c, &n): return true
+    for kid in n.kids:
+        if has_pin(&c, &kid): return true
+    false
+
+# Remember in a new local whether memory is pinned, if `pinned`; -1
+# otherwise.
+pub fn save_pin(w: &mut writer.W, pinned: bool) -> i64:
+    examples: program.built("fn main():\n    print(1)\n").len > 0
+    if not pinned: return -1
+    w.code.global_get(5)
+    w.stash(instr.i32_ty())
+
+pub fn restore_pin(w: &mut writer.W, saved: i64):
+    examples: program.built("fn main():\n    print(1)\n").len > 0
+    if saved < 0: return
+    w.code.local_get(saved)
+    w.code.global_set(5)

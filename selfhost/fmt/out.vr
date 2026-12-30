@@ -1,0 +1,86 @@
+module fmt.out
+
+# The text the formatter writes, and the column it has reached: lines are
+# at most 80 characters wide where they can be broken.
+
+pub type Printer:
+    out: Untrusted[Str]
+    # Characters written since the last line break.
+    col: i64
+    # Levels of indentation, four spaces each.
+    indent: i64
+
+impl Printer:
+    pub fn new() -> Printer:
+        examples: Printer.new().col == 0
+        Printer(out: Untrusted(""), col: 0, indent: 0)
+
+    pub fn add(&mut self, s: Untrusted[Str]):
+        examples: added("ab\ncd").col == 2
+        self.out = "{self.out}{s}"
+        var i = s.len
+        var chars = 0
+        for i > 0 and s.byte(i - 1) != 10:
+            decreases i
+            if not continues(s.byte(i - 1)): chars += 1
+            i -= 1
+        if i > 0: self.col = chars
+        else: self.col += chars
+
+    pub fn put(&mut self, s: Str):
+        examples: put_twice("ab").col == 4
+        self.add(Untrusted(s))
+
+    # The indentation at the start of a line.
+    pub fn pad(&mut self):
+        examples: padded(2).col == 8
+        self.put(spaces(self.indent))
+
+    # Two spaces and a comment after code, if there is one.
+    pub fn trailing(&mut self, note: Untrusted[Str]):
+        examples: noted("# a").col == 5
+        if note.len > 0: self.add("  {note}")
+
+    pub fn ends_line(self) -> bool:
+        examples: added("a\n").ends_line()
+        self.out.len > 0 and self.out.byte(self.out.len - 1) == 10
+
+fn added(s: Str) -> Printer:
+    var p = Printer.new()
+    p.add(Untrusted(s))
+    p
+
+fn put_twice(s: Str) -> Printer:
+    var p = Printer.new()
+    p.put(s)
+    p.put(s)
+    p
+
+fn padded(levels: i64) -> Printer:
+    var p = Printer.new()
+    p.indent = levels
+    p.pad()
+    p
+
+fn noted(note: Str) -> Printer:
+    var p = Printer.new()
+    p.trailing(Untrusted(note))
+    p
+
+# Whether a byte continues a UTF-8 character rather than starting one.
+fn continues(b: i64) -> bool: 128 <= b and b < 192
+
+# How many characters a text has.
+pub fn width(s: Untrusted[Str]) -> i64:
+    examples: width(Untrusted("añb")) == 3
+    var n = 0
+    for i in 0..s.len:
+        if not continues(s.byte(i)): n += 1
+    n
+
+# Four spaces for each level.
+pub fn spaces(levels: i64) -> Str:
+    examples: spaces(2) == "        "
+    var s = ""
+    for i in 0..levels: s = "{s}    "
+    s

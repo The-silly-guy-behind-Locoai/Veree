@@ -1,0 +1,82 @@
+module emit.aliases
+
+# Loop variables and `match` bindings that are part of a value the
+# function still owns, as crates/veree-codegen-c's aliases.rs: they read
+# its arrays without a copy, so while the loop's or the arm's code may
+# replace, move or lend the value, what is freed waits until that code
+# ends (`veree_defer`, runtime.c).
+
+use check.state
+use emit.drops
+use emit.gen
+use emit.program
+
+# The local a place starts at, or -1.
+pub fn root(n: &state.TNode) -> i64:
+    examples: root(&state.node("Int", Untrusted("i64"), 0, 1)) == -1
+    let k = n.kind
+    if k == "Local": return n.local
+    if (
+        k == "Field"
+        or k == "Index"
+        or k == "Wrap"
+        or k == "Unwrap"
+        or k == "Refine"
+    ): return root(&n.kids[0])
+    -1
+
+# Add to `out` the locals `n` itself, not its parts, may free something
+# of: it assigns to a place in one, takes from an array in one, lends one
+# as `&mut`, or moves one.
+pub fn touched(g: &gen.Gen, n: &state.TNode, out: &mut [i64]):
+    examples: deferred() == 1
+    let k = n.kind
+    if k == "Local" and drops.moves(&g, &n): out.push(n.local)
+    if k == "Assign" or k == "Pop": touch(&n.kids[0], &mut out)
+    if k == "Call":
+        for i in 0..n.kids.len:
+            if g.fns[n.local].modes[i] == "mut": touch(&n.kids[i], &mut out)
+
+fn touch(place: &state.TNode, out: &mut [i64]):
+    let l = root(&place)
+    if l >= 0: out.push(l)
+
+# Whether running `n` may free something the value of `l` holds.
+fn disturbs(g: &gen.Gen, n: &state.TNode, l: i64) -> bool:
+    var here: [i64] = []
+    touched(&g, &n, &mut here)
+    for t in here:
+        if t == l: return true
+    for kid in n.kids:
+        if disturbs(&g, &kid, l): return true
+    false
+
+# Whether names for parts of `whole` need frees to wait while the nodes
+# of `code` from `first` on run: `whole` is a place they may free.
+pub fn waits(
+    g: &gen.Gen,
+    whole: &state.TNode,
+    code: &[state.TNode],
+    first: i64,
+) -> bool:
+    examples: deferred() == 1
+    let l = root(&whole)
+    if l < 0 or not g.frees or not drops.needs_drop(&g, whole.ty): return false
+    for i in first..code.len:
+        if disturbs(&g, &code[i], l): return true
+    false
+
+# Open a scope in which frees wait, until it is closed or a jump leaves
+# it.
+pub fn open_waiting(g: &mut gen.Gen):
+    examples: deferred() == 1
+    g.line(Untrusted("veree_defer++;"))
+    drops.open_scope(&mut g, false)
+    g.scopes[g.scopes.len - 1].defers = true
+
+fn deferred() -> i64:
+    let src = "fn f(ys: [[i64]]) -> i64:\n    var xs = ys\n    var n = 0\n    for x in xs:\n        xs = []\n        n += x.len\n    n\n"
+    var count = 0
+    for line in program.emitted(src):
+        if line == "            veree_defer++;": count += 1
+    count

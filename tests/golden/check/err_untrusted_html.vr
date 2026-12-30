@@ -1,0 +1,1 @@
+fn show(name: Untrusted[Str]) -> Html: Html(name)

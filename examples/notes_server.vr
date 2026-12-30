@@ -1,0 +1,54 @@
+# A small web server that keeps notes: `notes_server 127.0.0.1:8080`, then
+# open http://127.0.0.1:8080/ in a browser. A request is linear: a branch
+# that forgot to answer would not compile. What a client sends is text
+# from outside, so a note reaches the page only through `Html.escape`.
+
+use std.http
+
+fn page(notes: &[Untrusted[Str]]) -> Html:
+    var items: [Html] = []
+    for note in notes: items.push("<li>{Html.escape(note)}</li>")
+    "<!DOCTYPE html><title>Notes</title><h1>Notes</h1><ul>{Str.join(items, "")}</ul>"
+
+# Answer one request; false once the server is to stop.
+fn serve(r: http.Request, notes: &mut [Untrusted[Str]]) -> bool:
+    let post = r.verb == "POST"
+    let path = r.path
+    var more = true
+    var sent: Result[(), Str] = Ok(())
+    if path == "/" and not post: sent = http.Request.page(r, 200, page(&notes))
+    elif path == "/notes" and post:
+        notes.push(r.body)
+        sent = http.Request.json(
+            r,
+            201,
+            Untrusted("\{\"notes\": {notes.len}\}"),
+        )
+    elif path == "/stop" and post:
+        more = false
+        sent = http.Request.text(r, 200, Untrusted("goodbye\n"))
+    else: sent = http.Request.text(r, 404, "nothing at {path}\n")
+    match sent:
+        Ok(done): more and done == ()
+        Err(why):
+            eprint(why)
+            more
+
+fn main():
+    let words = program_args()
+    if words.len != 1:
+        print("usage: notes_server ADDRESS, such as 127.0.0.1:8080")
+    else:
+        match http.Server.listen(words[0]):
+            Err(why): eprint(why)
+            Ok(server):
+                print("listening on {words[0]}")
+                var notes: [Untrusted[Str]] = []
+                for:
+                    match server.next():
+                        Err(why):
+                            eprint(why)
+                            break
+                        Ok(request):
+                            print("{request.verb} {request.path}")
+                            if not serve(request, &mut notes): break

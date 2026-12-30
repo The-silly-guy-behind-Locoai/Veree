@@ -1,0 +1,433 @@
+module check.calls
+
+# Calls: built-in functions, conversions, `Some`/`Ok`/`Err`, structs and
+# variants made by name, user functions and `Type.f()` (methods are in
+# check/methods.vr).
+
+use check.closures
+use check.code
+use check.exprs
+use check.generics
+use check.infer
+use check.rules
+use check.safe
+use check.secrets
+use check.state
+use check.system
+use check.ty
+use check.units
+use syntax.tree
+
+pub fn call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    examples: code.first_code("fn f() -> i64:\n    g()\n") == "V0100"
+    let name = e.text
+    if name == "print":
+        if not rules.positional(&mut c, &e, 1):
+            return state.error_node(e.start, e.end)
+        var v = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+        rules.require_printable(&mut c, &v, "print")
+        # A measure prints with its unit: `12.5 m/s`.
+        if ty.is_measure(v.ty):
+            let shown = units.shown(v.clone())
+            v = state.node("Interp", Untrusted("Str"), v.start, v.end)
+            v.kids = shown
+        return state.made("Print", Untrusted("()"), &e, [v])
+    if name == "old": return entry_value(&mut c, &e)
+    if name == "i32" or name == "i64" or name == "f64":
+        return convert(&mut c, &e)
+    if name == "Some" or name == "Ok" or name == "Err":
+        return wrap(&mut c, &e, hint)
+    if name == "read_line":
+        if e.kids.len == 0:
+            return state.made(
+                "ReadLine",
+                Untrusted("Option[Untrusted[Str]]"),
+                &e,
+                [],
+            )
+        let message = Untrusted(
+            "`read_line` takes no arguments, found {e.kids.len}",
+        )
+        c.say("V0121", e.start, e.end, message, Untrusted(""))
+        return state.error_node(e.start, e.end)
+    if name == "Untrusted":
+        if not rules.positional(&mut c, &e, 1):
+            return state.error_node(e.start, e.end)
+        let v = exprs.expr(&mut c, &e.kids[0], Untrusted("Str"))
+        rules.require(
+            &mut c,
+            &v,
+            Untrusted("Str"),
+            Untrusted("the text of `Untrusted(...)`"),
+        )
+        return state.made("Wrap", Untrusted("Untrusted[Str]"), &e, [v])
+    if name == "Secret": return secrets.wrap(&mut c, &e, hint)
+    if system.is_system(name): return system.call(&mut c, &e)
+    if safe.is_safe(&c, name): return safe.safe_new(&mut c, &e)
+    if name == "Syntax":
+        let made = system.syntax_type(&mut c)
+        return construct(&mut c, &e, c.find_type(made))
+    if name == "random":
+        if not rules.positional(&mut c, &e, 2):
+            return state.error_node(e.start, e.end)
+        var lo = exprs.expr(&mut c, &e.kids[0], Untrusted("i64"))
+        lo = rules.coerce(
+            &mut c,
+            lo,
+            Untrusted("i64"),
+            Untrusted("the lowest number"),
+        )
+        var hi = exprs.expr(&mut c, &e.kids[1], Untrusted("i64"))
+        hi = rules.coerce(
+            &mut c,
+            hi,
+            Untrusted("i64"),
+            Untrusted("the number above the highest"),
+        )
+        return state.made("Random", Untrusted("i64"), &e, [lo, hi])
+    if name == "now":
+        if e.kids.len == 0: return state.made("Now", Untrusted("i64"), &e, [])
+        let message = Untrusted("`now` takes no arguments, found {e.kids.len}")
+        c.say("V0121", e.start, e.end, message, Untrusted(""))
+        return state.error_node(e.start, e.end)
+    if name == "todo":
+        if e.kids.len == 0: return state.made("Todo", Untrusted("!"), &e, [])
+        c.say(
+            "V0121",
+            e.start,
+            e.end,
+            Untrusted("`todo` takes no arguments, found {e.kids.len}"),
+            Untrusted("say what is missing in a comment above the line"),
+        )
+        return state.error_node(e.start, e.end)
+    let local = c.lookup(name)
+    if local >= 0 and ty.is_fn(c.locals[local].ty):
+        return closures.value_call(&mut c, &e, local)
+    if local >= 0 and c.locals[local].ty == "?":
+        exprs.check_args(&mut c, e.kids.clone())
+        return state.error_node(e.start, e.end)
+    let key = c.resolve(name, e.info[0].start, e.info[0].end)
+    if key.len == 0:
+        exprs.check_args(&mut c, e.kids.clone())
+        return state.error_node(e.start, e.end)
+    let t = c.find_type(key)
+    if t >= 0: return construct(&mut c, &e, t)
+    let owner = c.variant_owner(key)
+    if owner >= 0 and c.types[owner].origin == owner:
+        let tag = tag_of(&c, owner, state.last_part(e.text))
+        return infer.construct(&mut c, &e, owner, tag, hint)
+    if owner >= 0: return variant(&mut c, &e, owner)
+    let f = c.find_fn(key)
+    if f >= 0: return fn_call(&mut c, &e, f, hint)
+    let g = c.find_generic(key)
+    if g >= 0: return infer.construct(&mut c, &e, g, -1, hint)
+    if c.lookup(name) >= 0:
+        let message = "`{name}` is a variable, not a function"
+        c.say("V0100", e.info[0].start, e.info[0].end, message, Untrusted(""))
+    else:
+        let message = "unknown function `{name}`"
+        c.say(
+            "V0100",
+            e.info[0].start,
+            e.info[0].end,
+            message,
+            unknown_function_hint(name),
+        )
+    exprs.check_args(&mut c, e.kids.clone())
+    state.error_node(e.start, e.end)
+
+# What to write instead of a function from another language.
+fn unknown_function_hint(name: Untrusted[Str]) -> Untrusted[Str]:
+    if name == "range":
+        return Untrusted("loop over a range with `for i in 0..n:`")
+    if name == "len":
+        return Untrusted("an array's length is the field `xs.len`")
+    let text = ["str", "String", "to_string", "format", "sprintf"]
+    for t in text:
+        if name == t:
+            return Untrusted("build strings with interpolation: \"\{x\}\"")
+    if name == "int" or name == "float" or name == "double":
+        return Untrusted(
+            "convert with `i64(x)`, `f64(x)` or `x.try_into[i32]()`",
+        )
+    let out = ["println", "printf", "puts", "echo", "write"]
+    for t in out:
+        if name == t: return Untrusted("write `print(x)`; it adds a new line")
+    Untrusted("")
+
+# The place of variant `name` among the variants of type `t`.
+pub fn tag_of(c: &state.Checker, t: i64, name: Untrusted[Str]) -> i64:
+    examples: tag_of(&state.Checker.new(), -1, Untrusted("A")) == -1
+    if t < 0: return -1
+    for i in 0..c.types[t].variants.len:
+        if c.types[t].variants[i].name == name: return i
+    -1
+
+# A name of module `m` that is not `pub`.
+pub fn private(
+    c: &mut state.Checker,
+    name: Untrusted[Str],
+    m: i64,
+    start: i64,
+    end: i64,
+):
+    examples: code.first_code("fn f(): ()\n") == "ok"
+    let home = c.modules[m].name
+    c.say(
+        "V0127",
+        start,
+        end,
+        "`{name}` is private to module `{home}`",
+        "declare it with `pub` in `{home}`, or use it only there",
+    )
+
+# `old(x)`: the value of x when the function was called.
+fn entry_value(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    if not c.in_ensures:
+        c.say(
+            "V0117",
+            e.start,
+            e.end,
+            Untrusted("`old(...)` is only allowed in `ensures`"),
+            Untrusted(
+                "`old(x)` is the value of x when the function was called",
+            ),
+        )
+    if not rules.positional(&mut c, &e, 1):
+        return state.error_node(e.start, e.end)
+    let visible = c.visible.clone()
+    let was_ensures = c.in_ensures
+    if c.marks.len > 1: c.visible = c.visible[0..c.marks[1]]
+    c.in_ensures = false
+    let v = exprs.expr(&mut c, &e.kids[0], Untrusted(""))
+    c.in_ensures = was_ensures
+    c.visible = visible
+    var n = state.made("Local", v.ty, &e, [])
+    n.local = c.hidden(Untrusted("old"), v.ty, false)
+    var saved = state.made("Old", v.ty, &e, [v])
+    saved.local = n.local
+    c.olds.push(saved)
+    n
+
+fn convert(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
+    if not rules.positional(&mut c, &e, 1):
+        return state.error_node(e.start, e.end)
+    let to = e.text
+    let v = exprs.expr(&mut c, &e.kids[0], to)
+    if v.ty == to or ty.is_bottom(v.ty): return v
+    if v.ty == "i32" and (to == "i64" or to == "f64"):
+        return state.made("Convert", to, &e, [v])
+    var hint = "bool and numbers never convert to each other"
+    if v.ty == "i64" and to == "i32":
+        hint = "narrow with `x.try_into[i32]()`, which returns None if the value does not fit"
+    elif v.ty == "f64": hint = "phase 1 has no float-to-integer conversion"
+    elif v.ty == "i64" and to == "f64":
+        hint = "i64 to f64 can lose precision; an i32 never does: match on `x.try_into[i32]()`, then convert that"
+    elif c.is_distinct(v.ty): hint = "unwrap a distinct value with `.raw` first"
+    elif ty.is_measure(v.ty): hint = "take the unit away with `.raw` first"
+    let message = "cannot convert {ty.shown(v.ty)} to {to} without losing values"
+    c.say("V0111", e.start, e.end, message, Untrusted(hint))
+    state.error_node(e.start, e.end)
+
+# `Some(x)`, `Ok(x)` and `Err(e)`.
+fn wrap(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    if not rules.positional(&mut c, &e, 1):
+        return state.error_node(e.start, e.end)
+    if e.text == "Some":
+        var inner = Untrusted("")
+        if ty.wraps(hint, "Option"): inner = ty.first(hint)
+        var v = exprs.expr(&mut c, &e.kids[0], inner)
+        if inner.len > 0:
+            v = rules.coerce(&mut c, v, inner, Untrusted("the value in `Some`"))
+        else: inner = v.ty
+        return exprs.tagged(
+            state.made("Variant", "Option[{inner}]", &e, [v]),
+            1,
+        )
+    var ok = Untrusted("")
+    var err = Untrusted("")
+    if ty.wraps(hint, "Result"):
+        ok = ty.first(hint)
+        err = ty.second(hint)
+    var want = ok
+    if e.text == "Err": want = err
+    var v = exprs.expr(&mut c, &e.kids[0], want)
+    if want.len > 0:
+        v = rules.coerce(&mut c, v, want, "the value in `{e.text}`")
+    if e.text == "Ok": ok = v.ty
+    else: err = v.ty
+    if ok.len == 0 or err.len == 0:
+        var other = "success"
+        if e.text == "Ok": other = "error"
+        c.say(
+            "V0116",
+            e.start,
+            e.end,
+            Untrusted("cannot tell the {other} type of this Result"),
+            Untrusted(
+                "add a type annotation, like `let r: Result[i32, Str] = Ok(1)`",
+            ),
+        )
+        return state.error_node(e.start, e.end)
+    var tag = 0
+    if e.text == "Err": tag = 1
+    exprs.tagged(state.made("Variant", "Result[{ok}, {err}]", &e, [v]), tag)
+
+pub fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
+    examples:
+        code.first_code("type P:\n    x: i64\n\nfn f() -> P: P(x: 1)\n") == "ok"
+    let def = c.types[t].clone()
+    if def.kind == "struct":
+        match named_fields(&mut c, &e, def.fields.clone(), def.name):
+            Some(values): return state.made("Struct", def.name, &e, values)
+            None: return state.error_node(e.start, e.end)
+    if def.pred >= 0:
+        c.say(
+            "V0121",
+            e.start,
+            e.end,
+            "`{def.name}` is a refinement type, so it is not created with a call",
+            "give the value its type, like `let p: {def.name} = 50`; the value is checked against the refinement there",
+        )
+        return state.error_node(e.start, e.end)
+    if def.kind == "distinct":
+        if not rules.positional(&mut c, &e, 1):
+            return state.error_node(e.start, e.end)
+        let v = exprs.expr(&mut c, &e.kids[0], def.base)
+        rules.require(&mut c, &v, def.base, "the value wrapped in {def.name}")
+        return state.made("Wrap", def.name, &e, [v])
+    let message = "`{def.name}` is a sum type; create one of its variants instead"
+    c.say("V0121", e.start, e.end, message, Untrusted(""))
+    state.error_node(e.start, e.end)
+
+pub fn variant(c: &mut state.Checker, e: &tree.Node, owner: i64) -> state.TNode:
+    examples:
+        code.first_code("type S = A or B(x: i64)\n\nfn f() -> S: B(x: 1)\n") == "ok"
+    var fields: [state.Field] = []
+    for v in c.types[owner].variants:
+        if v.name == state.last_part(e.text): fields = v.fields.clone()
+    let vname = state.last_part(e.text)
+    if fields.len == 0:
+        c.say(
+            "V0115",
+            e.start,
+            e.end,
+            "variant `{vname}` has no fields",
+            "write `{vname}` without parentheses",
+        )
+        return state.error_node(e.start, e.end)
+    match named_fields(&mut c, &e, fields, vname):
+        Some(values):
+            var n = state.made("Variant", c.types[owner].name, &e, values)
+            for i in 0..c.types[owner].variants.len:
+                if c.types[owner].variants[i].name == state.last_part(e.text):
+                    n.local = i
+            n
+        None: state.error_node(e.start, e.end)
+
+# The values of every field, named in declaration order.
+fn named_fields(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    fields: [state.Field],
+    what: Untrusted[Str],
+) -> Option[[state.TNode]]:
+    var expected: [Untrusted[Str]] = []
+    for f in fields: expected.push("{f.name}: ...")
+    let form = "write `{ty.shown(what)}({Str.join(expected, ", ")})`"
+    for a in e.kids:
+        if a.kind != "Arg":
+            c.say(
+                "V0115",
+                e.start,
+                e.end,
+                "`{ty.shown(what)}` is created with named fields",
+                form,
+            )
+            return None
+    var values: [state.TNode] = []
+    for i in 0..e.kids.len:
+        let n = e.kids[i].info[0].clone()
+        if i < fields.len and fields[i].name == n.text:
+            let v = exprs.expr(&mut c, &e.kids[i].kids[0], fields[i].ty)
+            values.push(rules.coerce(
+                &mut c,
+                v,
+                fields[i].ty,
+                "field `{fields[i].name}`",
+            ))
+        else:
+            var elsewhere = false
+            for f in fields:
+                if f.name == n.text: elsewhere = true
+            if elsewhere:
+                let message = "fields of `{ty.shown(what)}` must be written in declaration order"
+                c.say("V0115", n.start, n.end, message, form)
+            else:
+                c.say(
+                    "V0114",
+                    n.start,
+                    n.end,
+                    "`{ty.shown(what)}` has no field `{n.text}`",
+                    form,
+                )
+            return None
+    if e.kids.len < fields.len:
+        var missing: [Untrusted[Str]] = []
+        for i in e.kids.len..fields.len: missing.push(fields[i].name)
+        let message = "missing field(s) of `{ty.shown(what)}`: {Str.join(missing, ", ")}"
+        c.say("V0115", e.start, e.end, message, form)
+        return None
+    Some(values)
+
+fn fn_call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    f: i64,
+    hint: Untrusted[Str],
+) -> state.TNode:
+    let sig = c.fns[f].clone()
+    for a in e.kids:
+        if a.kind == "Arg":
+            let message = "`{c.full_name(f)}` takes positional arguments, not named ones"
+            c.say(
+                "V0121",
+                a.info[0].start,
+                a.info[0].end,
+                message,
+                Untrusted(""),
+            )
+            return state.error_node(e.start, e.end)
+    if e.kids.len != sig.params.len:
+        let message = "`{c.full_name(f)}` takes {sig.params.len} argument(s), found {e.kids.len}"
+        c.say("V0104", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids.clone())
+        return state.error_node(e.start, e.end)
+    if sig.generics.len > 0:
+        return infer.call(&mut c, &e, f, [], e.kids.clone(), hint)
+    var n = state.made("Call", sig.ret, &e, [])
+    n.local = f
+    for i in 0..e.kids.len:
+        let v = exprs.argument(
+            &mut c,
+            &e.kids[i],
+            sig.modes[i],
+            sig.params[i],
+            c.full_name(f),
+        )
+        n.kids.push(rules.coerce_argument(
+            &mut c,
+            v,
+            sig.modes[i],
+            sig.params[i],
+            "an argument of `{c.full_name(f)}`",
+        ))
+    n

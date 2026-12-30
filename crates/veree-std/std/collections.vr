@@ -1,0 +1,218 @@
+@level proved
+module std.collections
+
+## `n` copies of `value`: a row of counters, a grid, a list to fill in.
+## At most 2147483647 of them, as in Java.
+pub fn filled[T](value: T, n: i64) -> [T]:
+    requires 0 <= n <= 2147483647
+    ensures result.len == n
+    ensures forall i in 0..n: result[i] == value
+    examples:
+        filled(0, 3) == [0, 0, 0]
+        filled("x", 0) == []
+    var out: [T] = []
+    for i in 0..n:
+        invariant out.len == i
+        invariant forall j in 0..i: out[j] == value
+        out.push(value.clone())
+    out
+
+# Tables of positions. A map keeps its keys in an array, in order, and
+# beside it a table of places: the place a key's hash picks holds the
+# key's position in the array, or the next free place after it does. A
+# table has twice as many places as keys, or more, so a search looks at a
+# few; up to 8 keys there is none, and a search goes through the keys.
+
+# How many places the table for `n` keys has.
+fn places(n: i64) -> i64:
+    ensures 0 <= result <= 2147483647
+    examples:
+        places(8) == 0
+        places(9) == 32
+        places(17) == 64
+    if n <= 8: return 0
+    var size = 32
+    for size / 2 < n and size < 1073741824:
+        invariant 32 <= size <= 2147483647
+        decreases 2147483647 - size
+        size *= 2
+    size
+
+# The first of `n` places to look at for a value with hash `h`: mixed
+# again, so that hashes a power of two apart get places apart.
+fn first(h: i64, n: i64) -> i64:
+    requires n > 0
+    ensures 0 <= result < n
+    let r = h % 2147483647 * 1000003 % 2147483647 % n
+    if r < 0: r + n
+    else: r
+
+# The place after `at`, the first again after the last.
+fn after(at: i64, n: i64) -> i64:
+    requires 0 <= at < n
+    ensures 0 <= result < n
+    if at + 1 < n: at + 1
+    else: 0
+
+# Where `key` is in `keys`, found through `table`; -1 if it is not.
+fn find[K](keys: &[K], table: &[i64], key: &K) -> i64:
+    ensures -1 <= result < keys.len
+    ensures result >= 0 implies keys[result] == key
+    if table.len == 0:
+        for i in 0..keys.len:
+            if keys[i] == key: return i
+        return -1
+    var at = first(key.hash(), table.len)
+    for step in 0..table.len:
+        invariant 0 <= at < table.len
+        let i = table[at]
+        if i < 0 or i >= keys.len: return -1
+        if keys[i] == key: return i
+        at = after(at, table.len)
+    -1
+
+# The table for `keys`, all different.
+fn table_of[K](keys: &[K]) -> [i64]:
+    var table = filled(-1, places(keys.len))
+    for i in 0..keys.len: put(&keys, &mut table, i)
+    table
+
+# Put position `i` in the first free place for its key, if there are
+# places.
+fn put[K](keys: &[K], table: &mut [i64], i: i64):
+    requires 0 <= i < keys.len
+    ensures table.len == old(table.len)
+    if table.len == 0: return
+    var at = first(keys[i].hash(), table.len)
+    for step in 0..table.len:
+        invariant 0 <= at < table.len
+        if table[at] < 0:
+            table[at] = i
+            return
+        at = after(at, table.len)
+
+## A map from keys to values, kept in the order keys were first set.
+## Keys are hashed and compared with `==`, so they cannot hold floats.
+## Finding or setting a key takes about as long in a large map as in a
+## small one; removing one goes through the whole map.
+pub type Map[K, V]:
+    keys: [K]
+    values: [V]
+    table: [i64]
+
+impl Map[K, V]:
+    ## A map with nothing in it.
+    pub fn new() -> Map[K, V]:
+        ensures result.len() == 0
+        Map(keys: [], values: [], table: [])
+
+    ## How many keys the map has.
+    pub fn len(self) -> i64:
+        ensures result == self.keys.len
+        self.keys.len
+
+    ## Whether the map has `key`.
+    pub fn has(self, key: K) -> bool:
+        examples:
+            Map(keys: [3], values: [true], table: []).has(3)
+            not Map(keys: [3], values: [true], table: []).has(4)
+        find(&self.keys, &self.table, &key) >= 0
+
+    ## A copy of the value of `key`, if the map has it.
+    pub fn get(self, key: K) -> Option[V]:
+        examples:
+            Map(keys: ["a"], values: [1], table: []).get("a") == Some(1)
+            Map(keys: ["a"], values: [1], table: []).get("b") == None
+        let i = find(&self.keys, &self.table, &key)
+        if 0 <= i < self.values.len: Some(self.values[i].clone())
+        else: None
+
+    ## A copy of the value of `key`, or `default` if the map has none.
+    pub fn get_or(self, key: K, default: V) -> V:
+        examples:
+            Map(keys: ["a"], values: [1], table: []).get_or("a", 0) == 1
+            Map(keys: ["a"], values: [1], table: []).get_or("b", 0) == 0
+        match self.get(key):
+            Some(v): v
+            None: default
+
+    ## Give `key` the value `value`, in place of any value it had.
+    pub fn set(&mut self, key: K, value: V):
+        ensures self.has(key)
+        let i = find(&self.keys, &self.table, &key)
+        if 0 <= i < self.values.len:
+            self.values[i] = value
+            return
+        self.keys.push(key)
+        self.values.push(value)
+        let n = self.keys.len
+        if self.table.len == places(n): put(&self.keys, &mut self.table, n - 1)
+        else: self.table = table_of(&self.keys)
+
+    ## Take `key` and its value out of the map.
+    pub fn remove(&mut self, key: K):
+        ensures not self.has(key)
+        if find(&self.keys, &self.table, &key) < 0: return
+        var keys: [K] = []
+        var values: [V] = []
+        for i in 0..self.keys.len:
+            if self.keys[i] != key and i < self.values.len:
+                keys.push(self.keys[i].clone())
+                values.push(self.values[i].clone())
+        self.table = table_of(&keys)
+        self.keys = keys
+        self.values = values
+
+    ## A copy of the keys, in the order they were first set.
+    pub fn keys(self) -> [K]:
+        ensures result.len == self.len()
+        self.keys.clone()
+
+## A set of values without repeats, kept in the order they were added,
+## and found as a map finds its keys.
+pub type Set[T]:
+    items: [T]
+    table: [i64]
+
+impl Set[T]:
+    ## A set with nothing in it.
+    pub fn new() -> Set[T]:
+        ensures result.len() == 0
+        Set(items: [], table: [])
+
+    ## How many values the set has.
+    pub fn len(self) -> i64:
+        ensures result == self.items.len
+        self.items.len
+
+    ## Whether the set has `value`.
+    pub fn has(self, value: T) -> bool:
+        examples:
+            Set(items: ["x"], table: []).has("x")
+            not Set(items: ["x"], table: []).has("y")
+        find(&self.items, &self.table, &value) >= 0
+
+    ## Add `value`, unless the set has it already.
+    pub fn add(&mut self, value: T):
+        ensures self.has(value)
+        if find(&self.items, &self.table, &value) < 0:
+            self.items.push(value)
+            let n = self.items.len
+            if self.table.len == places(n):
+                put(&self.items, &mut self.table, n - 1)
+            else: self.table = table_of(&self.items)
+
+    ## Take `value` out of the set.
+    pub fn remove(&mut self, value: T):
+        ensures not self.has(value)
+        if find(&self.items, &self.table, &value) < 0: return
+        var items: [T] = []
+        for item in self.items:
+            if item != value: items.push(item.clone())
+        self.table = table_of(&items)
+        self.items = items
+
+    ## A copy of the values, in the order they were added.
+    pub fn items(self) -> [T]:
+        ensures result.len == self.len()
+        self.items.clone()

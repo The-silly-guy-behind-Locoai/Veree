@@ -1,0 +1,14 @@
+type ParseError = Empty or BadChar(at: i64) or TooLong
+
+fn parse_number(s: Str) -> Result[i64, ParseError]:
+    var start = 0
+    if s.len > 0 and s.byte(0) == 45: start = 1
+    if s.len == start: return Err(Empty)
+    if s.len - start > 18: return Err(TooLong)
+    var n = 0
+    for i in start..s.len:
+        let b = s.byte(i)
+        if b < 48 or b > 57: return Err(BadChar(at: i))
+        n = n * 10 + (b - 48)
+    if start == 1: Ok(-n)
+    else: Ok(n)

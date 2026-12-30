@@ -1,0 +1,10 @@
+# A public function needs `ensures` or `examples:` to say what it does.
+# One that only has an effect (here `io`) is left alone.
+
+pub fn area(w: i64, h: i64) -> i64: w * h
+
+pub fn shout(s: Str) ! io: print("{s}!")
+
+fn main():
+    shout("hi")
+    print(area(2, 3))

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_macro_private.vr
+---
+--- stderr ---
+[V0127] Error: the macro `hidden` is not `pub`
+   ╭─[ err_macro_private.vr:3:18 ]
+   │
+ 3 │ fn main(): print(macros.hidden!(1))
+   │                  ──────┬──────  
+   │                        ╰──────── private_item
+   │ 
+   │ Help: write `pub macro` to use it from other modules
+───╯
+--- exit code 1 ---

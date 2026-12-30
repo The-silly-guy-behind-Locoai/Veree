@@ -1,0 +1,15 @@
+# The predicate of a refined array is about all of it, so no part of it
+# changes where nothing would check it.
+type Low = [i64] where forall i in 0..self.len: self[i] < 10
+
+type Box:
+    low: Low
+
+fn main():
+    var low: Low = [1]
+    low[0] = 50
+    low.push(50)
+    print(low.pop() is Some)
+    var b = Box(low: [2])
+    b.low[0] += 50
+    print(b.low[0])

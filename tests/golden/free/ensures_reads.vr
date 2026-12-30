@@ -1,0 +1,31 @@
+# An `ensures` that reads parameters the body owns: one the body frees,
+# one it moves into its result and changes through it, one it moves into
+# a local it frees. Their arrays are freed after the check.
+
+type Bag:
+    items: [i64]
+
+fn size(b: Bag) -> i64:
+    ensures result == b.items.len
+    b.items.len
+
+fn add(b: Bag, x: i64) -> Bag:
+    ensures result.items.len == b.items.len
+    var out = b
+    out.items.push(x)
+    out
+
+fn last(b: Bag) -> i64:
+    requires b.items.len > 0
+    ensures result == b.items[b.items.len - 1]
+    let kept = b
+    kept.items[kept.items.len - 1]
+
+fn main():
+    var sum = 0
+    for i in 0..3000:
+        let b = Bag(items: [i, i + 1])
+        sum += size(b)
+        let c = add(Bag(items: [i]), i)
+        sum += last(c)
+    print(sum)

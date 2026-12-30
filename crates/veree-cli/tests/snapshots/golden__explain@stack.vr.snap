@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::explain(&load(path)))"
+input_file: tests/golden/explain/stack.vr
+---
+half(n)
+  Promises: it allocates no memory, and neither does anything it calls.
+  Promises: in native code, a call takes at most 512 bytes of the stack.

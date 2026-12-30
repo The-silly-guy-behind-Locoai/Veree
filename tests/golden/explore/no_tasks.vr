@@ -1,0 +1,3 @@
+# A program without tasks has one order.
+
+fn main(): print("alone")

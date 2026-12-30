@@ -1,0 +1,39 @@
+type Entry:
+    name: Str
+    balance: i64
+
+type Tx = Credit(name: Str, amount: i64) or Debit(name: Str, amount: i64) or Transfer(from: Str, to: Str, amount: i64)
+
+fn find(entries: &[Entry], name: Str) -> Option[i64]:
+    for i in 0..entries.len:
+        if entries[i].name == name: return Some(i)
+    None
+
+fn apply_all(entries: [Entry], txs: &[Tx]) -> Result[[Entry], Str]:
+    var books = entries
+    for tx in txs:
+        match tx:
+            Credit(name, amount):
+                if amount <= 0: return Err("amount must be positive")
+                match find(&books, name):
+                    None: return Err("unknown account: {name}")
+                    Some(i): books[i].balance += amount
+            Debit(name, amount):
+                if amount <= 0: return Err("amount must be positive")
+                match find(&books, name):
+                    None: return Err("unknown account: {name}")
+                    Some(i):
+                        if books[i].balance < amount: return Err("insufficient funds: {name}")
+                        books[i].balance -= amount
+            Transfer(from, to, amount):
+                if amount <= 0: return Err("amount must be positive")
+                match find(&books, to):
+                    None: return Err("unknown account: {to}")
+                    Some(j):
+                        match find(&books, from):
+                            None: return Err("unknown account: {from}")
+                            Some(i):
+                                if books[i].balance < amount: return Err("insufficient funds: {from}")
+                                books[i].balance -= amount
+                                books[j].balance += amount
+    Ok(books)

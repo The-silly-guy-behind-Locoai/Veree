@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unit_caret.vr
+---
+--- stderr ---
+[V0003] Error: bitwise operators are not part of Veree yet
+   ╭─[ err_unit_caret.vr:2:15 ]
+   │
+ 2 │     let x = 2 ^ 3
+   │               ┬  
+   │               ╰── unexpected_character
+   │ 
+   │ Help: `^` only writes powers in units, like `f64[m/s^2]`
+───╯
+--- exit code 1 ---

@@ -1,0 +1,325 @@
+module prove.text
+
+# Text in the solver, as crates/veree-prove/src/text.rs has it: known by
+# its length and its bytes. Interpolated text is its pieces joined from
+# the left with `str_cat`, so that text made of the same pieces is the
+# same text; a number's text is a function of the number. Text with the
+# same bytes is the same text: each `==` on text comes with that fact
+# about its two sides (`same_bytes`).
+
+use check.state
+use prove.digits
+use prove.exec
+use prove.exprs
+use prove.smt
+use prove.sorts
+use run.eval
+
+# How many bytes of a literal the solver is told.
+fn known() -> i64: 64
+
+# How many structs, options and results deep text is looked for in the
+# values that `==` compares.
+pub fn depth() -> i64:
+    examples: depth() == 3
+    3
+
+# Whether the program looks into text: only then are facts about the
+# bytes of new text worth what they cost the solver.
+pub fn reads_text(c: &state.Checker) -> bool:
+    examples: not reads_text(&state.Checker.new())
+    for b in c.bodies:
+        if reads(&c, &b.body): return true
+        for line in b.contracts:
+            if reads(&c, &line): return true
+    false
+
+fn reads(c: &state.Checker, n: &state.TNode) -> bool:
+    if n.kind == "Byte": return true
+    if n.kind == "Slice" and sorts.resolve(&c, n.kids[0].ty) == "Str":
+        return true
+    for k in n.kids:
+        if reads(&c, &k): return true
+    false
+
+# What proving a function does with text: whether it compares text (then
+# it needs the facts about bytes too), whether it slices text (then it
+# needs to know where characters end), whether it joins text and looks at
+# some (then it needs to know what the joined text is), whether it writes
+# integers as text and looks at some, and whether it reads numbers from
+# text or compares their text (then it needs to know that the two are
+# inverse).
+pub type Uses:
+    compares: bool
+    slices: bool
+    joins: bool
+    looks: bool
+    measures: bool
+    numbers: bool
+
+# What proving `body` does with text: in it or its contracts, in the
+# contracts of what it calls, in a body that runs in place, or in the
+# predicate of a refinement type.
+pub fn uses(
+    c: &state.Checker,
+    inlinable: &[bool],
+    body: &state.TNode,
+    contracts: &[state.TNode],
+) -> Uses:
+    examples:
+        not uses(&state.Checker.new(), &[], &state.error_node(0, 0), &[]).slices
+    var seen: [bool] = []
+    for f in c.fns: seen.push(false)
+    var found = Uses(
+        compares: false,
+        slices: false,
+        joins: false,
+        looks: false,
+        measures: false,
+        numbers: false,
+    )
+    for t in c.types:
+        if t.pred >= 0 and t.pred < c.bodies.len:
+            look(&c, &inlinable, &mut seen, &c.bodies[t.pred].body, &mut found)
+    for line in contracts: look(&c, &inlinable, &mut seen, &line, &mut found)
+    look(&c, &inlinable, &mut seen, &body, &mut found)
+    # So far `numbers` says that it reads some, `measures` that it writes
+    # some.
+    if found.measures and found.compares: found.numbers = true
+    if found.numbers: found.compares = true
+    if found.compares or found.slices: found.looks = true
+    if not found.looks:
+        found.joins = false
+        found.measures = false
+    found
+
+fn look(
+    c: &state.Checker,
+    inlinable: &[bool],
+    seen: &mut [bool],
+    n: &state.TNode,
+    found: &mut Uses,
+):
+    let equal = n.kind == "Compare" and (n.text == "==" or n.text == "!=")
+    if equal or n.kind == "CtEq" or n.kind == "Chain":
+        if compared(&c, n.kids[0].ty): found.compares = true
+    elif n.kind == "Slice":
+        if sorts.resolve(&c, n.kids[0].ty) == "Str": found.slices = true
+    elif n.kind == "Len":
+        if sorts.resolve(&c, n.kids[0].ty) == "Str": found.looks = true
+    elif n.kind == "Byte": found.looks = true
+    elif n.kind == "Join": found.joins = true
+    elif n.kind == "ParseInt": found.numbers = true
+    elif n.kind == "Interp":
+        for part in n.kids:
+            let t = sorts.resolve(&c, part.ty)
+            if part.kind != "Text" and (t == "i32" or t == "i64"):
+                found.measures = true
+    elif n.kind == "Call" and n.local >= 0 and n.local < c.bodies.len:
+        let k = n.local
+        if not seen[k]:
+            seen[k] = true
+            for line in c.bodies[k].contracts:
+                look(&c, &inlinable, &mut seen, &line, &mut found)
+            if inlinable[k]:
+                look(&c, &inlinable, &mut seen, &c.bodies[k].body, &mut found)
+    for kid in n.kids: look(&c, &inlinable, &mut seen, &kid, &mut found)
+
+# A character starts at byte `at` of the text `s`: that byte continues
+# none (128 to 191 do).
+pub fn starts(s: Untrusted[Str], at: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        starts(Untrusted("s"), Untrusted("0")) == "(or (< (str_byte s 0) 128) (<= 192 (str_byte s 0)))"
+    "(or (< (str_byte {s} {at}) 128) (<= 192 (str_byte {s} {at})))"
+
+# A character ends just before byte `at` of `s`: the first byte of a
+# character says how many it has.
+fn ends(s: Untrusted[Str], at: Untrusted[Str]) -> Untrusted[Str]:
+    "(or (< (str_byte {s} (- {at} 1)) 128) (and (<= 2 {at}) (<= 192 (str_byte {s} (- {at} 2)) 223)) (and (<= 3 {at}) (<= 224 (str_byte {s} (- {at} 3)) 239)) (and (<= 4 {at}) (<= 240 (str_byte {s} (- {at} 4)))))"
+
+# The text `s` is whole characters, from its start to its end.
+pub fn whole(x: &mut exec.Exec, s: Untrusted[Str]):
+    examples: true
+    if x.slices_text:
+        let len = "(str_len {s})"
+        let both = "{starts(s, Untrusted("0"))} {ends(s, len)}"
+        exec.assume(&mut x, "(=> (< 0 {len}) (and {both}))")
+
+# At byte `at` of `s` a character starts if one ends just before it.
+pub fn after_whole(x: &mut exec.Exec, s: Untrusted[Str], at: Untrusted[Str]):
+    examples: true
+    exec.assume(
+        &mut x,
+        "(=> (and (< 0 {at}) (< {at} (str_len {s})) {ends(s, at)}) {starts(s, at)})",
+    )
+
+# Whether `==` on values of `t` compares text that the prover follows.
+fn compared(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    let r = sorts.resolve(&c, t)
+    if r.len > 1 and r.byte(0) == 91:
+        return sorts.resolve(&c, r[1..r.len - 1]) == "Str"
+    holds(&c, r, depth())
+
+# Whether text is in a value of `t`, at most `left` types deep.
+fn holds(c: &state.Checker, t: Untrusted[Str], left: i64) -> bool:
+    let r = sorts.resolve(&c, t)
+    if r == "Str": return true
+    if left == 0 or not sorts.is_datatype(&c, r): return false
+    for tag in 0..sorts.tags(&c, r):
+        for f in sorts.field_types(&c, r, tag):
+            if holds(&c, f, left - 1): return true
+    false
+
+# Before `a == b` on values of type `t`: what makes the text in them the
+# same, at most `left` types deep.
+pub fn inside(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    t: Untrusted[Str],
+    left: i64,
+):
+    examples: true
+    let r = sorts.resolve(&c, t)
+    if r == "Str": same_bytes(&mut x, a, b)
+    elif left > 0 and holds(&c, r, left):
+        for tag in 0..sorts.tags(&c, r):
+            let names = sorts.accessors(&c, r, tag)
+            let types = sorts.field_types(&c, r, tag)
+            for i in 0..names.len:
+                let f = names[i]
+                inside(&c, &mut x, "({f} {a})", "({f} {b})", types[i], left - 1)
+
+# The texts `a` and `b` are the same, or differ in length or in a byte:
+# one of the bytes of a literal, or some one.
+pub fn same_bytes(x: &mut exec.Exec, a: Untrusted[Str], b: Untrusted[Str]):
+    examples: true
+    for name in [a, b]:
+        for i in 0..x.string_names.len:
+            if x.string_names[i] == name and x.strings[i].len <= known():
+                var other = a
+                if name == a: other = b
+                let s = x.strings[i]
+                var ways = ["(= {a} {b}) (not (= (str_len {other}) {s.len}))"]
+                for k in 0..s.len:
+                    ways.push("(not (= (str_byte {other} {k}) {s.byte(k)}))")
+                exec.assume(&mut x, "(or {Str.join(ways, " ")})")
+                return
+    let at = exec.fresh(&mut x, Untrusted("Int"), Untrusted("differ"))
+    exec.assume(&mut x, same_text(a, b, at))
+
+# The texts `a` and `b` are the same, or differ in length or in the byte
+# at `at`.
+pub fn same_text(
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    at: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: true
+    "(or (= {a} {b}) (not (= (str_len {a}) (str_len {b}))) (and (<= 0 {at}) (< {at} (str_len {a})) (not (= (str_byte {a} {at}) (str_byte {b} {at})))))"
+
+# The constant for a string literal, declared on first use with its
+# length, its first bytes, and that it differs from the others.
+pub fn literal(x: &mut exec.Exec, s: Untrusted[Str]) -> Untrusted[Str]:
+    examples: literal_name() == "strlit!0"
+    for i in 0..x.strings.len:
+        if x.strings[i] == s: return x.string_names[i]
+    let name = Untrusted("strlit!{x.strings.len}")
+    x.smt.send("(declare-const {name} Str)")
+    x.smt.send("(assert (= (str_len {name}) {s.len}))")
+    var n = s.len
+    if n > known(): n = known()
+    for i in 0..n: x.smt.send("(assert (= (str_byte {name} {i}) {s.byte(i)}))")
+    for other in x.string_names: x.smt.send("(assert (not (= {name} {other})))")
+    x.strings.push(s)
+    x.string_names.push(name)
+    digits.number_literal(&mut x, name, s)
+    name
+
+fn literal_name() -> Untrusted[Str]:
+    var x = exec.new_exec(smt.Session.new())
+    literal(&mut x, Untrusted("hi"))
+
+# Interpolated text, or "" when no path gets past a piece.
+pub fn interpolated(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    var whole = Untrusted("")
+    for part in n.kids:
+        var piece = Untrusted("")
+        if part.kind == "Text":
+            let words = eval.literal(part.text)
+            if words.len == 0: continue
+            piece = literal(&mut x, words)
+        else:
+            let v = exprs.run(&c, &mut x, &part)
+            if v.len == 0: return v
+            piece = shown(&mut x, v, sorts.resolve(&c, part.ty))
+        if whole.len == 0: whole = piece
+        else: whole = joined(&mut x, whole, piece)
+    if whole.len == 0: return literal(&mut x, Untrusted(""))
+    whole
+
+# The text interpolation writes for the value `v`.
+fn shown(
+    x: &mut exec.Exec,
+    v: Untrusted[Str],
+    ty: Untrusted[Str],
+) -> Untrusted[Str]:
+    if ty == "Str": v
+    elif ty == "bool":
+        let yes = literal(&mut x, Untrusted("true"))
+        let no = literal(&mut x, Untrusted("false"))
+        "(ite {v} {yes} {no})"
+    elif ty == "i32" or ty == "i64": digits.number_text(&mut x, v)
+    elif ty == "f64":
+        # From `1.0` or `NaN` to `-2.2250738585072014e-308`.
+        let t = "(float_text {v})"
+        exec.assume(&mut x, "(<= 3 (str_len {t}) 24)")
+        plain(&mut x, t, "(<= 45 b 122)")
+        t
+    else: exec.fresh(&mut x, Untrusted("Str"), Untrusted("str"))
+
+# Every byte `b` of the text `t` is as `rule` says.
+pub fn plain(x: &mut exec.Exec, t: Untrusted[Str], rule: Str):
+    examples: true
+    if x.reads_text:
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {t}))) (let ((b (str_byte {t} k))) {rule})) :pattern ((str_byte {t} k))))",
+        )
+
+# The text `a`, then the text `b`.
+pub fn joined(
+    x: &mut exec.Exec,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: true
+    let s = "(str_cat {a} {b})"
+    exec.assume(&mut x, "(= (str_len {s}) (+ (str_len {a}) (str_len {b})))")
+    if x.reads_text:
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {s}))) (= (str_byte {s} k) (ite (< k (str_len {a})) (str_byte {a} k) (str_byte {b} (- k (str_len {a})))))) :pattern ((str_byte {s} k))))",
+        )
+        # A character starts where a text starts.
+        exec.assume(
+            &mut x,
+            "(=> (< 0 (str_len {b})) (or (< (str_byte {b} 0) 128) (<= 192 (str_byte {b} 0))))",
+        )
+    if x.compares_text:
+        # The same from the pieces to the whole: texts are compared by the
+        # bytes of their pieces too.
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {a}))) (= (str_byte {s} k) (str_byte {a} k))) :pattern ((str_byte {a} k))))",
+        )
+        exec.assume(
+            &mut x,
+            "(forall ((k Int)) (! (=> (and (<= 0 k) (< k (str_len {b}))) (= (str_byte {s} (+ (str_len {a}) k)) (str_byte {b} k))) :pattern ((str_byte {b} k))))",
+        )
+    s

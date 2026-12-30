@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_example.vr
+---
+--- stderr ---
+[V0160] Error: an example of the code macro `twice` fails: it is false
+   ╭─[ err_code_macro_example.vr:3:15 ]
+   │
+ 3 │     examples: twice("1") == "2"
+   │               ────────┬────────  
+   │                       ╰────────── bad_macro
+───╯
+--- exit code 1 ---

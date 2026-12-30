@@ -1,0 +1,42 @@
+# A guestbook. Each line of input is `name: message`, and both parts come
+# from outside, so they are `Untrusted[Str]`. They reach the HTML page and
+# the SQL statement only through `Html.escape` and `Sql.quote`: passing
+# them as they are does not compile. The input is guestbook.in.
+
+type Entry:
+    name: Untrusted[Str]
+    message: Untrusted[Str]
+
+# Leave out one space at the start, as in `name: message`.
+fn skip_space(s: Untrusted[Str]) -> Untrusted[Str]:
+    if s.len > 0 and s.byte(0) == 32: s[1..]
+    else: s
+
+fn parse(line: Untrusted[Str]) -> Option[Entry]:
+    for i in 0..line.len:
+        if line.byte(i) == 58:
+            return Some(Entry(
+                name: line[..i],
+                message: skip_space(line[i + 1..]),
+            ))
+    None
+
+fn row(e: Entry) -> Html:
+    "<li><b>{Html.escape(e.name)}</b>: {Html.escape(e.message)}</li>"
+
+fn insert(e: Entry) -> Sql:
+    "INSERT INTO book VALUES ({Sql.quote(e.name)}, {Sql.quote(e.message)})"
+
+fn main():
+    var count = 0
+    for:
+        match read_line():
+            None: break
+            Some(line):
+                match parse(line):
+                    None: print("skipped a line with no `:`")
+                    Some(e):
+                        print(row(e).raw)
+                        print(insert(e).raw)
+                        count += 1
+    print("{count} entries")

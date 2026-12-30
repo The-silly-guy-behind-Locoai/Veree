@@ -1,0 +1,27 @@
+# Every operation on floats rounds, on every target: a product that is
+# added is not made one operation with the sum, which would round once.
+
+type Point:
+    x: f64
+    y: f64
+
+fn square_sum(a: f64, b: f64) -> f64: a * a + b * b
+
+fn main():
+    let a = 0.1
+    let p = Point(x: a, y: 0.3)
+    print(0.1 + a * a)
+    print(a * a - 0.01)
+    print(square_sum(p.x, p.y))
+    print(p.x * p.y - p.y * p.x)
+    var total = 0.0
+    for i in 1..20: total += a * f64(i32_of(i))
+    print(total)
+    var left = 1.0
+    for k in 0..5: left -= a * p.y
+    print(left)
+
+fn i32_of(n: i64) -> i32:
+    match n.try_into[i32]():
+        Some(k): k
+        None: 0

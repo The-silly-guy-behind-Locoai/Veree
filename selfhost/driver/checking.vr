@@ -1,0 +1,281 @@
+module driver.checking
+
+# A program checked as `veree check` checks it: loaded, parsed, its macros
+# expanded and checked, then its format, its packages' permissions and
+# the anti-slop rules; and its diagnostics drawn on the error output.
+
+use check.front
+use check.state
+use driver.drawing
+use driver.home
+use driver.limits
+use driver.load
+use driver.manifest
+use driver.packages
+use driver.report
+use emit.text
+use fmt.layout
+use run.start
+use slop.rules
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+# The program checked: the checker with its diagnostics, or what went
+# wrong before checking.
+pub type Checked:
+    c: state.Checker
+    files: [front.Given]
+    # The packages' manifests, after the files: errors may be in them.
+    manifests: [front.Given]
+    parsed: [[tree.Node]]
+    failed: Untrusted[Str]
+
+pub fn checked(
+    path: Str,
+    src: Untrusted[Str],
+) -> Checked ! clock, diverge, fs, io, net, proc, rand:
+    checked_with(path, src, true)
+
+# The program checked, with the anti-slop rules or not.
+pub fn checked_with(
+    path: Str,
+    src: Untrusted[Str],
+    with_slop: bool,
+) -> Checked ! clock, diverge, fs, io, net, proc, rand:
+    let loaded = load.load(path, src)
+    var c = state.Checker.new()
+    var parsed: [[tree.Node]] = []
+    # Errors in `use` and `module` lines stop the program before parsing.
+    if loaded.diags.len > 0:
+        c.diags = loaded.diags.clone()
+        return Checked(
+            c: c,
+            files: loaded.files.clone(),
+            manifests: loaded.manifests.clone(),
+            parsed: parsed,
+            failed: Untrusted(""),
+        )
+    let stage = front.parse_all(&mut c, &loaded.files, &mut parsed)
+    # Syntax errors and errors in macros are in `c.diags`; they stop the
+    # program before it is checked, as in Rust. Rust sorts the macros'
+    # and the checker's by span; syntax errors (lexer errors, then the
+    # parser's), the loader's and the later ones stay in the order they
+    # are found.
+    if c.diags.len > 0 and stage != "syntax": sort(&mut c.diags)
+    if c.diags.len == 0:
+        front.check_all(&mut c, &parsed)
+        sort(&mut c.diags)
+        let checked_well = c.diags.len == 0
+        for f in loaded.files: unformatted(&mut c, &f)
+        if checked_well: permissions(&mut c, &loaded)
+        # The anti-slop rules apply only to a program with no other error.
+        if with_slop and c.diags.len == 0: slop(&mut c, &loaded.files)
+        if c.diags.len == 0: limits.check(&mut c, &loaded.files, &parsed)
+    Checked(
+        c: c,
+        files: loaded.files.clone(),
+        manifests: loaded.manifests.clone(),
+        parsed: parsed,
+        failed: Untrusted(""),
+    )
+
+# V0145: each dependency's effects (those of the functions in its files)
+# against what its user's manifest allows.
+fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
+    var names: [Untrusted[Str]] = []
+    var used: [[Str]] = []
+    for i in 0..c.fns.len:
+        let s = c.fns[i].clone()
+        let template = s.generics.len > 0 and s.origin < 0
+        if (
+            not template
+            and s.home >= 0
+            and i < c.effects.len
+            and loaded.owners[s.home].len > 0
+        ):
+            var k = -1
+            for j in 0..names.len:
+                if names[j] == loaded.owners[s.home]: k = j
+            if k < 0:
+                names.push(loaded.owners[s.home])
+                used.push([])
+                k = names.len - 1
+            for e in c.effects[i]:
+                var known = false
+                for u in used[k]:
+                    if u == e: known = true
+                if not known: used[k].push(e)
+    for p in 0..loaded.packages.list.len:
+        let m = loaded.packages.list[p].manifest.clone()
+        let base = loaded.manifests[p].base
+        for d in m.deps:
+            for k in 0..names.len:
+                if names[k] == d.name:
+                    for e in used[k]:
+                        var allowed = false
+                        for a in d.effects:
+                            if a == e: allowed = true
+                        if not allowed:
+                            let pkg = loaded.packages.list[p].clone()
+                            let q = packages.package(&loaded.packages, d.name)
+                            var version = Untrusted("")
+                            if q >= 0 and loaded.packages.list[q].manifest.ok:
+                                version = " {loaded.packages.list[q].manifest.version}"
+                            var folder = pkg.dir
+                            if folder.len == 0 or folder == ".":
+                                folder = Untrusted("this folder")
+                            c.diags.push(state.worded(
+                                "V0145",
+                                base + d.start,
+                                base + d.end,
+                                "package `{d.name}`{version} uses the effect `{e}`, which {packages.manifest_name(&pkg)} does not allow",
+                                "if that is expected, run `veree approve {d.name} {e}` in {folder}",
+                            ))
+
+# The anti-slop rules on each file as written (macros not expanded); in
+# a `sketch` file they are only warnings.
+fn slop(c: &mut state.Checker, files: &[front.Given]):
+    var written: [[tree.Node]] = []
+    var theme: [Untrusted[Str]] = []
+    for f in files:
+        var p = parse.Parser.new(lex.lex(f.text))
+        var shifted: [tree.Node] = []
+        for n in items.file(&mut p): shifted.push(tree.shift(n.clone(), f.base))
+        for t in rules.theme_uses(&shifted): theme.push(t)
+        written.push(shifted)
+    for m in 0..files.len:
+        for d in rules.slop(&written[m], files[m].text, files[m].base, &theme):
+            if c.modules[m].level != "sketch": c.diags.push(d)
+            else: c.warnings.push(d)
+    sort(&mut c.diags)
+    sort(&mut c.warnings)
+
+# V0200 for a file not in canonical layout, at its first line that
+# differs; a `sketch` file may be in any layout.
+fn unformatted(c: &mut state.Checker, f: &front.Given):
+    var p = parse.Parser.new(lex.lex(f.text))
+    let nodes = items.file(&mut p)
+    if p.error.len > 0: return
+    for n in nodes:
+        if n.kind == "Level" and n.text == "sketch": return
+    let formatted = layout.file(nodes)
+    if formatted == f.text: return
+    var at = 0
+    var end = 0
+    var same = true
+    for i in 0..f.text.len:
+        if same:
+            let b = f.text.byte(i)
+            if i >= formatted.len or formatted.byte(i) != b: same = false
+            elif b == 10: at = i + 1
+    end = at
+    for end < f.text.len and f.text.byte(end) != 10: end += 1
+    var line = 1
+    for i in 0..at:
+        if f.text.byte(i) == 10: line += 1
+    let name = f.file.file
+    c.say(
+        "V0200",
+        f.base + at,
+        f.base + end,
+        "{name} is not in canonical format (first difference on line {line})",
+        "run `veree fmt {name}`",
+    )
+
+# Report the loader's errors, if any, and end the command.
+pub fn stop_on(loaded: &load.Loaded) ! io:
+    if loaded.diags.len == 0: return
+    var c = state.Checker.new()
+    c.diags = loaded.diags.clone()
+    report(
+        &Checked(c: c, files: loaded.files.clone(), manifests: loaded.manifests.clone(), parsed: [], failed: Untrusted("")),
+    )
+
+# Every error of a program drawn as Rust draws them; then the command
+# ends, if there is one.
+pub fn report(k: &Checked) ! io:
+    for d in k.c.diags: eprint(drawn(&k, &d, false))
+    if k.c.diags.len > 0: exit(1)
+
+# The warnings of a program (findings in `sketch` files) drawn so.
+pub fn warn(k: &Checked) ! io:
+    for d in k.c.warnings: eprint(drawn(&k, &d, true))
+
+# The report for `d`, without its last line break.
+fn drawn(k: &Checked, d: &state.Diag, warning: bool) -> Untrusted[Str]:
+    var places = k.files.clone()
+    for m in k.manifests: places.push(m.clone())
+    let report_text = drawing.draw(&places, &d, warning)
+    report_text[0..report_text.len - 1]
+
+# Sort by span, as veree-check does.
+pub fn sort(diags: &mut [state.Diag]):
+    examples: sorts()
+    for i in 1..diags.len:
+        var j = i
+        for k in 0..i:
+            let later = (
+                j > 0
+                and (
+                    diags[j - 1].start > diags[j].start
+                    or (
+                        diags[j - 1].start == diags[j].start
+                        and diags[j - 1].end > diags[j].end
+                    )
+                )
+            )
+            if later:
+                let d = diags[j]
+                diags[j] = diags[j - 1]
+                diags[j - 1] = d
+                j -= 1
+
+fn sorts() -> bool:
+    var d = [state.diag("V0100", 5, 6), state.diag("V0100", 1, 2)]
+    sort(&mut d)
+    d[0].start == 1
+
+# The program ready to run or build: without the loop invariants of the
+# standard library, which its own tests prove. Checking one like `forall
+# j in 0..i: ...` on every pass would make a loop over `n` things take
+# `n * n` steps.
+pub fn trusting(k: Checked) -> Checked:
+    examples:
+        trusting(Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+    var out = k
+    for i in 0..out.c.bodies.len:
+        let f = out.c.bodies[i].sig
+        if 0 <= f < out.c.fns.len and in_std(&out.c, out.c.fns[f].home):
+            out.c.bodies[i].body = no_invariants(out.c.bodies[i].body.clone())
+    out
+
+# Stop with V0120, as Rust's `program` gives it, when there is no `main`.
+pub fn needs_main(k: &Checked) ! io:
+    for f in k.c.fns:
+        if f.owner.len == 0 and f.name == "main" and f.generics.len == 0: return
+    let none = state.worded(
+        "V0120",
+        0,
+        0,
+        Untrusted("the program has no `main` function"),
+        Untrusted("add `fn main():` to say where the program starts"),
+    )
+    drawing.show(&k.files, &none, false)
+    exit(1)
+
+# Whether module `m` is one of the standard library.
+pub fn in_std(c: &state.Checker, m: i64) -> bool:
+    examples: not in_std(&state.Checker.new(), 0)
+    if m < 0 or m >= c.modules.len: return false
+    let file = c.modules[m].file
+    file.len > 4 and file[0..4] == "std/"
+
+fn no_invariants(n: state.TNode) -> state.TNode:
+    var out = n
+    var kids: [state.TNode] = []
+    for k in out.kids:
+        if k.kind != "Invariant": kids.push(no_invariants(k.clone()))
+    out.kids = kids
+    out

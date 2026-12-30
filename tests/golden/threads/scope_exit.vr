@@ -1,0 +1,24 @@
+# A `return` or `break` that leaves a `scope:` waits for its tasks first,
+# so what they print comes before what follows.
+
+fn first(log: Channel[i64]) -> i64:
+    scope:
+        spawn: log.send(1)
+        spawn: log.send(2)
+        return 5
+    0
+
+fn main():
+    let log: Channel[i64] = Channel.new()
+    print(first(log))
+    var sum = 0
+    for:
+        match log.receive():
+            Some(v): sum += v
+            None: break
+    print(sum)
+    for i in 0..3:
+        scope:
+            spawn: print(i)
+            if i == 1: break
+    print("after")

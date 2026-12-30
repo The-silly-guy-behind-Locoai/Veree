@@ -1,0 +1,156 @@
+module wasm.outside
+
+# What a program asks of the world outside, as WebAssembly: text from
+# outside made safe, files, programs, the command line, the error output
+# and `exit` (each a call to the runner), and tasks: cells, locks and
+# channels (a cell is one 8-byte slot every copy reaches), with every
+# task run to completion where it is spawned, as in the C backend.
+
+use check.state
+use wasm.binary
+use wasm.exprs
+use wasm.instr
+use wasm.layout
+use wasm.program
+use wasm.values
+use wasm.writer
+
+# The functions on text from outside.
+pub fn text_op(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    let s = Untrusted(\"12\")\n    print(s.to_i64() == Some(12))\n").len > 0
+    exprs.expr(&c, &mut w, &n.kids[0])
+    if n.text == "from_bytes":
+        # The new string, or 0.
+        w.code.call(binary.helper("from_bytes"))
+        let made = w.stash(instr.i32_ty())
+        w.code.local_get(made)
+        w.code.i32_const(0)
+        w.code.op("i32.ne")
+        let some = w.stash(instr.i32_ty())
+        exprs.option(&mut w, some, made, Untrusted("Str"))
+        return
+    let s = w.stash(instr.i32_ty())
+    w.code.local_get(s)
+    if n.kind == "ParseInt":
+        let cell = w.alloc(8)
+        w.code.local_get(cell)
+        w.code.call(9)
+        let ok = w.stash(instr.i32_ty())
+        w.code.local_get(cell)
+        w.code.load(instr.i64_ty(), 0)
+        let num = w.stash(instr.i64_ty())
+        exprs.option(&mut w, ok, num, Untrusted("i64"))
+    elif n.text == "escape_html": w.code.call(6)
+    elif n.text == "quote_sql" or n.text == "quote_shell":
+        if n.text == "quote_shell": w.code.i32_const(1)
+        else: w.code.i32_const(0)
+        w.code.call(7)
+    else:
+        w.code.call(8)
+        let ok = w.stash(instr.i32_ty())
+        exprs.option(&mut w, ok, s, Untrusted("Str"))
+
+# Files, programs, the command line, the error output and `exit`.
+pub fn system(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples: program.built("fn main():\n    eprint(\"x\")\n").len > 0
+    let op = n.text
+    if op == "exit":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let l = w.loc(n.start)
+        w.code.i32_const(l)
+        w.code.call(17)
+        w.code.op("unreachable")
+        return
+    for kid in n.kids: exprs.expr(&c, &mut w, &kid)
+    if op == "eprint":
+        w.code.call(16)
+        w.code.i32_const(0)
+    elif op == "program_args": w.code.call(12)
+    elif op == "read_file": w.code.call(13)
+    elif op == "write_file": w.code.call(14)
+    elif op == "exchange": w.code.call(18)
+    elif op == "exchange_tls": w.code.call(19)
+    elif op == "open_port": w.code.call(20)
+    elif op == "next_request": w.code.call(21)
+    elif op == "read_request": w.code.call(22)
+    elif op == "send_reply": w.code.call(23)
+    elif op == "open_port_tls": w.code.call(24)
+    else: w.code.call(15)
+
+# Cells, locks and channels, as in the C backend: a task runs to
+# completion where it is spawned, and global 4 counts the locks the
+# running task holds.
+pub fn task(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    let c = Shared.new(1)\n    print(c.get())\n").len > 0
+    let op = n.text
+    if op == "new":
+        let v = w.slot(n.kids[0].ty)
+        let p = w.alloc(8)
+        w.code.local_get(p)
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.store(v, 0)
+        w.code.local_get(p)
+    elif op == "get":
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.load(w.slot(n.ty), 0)
+    elif op == "send":
+        let sv = w.slot(n.kids[1].ty)
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.load(instr.i32_ty(), 0)
+        let a = w.stash(instr.i32_ty())
+        exprs.expr(&c, &mut w, &n.kids[1])
+        let x = w.stash(sv)
+        w.code.local_get(a)
+        w.code.call(binary.helper("push_slot"))
+        w.code.local_get(x)
+        w.code.store(sv, 0)
+        w.code.i32_const(0)
+    elif op == "receive":
+        let sv = w.slot(layout.type_args(w.g.base(n.ty))[0])
+        exprs.expr(&c, &mut w, &n.kids[0])
+        w.code.load(instr.i32_ty(), 0)
+        w.code.call(binary.helper("shift_slot"))
+        values.taken(&mut w, sv)
+    elif op == "set":
+        let v = w.slot(n.kids[1].ty)
+        exprs.expr(&c, &mut w, &n.kids[0])
+        exprs.expr(&c, &mut w, &n.kids[1])
+        w.code.store(v, 0)
+        w.code.i32_const(0)
+    else:
+        let acquire = op == "acquire"
+        exprs.expr(&c, &mut w, &n.kids[0])
+        let cell = w.stash(instr.i32_ty())
+        w.code.local_get(cell)
+        w.code.load(instr.i32_ty(), 0)
+        var msg = Untrusted("lock released by a task that does not hold it")
+        if acquire:
+            w.code.op("i32.eqz")
+            msg = Untrusted("lock acquired again by the task that holds it")
+        w.check(n.start, msg)
+        w.code.local_get(cell)
+        if acquire: w.code.i32_const(1)
+        else: w.code.i32_const(0)
+        w.code.store(instr.i32_ty(), 0)
+        w.code.global_get(4)
+        w.code.i32_const(1)
+        if acquire: w.code.op("i32.add")
+        else: w.code.op("i32.sub")
+        w.code.global_set(4)
+        w.code.i32_const(0)
+
+# A task runs to completion where it is spawned; it starts and ends
+# holding no lock.
+pub fn spawn(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples:
+        program.built("fn main():\n    scope:\n        spawn:\n            print(1)\n").len > 0
+    no_locks_held(&mut w, n.start, Untrusted("spawn while holding a lock"))
+    exprs.expr(&c, &mut w, &n.kids[0])
+    no_locks_held(&mut w, n.start, Untrusted("task ended holding a lock"))
+
+fn no_locks_held(w: &mut writer.W, at: i64, msg: Untrusted[Str]):
+    w.code.global_get(4)
+    w.code.op("i32.eqz")
+    w.check(at, msg)

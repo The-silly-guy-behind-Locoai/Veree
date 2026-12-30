@@ -1,0 +1,4 @@
+# A loop variable has a name, also where nothing reads it.
+fn main():
+    for _ in 0..3:
+        print("again")

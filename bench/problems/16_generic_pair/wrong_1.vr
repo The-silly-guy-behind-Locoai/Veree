@@ -1,0 +1,13 @@
+type Pair[A, B]:
+    first: A
+    second: B
+
+fn swap[A, B](p: Pair[A, B]) -> Pair[B, A]:
+    Pair(first: p.second, second: p.first)
+
+fn map_both(p: Pair[i64, i64], f: fn(i64) -> i64) -> Pair[i64, i64]:
+    Pair(first: f(p.first), second: p.second)
+
+fn larger(p: Pair[i64, i64]) -> i64:
+    if p.first >= p.second: p.first
+    else: p.second

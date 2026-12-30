@@ -1,0 +1,11 @@
+# A style sets known properties to written-out values.
+
+style card:
+    padding: "16px"
+    colour: "#000"
+    color: "black"
+    align: "middle"
+    padding: 8
+
+view App():
+    text "Hello" style: card

@@ -1,0 +1,53 @@
+# Lists of a safe type in every place that gives an element back: loops,
+# `pop`, slices, channels, maps, functions of any type, and equality.
+
+use std.collections
+
+type Page:
+    parts: [Html]
+    last: Option[Html]
+
+fn first[T](xs: &[T]) -> Option[T]:
+    if xs.len > 0: Some(xs[0].clone())
+    else: None
+
+fn wrap(x: &mut Html): x = "<i>{x}</i>"
+
+fn made(k: i64) -> Result[[Html], Str]:
+    requires 0 <= k and k < 100
+    ensures result is Ok
+    Ok([Html("<p>{k}</p>"), Html.escape("<{k}>")])
+
+fn show(x: Option[Html]):
+    match x:
+        Some(h): print(h.raw)
+        None: print("none")
+
+fn main():
+    var xs = [Html.escape("a<b"), Html("<br>"), Html("<hr>")]
+    for x in xs: print(x.raw)
+    var middle = xs[1]
+    wrap(&mut middle)
+    xs[1] = middle
+    show(xs.pop())
+    show(first(&xs))
+    show(first(&xs[1..]))
+    print("{xs == xs.clone()} {xs[0] == Html("a")}")
+    let ch: Channel[Html] = Channel.new()
+    ch.send(xs[1])
+    show(ch.receive())
+    show(ch.receive())
+    var by_name: collections.Map[Str, Html] = collections.Map.new()
+    by_name.set("one", xs[0])
+    show(by_name.get("one"))
+    var page = Page(parts: xs, last: None)
+    page.last = page.parts.pop()
+    show(page.last)
+    print(page.parts.len)
+    match made(7):
+        Ok(ps): print(Str.join(ps, "").raw)
+        Err(e): print(e)
+    let f = fn(h: Html) -> Html: "<b>{h}</b>"
+    print(f(Html("x")).raw)
+    let nested = [[Html("1")], [Html("2"), Html("3")]]
+    for row in nested: print(Str.join(row, "-").raw)

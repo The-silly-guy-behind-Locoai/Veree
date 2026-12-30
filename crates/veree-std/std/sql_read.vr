@@ -1,0 +1,276 @@
+@level proved
+module std.sql_read
+
+use std.sql
+use std.sql_big
+
+# What `sqlite3 -header` prints, in one of two forms. In `insert` mode
+# (3.50 and later, `-escape off`): `INSERT INTO t(names) VALUES(cells);`
+# for each row. In `quote` mode (older versions): a line of names, then a
+# line of cells for each row. A cell is `NULL`, a number, `Inf`, `X'...'`
+# or `'...'` with `''` for a quote and every other byte as it is. Anything
+# else is an error: nothing is guessed.
+#
+# Not used: `-quote` of 3.50 and later, which neither doubles a quote after
+# a control character (`-escape off`) nor a backslash in `unistr('...')`.
+
+## The rows of an output, the names first.
+pub fn rows(out: Untrusted[Str]) -> Result[[[sql.Value]], Str]:
+    examples:
+        rows(Untrusted("")) is Ok
+        rows(Untrusted("'a")) is Err
+        rows(Untrusted("INSERT INTO t(a) VALUES(1);\n")) is Ok
+    var all: [[sql.Value]] = []
+    var i = 0
+    let inserts = starts(out, 0, "INSERT INTO t(")
+    var header = ""
+    for i < out.len:
+        invariant 0 <= i <= out.len
+        decreases out.len - i
+        if inserts:
+            if not starts(out, i, "INSERT INTO t("): return Err("not a row")
+            i += 14
+            match names(out, i):
+                Err(why): return Err(why)
+                Ok(got):
+                    if got.end < i or got.end > out.len: return Err("bad names")
+                    i = got.end
+                    let line = "{got.row.len}"
+                    if all.len == 0:
+                        header = line
+                        all.push(got.row.clone())
+                    elif line != header: return Err("the names change")
+            if not starts(out, i, " VALUES("): return Err("no values")
+            i += 8
+        match row(out, i):
+            Err(why): return Err(why)
+            Ok(got):
+                if got.end <= i or got.end > out.len: return Err("an empty row")
+                i = got.end
+                all.push(got.row.clone())
+        if inserts:
+            if not starts(out, i, ");\n"): return Err("a row is not closed")
+            i += 3
+        elif i < out.len:
+            if out.byte(i) != 10: return Err("text after a cell")
+            i += 1
+    Ok(all)
+
+type Row:
+    row: [sql.Value]
+    end: i64
+
+# Cells separated by `,`, from `from`.
+fn row(out: Untrusted[Str], from: i64) -> Result[Row, Str]:
+    requires 0 <= from <= out.len
+    var found: [sql.Value] = []
+    var i = from
+    for i < out.len:
+        invariant from <= i <= out.len
+        decreases out.len - i
+        match cell(out, i):
+            Err(why): return Err(why)
+            Ok(got):
+                if got.end <= i or got.end > out.len:
+                    return Err("an empty cell")
+                i = got.end
+                found.push(got.value.clone())
+        if i >= out.len or out.byte(i) != 44: return Ok(Row(row: found, end: i))
+        i += 1
+    Err("a row is cut short")
+
+# The names of an `insert` row, to past the `)`. A name is bare or in
+# `"..."` with `""` for a quote.
+fn names(out: Untrusted[Str], from: i64) -> Result[Row, Str]:
+    requires 0 <= from <= out.len
+    var found: [sql.Value] = []
+    var i = from
+    for i < out.len:
+        invariant from <= i <= out.len
+        decreases out.len - i
+        var bytes: [i64] = []
+        if out.byte(i) == 34:
+            i += 1
+            var closed = false
+            for i < out.len and not closed:
+                invariant from < i <= out.len
+                decreases out.len - i
+                let b = out.byte(i)
+                if b != 34:
+                    bytes.push(b)
+                    i += 1
+                elif i + 1 < out.len and out.byte(i + 1) == 34:
+                    bytes.push(b)
+                    i += 2
+                else:
+                    closed = true
+                    i += 1
+            if not closed: return Err("a name is not closed")
+        else:
+            for i < out.len and out.byte(i) != 44 and out.byte(i) != 41:
+                invariant from <= i <= out.len
+                decreases out.len - i
+                bytes.push(out.byte(i))
+                i += 1
+        match as_text(&bytes, i):
+            Err(why): return Err(why)
+            Ok(got): found.push(got.value.clone())
+        if i >= out.len: return Err("the names are cut short")
+        if out.byte(i) == 41: return Ok(Row(row: found, end: i + 1))
+        if out.byte(i) != 44: return Err("text after a name")
+        i += 1
+    Err("the names are cut short")
+
+type Cell:
+    value: sql.Value
+    end: i64
+
+fn cell(out: Untrusted[Str], at: i64) -> Result[Cell, Str]:
+    requires 0 <= at < out.len
+    let b = out.byte(at)
+    if b == 39: return text_cell(out, at + 1)
+    if b == 88 and at + 1 < out.len and out.byte(at + 1) == 39:
+        return blob_cell(out, at + 2)
+    if starts(out, at, "NULL"): return Ok(Cell(value: sql.Null, end: at + 4))
+    number_cell(out, at)
+
+fn starts(out: Untrusted[Str], at: i64, word: Str) -> bool:
+    requires 0 <= at <= out.len
+    ensures result implies at + word.len <= out.len
+    if word.len > out.len - at: return false
+    for k in 0..word.len:
+        if out.byte(at + k) != word.byte(k): return false
+    true
+
+fn as_text(bytes: &[i64], end: i64) -> Result[Cell, Str]:
+    match Str.from_bytes(bytes.clone()):
+        None: Err("text that is not UTF-8")
+        Some(s): Ok(Cell(value: sql.Text(value: s), end: end))
+
+fn text_cell(out: Untrusted[Str], from: i64) -> Result[Cell, Str]:
+    requires 0 < from <= out.len
+    var bytes: [i64] = []
+    var i = from
+    for i < out.len:
+        invariant from <= i <= out.len
+        decreases out.len - i
+        let b = out.byte(i)
+        if b == 39:
+            if i + 1 < out.len and out.byte(i + 1) == 39:
+                bytes.push(39)
+                i += 2
+                continue
+            return as_text(&bytes, i + 1)
+        bytes.push(b)
+        i += 1
+    Err("text is not closed")
+
+fn hex_value(b: i64) -> Option[i64]:
+    if 48 <= b <= 57: Some(b - 48)
+    elif 65 <= b <= 70: Some(b - 55)
+    elif 97 <= b <= 102: Some(b - 87)
+    else: None
+
+fn blob_cell(out: Untrusted[Str], from: i64) -> Result[Cell, Str]:
+    requires 0 < from <= out.len
+    var bytes: [i64] = []
+    var i = from
+    for i + 1 < out.len:
+        invariant from <= i <= out.len
+        decreases out.len - i
+        if out.byte(i) == 39: break
+        match hex_value(out.byte(i)):
+            None: return Err("a blob that is not hex")
+            Some(high):
+                match hex_value(out.byte(i + 1)):
+                    None: return Err("a blob that is not hex")
+                    Some(low): bytes.push(high * 16 + low)
+        i += 2
+    if i >= out.len or out.byte(i) != 39: return Err("a blob is not closed")
+    Ok(Cell(value: sql.Blob(bytes: bytes), end: i + 1))
+
+fn number_cell(out: Untrusted[Str], from: i64) -> Result[Cell, Str]:
+    requires 0 <= from < out.len
+    var bytes: [i64] = []
+    var real = false
+    var end = from
+    for end < out.len:
+        invariant from <= end <= out.len
+        invariant bytes.len == end - from
+        decreases out.len - end
+        let b = out.byte(end)
+        if b == 44 or b == 10 or b == 41: break
+        if b == 46 or b == 101 or b == 73: real = true
+        bytes.push(b)
+        end += 1
+    if end <= from: return Err("an empty cell")
+    if real:
+        match real_number(&bytes):
+            None: return Err("a cell that is no value")
+            Some(x): return Ok(Cell(value: sql.Real(value: x), end: end))
+    match Str.from_bytes(bytes):
+        None: Err("a cell that is no value")
+        Some(s):
+            match s.to_i64():
+                None: Err("a cell that is no value")
+                Some(n): Ok(Cell(value: sql.Integer(value: n), end: end))
+
+# `-1.5e+300`, `Inf`, `-Inf`.
+fn real_number(s: &[i64]) -> Option[f64]:
+    var i = 0
+    let negative = s.len > 0 and s[0] == 45
+    if negative: i = 1
+    if i + 3 == s.len and s[i] == 73 and s[i + 1] == 110 and s[i + 2] == 102:
+        return Some(signed(1.0e308 * 10.0, negative))
+    var digits: [i64] = []
+    var scale = 0
+    var seen = false
+    var dot = false
+    for i < s.len:
+        invariant 0 <= i <= s.len
+        invariant -i <= scale <= 0
+        invariant forall k in 0..digits.len: 0 <= digits[k] <= 9
+        decreases s.len - i
+        let b = s[i]
+        if 48 <= b <= 57:
+            seen = true
+            if digits.len < 40:
+                digits.push(b - 48)
+                if dot: scale -= 1
+            elif not dot: return None
+        elif b == 46 and not dot: dot = true
+        else: break
+        i += 1
+    if not seen: return None
+    if i < s.len:
+        if s[i] != 101: return None
+        match exponent(&s, i + 1):
+            None: return None
+            Some(e): scale += clamp(e)
+    Some(signed(sql_big.nearest(&digits, scale), negative))
+
+fn signed(x: f64, negative: bool) -> f64:
+    if negative: -x
+    else: x
+
+fn clamp(e: i64) -> i64:
+    ensures -100000 <= result <= 100000
+    if e > 100000: 100000
+    elif e < -100000: -100000
+    else: e
+
+fn exponent(s: &[i64], from: i64) -> Option[i64]:
+    requires 0 <= from <= s.len
+    var i = from
+    var negative = false
+    if i < s.len and (s[i] == 43 or s[i] == 45):
+        negative = s[i] == 45
+        i += 1
+    if i >= s.len: return None
+    var e = 0
+    for k in i..s.len:
+        invariant 0 <= e <= 1000000
+        if not 48 <= s[k] <= 57: return None
+        if e < 100000: e = e * 10 + s[k] - 48
+    if negative: Some(-e)
+    else: Some(e)

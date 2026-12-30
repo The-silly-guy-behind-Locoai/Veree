@@ -1,0 +1,188 @@
+module prove.counters
+
+# What a loop's own shape says, without an invariant, as
+# crates/veree-prove/src/counters.rs finds it. A local that each pass
+# changes only by adding or taking away written numbers (`n += 1`) is a
+# counter: after `p` passes it is at most `p` times the most one pass adds
+# away from where it started. A loop over a range or an array counts its
+# passes, and `decreases` limits them.
+
+use check.state
+use prove.exec
+use prove.loops
+use run.arith
+
+# A local that a loop only counts with: the most one pass takes away from
+# it and adds to it (-1: no limit), and its value before.
+pub type Counter:
+    local: i64
+    down: i64
+    up: i64
+    before: Untrusted[Str]
+
+# What code does to a local, if it only counts with it. A `continue` can
+# leave some out, so what is taken away and what is added never cancel.
+type Change:
+    known: bool
+    down: i64
+    up: i64
+
+# The counters among `assigned`, the locals that `body` assigns, of a loop
+# about to start. Its condition (`others`), if it has one, runs once more
+# than the body: it must not count.
+pub fn counters(
+    x: &exec.Exec,
+    c: &state.Checker,
+    assigned: &[i64],
+    others: &[state.TNode],
+    body: &state.TNode,
+) -> [Counter]:
+    examples: true
+    var out: [Counter] = []
+    for l in assigned:
+        var still = true
+        for o in others:
+            let there = change(&c, &o, l)
+            if not there.known or there.down != 0 or there.up != 0:
+                still = false
+        let each = change(&c, &body, l)
+        if still and each.known and (each.down >= 0 or each.up >= 0):
+            let before = exec.local(&x, l)
+            out.push(Counter(
+                local: l,
+                down: each.down,
+                up: each.up,
+                before: before,
+            ))
+    out
+
+# Counters that only go one way are on that side of their start.
+pub fn assume_directions(x: &mut exec.Exec, counters: &[Counter]):
+    examples: true
+    for n in counters:
+        let now = exec.local(&x, n.local)
+        if n.up == 0: exec.assume(&mut x, "(<= {now} {n.before})")
+        if n.down == 0: exec.assume(&mut x, "(>= {now} {n.before})")
+
+# Where the counters can be after `passes` passes.
+pub fn assume_counters(
+    x: &mut exec.Exec,
+    counters: &[Counter],
+    passes: Untrusted[Str],
+):
+    examples: true
+    for n in counters:
+        let now = exec.local(&x, n.local)
+        if n.up > 0:
+            exec.assume(&mut x, "(<= {now} (+ {n.before} (* {n.up} {passes})))")
+        if n.down > 0:
+            exec.assume(
+                &mut x,
+                "(>= {now} (- {n.before} (* {n.down} {passes})))",
+            )
+
+# A loop over an array made for it (`for word in split(s):`) is all that
+# knows the array, so the body, which could change things since `entering`,
+# leaves it as it was.
+pub fn own_array(
+    x: &mut exec.Exec,
+    h: &loops.Header,
+    n: &state.TNode,
+    entering: &exec.State,
+):
+    examples: true
+    if h.kind != "each" or entering.lens == x.state.lens: return
+    let made = n.kids[0].kind
+    if made != "Array" and made != "Slice" and made != "Clone":
+        if made != "Call": return
+    let r = h.array
+    # Told as a value: its length is then plain to see.
+    x.state.lens = "(store {x.state.lens} {r} {h.hi})"
+    for i in 0..x.state.heap.len:
+        let now = "(select {x.state.heap[i]} {r})"
+        exec.assume(&mut x, "(= (select {entering.heap[i]} {r}) {now})")
+
+# Whether `n` has a `break` out of the loop it is the body of.
+pub fn breaks(n: &state.TNode) -> bool:
+    examples: not breaks(&state.error_node(0, 0))
+    if n.kind == "Break": return true
+    if n.kind == "Loop": return false
+    for k in n.kids:
+        if breaks(&k): return true
+    false
+
+fn unknown() -> Change: Change(known: false, down: 0, up: 0)
+
+fn add(a: i64, b: i64) -> i64:
+    examples:
+        add(1, 2) == 3
+        add(1, -1) == -1
+    if a < 0 or b < 0 or a > 9223372036854775807 - b: return -1
+    a + b
+
+fn most(a: i64, b: i64) -> i64:
+    examples:
+        most(1, 2) == 2
+        most(-1, 2) == -1
+    if a < 0 or b < 0: return -1
+    if a > b: a
+    else: b
+
+fn both(a: Change, b: Change) -> Change:
+    if not a.known or not b.known: return unknown()
+    Change(known: true, down: add(a.down, b.down), up: add(a.up, b.up))
+
+fn either(a: Change, b: Change) -> Change:
+    if not a.known or not b.known: return unknown()
+    Change(known: true, down: most(a.down, b.down), up: most(a.up, b.up))
+
+# The most that running `n` once takes away from `l` and adds to it.
+fn change(c: &state.Checker, n: &state.TNode, l: i64) -> Change:
+    var sum = Change(known: true, down: 0, up: 0)
+    if n.kind == "Let" and n.local == l: return unknown()
+    if n.kind == "Assign":
+        let place = n.kids[0].clone()
+        if place.kind == "Local" and place.local == l:
+            let amount = n.kids[1].clone()
+            if amount.kind != "Int": return unknown()
+            let most_added = arith.int_literal(amount.text, amount.flag)
+            if most_added < 0: return unknown()
+            if n.text == "+=": sum.up = most_added
+            elif n.text == "-=": sum.down = most_added
+            else: return unknown()
+            return sum
+        if root(&place) == l: return unknown()
+    if n.kind == "Call":
+        # Lent to be changed.
+        let modes = c.fns[n.local].modes.clone()
+        for i in 0..n.kids.len:
+            if i < modes.len and modes[i] == "mut" and root(&n.kids[i]) == l:
+                return unknown()
+    if n.kind == "If":
+        var picked = sum
+        var i = 0
+        for i + 1 < n.kids.len:
+            decreases n.kids.len - i
+            sum = both(sum, change(&c, &n.kids[i], l))
+            picked = either(picked, change(&c, &n.kids[i + 1], l))
+            i += 2
+        if i < n.kids.len: picked = either(picked, change(&c, &n.kids[i], l))
+        return both(sum, picked)
+    if n.kind == "Match":
+        var picked = sum
+        for arm in n.kids[1..n.kids.len]:
+            picked = either(picked, change(&c, &arm, l))
+        return both(picked, change(&c, &n.kids[0], l))
+    for k in n.kids: sum = both(sum, change(&c, &k, l))
+    if n.kind == "Loop":
+        # Any number of times.
+        if sum.down > 0: sum.down = -1
+        if sum.up > 0: sum.up = -1
+    sum
+
+# The local a place is in, or -1.
+fn root(place: &state.TNode) -> i64:
+    if place.kind == "Local": return place.local
+    if place.kind == "Field" or place.kind == "Unwrap":
+        return root(&place.kids[0])
+    -1
