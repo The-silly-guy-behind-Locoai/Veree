@@ -19,8 +19,8 @@ use prove.views
 
 # How deeply callee contracts that call other functions are read.
 fn max_depth() -> i64:
-    examples: max_depth() == 2
-    2
+    examples: max_depth() == 4
+    4
 
 # A new value of type `t`, within the type's range.
 pub fn fresh_ty(

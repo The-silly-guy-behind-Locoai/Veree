@@ -41,9 +41,10 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
     if let Some(path) = &file.path {
         replayed = replayed.at(path);
     }
-    let Ok((prog, sources, _)) = frontend_with(&replayed, false) else {
+    let Ok((mut prog, sources, _)) = frontend_with(&replayed, false) else {
         return Replay::Stale;
     };
+    crate::trust_used(&mut prog, &sources);
     let mut sink = std::io::sink();
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()

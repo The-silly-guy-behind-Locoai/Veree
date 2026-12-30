@@ -321,10 +321,11 @@ fn save_found(
 /// call saved in `tests/found/` for it. A call that still traps, does not
 /// finish or no longer checks fails.
 pub fn test_found(file: &SourceFile) -> Outcome {
-    let (prog, sources) = match frontend(file) {
+    let (mut prog, sources) = match frontend(file) {
         Ok(p) => p,
         Err((sources, diags)) => return Outcome::errors(&diags, &sources, false),
     };
+    crate::trust_used(&mut prog, &sources);
     // On a thread with a deep stack, as runs are: a recursive function's
     // generated calls may nest thousands deep.
     let (mut out, mut failed, ran) = std::thread::scope(|s| {

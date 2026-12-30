@@ -48,33 +48,76 @@ fn mixed[K](key: &K) -> i64:
 # The place after `at`, the first again after the last.
 fn after(at: i64, n: i64) -> i64:
     requires 0 <= at < n
-    ensures 0 <= result < n
     if at + 1 < n: at + 1
     else: 0
 
-# The place in `table` of `key`, whose hash is `h`, or the free one where
-# its search ends; -1 if there is neither.
+# Whether a search for `key`, whose hash is `h`, ends at place `at`: it is
+# free, or has the entry of `key`.
+fn ends[K](keys: &[K], table: &[i64], key: &K, h: i64, at: i64) -> bool:
+    if 0 <= at < table.len:
+        let entry = table[at]
+        let i = entry % 4294967296
+        if entry < 0: true
+        elif entry / 4294967296 != h: false
+        else: i < keys.len and keys[i] == key
+    else: false
+
+# Whether a search from place `start` that ended at `at` passed place `j`.
+fn passed(start: i64, at: i64, j: i64) -> bool:
+    examples:
+        passed(2, 4, 3) and not passed(2, 4, 4) and not passed(2, 4, 0)
+        passed(6, 1, 7) and passed(6, 1, 0) and not passed(6, 1, 1)
+        passed(6, -1, 3)
+    if at < 0: true
+    elif start <= at: start <= j < at
+    else: j >= start or j < at
+
+# The place where the search for `key`, whose hash is `h`, ends; -1 if it
+# ends nowhere. It passes the places from the one `h` picks to that one.
 fn place[K](keys: &[K], table: &[i64], key: &K, h: i64) -> i64:
     requires 0 <= h < 2147483647
     ensures -1 <= result < table.len
+    ensures result >= 0 implies ends(&keys, &table, &key, h, result)
+    ensures forall j in 0..table.len: passed(h % table.len, result, j) implies not ends(&keys, &table, &key, h, j)
     if table.len == 0: return -1
-    var at = h % table.len
+    let start = h % table.len
+    var at = start
     for step in 0..table.len:
         invariant 0 <= at < table.len
-        let entry = table[at]
-        if entry < 0: return at
-        if entry / 4294967296 == h:
-            let i = entry % 4294967296
-            if i < keys.len and keys[i] == key: return at
+        invariant at == start + step or at == start + step - table.len
+        invariant forall j in 0..table.len: start <= j < start + step or j < start + step - table.len implies not ends(&keys, &table, &key, h, j)
+        if ends(&keys, &table, &key, h, at): return at
         at = after(at, table.len)
     -1
 
-# Where `key` is in `keys`, given its place in `table`; -1 if it is not.
+# Where `key` is in `keys`, given the place where its search ended; -1 if
+# it is not.
 fn position[K](keys: &[K], table: &[i64], key: &K, at: i64) -> i64:
     ensures -1 <= result < keys.len
     ensures result >= 0 implies keys[result] == key
+    ensures (
+        table.len > 0 and result >= 0
+        implies (
+            0 <= at < table.len
+            and table[at] >= 0
+            and result == table[at] % 4294967296
+        )
+    )
+    ensures (
+        table.len == 0 and result < 0
+        implies (forall i in 0..keys.len: keys[i] != key)
+    )
+    ensures (
+        0 <= at < table.len and result < 0
+        implies (
+            table[at] < 0
+            or table[at] % 4294967296 >= keys.len
+            or keys[table[at] % 4294967296] != key
+        )
+    )
     if table.len == 0:
         for i in 0..keys.len:
+            invariant forall j in 0..i: keys[j] != key
             if keys[i] == key: return i
         return -1
     if at < 0 or at >= table.len or table[at] < 0: return -1
@@ -84,11 +127,10 @@ fn position[K](keys: &[K], table: &[i64], key: &K, at: i64) -> i64:
 
 # Where `key` is in `keys`, found through `table`; -1 if it is not.
 fn find[K](keys: &[K], table: &[i64], key: &K) -> i64:
-    ensures -1 <= result < keys.len
-    ensures result >= 0 implies keys[result] == key
-    if table.len == 0: return position(&keys, &table, &key, -1)
-    let at = place(&keys, &table, &key, mixed(&key))
-    position(&keys, &table, &key, at)
+    if table.len == 0: position(&keys, &table, &key, -1)
+    else:
+        let at = place(&keys, &table, &key, mixed(&key))
+        position(&keys, &table, &key, at)
 
 # Put `entry` in the first free place for its hash, if there is one.
 fn put(table: &mut [i64], entry: i64):
@@ -106,6 +148,8 @@ fn put(table: &mut [i64], entry: i64):
 fn entry(h: i64, i: i64) -> i64:
     requires 0 <= h < 2147483647 and i >= 0
     ensures result >= 0
+    ensures result / 4294967296 == h
+    ensures result % 4294967296 == i % 4294967296
     examples: entry(2, 3) == 8589934595
     h * 4294967296 + i % 4294967296
 
@@ -137,11 +181,6 @@ fn wider[K](keys: &[K], table: &[i64]) -> [i64]:
     var out = grown(&table)
     put(&mut out, entry(mixed(&keys[keys.len - 1]), keys.len - 1))
     out
-
-# Put `new` in the free place `at` that `place` gave for it.
-fn enter(table: &mut [i64], at: i64, new: i64):
-    ensures table.len == old(table.len)
-    if 0 <= at < table.len: table[at] = new
 
 ## A map from keys to values, kept in the order keys were first set.
 ## Keys are hashed and compared with `==`, so they cannot hold floats.
@@ -201,8 +240,17 @@ impl Map[K, V]:
         self.keys.push(key)
         self.values.push(value)
         let n = self.keys.len
-        if fits(self.table.len, n): enter(&mut self.table, at, entry(h, n - 1))
-        else: self.table = wider(&self.keys, &self.table)
+        if self.table.len == 0 and n <= 8: return
+        if (
+            fits(self.table.len, n)
+            and 0 <= at < self.table.len
+            and n <= 4294967296
+        ): self.table[at] = entry(h, n - 1)
+        else:
+            self.table = wider(&self.keys, &self.table)
+            # Without a table a search goes through all of them.
+            if find(&self.keys, &self.table, &self.keys[n - 1]) < 0:
+                self.table = []
 
     ## Take `key` and its value out of the map.
     pub fn remove(&mut self, key: K):
@@ -211,6 +259,7 @@ impl Map[K, V]:
         var keys: [K] = []
         var values: [V] = []
         for i in 0..self.keys.len:
+            invariant forall j in 0..keys.len: keys[j] != key
             if self.keys[i] != key and i < self.values.len:
                 keys.push(self.keys[i].clone())
                 values.push(self.values[i].clone())
@@ -256,9 +305,17 @@ impl Set[T]:
         if position(&self.items, &self.table, &value, at) < 0:
             self.items.push(value)
             let n = self.items.len
-            if fits(self.table.len, n):
-                enter(&mut self.table, at, entry(h, n - 1))
-            else: self.table = wider(&self.items, &self.table)
+            if self.table.len == 0 and n <= 8: return
+            if (
+                fits(self.table.len, n)
+                and 0 <= at < self.table.len
+                and n <= 4294967296
+            ): self.table[at] = entry(h, n - 1)
+            else:
+                self.table = wider(&self.items, &self.table)
+                # Without a table a search goes through all of them.
+                if find(&self.items, &self.table, &self.items[n - 1]) < 0:
+                    self.table = []
 
     ## Take `value` out of the set.
     pub fn remove(&mut self, value: T):
@@ -266,6 +323,7 @@ impl Set[T]:
         if find(&self.items, &self.table, &value) < 0: return
         var items: [T] = []
         for item in self.items:
+            invariant forall j in 0..items.len: items[j] != value
             if item != value: items.push(item.clone())
         self.table = table_of(&items)
         self.items = items

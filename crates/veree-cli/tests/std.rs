@@ -88,11 +88,6 @@ fn main():
     print(collections.filled("x", 2).len)
 "#;
 
-/// What is not proved: that a search finds a key just added, and none just
-/// removed. Programs check these when they run (decision 367). A promise
-/// that is proved one day leaves this list.
-const CHECKED_ONLY: [&str; 4] = ["Map.set[", "Map.remove[", "Set.add[", "Set.remove["];
-
 #[test]
 fn proves_what_programs_use_of_collections() {
     if std::process::Command::new("z3")
@@ -105,18 +100,5 @@ fn proves_what_programs_use_of_collections() {
     }
     let file = SourceFile::new("uses.vr", COLLECTIONS);
     let proved = veree_cli::prove(&file, false);
-    let open: Vec<&str> = proved
-        .stderr
-        .lines()
-        .filter(|l| l.starts_with("[V03"))
-        .collect();
-    assert_eq!(open.len(), CHECKED_ONLY.len(), "{}", proved.stderr);
-    for name in CHECKED_ONLY {
-        assert!(
-            open.iter()
-                .any(|l| l.contains(&format!("std.collections.{name}")) && l.contains("`ensures`")),
-            "{name}: {}",
-            proved.stderr
-        );
-    }
+    assert_eq!(proved.code, 0, "{}", proved.stderr);
 }

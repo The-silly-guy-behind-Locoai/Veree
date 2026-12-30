@@ -8,7 +8,7 @@ use veree_ast::tast::*;
 use veree_diagnostics::Span;
 
 /// How deeply callee contracts that call other functions are expanded.
-const MAX_CONTRACT_DEPTH: usize = 2;
+const MAX_CONTRACT_DEPTH: usize = 4;
 
 impl Exec<'_> {
     pub fn call(&mut self, fid: FnId, args: &[TExprId], span: Span) -> Option<String> {

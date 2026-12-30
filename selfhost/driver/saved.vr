@@ -144,8 +144,9 @@ pub fn replay(
     var p = parse.Parser.new(lexed.toks.clone())
     let nodes = items.file(&mut p)
     if front.first_error(&lexed, &p, made).code.len > 0: return stale
-    let k = checking.checked_with(path, layout.file(nodes), false)
-    if k.failed.len > 0 or k.c.diags.len > 0: return stale
+    let whole = checking.checked_with(path, layout.file(nodes), false)
+    if whole.failed.len > 0 or whole.c.diags.len > 0: return stale
+    let k = checking.trusting_used(whole)
     let done = start.replay(&k.c, &k.files, &k.parsed)
     if done.trapped: return Replay(kind: "traps", said: done.said)
     if done.said == "ok": return Replay(kind: "runs", said: done.said)

@@ -237,18 +237,36 @@ fn sorts() -> bool:
     sort(&mut d)
     d[0].start == 1
 
-# The program ready to run or build: without the loop invariants of the
-# standard library, which its own tests prove. Checking one like `forall
-# j in 0..i: ...` on every pass would make a loop over `n` things take
-# `n * n` steps.
+# The program ready to run or build: without what the standard library
+# promises, its loop invariants and `ensures`, which its own tests prove.
+# Checking them would make a loop over `n` things that states `forall j in
+# 0..i: ...` take `n * n` steps, and every search of a map go through its
+# whole table. The `requires` stay: they check the program.
 pub fn trusting(k: Checked) -> Checked:
     examples:
         trusting(Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+    trusting_from(k, 0)
+
+# The same for a program to be tested, whose own file (the first) may be
+# one of the library's.
+pub fn trusting_used(k: Checked) -> Checked:
+    examples:
+        trusting_used(Checked(c: state.Checker.new(), files: [], manifests: [], parsed: [], failed: Untrusted(""))).files.len == 0
+    trusting_from(k, 1)
+
+fn trusting_from(k: Checked, first: i64) -> Checked:
     var out = k
     for i in 0..out.c.bodies.len:
         let f = out.c.bodies[i].sig
-        if 0 <= f < out.c.fns.len and in_std(&out.c, out.c.fns[f].home):
+        if f < 0 or f >= out.c.fns.len: continue
+        let from = out.c.fns[f].home
+        if from >= first and in_std(&out.c, from):
             out.c.bodies[i].body = no_invariants(out.c.bodies[i].body.clone())
+            var asked: [state.TNode] = []
+            for line in out.c.bodies[i].contracts:
+                if line.kind != "Ensures" and line.kind != "Old":
+                    asked.push(line.clone())
+            out.c.bodies[i].contracts = asked
     out
 
 # Stop with V0120, as Rust's `program` gives it, when there is no `main`.

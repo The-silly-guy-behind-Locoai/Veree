@@ -380,19 +380,35 @@ pub(crate) fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome>
     Ok((prog, sources))
 }
 
-/// Leave out the loop invariants of the standard library. Its own tests
-/// prove them (tests/std.rs), and checking one like `forall j in 0..i:
-/// ...` on every pass would make a loop over `n` things take `n * n`
-/// steps. Contracts stay.
+/// Leave out what the standard library promises: its loop invariants and
+/// `ensures`. Its own tests prove them (tests/std.rs). Checking them would
+/// make a loop over `n` things that states `forall j in 0..i: ...` take
+/// `n * n` steps, and every search of a map go through its whole table.
+/// The `requires` stay: they check the program.
 pub(crate) fn trust_std(prog: &mut TProgram, sources: &Sources) {
-    for f in sources.files.iter().filter(|f| f.name.starts_with("std/")) {
+    trust_files(prog, sources, 0);
+}
+
+/// The same for a program to be tested, whose own file (the first) may be
+/// one of the library's.
+pub(crate) fn trust_used(prog: &mut TProgram, sources: &Sources) {
+    trust_files(prog, sources, 1);
+}
+
+fn trust_files(prog: &mut TProgram, sources: &Sources, first: usize) {
+    let used = sources.files.iter().skip(first);
+    for file in used.filter(|f| f.name.starts_with("std/")) {
+        let within = |at: u32| file.base <= at && at < file.end();
         for e in &mut prog.exprs {
             if let TExprKind::Loop { invariants, .. } = &mut e.kind
-                && f.base <= e.span.start
-                && e.span.start < f.end()
+                && within(e.span.start)
             {
                 invariants.clear();
             }
+        }
+        for f in prog.fns.iter_mut().filter(|f| within(f.span.start)) {
+            f.ensures.clear();
+            f.olds.clear();
         }
     }
 }

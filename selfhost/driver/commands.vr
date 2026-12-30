@@ -230,9 +230,10 @@ fn expanded(path: Str, src: Untrusted[Str]):
 # each run in the interpreter in Veree, then the calls saved by `veree
 # prove --save`.
 fn run_tests(path: Str, src: Untrusted[Str]):
-    let k = checking.checked(path, src)
-    if k.failed.len > 0: fail(k.failed)
-    if k.c.diags.len > 0: checking.report(&k)
+    let whole = checking.checked(path, src)
+    if whole.failed.len > 0: fail(whole.failed)
+    if whole.c.diags.len > 0: checking.report(&whole)
+    let k = checking.trusting_used(whole)
     let tally = start.tests(&k.c, &k.files)
     var failed = tally.failed
     let calls = saved.found_calls(path)
