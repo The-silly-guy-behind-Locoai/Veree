@@ -223,9 +223,15 @@ class Effects(unittest.TestCase):
 
 class GuideSamples(unittest.TestCase):
     def test_every_sample_in_the_guide_is_as_the_compiler_says(self):
-        with open(os.path.join(HERE, "GUIDE.md")) as f:
+        self.check_samples("GUIDE.md", 15)
+
+    def test_every_sample_in_agents_md_is_as_the_compiler_says(self):
+        self.check_samples(os.path.join("..", "AGENTS.md"), 9)
+
+    def check_samples(self, name, more_than):
+        with open(os.path.join(HERE, name)) as f:
             samples = guide.samples(f.read())
-        self.assertGreater(len(samples), 15)
+        self.assertGreater(len(samples), more_than)
         tmp = tempfile.mkdtemp(prefix="veree-guide-")
         try:
             for number, (info, code, output) in enumerate(samples):

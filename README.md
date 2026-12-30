@@ -9,7 +9,7 @@ Veree is a systems language with Python-style syntax, Rust-style safety and buil
 - **contracts** (`requires`, `ensures`, `invariant`, `decreases`) as part of the language;
 - **errors as structured data**: stable codes, spans and hints, as text or JSON.
 
-This repository holds the compiler, twice: written in Rust (`crates/`), and written in Veree itself (`selfhost/`), which compiles itself. Tests require both to give the same output. It checks, interprets, tests and proves programs, and builds them for C, WebAssembly, JavaScript, web pages, AArch64, x86-64 and LLVM. A program must behave the same in the interpreter and on every target, and tests enforce that too. The full design is in [docs/SPEC.md](docs/SPEC.md).
+This repository holds the compiler, twice: written in Rust (`crates/`), and written in Veree itself (`selfhost/`), which compiles itself. Tests require both to give the same output. It checks, interprets, tests and proves programs, and builds them for C, WebAssembly, JavaScript, web pages, AArch64, x86-64 and LLVM. A program must behave the same in the interpreter and on every target, and tests enforce that too. The full design is in [docs/SPEC.md](docs/SPEC.md). **AI agents: read [AGENTS.md](AGENTS.md) to learn to write Veree.**
 
 **Status: experimental.** The language still changes. "Proved" means that the prover and Z3 found no way for a check to fail; both are programs, and mistakes in the prover have been found and fixed before ([docs/DECISIONS.md](docs/DECISIONS.md), decisions 326 and 331). It does not cover running out of memory or stack, or a contract that says something other than what you meant. Do not rely on it for anything that matters yet.
 

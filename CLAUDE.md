@@ -8,6 +8,7 @@ Work on your own. When something is unclear, make a reasonable choice and record
 
 ## Docs
 
+- AGENTS.md: how to write Veree, for agents that use it. Its samples are run by bench/test_bench.py; change it with the language.
 - docs/SPEC.md: the full language specification (the long-term design).
 - docs/PHASE1.md: the language subset and scope for phase 1. Read this before changing the compiler.
 - docs/PLAN.md: milestones (tick them as they finish) and the long-term plan.
