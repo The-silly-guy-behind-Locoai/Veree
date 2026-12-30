@@ -1,0 +1,23 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_map_equal.vr
+---
+0 true true false
+1 true true false
+7 true true false
+8 true true false
+9 true true false
+10 true true false
+16 true true false
+17 true true false
+18 true true false
+32 true true false
+33 true true false
+34 true true false
+63 true true false
+64 true true false
+65 true true false
+66 true true false
+129 true true false
+300 true true false

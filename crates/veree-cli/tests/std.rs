@@ -69,3 +69,54 @@ fn proves() {
         assert_eq!(proved.code, 0, "{}: {}", file.name, proved.stderr);
     }
 }
+
+/// The prover sees a generic function only where it is used, and nothing
+/// in `std.collections` uses all of it, so a program here does.
+const COLLECTIONS: &str = r#"use std.collections
+
+fn main():
+    var m: collections.Map[i64, i64] = collections.Map.new()
+    m.set(1, 2)
+    m.remove(1)
+    print(
+        "{m.len()} {m.has(1)} {m.get(1) is Some} {m.get_or(1, 0)} {m.keys().len}",
+    )
+    var s: collections.Set[Str] = collections.Set.new()
+    s.add("a")
+    s.remove("a")
+    print("{s.len()} {s.has("a")} {s.items().len}")
+    print(collections.filled("x", 2).len)
+"#;
+
+/// What is not proved: that a search finds a key just added, and none just
+/// removed. Programs check these when they run (decision 367). A promise
+/// that is proved one day leaves this list.
+const CHECKED_ONLY: [&str; 4] = ["Map.set[", "Map.remove[", "Set.add[", "Set.remove["];
+
+#[test]
+fn proves_what_programs_use_of_collections() {
+    if std::process::Command::new("z3")
+        .arg("-version")
+        .output()
+        .is_err()
+    {
+        eprintln!("skipping: z3 is not installed");
+        return;
+    }
+    let file = SourceFile::new("uses.vr", COLLECTIONS);
+    let proved = veree_cli::prove(&file, false);
+    let open: Vec<&str> = proved
+        .stderr
+        .lines()
+        .filter(|l| l.starts_with("[V03"))
+        .collect();
+    assert_eq!(open.len(), CHECKED_ONLY.len(), "{}", proved.stderr);
+    for name in CHECKED_ONLY {
+        assert!(
+            open.iter()
+                .any(|l| l.contains(&format!("std.collections.{name}")) && l.contains("`ensures`")),
+            "{name}: {}",
+            proved.stderr
+        );
+    }
+}

@@ -1,0 +1,17 @@
+# Maps built in different ways have equal tables.
+use std.collections
+
+fn main():
+    for n in [0, 1, 7, 8, 9, 10, 16, 17, 18, 32, 33, 34, 63, 64, 65, 66, 129, 300]:
+        var plain: collections.Map[i64, i64] = collections.Map.new()
+        for i in 0..n: plain.set(i * 1024, i)
+        var cut: collections.Map[i64, i64] = collections.Map.new()
+        for i in 0..n + 3: cut.set(i * 1024, i)
+        for i in 0..3: cut.remove((n + i) * 1024)
+        var found = 0
+        for i in 0..n:
+            if (
+                cut.get_or(i * 1024, -1) == i
+                and plain.get_or(i * 1024, -1) == i
+            ): found += 1
+        print("{n} {plain == cut} {found == n} {cut.has(n * 1024)}")
