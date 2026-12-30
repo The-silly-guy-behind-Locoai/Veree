@@ -177,10 +177,17 @@ VEREE_RT void veree_sb_str(veree_sb *sb, veree_str s) {
     veree_sb_push(sb, s.ptr, s.len);
 }
 
+/* The digits from the last one back: `snprintf` takes several times as long. */
 VEREE_RT void veree_sb_i64(veree_sb *sb, int64_t v) {
-    char buf[32];
-    int n = snprintf(buf, sizeof buf, "%" PRId64, v);
-    veree_sb_push(sb, buf, n);
+    char buf[20];
+    int at = sizeof buf;
+    uint64_t left = v < 0 ? 0 - (uint64_t)v : (uint64_t)v;
+    do {
+        buf[--at] = (char)('0' + left % 10);
+        left /= 10;
+    } while (left > 0);
+    if (v < 0) buf[--at] = '-';
+    veree_sb_push(sb, buf + at, (int64_t)sizeof buf - at);
 }
 
 VEREE_RT void veree_sb_f64(veree_sb *sb, double v) {

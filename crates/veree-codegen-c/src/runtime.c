@@ -99,12 +99,14 @@ VEREE_RT _Noreturn void veree_trap(const char *loc, const char *msg) {
     exit(101);
 }
 
+VEREE_RT _Noreturn void veree_too_deep(const char *site) {
+    char msg[64];
+    snprintf(msg, sizeof msg, "stack overflow: more than %d nested calls", VEREE_MAX_DEPTH);
+    veree_trap(site, msg);
+}
+
 VEREE_RT void veree_enter(const char *site) {
-    if (veree_depth >= VEREE_MAX_DEPTH) {
-        char msg[64];
-        snprintf(msg, sizeof msg, "stack overflow: more than %d nested calls", VEREE_MAX_DEPTH);
-        veree_trap(site, msg);
-    }
+    if (veree_depth >= VEREE_MAX_DEPTH) veree_too_deep(site);
     veree_depth++;
 }
 
@@ -157,30 +159,21 @@ VEREE_RT int32_t veree_neg_i32(int32_t a, const char *loc) {
 }
 
 VEREE_RT int64_t veree_add_i64(int64_t a, int64_t b, const char *loc) {
-    if ((b > 0 && a > INT64_MAX - b) || (b < 0 && a < INT64_MIN - b)) {
-        veree_trap(loc, "integer overflow in `+` (i64)");
-    }
-    return a + b;
+    int64_t r;
+    if (__builtin_add_overflow(a, b, &r)) veree_trap(loc, "integer overflow in `+` (i64)");
+    return r;
 }
 
 VEREE_RT int64_t veree_sub_i64(int64_t a, int64_t b, const char *loc) {
-    if ((b < 0 && a > INT64_MAX + b) || (b > 0 && a < INT64_MIN + b)) {
-        veree_trap(loc, "integer overflow in `-` (i64)");
-    }
-    return a - b;
+    int64_t r;
+    if (__builtin_sub_overflow(a, b, &r)) veree_trap(loc, "integer overflow in `-` (i64)");
+    return r;
 }
 
 VEREE_RT int64_t veree_mul_i64(int64_t a, int64_t b, const char *loc) {
-    bool overflow;
-    if (a > 0) {
-        overflow = b > 0 ? a > INT64_MAX / b : b < INT64_MIN / a;
-    } else if (a < 0) {
-        overflow = b > 0 ? a < INT64_MIN / b : (b != 0 && b < INT64_MAX / a);
-    } else {
-        overflow = false;
-    }
-    if (overflow) veree_trap(loc, "integer overflow in `*` (i64)");
-    return a * b;
+    int64_t r;
+    if (__builtin_mul_overflow(a, b, &r)) veree_trap(loc, "integer overflow in `*` (i64)");
+    return r;
 }
 
 VEREE_RT int64_t veree_div_i64(int64_t a, int64_t b, const char *loc) {
