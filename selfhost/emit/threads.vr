@@ -73,7 +73,7 @@ pub fn guard(g: &mut gen.Gen, lock: bool):
 
 # `spawn:`: the task's function, then the code that starts it.
 pub fn spawn(g: &mut gen.Gen, n: &state.TNode):
-    examples: threaded("veree_spawn(veree_task_0_f_0, t3);") == 1
+    examples: threaded("veree_spawn(veree_task_0_f_0, t3, veree_depth);") == 1
     let name = "veree_task_{g.threads.label}_{g.threads.count}"
     g.threads.count += 1
     var used: [bool] = []
@@ -93,7 +93,7 @@ pub fn spawn(g: &mut gen.Gen, n: &state.TNode):
                 value = "vclone_{types.mangle(t)}({value})"
             g.line("{e}->c{l} = {value};")
             counts.count(&mut g, t, "{e}->c{l}", "KEEP")
-    g.line("veree_spawn({name}, {e});")
+    g.line("veree_spawn({name}, {e}, veree_depth);")
 
 # Mark the locals of the spawning code that `n` reads.
 fn mark(n: &state.TNode, used: &mut [bool]):
@@ -132,7 +132,7 @@ fn lift(g: &mut gen.Gen, n: &state.TNode, name: Untrusted[Str], used: &[bool]):
         if used[l]: g.line("{types.cname(g.locals[l].ty)} c{l};")
     g.depth = 0
     g.line(Untrusted("\};"))
-    g.open("static void {name}(void *p)")
+    g.open("static void {name}(void *p, int64_t veree_depth)")
     let at = counts.reserve(&mut g)
     g.line("struct {name}_env *e = p;")
     drops.open_scope(&mut g, false)

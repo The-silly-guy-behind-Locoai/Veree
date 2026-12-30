@@ -63,7 +63,7 @@ VEREE_RT void veree_scope_end(veree_scope *sc, const char *loc) {
 }
 
 typedef struct {
-    void (*run)(void *);
+    void (*run)(void *, int64_t);
     void *env;
     veree_scope *scope;
     int64_t depth;
@@ -72,8 +72,7 @@ typedef struct {
 static void *veree_task_thread(void *p) {
     veree_start_t *s = p;
     /* Calls nest on the spawning code's, as when the task runs inline. */
-    veree_depth = s->depth;
-    s->run(s->env);
+    s->run(s->env, s->depth);
     veree_thread_end();
     VEREE_LOCK();
     s->scope->pending--;
@@ -94,7 +93,7 @@ VEREE_RT int64_t veree_threads_max(void) {
     return veree_tasks_max;
 }
 
-VEREE_RT void veree_spawn(void (*run)(void *), void *env) {
+VEREE_RT void veree_spawn(void (*run)(void *, int64_t), void *env, int64_t depth) {
     veree_scope *sc = veree_scope_now;
     VEREE_LOCK();
     bool thread = veree_tasks < veree_threads_max();
@@ -113,7 +112,7 @@ VEREE_RT void veree_spawn(void (*run)(void *), void *env) {
         if (stack < ((size_t)1 << 23)) stack = (size_t)1 << 23;
         if (stack > ((size_t)1 << 30)) stack = (size_t)1 << 30;
         if (s != NULL && pthread_attr_init(&attr) == 0 && pthread_attr_setstacksize(&attr, stack) == 0) {
-            *s = (veree_start_t){run, env, sc, veree_depth};
+            *s = (veree_start_t){run, env, sc, depth};
             if (pthread_create(&t, &attr, veree_task_thread, s) == 0) {
                 pthread_detach(t);
                 return;
@@ -126,7 +125,7 @@ VEREE_RT void veree_spawn(void (*run)(void *), void *env) {
         veree_tasks--;
         VEREE_UNLOCK();
     }
-    run(env);
+    run(env, depth);
 }
 
 VEREE_RT void veree_acquire(bool *held, const char *loc, const char *again) {

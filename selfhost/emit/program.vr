@@ -73,7 +73,7 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
         if f.owner.len == 0 and f.name == "main":
             let at = g.loc(state.fn_node(&c, &files, k).start)
             g.open(Untrusted("static void veree_main(void)"))
-            g.line("v_{g.fn_name(k)}({at});")
+            g.line("v_{g.fn_name(k)}({at}, 0);")
             g.close()
             g.out.push(Untrusted(""))
             g.open(Untrusted("int main(int argc, char **argv)"))
@@ -92,10 +92,10 @@ fn heads(g: &mut gen.Gen, b: &state.Body, k: i64) -> [Untrusted[Str]]:
         let p = "{types.cname(f.params[i])} {star}{g.raw_local(i)}"
         if i == 0: params = p
         else: params = "{params}, {p}"
-    var inner = params
-    if params.len == 0: inner = Untrusted("void")
-    var outer = Untrusted("const char *site")
-    if params.len > 0: outer = "{outer}, {params}"
+    # The depth of calls comes first, and is handed to what they call.
+    var inner = Untrusted("int64_t veree_depth")
+    if params.len > 0: inner = "{inner}, {params}"
+    let outer = "const char *site, {inner}"
     let ret = types.cname(f.ret)
     let name = g.fn_name(k)
     ["static {ret} vb_{name}({inner})", "static {ret} v_{name}({outer})"]
@@ -154,7 +154,7 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.open(head[1])
     let top = counts.reserve(&mut g)
     drops.open_scope(&mut g, false)
-    g.line(Untrusted("veree_enter(site);"))
+    g.line(Untrusted("veree_depth = veree_enter(site, veree_depth);"))
     g.count_step()
     if g.steps:
         g.line(Untrusted(
@@ -191,10 +191,8 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
             if counts.counts(&g, line.ty):
                 counts.count(&mut g, line.ty, name, "KEEP")
                 copies.push(drops.Lent(ty: line.ty, value: name))
-    var args = Untrusted("")
-    for i in 0..f.params.len:
-        if i == 0: args = g.raw_local(i)
-        else: args = "{args}, {g.raw_local(i)}"
+    var args = Untrusted("veree_depth")
+    for i in 0..f.params.len: args = "{args}, {g.raw_local(i)}"
     let result = g.raw_local(result_local(&b, f.params.len))
     g.spec_end()
     if g.pooled > 0: counts.drain(&mut g, counts.mark())
@@ -220,7 +218,6 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
         counts.place_mark(&mut g, Untrusted("veree_after"), after)
     if defers: g.line(Untrusted("veree_defer_end();"))
     for l in copies: drops.drop_value(&mut g, l.ty, l.value)
-    g.line(Untrusted("veree_depth--;"))
     g.line("return {result};")
     counts.place_mark(&mut g, counts.mark(), top)
     g.close()

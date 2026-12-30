@@ -82,7 +82,6 @@ VEREE_RT int64_t *veree_held_count(void) { return &veree_held; }
 #ifndef VEREE_MAX_DEPTH
 #define VEREE_MAX_DEPTH 10000
 #endif
-VEREE_STATE(VEREE_TLS int64_t, veree_depth, 0);
 
 /* Stop the program. With threads, the first task to stop does; any other
    waits here until the program has ended. */
@@ -105,9 +104,12 @@ VEREE_RT _Noreturn void veree_too_deep(const char *site) {
     veree_trap(site, msg);
 }
 
-VEREE_RT void veree_enter(const char *site) {
-    if (veree_depth >= VEREE_MAX_DEPTH) veree_too_deep(site);
-    veree_depth++;
+/* A call at `depth`: the depth of the calls it makes. Each function hands
+   its own on as an argument, which stays in a register; a counter in
+   memory would be written twice by every call. */
+VEREE_RT int64_t veree_enter(const char *site, int64_t depth) {
+    if (depth >= VEREE_MAX_DEPTH) veree_too_deep(site);
+    return depth + 1;
 }
 
 VEREE_RT void *veree_alloc(int64_t bytes) {

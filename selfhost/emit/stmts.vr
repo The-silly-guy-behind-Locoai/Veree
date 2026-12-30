@@ -170,7 +170,9 @@ pub fn refine_check(
     let said = g.text(g.fns[k].start, g.fns[k].end)
     let msg = text.quote("refinement of `{t}` failed: {said}")
     let loc = g.loc(at)
-    g.line("veree_check(v_{g.fn_name(k)}({loc}, {value}), {loc}, {msg});")
+    g.line(
+        "veree_check(v_{g.fn_name(k)}({loc}, veree_depth, {value}), {loc}, {msg});",
+    )
 
 fn op_assign(
     g: &mut gen.Gen,

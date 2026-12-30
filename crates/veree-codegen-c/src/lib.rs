@@ -147,7 +147,7 @@ fn generate_erasing(
         let site = c_string(&file.location(prog.func(main).span.start));
         let _ = writeln!(
             out,
-            "static void veree_main(void) {{\n    v_main({site});\n}}\n\nint main(int argc, char **argv) {{\n    return veree_run_main(argc, argv, veree_main);\n}}"
+            "static void veree_main(void) {{\n    v_main({site}, 0);\n}}\n\nint main(int argc, char **argv) {{\n    return veree_run_main(argc, argv, veree_main);\n}}"
         );
     }
     out

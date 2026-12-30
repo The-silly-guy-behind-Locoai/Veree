@@ -292,7 +292,7 @@ pub fn suffix(t: Untrusted[Str]) -> Str:
 # location; a `&mut` argument is passed as a pointer.
 fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let f = g.fns[n.local].clone()
-    var args = g.loc(n.start)
+    var args = "{g.loc(n.start)}, veree_depth"
     var lent: [drops.Lent] = []
     for i in 0..n.kids.len:
         if f.modes[i] == "mut":

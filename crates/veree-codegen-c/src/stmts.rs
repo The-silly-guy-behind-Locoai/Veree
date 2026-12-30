@@ -231,7 +231,10 @@ impl FnGen<'_> {
                 self.prog.ty_name(ty),
                 r.text
             );
-            let call = format!("v_{}({loc}, {value})", crate::fn_c_name(self.prog, r.pred));
+            let call = format!(
+                "v_{}({loc}, veree_depth, {value})",
+                crate::fn_c_name(self.prog, r.pred)
+            );
             self.line(&format!("veree_check({call}, {loc}, {});", c_string(&msg)));
         }
     }

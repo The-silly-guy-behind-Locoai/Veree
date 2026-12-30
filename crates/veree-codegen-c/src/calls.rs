@@ -9,7 +9,7 @@ use veree_diagnostics::Span;
 
 impl FnGen<'_> {
     pub(crate) fn call(&mut self, f: FnId, args: &[TExprId], ty: &Ty, span: Span) -> String {
-        let mut values = vec![self.loc(span)];
+        let mut values = vec![self.loc(span), "veree_depth".into()];
         let mut lent = Vec::new();
         let modes = self.prog.func(f).modes.clone();
         for (a, mode) in args.iter().zip(modes) {

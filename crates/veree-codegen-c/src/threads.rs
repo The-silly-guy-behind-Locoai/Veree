@@ -100,8 +100,10 @@ impl FnGen<'_> {
         t.count = done.count;
         t.lifted.push_str(&done.lifted);
         t.lifted.push_str(&env);
-        t.lifted
-            .push_str(&format!("static void {name}(void *p) {{\n{}}}\n\n", g.out));
+        t.lifted.push_str(&format!(
+            "static void {name}(void *p, int64_t veree_depth) {{\n{}}}\n\n",
+            g.out
+        ));
         self.holding_check(span, SPAWN_HOLDING);
         let e = self.temp();
         self.line(&format!(
@@ -119,7 +121,7 @@ impl FnGen<'_> {
                 self.count(&ty(l), &format!("{e}->c{}", l.0), How::Keep);
             }
         }
-        self.line(&format!("veree_spawn({name}, {e});"));
+        self.line(&format!("veree_spawn({name}, {e}, veree_depth);"));
     }
 
     /// `scope:` with `body`: its tasks are waited for at the end.

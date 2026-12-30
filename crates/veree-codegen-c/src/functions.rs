@@ -1,6 +1,6 @@
 //! Each Veree function as two C functions: the body `vb_NAME`, and the
-//! wrapper `v_NAME` that counts call depth and checks the contracts
-//! around it.
+//! wrapper `v_NAME` that checks the call depth and the contracts around
+//! it. Both get the depth, `veree_depth`, and hand it to what they call.
 
 use crate::counts::{How, MARK};
 use crate::{FnGen, c_string, drops, local_name, threads, types};
@@ -13,6 +13,7 @@ pub(crate) fn signature(prog: &TProgram, f: &TFn, name: &str, wrapper: bool) -> 
     if wrapper {
         params.push("const char *site".into());
     }
+    params.push("int64_t veree_depth".into());
     for (p, mode) in f.params.iter().zip(&f.modes) {
         let l = &f.locals[p.0 as usize];
         // A `&mut` parameter points at the caller's value.
@@ -22,9 +23,6 @@ pub(crate) fn signature(prog: &TProgram, f: &TFn, name: &str, wrapper: bool) -> 
             types::c_type(prog, &l.ty),
             local_name(f, *p)
         ));
-    }
-    if params.is_empty() {
-        params.push("void".into());
     }
     let prefix = if wrapper { "v" } else { "vb" };
     format!(
@@ -94,7 +92,7 @@ pub(crate) fn wrapper_fn(
     // The contracts' own new values are freed as soon as they are read.
     let frees = !prog.owned.is_empty();
     g.frees = frees;
-    g.line("veree_enter(site);");
+    g.line("veree_depth = veree_enter(site, veree_depth);");
     g.count_step();
     if g.steps {
         g.line("int64_t veree_start = veree_steps; (void)veree_start;");
@@ -148,7 +146,8 @@ pub(crate) fn wrapper_fn(
     if defer {
         g.line("veree_defer++;");
     }
-    let args: Vec<String> = f.params.iter().map(|p| local_name(f, *p)).collect();
+    let mut args = vec!["veree_depth".to_string()];
+    args.extend(f.params.iter().map(|p| local_name(f, *p)));
     let result = local_name(f, f.result);
     g.line(&format!(
         "{} {result} = vb_{name}({});",
@@ -179,7 +178,6 @@ pub(crate) fn wrapper_fn(
     for (ty, n) in copies {
         g.drop_value(&ty, &n);
     }
-    g.line("veree_depth--;");
     g.line(&format!("return {result};"));
     g.place_mark(MARK, 0);
     format!("{} {{\n{}}}\n\n", signature(prog, f, name, true), g.out)
