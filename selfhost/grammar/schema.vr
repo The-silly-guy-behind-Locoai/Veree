@@ -1,7 +1,7 @@
 module grammar.schema
 
-# The JSON Schema (draft 2020-12) of syntax trees as `veri ast --json`
-# writes them, as crates/veri-grammar/src/schema.rs writes it out after
+# The JSON Schema (draft 2020-12) of syntax trees as `veree ast --json`
+# writes them, as crates/veree-grammar/src/schema.rs writes it out after
 # serde's layout of the AST: a struct is an object, a unit variant a
 # string, any other variant an object with one key, a tuple an array.
 # Statements, expressions and views are in grammar/shapes.vr.
@@ -141,12 +141,12 @@ pub fn json_schema() -> Str ! diverge:
     shapes.stmts(&mut defs)
     shapes.exprs(&mut defs)
     shapes.views(&mut defs)
-    let about = "A Veri program as `veri ast --json` writes it and `veri fmt --from-json` reads it."
+    let about = "A Veree program as `veree ast --json` writes it and `veree fmt --from-json` reads it."
     var top = json.object().with(
         "$schema",
         json.string("https://json-schema.org/draft/2020-12/schema"),
     )
-    top = top.with("title", json.string("Veri syntax tree")).with(
+    top = top.with("title", json.string("Veree syntax tree")).with(
         "description",
         json.string(about),
     )

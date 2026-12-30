@@ -1,7 +1,7 @@
 module wasm.instr
 
 # The instructions of one WebAssembly function body, as bytes, as
-# crates/veri-codegen-wasm/src/encode.rs writes them. A value type is
+# crates/veree-codegen-wasm/src/encode.rs writes them. A value type is
 # its byte: 127 for i32, 126 for i64, 124 for f64; 0 stands for none.
 
 pub fn i32_ty() -> i64:

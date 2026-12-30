@@ -1,6 +1,6 @@
 # Refinement types: `Score` is an i64 from 0 to 100 and `Roster` a
 # non-empty array of names. Values are checked where they are made, and
-# `veri prove` uses the facts: `average` needs no `requires`, and every
+# `veree prove` uses the facts: `average` needs no `requires`, and every
 # check in this file is proved.
 type Score = i64 where 0 <= self <= 100
 

@@ -1,6 +1,6 @@
 module prove.walk
 
-# What code can change, as crates/veri-prove/src/walk.rs finds it: the
+# What code can change, as crates/veree-prove/src/walk.rs finds it: the
 # locals a loop body assigns and the arrays it touches; which functions
 # leave every existing array alone; which a call can run in place.
 

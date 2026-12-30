@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_twice.vr
+---
+--- stderr ---
+[V0135] Error: `t` is used after it was moved
+    ╭─[ err_linear_twice.vr:13:21 ]
+    │
+ 13 │     print(Tx.commit(t))
+    │                     ┬  
+    │                     ╰── use_of_moved_value
+    │ 
+    │ Help: `t` was moved earlier: a linear value is used up once; pass it borrowed with `&t` where it was moved, if that call only looks at it
+────╯
+--- exit code 1 ---

@@ -1,0 +1,34 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_other_languages.vr
+---
+--- stderr ---
+[V0100] Error: unknown function `range`
+   ╭─[ err_other_languages.vr:3:14 ]
+   │
+ 3 │     for i in range(len(xs)): print(xs[i])
+   │              ──┬──  
+   │                ╰──── unknown_name
+   │ 
+   │ Help: loop over a range with `for i in 0..n:`
+───╯
+[V0100] Error: unknown function `len`
+   ╭─[ err_other_languages.vr:3:20 ]
+   │
+ 3 │     for i in range(len(xs)): print(xs[i])
+   │                    ─┬─  
+   │                     ╰─── unknown_name
+   │ 
+   │ Help: an array's length is the field `xs.len`
+───╯
+[V0100] Error: unknown name `True`
+   ╭─[ err_other_languages.vr:4:11 ]
+   │
+ 4 │     print(True)
+   │           ──┬─  
+   │             ╰─── unknown_name
+   │ 
+   │ Help: booleans are written `true`
+───╯
+--- exit code 1 ---

@@ -1,7 +1,7 @@
 module run.arith
 
-# Numbers in the interpreter in Veri: literals, arithmetic that traps on
-# overflow and division by zero with the messages of veri-interp,
+# Numbers in the interpreter in Veree: literals, arithmetic that traps on
+# overflow and division by zero with the messages of veree-interp,
 # comparisons and conversions. A trap prints `runtime error at FILE:LINE:
 # COLUMN: MESSAGE` on the error output and ends the run with code 101.
 

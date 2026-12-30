@@ -1,5 +1,5 @@
 # Count the lines of each file named on the command line, and their
-# total: `veri run examples/count_lines.vr a.txt b.txt`. Problems go to
+# total: `veree run examples/count_lines.vr a.txt b.txt`. Problems go to
 # the error output, and the exit code is 1 if a file could not be read.
 
 # The lines of `text`: one per line break, and a last line without one.

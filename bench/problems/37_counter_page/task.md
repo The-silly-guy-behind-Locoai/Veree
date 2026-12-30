@@ -1,6 +1,6 @@
 # A bounded counter page
 
-Write a page: a `view App()` (the page starts at `App`) that shows a number and three buttons. Keep the view's header and its `invariant` line exactly as given; `veri prove` must prove that no click can break the invariant (and every other check of your program).
+Write a page: a `view App()` (the page starts at `App`) that shows a number and three buttons. Keep the view's header and its `invariant` line exactly as given; `veree prove` must prove that no click can break the invariant (and every other check of your program).
 
 ```
 view App():

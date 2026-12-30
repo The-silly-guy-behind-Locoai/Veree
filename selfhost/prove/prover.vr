@@ -1,7 +1,7 @@
 module prove.prover
 
-# `veri prove` in Veri: every runtime check of every function becomes a
-# goal for the Z3 solver, as crates/veri-prove proves them. Each
+# `veree prove` in Veree: every runtime check of every function becomes a
+# goal for the Z3 solver, as crates/veree-prove proves them. Each
 # function is proved on its own, assuming its `requires` and the
 # contracts of the functions it calls.
 

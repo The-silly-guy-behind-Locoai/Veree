@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_named_effect.vr
+---
+--- stderr ---
+[V0161] Error: `show` has effects (`io`), so it cannot be a function value
+   ╭─[ err_fn_value_named_effect.vr:5:13 ]
+   │
+ 5 │     let f = show
+   │             ──┬─  
+   │               ╰─── bad_function_value
+   │ 
+   │ Help: function values are pure; call the function directly where its effects are allowed
+───╯
+--- exit code 1 ---

@@ -1,5 +1,5 @@
 # A program with a dependency. Run it from the repository root with
-# `veri run examples/packages/receipt/main.vr`.
+# `veree run examples/packages/receipt/main.vr`.
 use currency.cents
 
 fn main():

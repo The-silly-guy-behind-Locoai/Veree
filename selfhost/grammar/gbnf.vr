@@ -1,8 +1,8 @@
 module grammar.gbnf
 
-# A context-free grammar over characters, built in Veri and printed as
+# A context-free grammar over characters, built in Veree and printed as
 # GBNF (the grammar format of llama.cpp and other inference engines), as
-# crates/veri-grammar/src/grammar.rs builds and prints it.
+# crates/veree-grammar/src/grammar.rs builds and prints it.
 
 # A grammar expression: `Lit` (exact text), `Class` (one character in, or
 # with `negated` not in, the inclusive ranges `lo[i]..hi[i]`), `Ref` (a

@@ -1,6 +1,6 @@
 module prove.control
 
-# Control flow, as crates/veri-prove/src/control.rs runs it: blocks,
+# Control flow, as crates/veree-prove/src/control.rs runs it: blocks,
 # `if` and `match` (each branch on its own path, then the live paths
 # merged), assignment, `return`, `break`, `continue`, `assert`,
 # quantifiers, tasks and `unsafe:` blocks. Loops are in prove/loops.vr.

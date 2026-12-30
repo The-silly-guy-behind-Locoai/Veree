@@ -1,0 +1,15 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_unknown.vr
+---
+--- stderr ---
+[V0101] Error: unknown trait `Printable`
+   ╭─[ err_trait_unknown.vr:2:16 ]
+   │
+ 2 │ fn describe[T: Printable](x: T) -> T: x
+   │                ────┬────  
+   │                    ╰────── unknown_type
+───╯
+--- exit code 1 ---

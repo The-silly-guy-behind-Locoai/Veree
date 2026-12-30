@@ -1,7 +1,7 @@
 module native.x86_num
 
 # Numeric instructions on x86-64, as
-# crates/veri-codegen-native/src/x86/num.rs writes them. Comparisons of
+# crates/veree-codegen-native/src/x86/num.rs writes them. Comparisons of
 # floats are false when either operand is NaN, as WebAssembly requires:
 # `ucomisd` sets the parity flag then, which `==` and `!=` test, and `<`,
 # `<=` compare the operands the other way round so that unordered reads

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_code_macro_calls.vr
+---
+--- stderr ---
+[V0160] Error: the macro call `shout!` was not expanded
+   ╭─[ err_code_macro_calls.vr:6:16 ]
+   │
+ 6 │     let said = shout!(name)
+   │                ──────┬─────  
+   │                      ╰─────── bad_macro
+   │ 
+   │ Help: a `macro fn` runs before macro calls are expanded; call a function instead
+───╯
+--- exit code 1 ---

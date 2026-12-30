@@ -35,4 +35,4 @@ fn table(s: Str) -> [i64]:
 fn main():
     print(without("né: b", "né: "))
     print(difference("a", "b"))
-    print(table("veri").len)
+    print(table("veree").len)

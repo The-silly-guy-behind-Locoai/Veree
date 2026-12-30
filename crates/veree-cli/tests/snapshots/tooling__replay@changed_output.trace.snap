@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 139
+expression: "show(&veree_cli::replay_trace(path))"
+input_file: tests/golden/replay/changed_output.trace
+---
+--- stderr ---
+error: the replay of greet.vr differs from the recording: output line 2 was `line 2 has 4 characters`, and is now `line 2 has 3 characters`
+--- exit code 1 ---

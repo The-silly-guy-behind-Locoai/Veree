@@ -1,7 +1,7 @@
 module native.stack
 
 # How much of the stack each function takes in native code, for `ensures
-# stack <= N`, as crates/veri-codegen-native/src/stack.rs measures it.
+# stack <= N`, as crates/veree-codegen-native/src/stack.rs measures it.
 # Every frame has a fixed size, the same on AArch64 and x86-64
 # (native/func.vr), and each call saves 16 bytes more, so a call takes
 # its frame and the most that anything it calls takes. A check that fails

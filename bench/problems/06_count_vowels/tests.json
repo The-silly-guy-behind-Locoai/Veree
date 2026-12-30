@@ -6,7 +6,7 @@
   "cases": [
     "count_vowels(\"\") == 0",
     "count_vowels(\"sky\") == 0",
-    "count_vowels(\"Veri\") == 2",
+    "count_vowels(\"Veree\") == 3",
     "count_vowels(\"AEIOU\") == 5",
     "count_vowels(\"rhythm\") == 0",
     "count_vowels(\"Programming Language\") == 7",

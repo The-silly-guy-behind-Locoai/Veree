@@ -4,7 +4,7 @@ module check.held
 # once all are evaluated. So where one is a place with an array in it, or
 # one lent with `&mut`, none after it changes or takes that place on the
 # way: `show(&b.xs, change(&mut b))` has no one meaning. As `steady` in
-# crates/veri-check/src/ownership/places.rs.
+# crates/veree-check/src/ownership/places.rs.
 
 use check.flows
 use check.front

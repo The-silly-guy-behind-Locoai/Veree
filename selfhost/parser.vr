@@ -1,7 +1,7 @@
 # The second stage of the compiler in its own language: read a source file
 # on standard input and print its syntax tree exactly as
-# `veri ast --spans` does.
-# The parser is in syntax/, one module per part; crates/veri-cli/tests/
+# `veree ast --spans` does.
+# The parser is in syntax/, one module per part; crates/veree-cli/tests/
 # selfhost.rs compares it with the Rust parser on every file that parser
 # accepts.
 

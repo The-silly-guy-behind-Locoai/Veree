@@ -1,7 +1,7 @@
 module prove.counters
 
 # What a loop's own shape says, without an invariant, as
-# crates/veri-prove/src/counters.rs finds it. A local that each pass
+# crates/veree-prove/src/counters.rs finds it. A local that each pass
 # changes only by adding or taking away written numbers (`n += 1`) is a
 # counter: after `p` passes it is at most `p` times the most one pass adds
 # away from where it started. A loop over a range or an array counts its

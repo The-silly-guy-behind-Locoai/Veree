@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 176
+expression: shown
+input_file: tests/golden/package/shop/main.vr
+---
+[log] starting
+[square] 49

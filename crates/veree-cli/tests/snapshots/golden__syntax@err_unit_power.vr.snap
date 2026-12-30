@@ -1,0 +1,34 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_unit_power.vr
+---
+--- stderr ---
+[V0010] Error: expected a power from 2 to 9, found a number
+   ╭─[ err_unit_power.vr:1:15 ]
+   │
+ 1 │ fn f(x: f64[m^10]): ()
+   │               ─┬  
+   │                ╰── unexpected_token
+   │ 
+   │ Help: write a power like `s^2`; put units with negative powers after `/`
+───╯
+[V0010] Error: expected a power from 2 to 9, found name `n`
+   ╭─[ err_unit_power.vr:3:15 ]
+   │
+ 3 │ fn g(x: f64[m^n]): ()
+   │               ┬  
+   │               ╰── unexpected_token
+   │ 
+   │ Help: write a power like `s^2`; put units with negative powers after `/`
+───╯
+[V0010] Error: expected a power from 2 to 9, found a number
+   ╭─[ err_unit_power.vr:5:15 ]
+   │
+ 5 │ fn h(x: f64[m^0]): ()
+   │               ┬  
+   │               ╰── unexpected_token
+   │ 
+   │ Help: write a power like `s^2`; put units with negative powers after `/`
+───╯
+--- exit code 1 ---

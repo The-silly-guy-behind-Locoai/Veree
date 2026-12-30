@@ -1,6 +1,6 @@
 module driver.drawing
 
-# Diagnostics as text, drawn as veri-diagnostics draws them with ariadne
+# Diagnostics as text, drawn as veree-diagnostics draws them with ariadne
 # 0.6 (no color, byte spans): a header, the file and place, the lines of
 # the span with one label (the code's kind), the hint, and a foot. Only
 # ariadne's paths for one label are here: on one line (inline), or over

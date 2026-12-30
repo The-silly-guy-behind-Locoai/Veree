@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 263
-expression: "show(&veri_cli::strength(&load(path), false))"
-input_file: tests/golden/strength/unproved.vr
----
-tried 0 changes in 0 functions; 0 survived
-skipped `inc`: not every check in it is proved (see `veri prove`)

@@ -1,5 +1,5 @@
 # The standard library's text module, built into the compiler and written
-# in Veri: `use std.text`.
+# in Veree: `use std.text`.
 
 use std.text
 

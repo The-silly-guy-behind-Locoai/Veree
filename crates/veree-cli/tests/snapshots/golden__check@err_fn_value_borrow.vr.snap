@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_borrow.vr
+---
+--- stderr ---
+[V0161] Error: `total` borrows a parameter, so it cannot be a function value
+   ╭─[ err_fn_value_borrow.vr:6:13 ]
+   │
+ 6 │     let f = total
+   │             ──┬──  
+   │               ╰──── bad_function_value
+   │ 
+   │ Help: a function value takes its arguments by value; wrap the call in one: `fn(x: T) -> R: f(&x)`
+───╯
+--- exit code 1 ---

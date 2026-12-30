@@ -1,6 +1,6 @@
 module driver.targets
 
-# `veri build` for every target but C in the driver: a module for
+# `veree build` for every target but C in the driver: a module for
 # Node.js or a page for the browser (selfhost/js, selfhost/web), a
 # WebAssembly module (selfhost/wasm), and native code, for a processor
 # or through LLVM (selfhost/native).
@@ -20,7 +20,7 @@ use native.step
 use wasm.program
 use web.page
 
-# `veri build --target js FILE`: the JavaScript module FILE.mjs, run with
+# `veree build --target js FILE`: the JavaScript module FILE.mjs, run with
 # `node FILE.mjs`.
 pub fn build_js(
     path: Str,
@@ -40,7 +40,7 @@ pub fn build_js(
     save("{path[0..path.len - 3]}.mjs", &lines)
     print(building.built("{path[0..path.len - 3]}.mjs", &e))
 
-# `veri build --target wasm FILE`: the module FILE.wasm and its runner
+# `veree build --target wasm FILE`: the module FILE.wasm and its runner
 # FILE.wasm.mjs, run with `node FILE.wasm.mjs`. The module comes as hex
 # text, which `xxd -r -p` writes out as bytes.
 pub fn build_wasm(
@@ -83,7 +83,7 @@ fn save_hex(wasm: Str, hex: [Str]):
                 commands.fail("xxd failed on {wasm}:\n{exit.err}")
         Err(why): commands.fail(Untrusted(why))
 
-# `veri build --target wasi FILE`: the module FILE.wasm, which any WASI
+# `veree build --target wasi FILE`: the module FILE.wasm, which any WASI
 # runtime runs.
 pub fn build_wasi(
     path: Str,
@@ -111,7 +111,7 @@ fn refuse(what: Str, effect: Str):
         "a program built for WASI cannot {what} (effect `{effect}`)",
     ))
 
-# `veri build --target native [--arch A] FILE`: the assembly FILE.s for
+# `veree build --target native [--arch A] FILE`: the assembly FILE.s for
 # `arch` ("": this machine's processor), linked with the C host into the
 # program FILE. On macOS the C compiler links for either processor; on
 # Linux only for the machine's own.
@@ -142,7 +142,7 @@ pub fn build_native(
     if mac: compiler = building.c_compiler(["-arch", chosen])
     link_module(path, src, proved, &isa, mac, compiler)
 
-# `veri build --target llvm FILE`: the program in LLVM's language,
+# `veree build --target llvm FILE`: the program in LLVM's language,
 # FILE.ll, which clang (`CLANG` if it is set) optimizes and links with
 # the C host into the program FILE.
 pub fn build_llvm(
@@ -235,7 +235,7 @@ fn base_name(path: Str) -> Str:
         if path.byte(i) == 47: start = i + 1
     path[start..path.len]
 
-# `veri build --target web FILE`: the page FILE.html, from the program's
+# `veree build --target web FILE`: the page FILE.html, from the program's
 # views (one of them `App`).
 pub fn build_web(
     path: Str,
@@ -269,7 +269,8 @@ pub fn ready(
     if k.failed.len > 0: commands.fail(k.failed)
     if k.c.diags.len > 0: checking.report(&k)
     let more = covers.missing(&k.c)
-    if more.len > 0: commands.fail("the compiler in Veri does not cover {more}")
+    if more.len > 0:
+        commands.fail("the compiler in Veree does not cover {more}")
     k
 
 # The same for a target that starts at `main`.

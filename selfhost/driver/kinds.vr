@@ -1,6 +1,6 @@
 module driver.kinds
 
-# The kind of each diagnostic code, as crates/veri-diagnostics/src/codes.rs
+# The kind of each diagnostic code, as crates/veree-diagnostics/src/codes.rs
 # names it (the driver test compares the two).
 
 pub fn kind(code: Str) -> Str:

@@ -1,6 +1,6 @@
 module driver.manifest
 
-# `veri.toml`, the package manifest, read as crates/veri-cli/src/
+# `veree.toml`, the package manifest, read as crates/veree-cli/src/
 # manifest.rs reads it: sections `[package]` (`name`, `version`) and
 # `[deps]` (`name = { path = "...", effects = [...] }`), `key = value`
 # lines, strings, arrays of strings and one-line tables, `#` comments.
@@ -358,7 +358,7 @@ fn find(s: Untrusted[Str], part: Str) -> i64:
         if s[i..i + part.len] == part: return i
     -1
 
-# The manifest text with `effect` allowed for dependency `dep` (`veri
+# The manifest text with `effect` allowed for dependency `dep` (`veree
 # approve`), or with `ok` false the message.
 pub type Approved:
     ok: bool
@@ -372,14 +372,14 @@ pub fn approve(
     examples:
         approve(Untrusted("[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nb = \{ path = \"b\" \}\n"), "b", "io").ok
     let m = parse(text)
-    if not m.ok: return Approved(ok: false, text: "veri.toml: {m.message}")
+    if not m.ok: return Approved(ok: false, text: "veree.toml: {m.message}")
     var found = -1
     for i in 0..m.deps.len:
         if m.deps[i].name == dep: found = i
     if found < 0:
         return Approved(
             ok: false,
-            text: Untrusted("veri.toml has no dependency `{dep}`"),
+            text: Untrusted("veree.toml has no dependency `{dep}`"),
         )
     let d = m.deps[found].clone()
     for e in d.effects:

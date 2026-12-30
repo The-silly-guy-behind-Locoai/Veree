@@ -1,7 +1,7 @@
 module grammar.canon
 
-# The grammar of Veri source in canonical layout, over characters, as
-# crates/veri-grammar/src/veri.rs writes it. Indentation is part of the
+# The grammar of Veree source in canonical layout, over characters, as
+# crates/veree-grammar/src/veree.rs writes it. Indentation is part of the
 # grammar: a statement at depth d starts with 4d spaces, so the rules for
 # statements and blocks come once per depth, up to `max_depth()`.
 # Expressions (grammar/code.vr) have no precedence: an operand, then any
@@ -17,8 +17,8 @@ pub fn max_depth() -> i64:
     8
 
 # The grammar; its first rule is `root`, a whole file.
-pub fn veri() -> gbnf.Grammar:
-    examples: veri().names[0] == "root"
+pub fn veree() -> gbnf.Grammar:
+    examples: veree().names[0] == "root"
     var g = gbnf.Grammar.new()
     items(&mut g)
     views.views(&mut g)
@@ -29,11 +29,11 @@ pub fn veri() -> gbnf.Grammar:
     code.lexical(&mut g)
     g
 
-# The grammar as `veri grammar` prints it.
+# The grammar as `veree grammar` prints it.
 pub fn text() -> Str:
     examples: text().len > 1000
-    let head = "# The grammar of Veri source in canonical layout (`veri fmt`), as GBNF."
-    "{head}\n# Statements may be nested {max_depth()} deep.\n{veri().gbnf()}"
+    let head = "# The grammar of Veree source in canonical layout (`veree fmt`), as GBNF."
+    "{head}\n# Statements may be nested {max_depth()} deep.\n{veree().gbnf()}"
 
 pub fn ind(d: i64) -> gbnf.E:
     examples: ind(2).text == "        "

@@ -1,6 +1,6 @@
 module check.traits
 
-# Traits, as crates/veri-check/src/traits.rs and laws.rs check them:
+# Traits, as crates/veree-check/src/traits.rs and laws.rs check them:
 # `trait Show:` with signatures over `Self` and laws, `impl Show for
 # Point:` checked against the trait, and bounds `fn f[T: Show]`. Inside
 # a generic body a call on a bounded `T` is typed from the trait (an

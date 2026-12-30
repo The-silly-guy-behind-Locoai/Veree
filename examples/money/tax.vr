@@ -1,7 +1,7 @@
 @level proved
 module money.tax
 
-# Money code at level `proved`: `veri build` proves every check here (no
+# Money code at level `proved`: `veree build` proves every check here (no
 # overflow, the results stay in range) and leaves them out of the binary.
 
 ## The tax on `cents` at `rate` hundredths of a percent, rounded down.

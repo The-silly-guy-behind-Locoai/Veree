@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_linear_match.vr
+---
+--- stderr ---
+[V0138] Error: `t` holds a linear Tx, which is dropped when the function ends here
+    ╭─[ err_linear_match.vr:10:5 ]
+    │
+ 10 │ ╭─▶     match o:
+    ┆ ┆   
+ 12 │ ├─▶         None: 0
+    │ │                     
+    │ ╰───────────────────── linear_value
+    │     
+    │     Help: use it up exactly once: pass `t` to a function that takes it, or return it
+────╯
+--- exit code 1 ---

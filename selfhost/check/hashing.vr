@@ -1,7 +1,7 @@
 module check.hashing
 
 # `x.hash()`, a number that equal values share, as
-# crates/veri-check/src/hashing.rs: the checker leaves a `Hash` node, and
+# crates/veree-check/src/hashing.rs: the checker leaves a `Hash` node, and
 # once the program is checked and units are erased, `lower` gives each
 # type hashed a function `hash T`, written here as checked code, and
 # makes each node a call of it.

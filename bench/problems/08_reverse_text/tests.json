@@ -8,7 +8,7 @@
     "reverse(\"a\") == \"a\"",
     "reverse(\"ab\") == \"ba\"",
     "reverse(\"abc\") == \"cba\"",
-    "reverse(\"Veri 1\") == \"1 ireV\"",
+    "reverse(\"Veree 1\") == \"1 eereV\"",
     "reverse(\"racecar\") == \"racecar\"",
     "reverse(\"Hello, World!\") == \"!dlroW ,olleH\"",
     "reverse(\"  x  \") == \"  x  \"",

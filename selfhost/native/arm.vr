@@ -1,7 +1,7 @@
 module native.arm
 
 # AArch64: the registers and instructions of each step (native/step.vr),
-# as crates/veri-codegen-native/src/arm.rs writes them. x0 points at a
+# as crates/veree-codegen-native/src/arm.rs writes them. x0 points at a
 # generated function's arguments and returns its result (d0 for floats);
 # x9 to x11, x16 and d0, d1 are scratch; x28 holds the base of linear
 # memory and x27 the address of the globals, both callee-saved in C.

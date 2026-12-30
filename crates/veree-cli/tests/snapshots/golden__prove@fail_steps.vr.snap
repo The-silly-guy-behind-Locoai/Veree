@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_steps.vr
+---
+proved 4 of 5 checks
+--- stderr ---
+[V0300] Error: in `spin`, could not prove that `ensures` holds: steps <= 2
+   ╭─[ fail_steps.vr:5:5 ]
+   │
+ 5 │     ensures steps <= 2
+   │     ─────────┬────────  
+   │              ╰────────── not_proved
+   │ 
+   │ Help: it fails when n = 3; running `spin(3)` traps: ensures of `spin` failed: steps <= 2
+───╯
+--- exit code 1 ---

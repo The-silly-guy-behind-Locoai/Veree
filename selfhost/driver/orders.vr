@@ -1,6 +1,6 @@
 module driver.orders
 
-# `veri check --explore [--tasks N] [--steps N] FILE`, as veri-cli's
+# `veree check --explore [--tasks N] [--steps N] FILE`, as veree-cli's
 # explore.rs reports what the explorer (run/explore.vr) found.
 
 use driver.commands

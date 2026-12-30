@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_arg_count.vr
+---
+--- stderr ---
+[V0104] Error: `add` takes 2 argument(s), found 1
+   ╭─[ err_arg_count.vr:3:18 ]
+   │
+ 3 │ fn main(): print(add(1))
+   │                  ───┬──  
+   │                     ╰──── wrong_argument_count
+───╯
+--- exit code 1 ---

@@ -1,6 +1,6 @@
 module emit.types
 
-# Veri types in C, as the Rust backend lays them out: a struct is a C
+# Veree types in C, as the Rust backend lays them out: a struct is a C
 # struct with fields `f_<name>`; a sum type is `{ tag; union { struct
 # {...} v0; ... } u; }`; `Option[T]` is `{ tag; value; }` and
 # `Result[T, E]` is `{ tag; ok; err; }`; `[T]` is a pointer to a header
@@ -195,7 +195,7 @@ fn definition(
         g.line(Untrusted("int64_t cap;"))
     elif ty.wraps(t, "Shared"):
         g.open("struct vs_{mangle(t)}")
-        g.line(Untrusted("veri_cell head;"))
+        g.line(Untrusted("veree_cell head;"))
         g.line("{cname(ty.first(t))} value;")
     elif ty.wraps(t, "Option"):
         g.open("struct {cname(t)}")
@@ -234,9 +234,9 @@ fn definition(
 pub fn equalities(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
     examples: defined("type P:\n    x: i64\n") > 0
     for t in set:
-        g.line("VERI_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b);")
+        g.line("VEREE_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b);")
     for t in set:
-        g.open("VERI_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b)")
+        g.open("VEREE_RT bool veq_{mangle(t)}({cname(t)} a, {cname(t)} b)")
         equal_body(&mut g, &c, t)
         g.close()
 
@@ -245,7 +245,7 @@ fn equal_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
     # Two cells are equal when they are the same cell.
     if simple or ty.wraps(t, "Shared"):
         return g.line(Untrusted("return a == b;"))
-    if t == "Str": return g.line(Untrusted("return veri_str_eq(a, b);"))
+    if t == "Str": return g.line(Untrusted("return veree_str_eq(a, b);"))
     if ty.is_array(t):
         g.line(Untrusted("if (a->len != b->len) return false;"))
         let e = mangle(ty.elem(t))
@@ -290,25 +290,26 @@ fn equal_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
 # `vclone_T(a)` for every type: a copy that shares no array with `a`.
 pub fn copies(g: &mut gen.Gen, c: &state.Checker, set: &[Untrusted[Str]]):
     examples: defined("type P:\n    x: i64\n") > 0
-    for t in set: g.line("VERI_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a);")
     for t in set:
-        g.open("VERI_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a)")
+        g.line("VEREE_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a);")
+    for t in set:
+        g.open("VEREE_RT {cname(t)} vclone_{mangle(t)}({cname(t)} a)")
         copy_body(&mut g, &c, t)
         g.close()
 
 fn copy_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
     # Strings are shared: the copy counts in them too.
     if counts.counts(&g, t):
-        g.line("vkeep_{mangle(t)}(a, VERI_KEEP);")
+        g.line("vkeep_{mangle(t)}(a, VEREE_KEEP);")
         return g.line(Untrusted("return a;"))
     if ty.is_array(t):
         let e = ty.elem(t)
         g.line(
-            "{cname(t)} r = veri_alloc((int64_t)sizeof(struct vs_{mangle(t)}));",
+            "{cname(t)} r = veree_alloc((int64_t)sizeof(struct vs_{mangle(t)}));",
         )
         g.line(Untrusted("r->len = a->len;"))
         g.line(Untrusted("r->cap = a->len;"))
-        g.line("r->ptr = veri_alloc(a->len * (int64_t)sizeof({cname(e)}));")
+        g.line("r->ptr = veree_alloc(a->len * (int64_t)sizeof({cname(e)}));")
         g.line(
             "for (int64_t i = 0; i < a->len; i++) r->ptr[i] = vclone_{mangle(e)}(a->ptr[i]);",
         )

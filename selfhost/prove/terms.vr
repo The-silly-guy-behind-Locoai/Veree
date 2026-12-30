@@ -52,7 +52,7 @@ pub fn arith_term(
         if op == "-": return "(fp.sub RNE {a} {b})"
         if op == "*": return "(fp.mul RNE {a} {b})"
         if op == "/": return "(fp.div RNE {a} {b})"
-        # Veri's `%` truncates like C's fmod, which is not `fp.rem`.
+        # Veree's `%` truncates like C's fmod, which is not `fp.rem`.
         return exec.fresh(&mut x, Untrusted("Float64"), Untrusted("frem"))
     var r = Untrusted("")
     if op == "+": r = "(+ {a} {b})"
@@ -107,7 +107,7 @@ pub fn compare(
     if op == "!=": return "(not {equal(&c, &mut x, a, b, base)})"
     "({op} {a} {b})"
 
-# Veri's structural `==`.
+# Veree's structural `==`.
 fn equal(
     c: &state.Checker,
     x: &mut exec.Exec,

@@ -1,4 +1,4 @@
-# `pip install`: a wheel that holds the compiled `veri` program and no
+# `pip install`: a wheel that holds the compiled `veree` program and no
 # Python code. How to build it and how to release: docs/RELEASING.md.
 
 [build-system]
@@ -7,15 +7,15 @@ build-backend = "maturin"
 
 [project]
 # The name on PyPI, and the only place that sets it. The command stays
-# `veri` whatever the name is: it comes from crates/veri-cli/Cargo.toml.
-name = "veri-lang"
+# `veree` whatever the name is: it comes from crates/veree-cli/Cargo.toml.
+name = "veree-lang"
 # From Cargo.toml.
 dynamic = ["version"]
-description = "The compiler of Veri, a systems language with built-in contracts and proofs"
+description = "The compiler of Veree, a systems language with built-in contracts and proofs"
 readme = "docs/PYPI.md"
-license = "MIT OR Apache-2.0"
-license-files = ["LICENSE*"]
-authors = [{ name = "The Veri authors" }]
+license = "Apache-2.0"
+license-files = ["LICENSE*", "THIRD-PARTY-NOTICES.md"]
+authors = [{ name = "The Veree authors" }]
 requires-python = ">=3.9"
 keywords = ["compiler", "programming-language", "verification", "contracts"]
 classifiers = [
@@ -27,14 +27,14 @@ classifiers = [
     "Programming Language :: Rust",
     "Topic :: Software Development :: Compilers",
 ]
-# `veri prove` runs the `z3` program that this package puts beside `veri`.
+# `veree prove` runs the `z3` program that this package puts beside `veree`.
 dependencies = ["z3-solver>=4.15.4"]
 
 [tool.maturin]
 bindings = "bin"
-manifest-path = "crates/veri-cli/Cargo.toml"
+manifest-path = "crates/veree-cli/Cargo.toml"
 locked = true
 strip = true
 # The tests need the whole repository, so the source distribution leaves
 # them out.
-exclude = ["crates/veri-cli/tests/**"]
+exclude = ["crates/veree-cli/tests/**"]

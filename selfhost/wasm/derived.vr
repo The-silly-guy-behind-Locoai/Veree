@@ -1,6 +1,6 @@
 module wasm.derived
 
-# Functions made per type on first use, as crates/veri-codegen-wasm's
+# Functions made per type on first use, as crates/veree-codegen-wasm's
 # derived.rs makes them: structural equality `eq(a, b) -> i32` and deep
 # copy `clone(a) -> a`. A copy gets new arrays all the way down, so it
 # shares nothing with the original. Those that give memory back are in

@@ -1,6 +1,6 @@
 # Fibonacci numbers, recursively and with a loop. `decreases` states why
 # each ends: the recursion's argument and the loop's counter go down.
-# `veri export --lean fib.vr` proves `ensures` of `fib` again in Lean, by
+# `veree export --lean fib.vr` proves `ensures` of `fib` again in Lean, by
 # induction along the recursion.
 fn fib(n: i64) -> i64:
     requires 0 <= n <= 20

@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_struct.vr
+---
+proved 4 of 5 checks
+--- stderr ---
+[V0300] Error: in `last`, could not prove that index `b.items.len - 1` is within the bounds of `b.items`
+   ╭─[ fail_struct.vr:9:5 ]
+   │
+ 9 │     b.items[b.items.len - 1]
+   │     ────────────┬───────────  
+   │                 ╰───────────── not_proved
+   │ 
+   │ Help: it fails when b = Box(items: [], limit: 2); running `last(Box(items: [], limit: 2))` traps: index -1 is out of bounds for an array of length 0
+───╯
+--- exit code 1 ---

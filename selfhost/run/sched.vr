@@ -1,7 +1,7 @@
 module run.sched
 
 # The hooks of the concurrency explorer (run/explore.vr) in the
-# interpreter in Veri, as veri-interp's sched.rs: one task at a time takes
+# interpreter in Veree, as veree-interp's sched.rs: one task at a time takes
 # one step, performing the event it waits at, then runs on to its next
 # event and stops there. A task cannot be paused inside a call, so it is
 # run again from its start for every step: the events it performed are

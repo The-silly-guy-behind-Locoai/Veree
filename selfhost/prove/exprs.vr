@@ -1,6 +1,6 @@
 module prove.exprs
 
-# Expressions without control flow, as crates/veri-prove/src/exprs.rs
+# Expressions without control flow, as crates/veree-prove/src/exprs.rs
 # runs them: literals, arithmetic (each result that could leave its
 # type's range is a goal), comparisons, datatypes, conversions, and what
 # the prover knows nothing about (input, text from outside, cells).

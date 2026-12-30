@@ -1,7 +1,7 @@
 module grammar.code
 
 # The rules for simple statements, patterns, expressions, types, and
-# names, numbers, strings and comments (crates/veri-grammar/src/veri.rs).
+# names, numbers, strings and comments (crates/veree-grammar/src/veree.rs).
 use grammar.canon
 use grammar.gbnf
 
@@ -11,7 +11,7 @@ fn r(s: Str) -> gbnf.E: gbnf.r(s)
 
 # Rules used at every depth.
 pub fn shared_statements(g: &mut gbnf.Grammar):
-    examples: canon.veri().names.len > 50
+    examples: canon.veree().names.len > 50
     let named = gbnf.seq([
         gbnf.alt([l("let "), l("var ")]),
         r("ident"),
@@ -61,7 +61,7 @@ pub fn shared_statements(g: &mut gbnf.Grammar):
 
 # Expressions; `f` is "" (flat) or "-n" (nested inside brackets).
 pub fn expressions(g: &mut gbnf.Grammar, f: Str):
-    examples: canon.veri().names.len > 50
+    examples: canon.veree().names.len > 50
     var w = l(" ")
     if f.len > 0:
         w = gbnf.alt([l(" "), gbnf.seq([canon.nl(), gbnf.star(l(" "))])])
@@ -154,7 +154,7 @@ pub fn expressions(g: &mut gbnf.Grammar, f: Str):
         )
 
 pub fn types(g: &mut gbnf.Grammar):
-    examples: canon.veri().names.len > 50
+    examples: canon.veree().names.len > 50
     let targ = gbnf.alt([r("type"), r("unit"), r("int")])
     let targs = gbnf.seq([
         l("["),
@@ -199,7 +199,7 @@ pub fn types(g: &mut gbnf.Grammar):
     )
 
 pub fn lexical(g: &mut gbnf.Grammar):
-    examples: canon.veri().names.len > 50
+    examples: canon.veree().names.len > 50
     let first = gbnf.class(["a", "z", "A", "Z", "_", "_"])
     g.rule(
         "ident",

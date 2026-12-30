@@ -1,6 +1,6 @@
 module check.system
 
-# Files, programs and the command line, checked as veri-check does:
+# Files, programs and the command line, checked as veree-check does:
 # `program_args()` gives `[Str]` (effect `io`), `read_file(path)` gives
 # `Result[Untrusted[Str], Str]` and `write_file(path, text)`
 # `Result[(), Str]` (effect `fs`), and `run_program(name, args, input)`
@@ -81,7 +81,7 @@ pub fn exit_type(c: &mut state.Checker) -> Untrusted[Str]:
     name
 
 # The struct of trees, `Syntax { kind: Str, text: Str, kids: [Syntax] }`:
-# the parser's tree as `veri ast` prints it, one node a line.
+# the parser's tree as `veree ast` prints it, one node a line.
 pub fn syntax_type(c: &mut state.Checker) -> Untrusted[Str]:
     examples: syntax_made() == 1
     let name = Untrusted("Syntax")

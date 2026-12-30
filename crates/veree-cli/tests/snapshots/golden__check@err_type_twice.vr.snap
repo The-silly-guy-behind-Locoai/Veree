@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_type_twice.vr
+---
+--- stderr ---
+[V0102] Error: `Result` is a built-in name
+   ╭─[ err_type_twice.vr:3:6 ]
+   │
+ 3 │ type Result = Overdrawn(short: i64) or TooLarge
+   │      ───┬──  
+   │         ╰──── duplicate_definition
+───╯
+[V0102] Error: `Entry` is defined more than once
+   ╭─[ err_type_twice.vr:8:6 ]
+   │
+ 8 │ type Entry = Big(cents: i64) or Small
+   │      ──┬──  
+   │        ╰──── duplicate_definition
+───╯
+[V0102] Error: `Entry` is defined more than once
+    ╭─[ err_type_twice.vr:10:6 ]
+    │
+ 10 │ type Entry[T] = Full(x: T) or Empty
+    │      ──┬──  
+    │        ╰──── duplicate_definition
+────╯
+[V0100] Error: unknown function `Full`
+    ╭─[ err_type_twice.vr:16:13 ]
+    │
+ 16 │     let f = Full(x: 1)
+    │             ──┬─  
+    │               ╰─── unknown_name
+────╯
+--- exit code 1 ---

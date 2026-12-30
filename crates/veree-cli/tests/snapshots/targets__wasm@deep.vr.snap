@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 269
+expression: shown
+input_file: tests/golden/wasm/deep.vr
+---
+9998
+2.9802322387695313e-8
+0.30000000000000004
+5.0e-324
+1.7976931348623157e308
+-0.0
+1.0e16
+1.0e-6
+inf
+--- stderr ---
+runtime error at deep.vr:20:11: index 3 is out of bounds for an array of length 3
+--- exit code 101 ---

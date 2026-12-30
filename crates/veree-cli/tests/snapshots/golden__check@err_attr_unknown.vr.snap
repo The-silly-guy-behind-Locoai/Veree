@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_attr_unknown.vr
+---
+--- stderr ---
+[V0010] Error: unknown attribute `@sealed`
+   ╭─[ err_attr_unknown.vr:1:2 ]
+   │
+ 1 │ @sealed
+   │  ───┬──  
+   │     ╰──── unexpected_token
+   │ 
+   │ Help: the attributes are `@linear` and `@must_use`
+───╯
+--- exit code 1 ---

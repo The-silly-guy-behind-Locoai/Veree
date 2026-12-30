@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: tests/golden/run/trap_ensures.vr
----
-5
---- stderr ---
-runtime error at trap_ensures.vr:2:5: ensures of `abs` failed: result >= 0
---- exit code 101 ---

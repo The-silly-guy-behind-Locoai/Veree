@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_ignored_result.vr
+---
+--- stderr ---
+[V0112] Error: this Result is ignored
+   ╭─[ err_ignored_result.vr:4:5 ]
+   │
+ 4 │     parse("12")
+   │     ─────┬─────  
+   │          ╰─────── unused_result
+   │ 
+   │ Help: handle it with `match`, or bind it with `let` and use it; Option and Result values must not be dropped
+───╯
+--- exit code 1 ---

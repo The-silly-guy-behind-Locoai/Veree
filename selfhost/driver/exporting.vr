@@ -1,7 +1,7 @@
 module driver.exporting
 
-# `veri export --lean FILE`, and the Lean check of builds at `@level
-# certified`, as crates/veri-cli/src/export.rs does them: write the
+# `veree export --lean FILE`, and the Lean check of builds at `@level
+# certified`, as crates/veree-cli/src/export.rs does them: write the
 # export, check it with Lean if Lean is installed, and put `sorry` for
 # each proof Lean refuses.
 
@@ -20,7 +20,7 @@ type Judged:
     unproved: [i64]
     message: Untrusted[Str]
 
-# `veri export --lean FILE`.
+# `veree export --lean FILE`.
 pub fn command(
     path: Str,
     src: Untrusted[Str],
@@ -57,7 +57,7 @@ pub fn command(
         print(out[0..out.len - 1])
     elif judged.kind == "none":
         print(
-            "{out}Lean is not installed (install it with elan, or set VERI_LEAN), so nothing was re-checked",
+            "{out}Lean is not installed (install it with elan, or set VEREE_LEAN), so nothing was re-checked",
         )
     else:
         print(out[0..out.len - 1])
@@ -113,7 +113,7 @@ pub fn require_certified(k: &checking.Checked, path: Str) ! io, proc:
     let judged = judge(&e, name)
     if judged.kind == "none":
         commands.fail(Untrusted(
-            "code at `@level certified` needs Lean to re-check its proofs: install it with elan, or set VERI_LEAN",
+            "code at `@level certified` needs Lean to re-check its proofs: install it with elan, or set VEREE_LEAN",
         ))
     if judged.kind == "broken":
         commands.fail(trimmed(
@@ -132,7 +132,7 @@ pub fn require_certified(k: &checking.Checked, path: Str) ! io, proc:
             span[1],
             "Lean could not re-check that `{p.function}` {p.what}",
             Untrusted(
-                "`veri export --lean {name}` shows the Lean; give the loops stronger invariants, or lower the module to `@level proved`",
+                "`veree export --lean {name}` shows the Lean; give the loops stronger invariants, or lower the module to `@level proved`",
             ),
         )
         drawing.show(&k.files, &d, false)
@@ -221,14 +221,14 @@ fn judge(e: &lean.Export, name: Str) -> Judged:
 # line, else `checked` with the line of each error and the error lines as
 # its message. Empty `text` only looks for Lean.
 fn run_lean(text: Untrusted[Str], name: Str) -> Judged:
-    let find = "L=\"$VERI_LEAN\"; if [ -z \"$L\" ]; then if lean --version >/dev/null 2>&1; then L=lean; elif \"$HOME/.elan/bin/lean\" --version >/dev/null 2>&1; then L=\"$HOME/.elan/bin/lean\"; else echo veri-no-lean >&2; exit 3; fi; fi"
+    let find = "L=\"$VEREE_LEAN\"; if [ -z \"$L\" ]; then if lean --version >/dev/null 2>&1; then L=lean; elif \"$HOME/.elan/bin/lean\" --version >/dev/null 2>&1; then L=\"$HOME/.elan/bin/lean\"; else echo veree-no-lean >&2; exit 3; fi; fi"
     let check = "d=$(mktemp -d) || exit 4; cat > \"$d/$1.lean\"; \"$L\" \"$d/$1.lean\"; r=$?; rm -rf \"$d\"; exit $r"
     var script = "{find}; exit 0"
     if text.len > 0: script = "{find}; {check}"
     let ran = run_program("sh", ["-c", script, "sh", name], text)
     match ran:
         Ok(exit_of):
-            if exit_of.code == 3 and exit_of.err == "veri-no-lean\n":
+            if exit_of.code == 3 and exit_of.err == "veree-no-lean\n":
                 return Judged(
                     kind: "none",
                     unproved: [],

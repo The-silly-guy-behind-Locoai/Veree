@@ -1,5 +1,5 @@
-# `random(lo, hi)` draws from the run's generator, seeded by `VERI_SEED`,
-# and `now()` reads the clock, fake with `VERI_CLOCK`. Tests use a fixed
+# `random(lo, hi)` draws from the run's generator, seeded by `VEREE_SEED`,
+# and `now()` reads the clock, fake with `VEREE_CLOCK`. Tests use a fixed
 # seed and a fake clock, so this prints the same every time, and every
 # backend prints the same numbers.
 

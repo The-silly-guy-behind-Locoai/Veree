@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: tests/golden/run/trap_bounds.vr
----
-3
---- stderr ---
-runtime error at trap_bounds.vr:4:11: index 3 is out of bounds for an array of length 3
---- exit code 101 ---

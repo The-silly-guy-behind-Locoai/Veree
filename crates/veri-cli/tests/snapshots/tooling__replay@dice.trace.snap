@@ -1,7 +1,0 @@
----
-source: crates/veri-cli/tests/tooling.rs
-assertion_line: 37
-expression: "show(&veri_cli::replay_trace(path))"
-input_file: tests/golden/replay/dice.trace
----
-the replay of dice.vr matches the recording (0 input lines, 7 output lines)

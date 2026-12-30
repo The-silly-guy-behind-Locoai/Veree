@@ -36,7 +36,7 @@ pub type Gen:
     lits: [Untrusted[Str]]
     lending: bool
     owned: [Untrusted[Str]]
-    # The runtime checks proved and left out (`veri build --proved`), as
+    # The runtime checks proved and left out (`veree build --proved`), as
     # prove/erase.vr names them, and the function being written.
     erased: [Str]
     owner: i64
@@ -67,7 +67,7 @@ pub type Gen:
     news: drops.Lent
     predicate: bool
     reads: [i64]
-    # Tasks on threads (`veri build --threads`, emit/threads.vr).
+    # Tasks on threads (`veree build --threads`, emit/threads.vr).
     threads: threads.Threads
 
 # A file of the program and the offset its spans start at.
@@ -108,7 +108,7 @@ impl Gen:
             zeros: [],
             shared: [],
             counted: [],
-            mark: Untrusted("veri_mark"),
+            mark: Untrusted("veree_mark"),
             drained: [],
             marks: 0,
             pooled: 0,
@@ -132,16 +132,16 @@ impl Gen:
     # Around a contract's code: work done there is not counted.
     pub fn spec_begin(&mut self):
         examples: counted() == 3
-        if self.steps: self.line(Untrusted("veri_spec++;"))
+        if self.steps: self.line(Untrusted("veree_spec++;"))
 
     pub fn spec_end(&mut self):
         examples: counted() == 3
-        if self.steps: self.line(Untrusted("veri_spec--;"))
+        if self.steps: self.line(Untrusted("veree_spec--;"))
 
     # A step: a call starts, or a loop iteration does.
     pub fn count_step(&mut self):
         examples: counted() == 3
-        if self.steps: self.line(Untrusted("if (!veri_spec) veri_steps++;"))
+        if self.steps: self.line(Untrusted("if (!veree_spec) veree_steps++;"))
 
     # Write a line at the current depth.
     pub fn line(&mut self, code: Untrusted[Str]):
@@ -168,7 +168,7 @@ impl Gen:
         self.temps += 1
         Untrusted("t{self.temps}")
 
-    # Declare a temporary of Veri type `t` holding `value`.
+    # Declare a temporary of Veree type `t` holding `value`.
     pub fn bind(
         &mut self,
         t: Untrusted[Str],

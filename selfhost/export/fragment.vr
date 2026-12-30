@@ -2,7 +2,7 @@ module export.fragment
 
 # Which functions the export can write: pure functions over integers,
 # booleans, text, arrays, and structs and sum types of them whose bodies use
-# only what has a Lean meaning here, as crates/veri-export/src/fragment.rs
+# only what has a Lean meaning here, as crates/veree-export/src/fragment.rs
 # decides.
 
 use check.state
@@ -78,7 +78,7 @@ pub fn calls(n: &state.TNode, k: i64) -> bool:
     false
 
 # The measure of function `k`, as its first recursive call checks it
-# (veri-check src/measures.rs), or an empty kind if it has none.
+# (veree-check src/measures.rs), or an empty kind if it has none.
 pub fn measure(n: &state.TNode) -> state.TNode:
     examples: measure(&state.error_node(0, 0)).kind == ""
     if n.kind == "Assert" and n.text.len > 0: return n.kids[0].kids[2].clone()

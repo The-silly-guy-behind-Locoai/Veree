@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 322
-expression: "show(&veri_cli::grammar_check(&load(path)))"
-input_file: tests/golden/grammar/leaves_while.vr
----
---- stderr ---
-error: leaves_while.vr:6:11: the text leaves the grammar here
---- exit code 1 ---

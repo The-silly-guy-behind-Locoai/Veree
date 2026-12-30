@@ -1,6 +1,6 @@
 "use strict";
 // The VS Code side: commands, providers and diagnostics. The logic they use
-// is in lib/core.js (pure) and lib/tools.js (runs `veri`); this file only
+// is in lib/core.js (pure) and lib/tools.js (runs `veree`); this file only
 // connects them to the editor, so it stays small.
 
 const vscode = require("vscode");
@@ -16,9 +16,9 @@ const SEVERITY = {
 
 /** @param {vscode.ExtensionContext} context */
 function activate(context) {
-  const output = vscode.window.createOutputChannel("Veri");
-  const checkDiagnostics = vscode.languages.createDiagnosticCollection("veri");
-  const proveDiagnostics = vscode.languages.createDiagnosticCollection("veri-prove");
+  const output = vscode.window.createOutputChannel("Veree");
+  const checkDiagnostics = vscode.languages.createDiagnosticCollection("veree");
+  const proveDiagnostics = vscode.languages.createDiagnosticCollection("veree-prove");
   const running = new Map(); // document uri -> AbortController of its check
   const touched = new Map(); // document uri -> uris that its last check put diagnostics on
   const warned = new Set(); // one message per kind of problem and session
@@ -27,19 +27,19 @@ function activate(context) {
   context.subscriptions.push(output, checkDiagnostics, proveDiagnostics);
 
   const setting = () => {
-    // `veri.path` is declared machine-scoped, so a workspace file cannot set
+    // `veree.path` is declared machine-scoped, so a workspace file cannot set
     // it; reading only the user value as well keeps that true if VS Code changes.
-    const i = vscode.workspace.getConfiguration("veri").inspect("path");
-    return i.globalValue ?? i.defaultValue ?? "veri";
+    const i = vscode.workspace.getConfiguration("veree").inspect("path");
+    return i.globalValue ?? i.defaultValue ?? "veree";
   };
-  const option = (name) => vscode.workspace.getConfiguration("veri").get(name);
-  const isVeri = (doc) => doc.languageId === "veri" && doc.uri.scheme === "file";
+  const option = (name) => vscode.workspace.getConfiguration("veree").get(name);
+  const isVeree = (doc) => doc.languageId === "veree" && doc.uri.scheme === "file";
 
   /** The program to run, or null after telling the user why not (once per
    *  reason unless `loud`, which is for commands the user ran). */
   function program(loud) {
     if (!vscode.workspace.isTrusted) {
-      if (loud) vscode.window.showWarningMessage("Veri: tools are not run in an untrusted workspace. Trust the workspace to check, prove or format.");
+      if (loud) vscode.window.showWarningMessage("Veree: tools are not run in an untrusted workspace. Trust the workspace to check, prove or format.");
       return null;
     }
     const folders = (vscode.workspace.workspaceFolders || []).map((f) => f.uri.fsPath);
@@ -50,8 +50,8 @@ function activate(context) {
     if (found.ok) return found.path;
     if (loud || !warned.has(found.reason)) {
       warned.add(found.reason);
-      vscode.window.showErrorMessage(`Veri: ${found.message}`, "Open Settings").then((choice) => {
-        if (choice) vscode.commands.executeCommand("workbench.action.openSettings", "veri.path");
+      vscode.window.showErrorMessage(`Veree: ${found.message}`, "Open Settings").then((choice) => {
+        if (choice) vscode.commands.executeCommand("workbench.action.openSettings", "veree.path");
       });
     }
     return null;
@@ -61,7 +61,7 @@ function activate(context) {
     const r = new vscode.Range(d.range.start.line, d.range.start.character, d.range.end.line, d.range.end.character);
     const diagnostic = new vscode.Diagnostic(r, d.message, SEVERITY[d.severity]());
     diagnostic.code = d.code;
-    diagnostic.source = "veri";
+    diagnostic.source = "veree";
     return diagnostic;
   });
 
@@ -99,11 +99,11 @@ function activate(context) {
       program(true);
       return;
     }
-    collection.set(document.uri, [new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), `veri could not check this file: ${result.error}`, vscode.DiagnosticSeverity.Warning)]);
+    collection.set(document.uri, [new vscode.Diagnostic(new vscode.Range(0, 0, 0, 0), `veree could not check this file: ${result.error}`, vscode.DiagnosticSeverity.Warning)]);
   }
 
   async function checkDocument(document, loud = false) {
-    if (!isVeri(document) || !option("check.enable") && !loud) return;
+    if (!isVeree(document) || !option("check.enable") && !loud) return;
     if (document.isDirty) return; // positions would not match the file on disk
     const exe = program(loud);
     if (!exe) return;
@@ -123,8 +123,8 @@ function activate(context) {
   const provedTouched = new Map();
   async function proveCommand() {
     const editor = vscode.window.activeTextEditor;
-    if (!editor || !isVeri(editor.document)) {
-      vscode.window.showInformationMessage("Veri: open a saved .vr file to prove it.");
+    if (!editor || !isVeree(editor.document)) {
+      vscode.window.showInformationMessage("Veree: open a saved .vr file to prove it.");
       return;
     }
     const document = editor.document;
@@ -132,7 +132,7 @@ function activate(context) {
     const exe = program(true);
     if (!exe) return;
     await vscode.window.withProgress(
-      { location: vscode.ProgressLocation.Notification, title: "Veri: proving…", cancellable: true },
+      { location: vscode.ProgressLocation.Notification, title: "Veree: proving…", cancellable: true },
       async (_progress, token) => {
         const controller = new AbortController();
         token.onCancellationRequested(() => controller.abort());
@@ -141,11 +141,11 @@ function activate(context) {
         if (result.aborted) return;
         if (!result.ok) {
           output.appendLine(`prove failed: ${result.error}`);
-          vscode.window.showErrorMessage(`Veri: prove failed: ${result.error.split("\n")[0]}`);
+          vscode.window.showErrorMessage(`Veree: prove failed: ${result.error.split("\n")[0]}`);
           return;
         }
         if (document.version !== version) {
-          vscode.window.showInformationMessage("Veri: the file changed while it was being proved. Prove it again.");
+          vscode.window.showInformationMessage("Veree: the file changed while it was being proved. Prove it again.");
           return;
         }
         publish(proveDiagnostics, document, result.diagnostics, provedTouched);
@@ -163,7 +163,7 @@ function activate(context) {
     provedTouched.delete(e.document.uri.toString());
   });
 
-  const formatter = vscode.languages.registerDocumentFormattingEditProvider("veri", {
+  const formatter = vscode.languages.registerDocumentFormattingEditProvider("veree", {
     async provideDocumentFormattingEdits(document, _options, token) {
       const exe = program(true);
       if (!exe) return [];
@@ -173,7 +173,7 @@ function activate(context) {
       const result = await tools.format(exe, original, document.fileName, { signal: controller.signal });
       if (!result.ok) {
         output.appendLine(`format failed: ${result.error}`);
-        vscode.window.setStatusBarMessage(`Veri: not formatted: ${String(result.error).split("\n")[0]}`, 8000);
+        vscode.window.setStatusBarMessage(`Veree: not formatted: ${String(result.error).split("\n")[0]}`, 8000);
         return []; // the user's text stays as it is
       }
       if (result.text === original.replace(/\r\n/g, "\n")) return [];
@@ -182,9 +182,9 @@ function activate(context) {
     },
   });
 
-  const completer = vscode.languages.registerCompletionItemProvider("veri", {
+  const completer = vscode.languages.registerCompletionItemProvider("veree", {
     async provideCompletionItems(document, position, token) {
-      if (!option("completion.enable") || !isVeri(document)) return undefined;
+      if (!option("completion.enable") || !isVeree(document)) return undefined;
       const exe = program(false);
       if (!exe) return undefined;
       completionRun?.abort();
@@ -209,8 +209,8 @@ function activate(context) {
 
   context.subscriptions.push(
     onChange, formatter, completer,
-    vscode.commands.registerCommand("veri.prove", proveCommand),
-    vscode.commands.registerCommand("veri.check", () => {
+    vscode.commands.registerCommand("veree.prove", proveCommand),
+    vscode.commands.registerCommand("veree.check", () => {
       const editor = vscode.window.activeTextEditor;
       if (editor) return checkDocument(editor.document, true);
     }),

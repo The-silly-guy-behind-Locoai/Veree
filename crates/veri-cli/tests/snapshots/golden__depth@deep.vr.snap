@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "format!(\"exit code {}\\n--- stdout\\n{}--- stderr\\n{}\",\nout.status.code().unwrap_or(-1), String::from_utf8_lossy(&out.stdout),\nString::from_utf8_lossy(&out.stderr))"
-input_file: tests/golden/depth/deep.vr
----
-exit code 0
---- stdout
-15000
---- stderr

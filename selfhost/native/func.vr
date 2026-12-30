@@ -1,7 +1,7 @@
 module native.func
 
 # One WebAssembly function as the steps of native/step.vr, as
-# crates/veri-codegen-native/src/func.rs translates it. The operand stack
+# crates/veree-codegen-native/src/func.rs translates it. The operand stack
 # lives in the frame: its height at every instruction is known (the
 # module is valid), so stack slot k is the fixed place
 # `sp + 8 * (locals + k)`, and local i is `sp + 8 * i`. Each step loads
@@ -197,10 +197,10 @@ impl Trans:
             let k = self.pop()
             self.steps.push(step.SetGlobal(index: ins.imm, from: self.slot(k)))
         elif op >= 40 and op <= 58: self.memory(op, ins.imm)
-        elif op == 63: self.host("veri_host_memory_size", &[], i32v())
-        elif op == 64: self.host("veri_host_memory_grow", &[i32v()], i32v())
+        elif op == 63: self.host("veree_host_memory_size", &[], i32v())
+        elif op == 64: self.host("veree_host_memory_grow", &[i32v()], i32v())
         elif op == 252:
-            self.host("veri_host_memory_copy", &[i32v(), i32v(), i32v()], 0)
+            self.host("veree_host_memory_copy", &[i32v(), i32v(), i32v()], 0)
         elif op == 65: self.constant(i32v(), &ins.parts)
         elif op == 66 or op == 68: self.constant(instr.i64_ty(), &ins.parts)
         else: self.num(instr.name_of(op))

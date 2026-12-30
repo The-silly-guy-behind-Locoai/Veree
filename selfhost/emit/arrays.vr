@@ -19,12 +19,12 @@ pub fn new_array(
     examples: made_array() > 0
     let a = g.temp()
     g.line(
-        "{types.cname(t)} {a} = veri_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
+        "{types.cname(t)} {a} = veree_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
     )
     g.line("{a}->len = {count};")
     g.line("{a}->cap = {count};")
     let e = types.cname(elem_of(t))
-    g.line("{a}->ptr = veri_alloc({count} * (int64_t)sizeof({e}));")
+    g.line("{a}->ptr = veree_alloc({count} * (int64_t)sizeof({e}));")
     a
 
 fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
@@ -63,9 +63,9 @@ pub fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         hi = exprs.expr(&mut g, &n.kids[next])
     hi = g.bind(Untrusted("i64"), hi)
     let at = g.loc(n.start)
-    if str: return g.bind(n.ty, "veri_str_slice({b}, {lo}, {hi}, {at})")
+    if str: return g.bind(n.ty, "veree_str_slice({b}, {lo}, {hi}, {at})")
     if g.keeps("op", n.start, n.end):
-        g.line("veri_slice_check({lo}, {hi}, {len}, \"an array\", {at});")
+        g.line("veree_slice_check({lo}, {hi}, {len}, \"an array\", {at});")
     let count = "({hi} - {lo})"
     let a = new_array(&mut g, n.ty, count)
     let e = elem_of(n.ty)
@@ -85,7 +85,7 @@ pub fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     g.open("if ({a}->len == {a}->cap)")
     g.line("{a}->cap = {a}->cap * 2 + 4;")
     g.line(
-        "{a}->ptr = veri_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
+        "{a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
     )
     g.close()
     # Two lines: `v` may read the length, as `xs.push(xs.len)` does.

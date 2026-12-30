@@ -1,4 +1,4 @@
-# A ledger whose every runtime check is proved by `veri prove`: amounts
+# A ledger whose every runtime check is proved by `veree prove`: amounts
 # are bounded by contracts, so no sum can overflow and no index is out of
 # range.
 type Entry:

@@ -57,7 +57,7 @@ pub fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         g.open("for (int64_t {k} = 0; {k} < {count}; {k}++)")
         let v = g.raw_local(n.locals[0])
         let array = n.kids[0].clone()
-        var read = "{a}->ptr[veri_index({k}, {a}->len, {g.loc(array.start)})]"
+        var read = "{a}->ptr[veree_index({k}, {a}->len, {g.loc(array.start)})]"
         if not g.keeps("element", array.start, array.end):
             read = "{a}->ptr[{k}]"
         let e = g.locals[n.locals[0]].ty
@@ -77,11 +77,11 @@ pub fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         let v = exprs.expr(&mut g, &cond)
         if line.kind == "Invariant":
             let msg = text.quote("invariant failed: {said}")
-            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
+            g.line("veree_check({v}, {g.loc(line.start)}, {msg});")
         else:
             let at = g.loc(line.start)
             g.line(
-                "veri_decreases({v}, &{has}, &{prev}, {at}, {text.quote(said)});",
+                "veree_decreases({v}, &{has}, &{prev}, {at}, {text.quote(said)});",
             )
     g.spec_end()
     g.count_step()

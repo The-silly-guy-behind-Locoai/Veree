@@ -6,12 +6,12 @@ FENCE = re.compile(r"^```([^\n]*)\n(.*?)^```[ \t]*$", re.M | re.S)
 
 
 def samples(markdown):
-    """List of (info, code, output): every ```veri block; `output` is the
+    """List of (info, code, output): every ```veree block; `output` is the
     text of an ```output block that follows it directly, else None."""
     blocks = [(m.group(1).strip(), m.group(2), m.start(), m.end()) for m in FENCE.finditer(markdown)]
     found = []
     for index, (info, code, start, end) in enumerate(blocks):
-        if not info.startswith("veri"):
+        if not info.startswith("veree"):
             continue
         output = None
         if index + 1 < len(blocks):

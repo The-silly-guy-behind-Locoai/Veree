@@ -299,109 +299,109 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
-name = "veri-ast"
+name = "veree-ast"
 version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
- "veri-diagnostics",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-check"
+name = "veree-check"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-cli"
+name = "veree-cli"
 version = "0.1.0"
 dependencies = [
  "insta",
  "serde",
  "serde_json",
- "veri-ast",
- "veri-check",
- "veri-codegen-c",
- "veri-codegen-js",
- "veri-codegen-native",
- "veri-codegen-wasm",
- "veri-codegen-web",
- "veri-context",
- "veri-diagnostics",
- "veri-diff",
- "veri-explain",
- "veri-export",
- "veri-fmt",
- "veri-grammar",
- "veri-interp",
- "veri-lexer",
- "veri-macro",
- "veri-parser",
- "veri-prove",
- "veri-slop",
- "veri-std",
+ "veree-ast",
+ "veree-check",
+ "veree-codegen-c",
+ "veree-codegen-js",
+ "veree-codegen-native",
+ "veree-codegen-wasm",
+ "veree-codegen-web",
+ "veree-context",
+ "veree-diagnostics",
+ "veree-diff",
+ "veree-explain",
+ "veree-export",
+ "veree-fmt",
+ "veree-grammar",
+ "veree-interp",
+ "veree-lexer",
+ "veree-macro",
+ "veree-parser",
+ "veree-prove",
+ "veree-slop",
+ "veree-std",
 ]
 
 [[package]]
-name = "veri-codegen-c"
+name = "veree-codegen-c"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-codegen-js"
+name = "veree-codegen-js"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "veri-ast",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-codegen-native"
+name = "veree-codegen-native"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-codegen-c",
- "veri-codegen-wasm",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-codegen-c",
+ "veree-codegen-wasm",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-codegen-wasm"
+name = "veree-codegen-wasm"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-codegen-js",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-codegen-js",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-codegen-web"
+name = "veree-codegen-web"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-codegen-js",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-codegen-js",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-context"
+name = "veree-context"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-fmt",
- "veri-lexer",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-fmt",
+ "veree-lexer",
 ]
 
 [[package]]
-name = "veri-diagnostics"
+name = "veree-diagnostics"
 version = "0.1.0"
 dependencies = [
  "ariadne",
@@ -410,105 +410,105 @@ dependencies = [
 ]
 
 [[package]]
-name = "veri-diff"
+name = "veree-diff"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-lexer",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-lexer",
 ]
 
 [[package]]
-name = "veri-explain"
+name = "veree-explain"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-export"
+name = "veree-export"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
+ "veree-ast",
 ]
 
 [[package]]
-name = "veri-fmt"
+name = "veree-fmt"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-lexer",
- "veri-parser",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-lexer",
+ "veree-parser",
 ]
 
 [[package]]
-name = "veri-grammar"
+name = "veree-grammar"
 version = "0.1.0"
 dependencies = [
  "serde_json",
- "veri-ast",
- "veri-fmt",
- "veri-parser",
+ "veree-ast",
+ "veree-fmt",
+ "veree-parser",
 ]
 
 [[package]]
-name = "veri-interp"
+name = "veree-interp"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
+ "veree-ast",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-lexer"
+name = "veree-lexer"
 version = "0.1.0"
 dependencies = [
- "veri-diagnostics",
+ "veree-diagnostics",
 ]
 
 [[package]]
-name = "veri-macro"
+name = "veree-macro"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-check",
- "veri-diagnostics",
- "veri-fmt",
- "veri-interp",
- "veri-parser",
+ "veree-ast",
+ "veree-check",
+ "veree-diagnostics",
+ "veree-fmt",
+ "veree-interp",
+ "veree-parser",
 ]
 
 [[package]]
-name = "veri-parser"
+name = "veree-parser"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-lexer",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-lexer",
 ]
 
 [[package]]
-name = "veri-prove"
+name = "veree-prove"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-interp",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-interp",
 ]
 
 [[package]]
-name = "veri-slop"
+name = "veree-slop"
 version = "0.1.0"
 dependencies = [
- "veri-ast",
- "veri-diagnostics",
- "veri-lexer",
+ "veree-ast",
+ "veree-diagnostics",
+ "veree-lexer",
 ]
 
 [[package]]
-name = "veri-std"
+name = "veree-std"
 version = "0.1.0"
 
 [[package]]

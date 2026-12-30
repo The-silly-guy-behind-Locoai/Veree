@@ -1,6 +1,6 @@
 module prove.text
 
-# Text in the solver, as crates/veri-prove/src/text.rs has it: known by
+# Text in the solver, as crates/veree-prove/src/text.rs has it: known by
 # its length and its bytes. Interpolated text is its pieces joined from
 # the left with `str_cat`, so that text made of the same pieces is the
 # same text; a number's text is a function of the number. Text with the

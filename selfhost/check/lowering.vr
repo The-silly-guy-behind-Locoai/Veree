@@ -1,7 +1,7 @@
 module check.lowering
 
 # Function values become sum types once the program is checked, as
-# crates/veri-check/src/closures/lower.rs does: each function type
+# crates/veree-check/src/closures/lower.rs does: each function type
 # `fn(A) -> R` becomes a sum type of that name with a variant for each
 # lambda and each named function used as a value at that type; a lambda's
 # variant holds the values it copied. A call of a value becomes a call of

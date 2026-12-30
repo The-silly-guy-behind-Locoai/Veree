@@ -14,14 +14,14 @@ use syntax.typedecl
 use syntax.types
 use syntax.views
 
-# The most syntax errors one file reports, as veri-parser's MAX_ERRORS.
+# The most syntax errors one file reports, as veree-parser's MAX_ERRORS.
 pub fn max_errors() -> i64:
     examples: max_errors() == 20
     20
 
-# Every item of the file, as the nodes `veri ast` prints at the top.
+# Every item of the file, as the nodes `veree ast` prints at the top.
 # After a syntax error it goes on at the next line in column 1, as
-# veri-parser does, so `p.faults` holds the errors of several items; the
+# veree-parser does, so `p.faults` holds the errors of several items; the
 # first is left as the parser's error.
 pub fn file(p: &mut parse.Parser) -> [tree.Node] ! diverge:
     examples: no_items()
@@ -43,7 +43,7 @@ pub fn file(p: &mut parse.Parser) -> [tree.Node] ! diverge:
         else:
             let before = out.len
             item(&mut p, &mut out)
-            # As in veri-parser, an item that does not parse is not kept.
+            # As in veree-parser, an item that does not parse is not kept.
             if p.error.len > 0 and out.len > before:
                 var kept: [tree.Node] = []
                 for i in 0..before: kept.push(out[i].clone())
@@ -242,7 +242,7 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
     if w == "lemma" or w == "ghost" or w == "by":
         p.say_here(
             "V0013",
-            "`{w}` is reserved for a later version of Veri",
+            "`{w}` is reserved for a later version of Veree",
             Untrusted("phase 1 supports only `fn` and `type` declarations"),
         )
     if w != "module" and w != "use":

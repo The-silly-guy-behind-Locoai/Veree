@@ -1,7 +1,7 @@
 module syntax.lambdas
 
-# Function values and their types, as veri-parser reads them
-# (crates/veri-parser/src/lambdas.rs and types.rs).
+# Function values and their types, as veree-parser reads them
+# (crates/veree-parser/src/lambdas.rs and types.rs).
 
 use syntax.code
 use syntax.lex
@@ -10,7 +10,7 @@ use syntax.tree
 use syntax.types
 
 # `fn(x: i64) -> i64: x * k` at `fn`: a `Lambda` node whose text is the
-# parameters and result as `veri ast` prints them, its child the body;
+# parameters and result as `veree ast` prints them, its child the body;
 # the `Param` nodes, then the result type (`TUnit` when none is written),
 # are its info.
 pub fn lambda(p: &mut parse.Parser) -> tree.Node ! diverge:

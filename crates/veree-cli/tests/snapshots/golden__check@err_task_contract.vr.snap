@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_task_contract.vr
+---
+--- stderr ---
+[V0133] Error: a contract cannot read or change a shared cell or lock
+   ╭─[ err_task_contract.vr:3:14 ]
+   │
+ 3 │     requires c.get() > 0
+   │              ───┬───  
+   │                 ╰───── impure_contract
+   │ 
+   │ Help: another task may change the cell at any time, so a contract about it states nothing; `assert` on it in the body instead
+───╯
+--- exit code 1 ---

@@ -1,7 +1,7 @@
 module native.asm
 
 # The text of an assembly or LLVM file, as
-# crates/veri-codegen-native/src/asm.rs writes it, in the syntax both
+# crates/veree-codegen-native/src/asm.rs writes it, in the syntax both
 # Apple's and the GNU assembler accept. They differ only in names: on
 # macOS, C symbols start with `_` and local labels with `L`; elsewhere, C
 # symbols are bare and local labels start with `.L`. `temps` counts the

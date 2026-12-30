@@ -1,0 +1,94 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: "show(&veree_cli::ast_spans(&file))"
+---
+Comment "Fibonacci numbers, recursively and with a loop. `decreases` states why" @0..72
+Comment "each ends: the recursion's argument and the loop's counter go down." @73..142
+Comment "`veree export --lean fib.vr` proves `ensures` of `fib` again in Lean, by" @143..217
+Comment "induction along the recursion." @218..250
+Fn fib(n: i64) -> i64 @251..389
+  Block @273..389
+    Requires @278..299
+      Chain <= <= @287..299
+        Int 0 @287..288
+        Name n @292..293
+        Int 20 @297..299
+    Ensures @304..323
+      Binary >= @312..323
+        Name result @312..318
+        Int 0 @322..323
+    Decreases @328..339
+      Name n @338..339
+    If @344..389
+      Cond
+        Binary < @347..352
+          Name n @347..348
+          Int 2 @351..352
+      Block @354..355
+        Name n @354..355
+      Else
+        Block @366..389
+          Binary + @366..389
+            Call fib @366..376
+              Binary - @370..375
+                Name n @370..371
+                Int 1 @374..375
+            Call fib @379..389
+              Binary - @383..388
+                Name n @383..384
+                Int 2 @387..388
+Fn fib_fast(n: i64) -> i64 @391..642
+  Block @418..642
+    Requires @423..438
+      Binary >= @432..438
+        Name n @432..433
+        Int 0 @437..438
+    Var a: i64 @443..457
+      Int 0 @456..457
+    Var b: i64 @462..476
+      Int 1 @475..476
+    Var left @481..493
+      Name n @492..493
+    For while @498..636
+      Binary > @502..510
+        Name left @502..506
+        Int 0 @509..510
+      Block @511..636
+        Invariant @520..539
+          Binary >= @530..539
+            Name left @530..534
+            Int 0 @538..539
+        Decreases @548..562
+          Name left @558..562
+        Let next @571..587
+          Binary + @582..587
+            Name a @582..583
+            Name b @586..587
+        Assign = @596..601
+          Name a @596..597
+          Name b @600..601
+        Assign = @610..618
+          Name b @610..611
+          Name next @614..618
+        Assign -= @627..636
+          Name left @627..631
+          Int 1 @635..636
+    Name a @641..642
+Fn main() -> () @644..741
+  Block @654..741
+    For range n @659..703
+      Int 0 @668..669
+      Int 11 @671..673
+      Block @675..703
+        Call print @675..703
+          Str @681..702
+            Text "fib("
+            Name n @687..688
+            Text ") = "
+            Call fib @694..700
+              Name n @698..699
+    Call print @708..741
+      Str @714..740
+        Text "fib(90) = "
+        Call fib_fast @726..738
+          Int 90 @735..737

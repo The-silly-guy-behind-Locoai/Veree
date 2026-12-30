@@ -1,12 +1,12 @@
 # Part 2: Language specification
 
-Veri is a systems language with Python-style syntax, Rust-style ownership and a built-in proof checker. It compiles through one shared IR to C, WebAssembly, JavaScript, HTML/CSS and native machine code. Veri is a working name; source files use `.vr`.
+Veree is a systems language with Python-style syntax, Rust-style ownership and a built-in proof checker. It compiles through one shared IR to C, WebAssembly, JavaScript, HTML/CSS and native machine code. Veree is a working name; source files use `.vr`.
 
 ## Overview and what "bug-free" means
 
-Veri can prove that code does what its spec says. It cannot prove that the spec says what you meant. No language can, so Veri states its guarantees precisely instead of promising zero bugs.
+Veree can prove that code does what its spec says. It cannot prove that the spec says what you meant. No language can, so Veree states its guarantees precisely instead of promising zero bugs.
 
-| Guarantee | How Veri enforces it | Proof level needed |
+| Guarantee | How Veree enforces it | Proof level needed |
 | --- | --- | --- |
 | No memory errors (use-after-free, double free, out-of-bounds, data races) | Ownership, exclusive mutable borrows, bounds refinements | All levels |
 | No undefined behavior | Every operation is defined, trapped, or proven safe | All levels |
@@ -28,11 +28,11 @@ The remaining sources of bugs are named, not hidden: wrong specs, `unsafe` code,
 6. **Machine-first diagnostics.** Every error is structured data with a counterexample and fix candidates. Humans get the same data pretty-printed.
 7. **Small trusted core.** The proof kernel is small enough to audit and to re-check with Lean or Rocq.
 
-Veri borrows deliberately: ownership from Rust, second-class references from Hylo, contracts from Dafny and Verus, refinement types from Liquid Haskell and F\*, effects from Koka, and tactics from Lean.
+Veree borrows deliberately: ownership from Rust, second-class references from Hylo, contracts from Dafny and Verus, refinement types from Liquid Haskell and F\*, effects from Koka, and tactics from Lean.
 
 ## Syntax
 
-Veri reads like Python: indentation for blocks, a colon ends each block header, no braces and no semicolons. Python-like surface syntax also means AI models start with strong priors for it.
+Veree reads like Python: indentation for blocks, a colon ends each block header, no braces and no semicolons. Python-like surface syntax also means AI models start with strong priors for it.
 
 ### Lexical rules
 
@@ -50,7 +50,7 @@ Contextual keywords, reserved only inside contracts, views and type declarations
 
 ### A short tour
 
-```veri
+```veree
 ## Clamp x into the range lo..=hi.
 fn clamp(x: i64, lo: i64, hi: i64) -> i64:
     requires lo <= hi
@@ -86,18 +86,18 @@ The rules that matter most:
 
 ## One way to write it
 
-Like Go, Veri gives each job exactly one way to write it. Code that means the same thing looks the same, whether a person or a model wrote it. The compiler and formatter enforce this; there is no style guide to follow.
+Like Go, Veree gives each job exactly one way to write it. Code that means the same thing looks the same, whether a person or a model wrote it. The compiler and formatter enforce this; there is no style guide to follow.
 
 ### How it is enforced
 
 1. **The grammar has one construct per job.** One loop keyword, one conditional, one error path. The other forms do not parse.
-2. **One layout.** `veri fmt` prints the only accepted layout and has no options or config file. At `checked` level and above, code that is not formatted fails to compile; `veri fmt` fixes it.
+2. **One layout.** `veree fmt` prints the only accepted layout and has no options or config file. At `checked` level and above, code that is not formatted fails to compile; `veree fmt` fixes it.
 3. **Rewrites for the same meaning.** Where two spellings mean the same thing, such as `x = x + 1` and `x += 1`, the formatter rewrites the other one into the canonical form.
 4. **One library function per job.** The standard library has one sort, one general-purpose map, and one way to read a file.
 
 ### The one way for each job
 
-| Job | The one way | Not in Veri |
+| Job | The one way | Not in Veree |
 | --- | --- | --- |
 | Loop | `for`, in four forms: `for:` (forever), `for cond:`, `for x in xs:`, `for i in 0..n:` | `while`, `do-while`, `loop` |
 | Choose a value by condition | `if` / `elif` / `else` as an expression | Ternary `?:` |
@@ -111,7 +111,7 @@ Like Go, Veri gives each job exactly one way to write it. Code that means the sa
 | Share behavior | Traits | Inheritance, function overloading, default arguments |
 | Pass behavior to a function | A function value: a named `fn`, or a one-line lambda `fn(x: i64) -> i64: x + k` | Multi-line lambdas, closures that capture by reference |
 | Import | `use net.http`, one per line, sorted by the formatter | Wildcard imports, renaming (except to resolve a name clash) |
-| Layout and naming | Whatever `veri fmt` prints | Style options, formatter config |
+| Layout and naming | Whatever `veree fmt` prints | Style options, formatter config |
 | State and prove a property | `ensures` under the signature; a `by` block only if the solver fails | A `by` block the solver did not need (error), `assume` |
 
 ### Proofs follow the same rule
@@ -124,7 +124,7 @@ The rule removes different spellings of the same program. It does not stop you f
 
 ## Type system
 
-Veri's types carry three things: what a value is, who owns it, and what facts are known about it.
+Veree's types carry three things: what a value is, who owns it, and what facts are known about it.
 
 ### Primitive types
 
@@ -136,7 +136,7 @@ Integer overflow is never silent. Plain `+` must be proven not to overflow, or i
 
 A refinement attaches a fact to a type. The verifier proves it wherever a value is created.
 
-```veri
+```veree
 type Percent = u8 where self <= 100
 type NonEmpty[T] = List[T] where self.len > 0
 
@@ -165,7 +165,7 @@ A function with no `!` clause is pure. Effects are inferred inside a module and 
 
 Two more effects keep runs repeatable: `rand` for random numbers and `clock` for the current time. Tests get a fixed seed and a fake clock by default.
 
-A toolchain written in Veri reads and writes files and runs other programs (`cc`, `z3`, `node`), each through a built-in function with its own effect:
+A toolchain written in Veree reads and writes files and runs other programs (`cc`, `z3`, `node`), each through a built-in function with its own effect:
 
 | Function | Gives | Effect |
 | --- | --- | --- |
@@ -181,7 +181,7 @@ A toolchain written in Veri reads and writes files and runs other programs (`cc`
 | `read_request(conn)` | `Untrusted[Str]`: the request | `net` |
 | `send_reply(conn, text)` | `Result[(), Str]`: answers, and closes the connection | `net` |
 | `eprint(x)` | `()`: prints what `print` prints, on the error output | `io` |
-| `exit(code)` | never returns: ends the program with `code`, which must be between 0 and 255 (a runtime check, proved by `veri prove`) | `io` |
+| `exit(code)` | never returns: ends the program with `code`, which must be between 0 and 255 (a runtime check, proved by `veree prove`) | `io` |
 
 A path is a `Str` or a `SafePath`: text from outside, including what a file or program gave, is checked with `SafePath.check` first. Messages are `cannot read `PATH`: not found` (or `permission denied`, or `failed`), the same from every backend.
 
@@ -189,7 +189,7 @@ A path is a `Str` or a `SafePath`: text from outside, including what a file or p
 
 Traits can state laws. At `proved` level every `impl` must prove them.
 
-```veri
+```veree
 trait Monoid:
     fn empty() -> Self
     fn combine(a: Self, b: Self) -> Self
@@ -222,7 +222,7 @@ These features stop whole classes of bugs at compile time. Almost all of them co
 
 A distinct type has the same memory layout as its base type but never mixes with it.
 
-```veri
+```veree
 type UserId = distinct u64
 type OrderId = distinct u64
 
@@ -238,7 +238,7 @@ Converting is always written out: `OrderId(n)` to wrap and `order.raw` to unwrap
 
 Numbers can carry units. SI units are built in; you declare others with `type usd = unit`.
 
-```veri
+```veree
 let d: f64[m] = 120.0
 let t: f64[s] = 9.5
 let v = d / t         # type is f64[m/s]
@@ -264,7 +264,7 @@ Unit conversion is explicit, as in `d.to[ft]()`. Money uses `Decimal[usd]`, neve
 
 A type can track what state a value is in. An operation that is only valid in one state takes that state in its signature. Signatures are shown without bodies.
 
-```veri
+```veree
 type Conn[s: Closed or Open]:
     fd: i32
 
@@ -296,7 +296,7 @@ A `Secret[T]` cannot be used in a branch condition, an index, a loop bound, `pri
 
 Contracts can limit what a function uses, not just what it returns.
 
-```veri
+```veree
 fn hash(data: &[u8]) -> u64:
     ensures alloc 0
     ensures stack <= 256
@@ -325,7 +325,7 @@ Function values compile to plain data: each function type is a sum type with one
 
 ## Memory model and safety
 
-Veri keeps Rust's safety without Rust's lifetime annotations. It does this by making references second-class: a borrow can be passed into a function, but it cannot be stored in a struct.
+Veree keeps Rust's safety without Rust's lifetime annotations. It does this by making references second-class: a borrow can be passed into a function, but it cannot be stored in a struct.
 
 ### Ownership
 
@@ -363,7 +363,7 @@ Concurrency is structured. `spawn` only works inside a `scope:` block, and the b
 
 ## Specs and proofs
 
-Proofs in Veri are mostly automatic. You write contracts; the compiler turns them into proof goals and sends them to solvers. You only write proof steps when automation fails.
+Proofs in Veree are mostly automatic. You write contracts; the compiler turns them into proof goals and sends them to solvers. You only write proof steps when automation fails.
 
 ### Proof levels
 
@@ -387,7 +387,7 @@ Modules can only call modules at the same level or higher, unless the call is wr
 - `forall i in 0..n: P` and `exists i in 0..n: P`: bounded quantifiers. Unbounded ones are allowed only in `ghost` code.
 - `examples:` concrete input/output pairs. They run as tests and are checked against the spec, which catches specs that are wrong.
 
-```veri
+```veree
 fn find(xs: &[i32], key: i32) -> Option[usize]:
     requires sorted(xs)
     ensures match result:
@@ -417,7 +417,7 @@ fn find(xs: &[i32], key: i32) -> Option[usize]:
 4. **Tactics.** If a goal fails, you add a `by` block with Lean-style tactics: `by induction xs; simp [rev_append]; omega`.
 5. **AI provers.** Any external tool, including a language model, may propose a proof. Its output must be a tactic script or proof term that the kernel checks. A prover is never trusted on its word.
 
-```veri
+```veree
 lemma rev_rev[T](xs: List[T]):
     ensures rev(rev(xs)) == xs
     by induction xs; simp [rev_append]
@@ -425,7 +425,7 @@ lemma rev_rev[T](xs: List[T]):
 
 ### Bridge to Lean, Rocq and Isabelle
 
-The kernel checks **Veri Core**, a small type theory close to Lean 4's. That closeness makes export direct.
+The kernel checks **Veree Core**, a small type theory close to Lean 4's. That closeness makes export direct.
 
 | Direction | Lean 4 | Rocq | Isabelle/HOL |
 | --- | --- | --- | --- |
@@ -433,16 +433,16 @@ The kernel checks **Veri Core**, a small type theory close to Lean 4's. That clo
 | Import a proven theorem | `use lean <Module>.<theorem>` | `use rocq <Module>.<theorem>` | `use isabelle <Theory>.<theorem>` |
 | Trust status of an import | Re-checked if the proof term is exported, else listed as an axiom | Same | Listed as an axiom |
 
-This lets Veri reuse large math libraries such as Mathlib instead of re-proving them, while keeping a clear record of what was trusted.
+This lets Veree reuse large math libraries such as Mathlib instead of re-proving them, while keeping a clear record of what was trusted.
 
 ### Catching weak specs
 
-A proof only shows that code matches its spec, so Veri also tests the specs themselves. Three tools do this.
+A proof only shows that code matches its spec, so Veree also tests the specs themselves. Three tools do this.
 
-**Spec strength check.** `veri check --strength` makes small changes to the code: flipping a comparison, shifting a bound by one, swapping branches, deleting a statement, or returning a constant. It then re-verifies each changed version. If a broken version still passes every proof, the spec is too weak, and the report shows the change that slipped through.
+**Spec strength check.** `veree check --strength` makes small changes to the code: flipping a comparison, shifting a bound by one, swapping branches, deleting a statement, or returning a constant. It then re-verifies each changed version. If a broken version still passes every proof, the spec is too weak, and the report shows the change that slipped through.
 
 ```
-$ veri check --strength clamp.vr
+$ veree check --strength clamp.vr
 SURVIVED  clamp.vr:5  `if x < lo: lo` changed to `if x < lo: hi`
   All proofs still pass. The spec never says what clamp returns when x < lo.
   Suggested: ensures x < lo implies result == lo
@@ -450,19 +450,19 @@ SURVIVED  clamp.vr:5  `if x < lo: lo` changed to `if x < lo: hi`
 
 Some changes do not alter behavior at all. A developer marks those once in the package’s review file, and they are not reported again. At `proved` level, CI can require zero surviving changes for every `pub fn`.
 
-**`veri explain`.** It turns each spec into a plain-English sentence. People spot a wrong sentence more easily than a wrong formula. The text comes from fixed templates, not from a language model, so it always matches the spec exactly.
+**`veree explain`.** It turns each spec into a plain-English sentence. People spot a wrong sentence more easily than a wrong formula. The text comes from fixed templates, not from a language model, so it always matches the spec exactly.
 
 ```
-$ veri explain find
+$ veree explain find
 find(xs, key): xs must be sorted. Returns Some(i) where xs[i] equals key,
 or None when key does not appear in xs.
 ```
 
-**Failing inputs become tests.** When a proof fails with a counterexample, or a runtime contract check fails, Veri saves the input as a test in `tests/found/`. The test stays after the fix, so the same bug cannot come back.
+**Failing inputs become tests.** When a proof fails with a counterexample, or a runtime contract check fails, Veree saves the input as a test in `tests/found/`. The test stays after the fix, so the same bug cannot come back.
 
 ## Performance model
 
-Veri aims to match C because it has the same runtime cost model as C: no garbage collector, no runtime, and no hidden work. Proven code can beat C-with-checks, because proofs remove checks instead of adding them.
+Veree aims to match C because it has the same runtime cost model as C: no garbage collector, no runtime, and no hidden work. Proven code can beat C-with-checks, because proofs remove checks instead of adding them.
 
 - **No runtime.** The only runtime pieces are an allocator and a panic handler. Both can be replaced, and `no_std` builds have neither.
 - **Zero-cost abstractions.** Generics are monomorphized. Iterators and closures inline into plain loops.
@@ -477,18 +477,18 @@ Performance goal for version 1: within 10% of equivalent C on standard benchmark
 
 ## Built for AI
 
-Veri treats an AI model as a first-class user. The compiler is the model's reviewer: it checks every claim, explains every failure as data, and refuses the shortcuts that produce slop.
+Veree treats an AI model as a first-class user. The compiler is the model's reviewer: it checks every claim, explains every failure as data, and refuses the shortcuts that produce slop.
 
 ### Token efficiency
 
 - **Short, common keywords.** Keywords are words that are single tokens in common tokenizers (`fn`, `let`, `if`, `match`).
 - **No ceremony.** No braces, semicolons, or lifetime parameters. Effects and types are inferred inside a module and written only at `pub` boundaries.
-- **Spec headers.** `veri context <symbol>` prints the signatures and contracts a task needs, without function bodies. A model reads the contract instead of thousands of lines of code.
+- **Spec headers.** `veree context <symbol>` prints the signatures and contracts a task needs, without function bodies. A model reads the contract instead of thousands of lines of code.
 - **Canonical form.** There is exactly one formatting for any program. Models never spend tokens on style choices, and diffs stay small.
 
 ### Constrained generation
 
-The compiler ships its grammar as a machine-readable file (`veri grammar --gbnf`, `--json-schema`). Inference engines can use it to constrain decoding, so a model cannot emit code that fails to parse. A second file lists every name in scope at a cursor position, for type-aware decoding.
+The compiler ships its grammar as a machine-readable file (`veree grammar --gbnf`, `--json-schema`). Inference engines can use it to constrain decoding, so a model cannot emit code that fails to parse. A second file lists every name in scope at a cursor position, for type-aware decoding.
 
 ### Anti-slop rules
 
@@ -507,11 +507,11 @@ These are compile errors at `checked` level and above, and warnings at `sketch`.
 
 ### Spec-diff review
 
-The most dangerous AI failure is weakening a spec until a wrong program passes. `veri diff` reports spec changes separately from code changes, in a section of its own. A change that weakens an `ensures` or strengthens a `requires` is marked, and CI can require human sign-off for it.
+The most dangerous AI failure is weakening a spec until a wrong program passes. `veree diff` reports spec changes separately from code changes, in a section of its own. A change that weakens an `ensures` or strengthens a `requires` is marked, and CI can require human sign-off for it.
 
 ### Diagnostics as data
 
-`veri check --json` reports every failure as one object:
+`veree check --json` reports every failure as one object:
 
 ```json
 {
@@ -530,11 +530,11 @@ Error codes are stable across versions. The counterexample gives concrete values
 
 Proofs are checked once, before code generation, so every target gets the same guarantees. Only the final lowering step differs per target.
 
-Macros expand between parsing and elaboration. `macro name(a, b) = expr` stands for an expression and may be called wherever one may be; `macro name(a, b):` with a block stands for statements and is called on a line of its own. A call is `name!(x, y)`, or `alias.name!(x, y)` for a `pub macro` of a module the file uses. Each parameter becomes the argument's syntax tree, so `square!(n + 1)` means `(n + 1) * (n + 1)`; an argument used twice is evaluated twice. Names the body declares are renamed in each copy, so they never capture or clash with the caller's; other names mean what they mean where the macro is called. Expanded code carries the span of the call, so errors, traps and counterexamples in it point at the call, and it is elaborated, verified and compiled like code written by hand. `veri fmt` keeps macros as written; `veri expand` prints a file with its calls expanded.
+Macros expand between parsing and elaboration. `macro name(a, b) = expr` stands for an expression and may be called wherever one may be; `macro name(a, b):` with a block stands for statements and is called on a line of its own. A call is `name!(x, y)`, or `alias.name!(x, y)` for a `pub macro` of a module the file uses. Each parameter becomes the argument's syntax tree, so `square!(n + 1)` means `(n + 1) * (n + 1)`; an argument used twice is evaluated twice. Names the body declares are renamed in each copy, so they never capture or clash with the caller's; other names mean what they mean where the macro is called. Expanded code carries the span of the call, so errors, traps and counterexamples in it point at the call, and it is elaborated, verified and compiled like code written by hand. `veree fmt` keeps macros as written; `veree expand` prints a file with its calls expanded.
 
 A code macro, `macro fn name(a: Str) -> Str:`, is an ordinary function that runs while the program compiles. It takes the source text of each argument as written (a string literal keeps its quotes) and gives source text, which is parsed as one expression where a value is wanted, or as statements when the call is on a line of its own, and then treated like a template macro's body: renamed, given the call's span, expanded again. A file's `macro fn`s are checked as one program with the standard library modules the file uses; they may call each other, and one whose types are not `Str` to `Str` is a helper that cannot be called with `!`. Their `examples:` run when they are checked. A run may take at most a million steps; a trap, a run that does not finish, or text that does not parse is an error at the call.
 
-A code macro may also take and give trees. `Syntax` is the built-in struct `Syntax { kind: Str, text: Str, kids: [Syntax] }`: the parser's tree as `veri ast` prints it, one node per line, the line's first word its `kind`, the rest its `text` (a string piece's text keeps its quotes and escapes, as the dump writes it), the lines under it its `kids`. A parameter of type `Syntax` gets the argument's tree; a `Syntax` result is written out as code and parsed as text is. `quote:` and a block writes a tree as code: the block's one expression's tree, or the block's when it holds statements, with each `{x}` in it replaced by the `Syntax` value `x` (taken with `.clone()`). `quote:` is a block expression like `unsafe:`: it starts a statement or follows `=` or `return`, and one `quote:` cannot hold another. `quote` is a word only before `:` in those places, so it stays a name elsewhere, and `{x}` is read only inside a `quote:` block.
+A code macro may also take and give trees. `Syntax` is the built-in struct `Syntax { kind: Str, text: Str, kids: [Syntax] }`: the parser's tree as `veree ast` prints it, one node per line, the line's first word its `kind`, the rest its `text` (a string piece's text keeps its quotes and escapes, as the dump writes it), the lines under it its `kids`. A parameter of type `Syntax` gets the argument's tree; a `Syntax` result is written out as code and parsed as text is. `quote:` and a block writes a tree as code: the block's one expression's tree, or the block's when it holds statements, with each `{x}` in it replaced by the `Syntax` value `x` (taken with `.clone()`). `quote:` is a block expression like `unsafe:`: it starts a statement or follows `=` or `return`, and one `quote:` cannot hold another. `quote` is a word only before `:` in those places, so it stays a name elsewhere, and `{x}` is read only inside a `quote:` block.
 
 ```
 macro fn twice(e: Syntax) -> Syntax:
@@ -571,18 +571,18 @@ All targets share one front end and one verified IR, so a proof holds on every t
 Each target provides a set of platform effects. A browser build has `dom` and `net` but not `fs`. Calling `fs.read_text` in code built for the browser is a compile error, not a runtime crash. Code with no platform effects builds for every target.
 
 ```
-veri build app --target native
-veri build app --target c
-veri build app --target wasm
-veri build app --target js
-veri build app --target web      # HTML + CSS + JS/WASM
+veree build app --target native
+veree build app --target c
+veree build app --target wasm
+veree build app --target js
+veree build app --target web      # HTML + CSS + JS/WASM
 ```
 
 ### The view layer for HTML and CSS
 
 General code does not compile to HTML. Instead, `view` declarations describe UI, and the compiler turns them into HTML, CSS and a small amount of JS or WASM.
 
-```veri
+```veree
 style card:
     padding: 16
     radius: 8
@@ -608,7 +608,7 @@ Views also get checks that plain HTML cannot:
 
 A view has contracts of its own. They come before what it shows: `requires` lines about its parameters, then its `state` lines, then `invariant` lines about its states.
 
-```veri
+```veree
 view Progress(part: i64, whole: i64):
     requires 0 <= part <= whole
     requires 0 < whole <= 1000
@@ -648,20 +648,20 @@ The standard library is specified, not just documented: every public function ha
 
 ### One tool
 
-The `veri` binary does everything:
+The `veree` binary does everything:
 
 | Command | What it does |
 | --- | --- |
-| `veri new` | Create a package |
-| `veri build --target <t>` | Compile for a target |
-| `veri check` | Type, ownership and proof check; `--json` for agents |
-| `veri test` | Run `test` blocks, `examples` and generated property tests |
-| `veri fmt` | Rewrite into canonical form |
-| `veri context <symbol>` | Print the specs a task needs, without bodies |
-| `veri diff` | Show code changes and spec changes separately |
-| `veri trust` | List every axiom, `unsafe` block, imported theorem and foreign function the package depends on |
-| `veri export --lean` / `--rocq` / `--isabelle` | Export statements and proofs |
-| `veri grammar` | Print the grammar for constrained decoding |
+| `veree new` | Create a package |
+| `veree build --target <t>` | Compile for a target |
+| `veree check` | Type, ownership and proof check; `--json` for agents |
+| `veree test` | Run `test` blocks, `examples` and generated property tests |
+| `veree fmt` | Rewrite into canonical form |
+| `veree context <symbol>` | Print the specs a task needs, without bodies |
+| `veree diff` | Show code changes and spec changes separately |
+| `veree trust` | List every axiom, `unsafe` block, imported theorem and foreign function the package depends on |
+| `veree export --lean` / `--rocq` / `--isabelle` | Export statements and proofs |
+| `veree grammar` | Print the grammar for constrained decoding |
 
 The language server shows the current proof goal at the cursor, like Lean's infoview, and offers counterexamples inline. Builds are reproducible: the same source, lock file and compiler version give the same bytes.
 
@@ -674,9 +674,9 @@ The language server shows the current proof goal at the cursor, like Lean's info
 log = { version = "2.1", effects = ["io"] }
 ```
 
-If a new version of `log` starts needing `net`, the build stops: “log 2.2 asks for a new effect: net. Approve with `veri approve log net`.” A library that quietly starts sending data over the network cannot get into a build unnoticed.
+If a new version of `log` starts needing `net`, the build stops: “log 2.2 asks for a new effect: net. Approve with `veree approve log net`.” A library that quietly starts sending data over the network cannot get into a build unnoticed.
 
-**Automatic version numbers.** `veri publish` compares the public specs with the last release and picks the smallest allowed version bump:
+**Automatic version numbers.** `veree publish` compares the public specs with the last release and picks the smallest allowed version bump:
 
 | Change | Required bump |
 | --- | --- |
@@ -686,19 +686,19 @@ If a new version of `log` starts needing `net`, the build stops: “log 2.2 asks
 
 It refuses to publish with a smaller bump than the specs require.
 
-**Trust diffs.** `veri trust --diff` runs on every dependency update and lists any new `unsafe` blocks, axioms, or imported theorems.
+**Trust diffs.** `veree trust --diff` runs on every dependency update and lists any new `unsafe` blocks, axioms, or imported theorems.
 
 ### Testing and debugging
 
 - **Repeatable runs.** Randomness and time come only through the `rand` and `clock` effects. The same inputs always give the same output, so a failing test fails every time.
-- **Record and replay.** `veri run --record` saves the result of every effect to a trace file. `veri replay <trace>` reruns the program exactly, and the debugger can step backward through it.
-- **Concurrency explorer.** `veri check --explore` runs scoped tasks under every possible thread ordering, up to limits you set (`--tasks 3 --steps 50`). It reports a deadlock or race together with the exact ordering that causes it.
+- **Record and replay.** `veree run --record` saves the result of every effect to a trace file. `veree replay <trace>` reruns the program exactly, and the debugger can step backward through it.
+- **Concurrency explorer.** `veree check --explore` runs scoped tasks under every possible thread ordering, up to limits you set (`--tasks 3 --steps 50`). It reports a deadlock or race together with the exact ordering that causes it.
 
 ## Full example: a proven ring buffer
 
 This module is a fixed-size queue that never allocates after creation. At `proved` level it compiles with no runtime checks at all.
 
-```veri
+```veree
 @level proved
 module ring
 
@@ -754,15 +754,15 @@ What the verifier proves, with no proof steps written by hand:
 The same file builds for every target and exports its proofs:
 
 ```
-veri build ring --target c        # ring.c + ring.h, with ACSL contracts
-veri build ring --target wasm
-veri build ring --target js       # ring.js + ring.d.ts
-veri export ring --lean           # statements and proofs for Lean 4
+veree build ring --target c        # ring.c + ring.h, with ACSL contracts
+veree build ring --target wasm
+veree build ring --target js       # ring.js + ring.d.ts
+veree export ring --lean           # statements and proofs for Lean 4
 ```
 
 ## Limits, open questions and roadmap
 
-The hardest part of Veri is not the compiler; it is keeping proofs cheap enough that people and models actually write them.
+The hardest part of Veree is not the compiler; it is keeping proofs cheap enough that people and models actually write them.
 
 ### Known limits
 
@@ -777,7 +777,7 @@ The hardest part of Veri is not the compiler; it is keeping proofs cheap enough 
 ### Open questions
 
 1. Should `proved` be the default level for new packages, or `checked`?
-2. How much of Veri Core should match Lean 4 exactly, given that Lean changes over time?
+2. How much of Veree Core should match Lean 4 exactly, given that Lean changes over time?
 3. Should async be an effect only, or also a separate function color?
 4. Which anti-slop rules give false positives often enough to stay warnings?
 5. How should `view` handle server-side rendering and hydration?
@@ -787,6 +787,6 @@ The hardest part of Veri is not the compiler; it is keeping proofs cheap enough 
 1. **Core compiler.** Parser, canonical formatter, types (with distinct types, units of measure and no implicit conversions), must-use results, ownership, effects, C backend, JSON diagnostics, grammar export. Gate: the lexer and parser compile themselves.
 2. **Verifier.** Contracts, SMT integration, proof cache, spec strength check, plain-English spec summaries, failing inputs saved as tests, state types, linear types, Secret and Untrusted types, resource contracts, `sketch` to `proved` levels. Gate: `core` and `collections` pass at `proved`.
 3. **Native and WebAssembly.** LLVM and the fast debug backend; WASI components. Gate: benchmark programs within 10% of C.
-4. **AI tooling.** `veri context`, `veri diff`, anti-slop rules, effect permissions, automatic version bumps, record and replay, the concurrency explorer, a public benchmark of model pass rates on Veri tasks. Gate: models solve more tasks in Veri than in Rust at equal token budgets.
+4. **AI tooling.** `veree context`, `veree diff`, anti-slop rules, effect permissions, automatic version bumps, record and replay, the concurrency explorer, a public benchmark of model pass rates on Veree tasks. Gate: models solve more tasks in Veree than in Rust at equal token budgets.
 5. **Web.** JavaScript backend, `view` and `style`, accessibility checks. Gate: a full web app built from one codebase.
 6. **Certified level.** Small kernel, proof export to Lean, Rocq and Isabelle, translation validation. Gate: the kernel's own proofs re-check in Lean.

@@ -1,6 +1,0 @@
-# The `veri` command in Veri: `veri COMMAND FILE` with every stage of the
-# compiler in Veri (selfhost/driver/commands.vr lists the commands).
-
-use driver.commands
-
-fn main(): commands.run(program_args())

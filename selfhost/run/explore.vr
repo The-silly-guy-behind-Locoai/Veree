@@ -1,7 +1,7 @@
 module run.explore
 
-# The concurrency explorer of the interpreter in Veri, behind `veri check
-# --explore`, as veri-interp's explore.rs: run the program under many
+# The concurrency explorer of the interpreter in Veree, behind `veree check
+# --explore`, as veree-interp's explore.rs: run the program under many
 # orders of its tasks' steps and find one whose outcome (output, runtime
 # error or deadlock) differs from the default order, where a task runs to
 # completion when spawned. Each order runs from the start (run/sched.vr);

@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 322
+expression: "show(&veree_cli::grammar_check(&load(path)))"
+input_file: tests/golden/grammar/matches.vr
+---
+matches.vr matches the grammar

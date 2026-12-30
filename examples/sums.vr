@@ -1,6 +1,6 @@
 @level proved
 
-# Proved by Z3 when built; `veri export --lean sums.vr` writes sums.lean,
+# Proved by Z3 when built; `veree export --lean sums.vr` writes sums.lean,
 # where Lean re-checks the same contracts with its own kernel.
 
 ## The sum of 0, 1, ..., n - 1.

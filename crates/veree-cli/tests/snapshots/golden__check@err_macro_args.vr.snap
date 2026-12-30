@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_macro_args.vr
+---
+--- stderr ---
+[V0160] Error: `square!` takes 1 argument(s), found 2
+   ╭─[ err_macro_args.vr:3:18 ]
+   │
+ 3 │ fn main(): print(square!(2, 3))
+   │                  ──────┬──────  
+   │                        ╰──────── bad_macro
+───╯
+--- exit code 1 ---

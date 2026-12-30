@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_interp_open_call.vr
+---
+--- stderr ---
+[V0010] Error: expected an expression, found end of file
+   ╭─[ err_interp_open_call.vr:3:17 ]
+   │
+ 3 │     print("{max(}{x}")
+   │                 │ 
+   │                 ╰─ unexpected_token
+───╯
+--- exit code 1 ---

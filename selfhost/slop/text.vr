@@ -1,6 +1,6 @@
 module slop.text
 
-# The anti-slop rules that read the source text, as veri-slop's
+# The anti-slop rules that read the source text, as veree-slop's
 # comments.rs and shapes.rs: filler comments (V0144), copied bodies
 # (V0155) and unused `use` lines (V0142).
 

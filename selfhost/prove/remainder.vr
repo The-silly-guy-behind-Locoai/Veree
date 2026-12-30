@@ -1,10 +1,10 @@
 module prove.remainder
 
-# `%` for the solver, as crates/veri-prove/src/remainder.rs writes it. Z3
+# `%` for the solver, as crates/veree-prove/src/remainder.rs writes it. Z3
 # does not find by itself what makes Euclid's algorithm right: what
 # divides `b` and `a % b` divides `a`. The fact is stated wherever the
 # remainder of a remainder is read; Lean checks its proof
-# (`veri_mod_step` in the prelude of `veri export --lean`).
+# (`veree_mod_step` in the prelude of `veree export --lean`).
 
 use prove.exec
 use prove.smt

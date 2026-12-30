@@ -1,6 +1,6 @@
 module driver.building
 
-# `veri build`'s proofs, as veri-cli's build.rs has them: code at
+# `veree build`'s proofs, as veree-cli's build.rs has them: code at
 # `@level proved` builds only when every check in it is proved, and the
 # checks proved there are left out; with `--proved`, every proved check
 # is. The standard library is proved by the compiler's own tests, so a
@@ -26,7 +26,7 @@ pub type Erased:
     left: i64
     total: i64
 
-# `veri build [--target T] [--proved] [--depth N] [--arch A] [--threads]
+# `veree build [--target T] [--proved] [--depth N] [--arch A] [--threads]
 # FILE`.
 pub fn command(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
     var target = "c"
@@ -74,7 +74,7 @@ pub fn command(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
             elif target == "llvm": targets.build_llvm(path, src, proved)
             else:
                 commands.fail(Untrusted(
-                    "the driver in Veri builds for `c`, `js`, `llvm`, `native`, `wasi`, `wasm` and `web`, not `{target}`",
+                    "the driver in Veree builds for `c`, `js`, `llvm`, `native`, `wasi`, `wasm` and `web`, not `{target}`",
                 ))
         Err(e): commands.fail(Untrusted(e))
 
@@ -105,9 +105,9 @@ fn build_c(
     let stem = path[0..path.len - 3]
     let c_path = "{stem}.c"
     var runtime = Str.join(home.runtime(), "\n")
-    if k.c.secret: runtime = "#define VERI_WIPE 1\n{runtime}"
-    if threads: runtime = "#define VERI_THREADS 1\n{runtime}"
-    if depth > 0: runtime = "#define VERI_MAX_DEPTH {depth}\n{runtime}"
+    if k.c.secret: runtime = "#define VEREE_WIPE 1\n{runtime}"
+    if threads: runtime = "#define VEREE_THREADS 1\n{runtime}"
+    if depth > 0: runtime = "#define VEREE_MAX_DEPTH {depth}\n{runtime}"
     let code = Str.join(g.out, "\n")
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):
@@ -127,7 +127,7 @@ fn compile(stem: Str, c_path: Str, e: &Erased):
         Err(why): commands.fail(Untrusted(why))
 
 # `sh` arguments that run the C compiler on `args`: `CC` if it is set,
-# as the Rust `veri` runs it, else `cc`. The runtime finds the TLS library
+# as the Rust `veree` runs it, else `cc`. The runtime finds the TLS library
 # with `dlopen`, which older Linux systems keep in `libdl`.
 pub fn c_compiler(args: [Str]) -> [Str]:
     examples: c_compiler(["-c"])[2..] == ["sh", "-c"]

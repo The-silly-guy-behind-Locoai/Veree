@@ -1,7 +1,7 @@
 module driver.fromitems
 
-# Source lines from the items of a tree written as `veri ast --json`
-# writes it, for `veri fmt --from-json` (statements and expressions are
+# Source lines from the items of a tree written as `veree ast --json`
+# writes it, for `veree fmt --from-json` (statements and expressions are
 # in driver/fromcode.vr).
 
 use driver.fromcode

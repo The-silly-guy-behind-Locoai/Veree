@@ -1,7 +1,7 @@
 # A scoreboard for two teams, built from the views of module ui.panels.
-# `veri build --target web scoreboard.vr` writes the page, and
-# `veri prove scoreboard.vr` shows that no click can break it;
-# `veri run scoreboard.vr` prints the leader of a sample game.
+# `veree build --target web scoreboard.vr` writes the page, and
+# `veree prove scoreboard.vr` shows that no click can break it;
+# `veree run scoreboard.vr` prints the leader of a sample game.
 
 use ui.panels
 

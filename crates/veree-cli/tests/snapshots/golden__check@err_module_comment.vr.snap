@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_module_comment.vr
+---
+--- stderr ---
+[V0128] Error: cannot find module `mods.absent`: there is no file mods/absent.vr
+   ╭─[ err_module_comment.vr:2:5 ]
+   │
+ 2 │ use mods.absent  # here
+   │     ─────┬─────  
+   │          ╰─────── bad_module
+   │ 
+   │ Help: a module `a.b` lives in `a/b.vr`, next to the program's main file
+───╯
+--- exit code 1 ---

@@ -1,7 +1,7 @@
 module grammar.views
 
 # The grammar of `style` and `view` declarations
-# (crates/veri-grammar/src/views.rs). View nodes, like statements, come
+# (crates/veree-grammar/src/views.rs). View nodes, like statements, come
 # once per depth.
 use grammar.canon
 use grammar.gbnf
@@ -11,7 +11,7 @@ fn l(s: Str) -> gbnf.E: gbnf.lit(s)
 fn r(s: Str) -> gbnf.E: gbnf.r(s)
 
 pub fn views(g: &mut gbnf.Grammar):
-    examples: canon.veri().names.len > 50
+    examples: canon.veree().names.len > 50
     let nl = canon.nl()
     let prop = gbnf.seq([
         gbnf.star(nl.clone()),

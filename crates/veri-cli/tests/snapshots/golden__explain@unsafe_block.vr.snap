@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 290
-expression: "show(&veri_cli::explain(&load(path)))"
-input_file: tests/golden/explain/unsafe_block.vr
----
-clamp_bits(x)
-  Promises: the result is between 0 and 255, inclusive.
-  At unsafe_block.vr:6:9, trusts without proof that the `unsafe` block's value is between 0 and 255, inclusive (checked when it runs).

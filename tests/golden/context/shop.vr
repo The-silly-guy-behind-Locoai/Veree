@@ -1,4 +1,4 @@
-# A test of `veri context`: the whole file, then each symbol below. The
+# A test of `veree context`: the whole file, then each symbol below. The
 # context of a symbol holds what it uses, and nothing it does not.
 #
 # context: checkout

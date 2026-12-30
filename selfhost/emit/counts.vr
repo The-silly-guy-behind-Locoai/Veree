@@ -1,6 +1,6 @@
 module emit.counts
 
-# Freeing strings and cells, as crates/veri-codegen-c's counts.rs does (decision
+# Freeing strings and cells, as crates/veree-codegen-c's counts.rs does (decision
 # 286 and 293). Copies of a string share its buffer, which counts the places that
 # keep it: locals, and the fields, elements and cells of values that own
 # arrays. A cell counts the places that keep it in the same way. A type
@@ -8,7 +8,7 @@ module emit.counts
 # freely, each kept copy counting in its strings' buffers (`vkeep_T`)
 # until its place ends or changes (`vdrop_T`). What a statement makes, or
 # a call gives, is held by the runtime's pool until the statement ends
-# (`veri_drain` back to the length the pool had, the mark). A value read
+# (`veree_drain` back to the length the pool had, the mark). A value read
 # from a place is held only when the statement may change that place.
 
 use check.state
@@ -29,8 +29,8 @@ pub type Marks:
 
 # The pool's length when a function started.
 pub fn mark() -> Untrusted[Str]:
-    examples: mark() == "veri_mark"
-    Untrusted("veri_mark")
+    examples: mark() == "veree_mark"
+    Untrusted("veree_mark")
 
 # A line left out unless something is put in its place.
 fn blank() -> Untrusted[Str]: Untrusted("@")
@@ -82,7 +82,7 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
             g.close()
 
 fn head(t: Untrusted[Str]) -> Untrusted[Str]:
-    "VERI_RT void vkeep_{types.mangle(t)}({types.cname(t)} a, int how)"
+    "VEREE_RT void vkeep_{types.mangle(t)}({types.cname(t)} a, int how)"
 
 pub fn counts(g: &gen.Gen, t: Untrusted[Str]) -> bool:
     examples: held() > 0
@@ -102,7 +102,7 @@ pub fn count(
 ):
     examples: held() > 0
     if not counts(&g, t): return
-    g.line("vkeep_{types.mangle(t)}({value}, VERI_{how});")
+    g.line("vkeep_{types.mangle(t)}({value}, VEREE_{how});")
     if how != "KEEP": g.pooled += 1
 
 # A new value of type `t` that the runtime or a call has left to the
@@ -151,7 +151,7 @@ pub fn held_read(
 pub fn drain(g: &mut gen.Gen, to: Untrusted[Str]):
     examples: held() > 0
     g.drained.push(to)
-    g.line("veri_drain({to});")
+    g.line("veree_drain({to});")
 
 # Keep the place of a line that `place_mark` or `place_drain` may fill.
 pub fn reserve(g: &mut gen.Gen) -> i64:
@@ -168,7 +168,7 @@ pub fn place_mark(g: &mut gen.Gen, to: Untrusted[Str], at: i64):
         if d == to: used = true
         else: rest.push(d)
     g.drained = rest
-    if used: g.out[at] = "    int64_t {to} = veri_pool_len;"
+    if used: g.out[at] = "    int64_t {to} = veree_pool_len;"
 
 # At line `at`, let go of what a loop's last pass left.
 pub fn place_drain(g: &mut gen.Gen, at: i64):
@@ -235,5 +235,5 @@ fn held() -> i64:
     var n = 0
     let src = "fn f(x: Str) -> Str:\n    let y = \"\{x\}.\"\n    y\n"
     for line in program.emitted(src):
-        if line == "        vkeep_str(y_2, VERI_KEEP);": n += 1
+        if line == "        vkeep_str(y_2, VEREE_KEEP);": n += 1
     n

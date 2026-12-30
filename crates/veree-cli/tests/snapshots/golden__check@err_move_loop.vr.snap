@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_move_loop.vr
+---
+--- stderr ---
+[V0135] Error: `xs` is moved inside a loop, so the next time around it is gone
+   ╭─[ err_move_loop.vr:5:32 ]
+   │
+ 5 │     for i in 0..2: print(total(xs) + i)
+   │                                ─┬  
+   │                                 ╰── use_of_moved_value
+   │ 
+   │ Help: take a copy with `xs.clone()`, or give `xs` a new value before the loop body ends
+───╯
+--- exit code 1 ---

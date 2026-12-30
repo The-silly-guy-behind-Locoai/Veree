@@ -1,5 +1,5 @@
 # The standard library's regular expressions, built into the compiler and
-# written in Veri: `use std.regex`. Places are bytes, on characters.
+# written in Veree: `use std.regex`. Places are bytes, on characters.
 
 use std.regex
 

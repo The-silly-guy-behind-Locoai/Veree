@@ -1,6 +1,6 @@
 module run.stmts
 
-# Statements, blocks, `if`, loops and `match` in the interpreter in Veri.
+# Statements, blocks, `if`, loops and `match` in the interpreter in Veree.
 
 use check.state
 use run.arith

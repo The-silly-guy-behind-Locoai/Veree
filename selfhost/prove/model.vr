@@ -1,10 +1,10 @@
 module prove.model
 
-# Z3's answers to `(get-value (term))`, read as crates/veri-prove/src/
+# Z3's answers to `(get-value (term))`, read as crates/veree-prove/src/
 # model.rs reads them: the value of `((term value))`, printed the way
-# Veri writes it as far as that is possible.
+# Veree writes it as far as that is possible.
 
-# The value in an answer `((term value))`, as Veri would write it; `?`
+# The value in an answer `((term value))`, as Veree would write it; `?`
 # when the answer cannot be read.
 pub fn value(answer: Untrusted[Str]) -> Untrusted[Str]:
     examples:
@@ -17,7 +17,7 @@ pub fn value(answer: Untrusted[Str]) -> Untrusted[Str]:
     if pair.len != 2: return Untrusted("?")
     show(pair[1])
 
-# The values in an answer `((t1 v1) (t2 v2) ...)`, each as Veri writes
+# The values in an answer `((t1 v1) (t2 v2) ...)`, each as Veree writes
 # it.
 pub fn values(answer: Untrusted[Str]) -> [Untrusted[Str]]:
     examples: values(Untrusted("((x 5)\n (y (- 3)) (b true))"))[1] == "-3"
@@ -57,7 +57,7 @@ pub fn parts(text: Untrusted[Str]) -> [Untrusted[Str]]:
         elif depth == 0 and from < 0: from = i
     out
 
-# A value as Veri writes it: `(- 3)` is `-3`.
+# A value as Veree writes it: `(- 3)` is `-3`.
 pub fn show(v: Untrusted[Str]) -> Untrusted[Str]:
     examples: show(Untrusted("(- 12)")) == "-12"
     let items = parts(v)
@@ -71,7 +71,7 @@ pub fn int(v: Untrusted[Str]) -> Option[i64]:
     v.to_i64()
 
 # A float value `(fp #b0 #b01111111111 #x0000000000000)`, or one of the
-# special values `(_ +zero 11 53)` and the like; its text as Veri prints
+# special values `(_ +zero 11 53)` and the like; its text as Veree prints
 # floats, or "?" when it cannot be read, and whether it is finite.
 pub fn float(v: Untrusted[Str]) -> Untrusted[Str]:
     examples:

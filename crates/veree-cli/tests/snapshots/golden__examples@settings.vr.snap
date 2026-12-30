@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/settings.vr
+---
+name=Veree: name is Veree, same: true
+sum=1+1=2: sum is 1+1=2, same: true
+true

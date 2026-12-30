@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_loop_state.vr
+---
+proved 3 of 4 checks
+--- stderr ---
+[V0300] Error: in `climb`, could not prove that `c += 1` stays within i32
+   ╭─[ fail_loop_state.vr:8:9 ]
+   │
+ 8 │         c += 1
+   │         ───┬──  
+   │            ╰──── not_proved
+   │ 
+   │ Help: it fails when n = 0; at the start of an iteration, c = 2147483647; running `climb(0)` did not finish
+───╯
+--- exit code 1 ---

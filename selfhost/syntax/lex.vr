@@ -1,6 +1,6 @@
 module syntax.lex
 
-# The Veri lexer, written in Veri: indentation as Indent and Dedent, line
+# The Veree lexer, written in Veree: indentation as Indent and Dedent, line
 # breaks ignored inside brackets, comments kept, and strings split into
 # text and interpolated code. It handles files the Rust lexer accepts.
 #
@@ -57,7 +57,7 @@ type Lexer:
 
 # What lexing a file gives: its tokens, its first error by place (a
 # code such as V0001 and a span), or no code, and every error in the
-# order veri-lexer finds them.
+# order veree-lexer finds them.
 pub type Lexed:
     toks: [Token]
     code: Str
@@ -88,7 +88,7 @@ impl Lexer:
             faults: [],
         )
 
-    # Record an error, keeping the first by place, as veri-lexer's
+    # Record an error, keeping the first by place, as veree-lexer's
     # diagnostics are sorted.
     fn error(
         &mut self,
@@ -323,7 +323,7 @@ impl Lexer:
             decreases self.end - self.pos
             self.pos += 1
         let text = self.src[start..self.pos]
-        # Veri has no string prefixes like `f"..."`.
+        # Veree has no string prefixes like `f"..."`.
         let prefixes = ["f", "r", "b", "rb", "br", "fr", "rf"]
         if self.peek(0) == 34:
             for p in prefixes:
@@ -332,7 +332,7 @@ impl Lexer:
                         "V0003",
                         start,
                         self.pos,
-                        "Veri has no string prefixes like `{text}\"...\"`",
+                        "Veree has no string prefixes like `{text}\"...\"`",
                         Untrusted(
                             "every string can interpolate: write \"\{x\}\"",
                         ),
@@ -415,18 +415,18 @@ impl Lexer:
             var message = "unexpected character `{chars.escape_default(self.src[start..self.pos])}`"
             var hint = Untrusted("")
             if pair and c == 38:
-                message = Untrusted("Veri writes `&&` as `and`")
+                message = Untrusted("Veree writes `&&` as `and`")
                 hint = Untrusted("write `a and b`")
             elif pair:
-                message = Untrusted("Veri writes `||` as `or`")
+                message = Untrusted("Veree writes `||` as `or`")
                 hint = Untrusted("write `a or b`")
             elif c == 124 or c == 126:
                 message = Untrusted(
-                    "bitwise operators are not part of Veri yet",
+                    "bitwise operators are not part of Veree yet",
                 )
                 hint = Untrusted("use `and`, `or` and `not` for booleans")
             elif c == 59:
-                message = Untrusted("Veri has no semicolons")
+                message = Untrusted("Veree has no semicolons")
                 hint = Untrusted("end each statement with a new line")
             return self.error("V0003", start, self.pos, message, hint)
         if len == 1 and (c == 40 or c == 91): self.depth += 1
@@ -468,7 +468,7 @@ impl Lexer:
                 if has_text: parts.push(part("Text", text, i, []))
                 text = empty()
                 has_text = false
-                # As veri-lexer: a `{` not closed is left out, and so is
+                # As veree-lexer: a `{` not closed is left out, and so is
                 # an empty `{}` (both are errors).
                 let shut = chars.code_end(self.src, i + 1, self.end)
                 if shut >= self.end or self.src.byte(shut) != 125: i += 1
@@ -487,7 +487,7 @@ impl Lexer:
         self.add("Str", start, close, empty(), empty(), parts)
         self.pos = close
 
-    # The errors in the string literal at `start`, found as veri-lexer
+    # The errors in the string literal at `start`, found as veree-lexer
     # finds them: unknown escapes, `{` not closed, empty `{}`, a lone `}`,
     # errors in the code inside `{...}`. Gives where the scan stops: the
     # closing quote, or the line break or end when it is not closed.
@@ -593,7 +593,7 @@ fn blank(s: Untrusted[Str]) -> bool:
         ): return false
     true
 
-# Print tokens as `veri tokens` does, `pad` before every line.
+# Print tokens as `veree tokens` does, `pad` before every line.
 pub fn print_tokens(toks: [Token], pad: Str) ! io:
     for t in toks:
         if t.kind == "Str":

@@ -1,7 +1,7 @@
 module export.lean
 
-# `veri export --lean`: a program's pure functions as Lean 4 definitions
-# and their contracts as theorems, as crates/veri-export writes them.
+# `veree export --lean`: a program's pure functions as Lean 4 definitions
+# and their contracts as theorems, as crates/veree-export writes them.
 
 use check.state
 use check.ty
@@ -282,7 +282,7 @@ fn theorem(
         proof = "{proof}  fun_induction {call}\n  all_goals\n    intros\n"
         proof = "{proof}{specs(&lemmas, Untrusted("    "))}"
         for u in unfolds: proof = "{proof}    try unfold {u} at *\n"
-        return ["{head}", "{proof}    veri_close"]
+        return ["{head}", "{proof}    veree_close"]
     # A struct parameter as its fields; a sum type's or an Option's as
     # one case per variant, each proved alike.
     var split = false
@@ -300,13 +300,13 @@ fn theorem(
         indent = Untrusted("    ")
     proof = "{proof}{indent}unfold {name}\n{specs(&lemmas, indent)}"
     for u in unfolds: proof = "{proof}{indent}try unfold {u} at *\n"
-    ["{head}", "{proof}{indent}veri_close"]
+    ["{head}", "{proof}{indent}veree_close"]
 
 # The lemmas of the loops, for the calls of their helpers that the
-# unfolded body makes (`veri_specs`).
+# unfolded body makes (`veree_specs`).
 fn specs(lemmas: &[Untrusted[Str]], indent: Untrusted[Str]) -> Untrusted[Str]:
     if lemmas.len == 0: return Untrusted("")
-    "{indent}try dsimp only\n{indent}veri_specs\n"
+    "{indent}try dsimp only\n{indent}veree_specs\n"
 
 # Theorem names are flat: `money.tax.tax` gives `money_tax_tax`.
 pub fn dotless(name: Untrusted[Str]) -> Untrusted[Str]:
@@ -330,7 +330,7 @@ pub fn render(
 ) -> Rendered:
     examples:
         render(&Export(structures: [], parts: [], skipped: [], reasons: [], namespace: Untrusted("a")), Untrusted("a.vr"), &[], &[]).starts.len == 0
-    var out = "import Lean\n\n-- Written by `veri export --lean {file}`: the pure functions of the program\n-- and their contracts. Integers are `Int`: that no step overflows is proved\n-- by Veri's prover, not here.\n\nset_option linter.unusedVariables false\n\n"
+    var out = "import Lean\n\n-- Written by `veree export --lean {file}`: the pure functions of the program\n-- and their contracts. Integers are `Int`: that no step overflows is proved\n-- by Veree's prover, not here.\n\nset_option linter.unusedVariables false\n\n"
     for line in prelude: out = "{out}{line}\n"
     out = "{out}\nnamespace {e.namespace}\n"
     for s in e.structures: out = "{out}\n{s}\n"

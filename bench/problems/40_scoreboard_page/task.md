@@ -1,6 +1,6 @@
 # A scoreboard
 
-Write the function `leader` and a page `App` that uses it. Keep the signature of `leader`, and the header and the three `invariant` lines of `App`, exactly as given; `veri prove` must prove that no click can break an invariant.
+Write the function `leader` and a page `App` that uses it. Keep the signature of `leader`, and the header and the three `invariant` lines of `App`, exactly as given; `veree prove` must prove that no click can break an invariant.
 
 ```
 pub fn leader(home: i64, away: i64) -> Str:

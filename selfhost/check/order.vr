@@ -1,6 +1,6 @@
 module check.order
 
-# Operands that a later one changes, as crates/veri-check/src/order.rs:
+# Operands that a later one changes, as crates/veree-check/src/order.rs:
 # in `b.n + bump(&mut b)` the first is a value, read before the call. A
 # backend writes a read as the name of the place, looked at when all
 # operands are done, so such an operand goes into a local of its own

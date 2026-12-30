@@ -1,6 +1,6 @@
 module prove.views
 
-# The code of views, as crates/veri-prove/src/views.rs proves it: each
+# The code of views, as crates/veree-prove/src/views.rs proves it: each
 # expression and click handler from what must be true for it to run at
 # all: the view's `requires` of its parameters and `invariant`s of its
 # states, and the `if`s and `for`s around it. In turn each of these is a

@@ -8,7 +8,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { ROOT, reservedKeywords } = require("./helpers");
 
-const grammar = JSON.parse(fs.readFileSync(path.join(__dirname, "../syntaxes/veri.tmLanguage.json"), "utf8"));
+const grammar = JSON.parse(fs.readFileSync(path.join(__dirname, "../syntaxes/veree.tmLanguage.json"), "utf8"));
 const R = grammar.repository;
 const rx = (s) => new RegExp(s, "u");
 /** Captures (groups 1..n) of the first match, or null. */

@@ -8,10 +8,10 @@ const Module = require("node:module");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { ROOT, veriBinary, z3Present } = require("./helpers");
+const { ROOT, vereeBinary, z3Present } = require("./helpers");
 
-const veri = veriBinary();
-const skip = !veri && "no veri binary (set VERI_BIN)";
+const veree = vereeBinary();
+const skip = !veree && "no veree binary (set VEREE_BIN)";
 
 function makeVscode(settingPath) {
   const log = { errors: [], warnings: [], infos: [], status: [] };
@@ -25,7 +25,7 @@ function makeVscode(settingPath) {
     workspace: {
       isTrusted: true, workspaceFolders: [], textDocuments: [],
       getConfiguration: () => ({
-        inspect: () => ({ globalValue: settingPath.value, defaultValue: "veri" }),
+        inspect: () => ({ globalValue: settingPath.value, defaultValue: "veree" }),
         get: (name) => ({ "check.enable": true, "completion.enable": true })[name],
       }),
       onDidOpenTextDocument: (f) => handlers.open.push(f),
@@ -64,7 +64,7 @@ function makeVscode(settingPath) {
     Uri: { file: uri },
   };
   vs.document = (file, text = fs.readFileSync(file, "utf8")) => ({
-    languageId: "veri", uri: uri(file), fileName: file, isDirty: false, isUntitled: false, version: 1,
+    languageId: "veree", uri: uri(file), fileName: file, isDirty: false, isUntitled: false, version: 1,
     getText: () => text,
     positionAt: (i) => { const lines = text.slice(0, i).split("\n"); return { line: lines.length - 1, character: lines.at(-1).length }; },
     save: () => Promise.resolve(true),
@@ -97,24 +97,24 @@ const until = async (cond, ms = 60000) => {
 };
 
 test("activate registers the commands, the formatter and the completion provider", { skip }, () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
-  assert.deepEqual(Object.keys(vs.registered).sort(), ["veri.check", "veri.prove"]);
+  assert.deepEqual(Object.keys(vs.registered).sort(), ["veree.check", "veree.prove"]);
   assert.ok(vs.providers.format && vs.providers.completion);
 });
 
 test("opening a file with an error shows its diagnostic with code, message and hint", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
   const file = path.join(ROOT, "tests/golden/check/err_unsafe_return.vr");
   const doc = vs.document(file);
   vs.handlers.open[0](doc);
-  const c = vs.collections.get("veri");
+  const c = vs.collections.get("veree");
   await until(() => c.map.has(doc.uri.toString()));
   const list = c.map.get(doc.uri.toString());
   assert.ok(list.length >= 2);
   assert.equal(list[0].code, "V0158");
-  assert.equal(list[0].source, "veri");
+  assert.equal(list[0].source, "veree");
   assert.match(list[0].message, /`return` cannot leave an `unsafe:` block\nhint: its `trusted ensures` lines/);
   assert.equal(list[0].range.start.line, 7);
   // Closing the document clears them.
@@ -123,21 +123,21 @@ test("opening a file with an error shows its diagnostic with code, message and h
 });
 
 test("a clean example leaves an empty list", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
   const doc = vs.document(path.join(ROOT, "examples/fib.vr"));
   vs.handlers.open[0](doc);
-  const c = vs.collections.get("veri");
+  const c = vs.collections.get("veree");
   await until(() => c.map.has(doc.uri.toString()));
   assert.deepEqual(c.map.get(doc.uri.toString()), []);
 });
 
 test("a diagnostic in a used module goes on that module's file", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
   const doc = vs.document(path.join(ROOT, "tests/golden/check/err_view_module.vr"));
   vs.handlers.open[0](doc);
-  const c = vs.collections.get("veri");
+  const c = vs.collections.get("veree");
   const panels = "file://" + path.join(ROOT, "tests/golden/check/mods/panels.vr");
   await until(() => c.map.has(panels));
   assert.equal(c.map.get(panels)[0].code, "V0151");
@@ -147,13 +147,13 @@ test("a diagnostic in a used module goes on that module's file", { skip }, async
 /** A program that records that it ran, to prove a given program is NOT run. */
 function markerProgram(dir) {
   const marker = path.join(dir, "ran");
-  const file = path.join(dir, "veri");
+  const file = path.join(dir, "veree");
   fs.writeFileSync(file, `#!/bin/sh\necho ran > '${marker}'\necho '[]'\n`, { mode: 0o755 });
   return { file, marker };
 }
 
 test("an untrusted workspace runs nothing", { skip }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-ext-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-ext-"));
   try {
     const { file, marker } = markerProgram(dir);
     const vs = makeVscode({ value: file });
@@ -164,29 +164,29 @@ test("an untrusted workspace runs nothing", { skip }, async () => {
     await new Promise((r) => setTimeout(r, 300));
     assert.equal(fs.existsSync(marker), false);
     assert.deepEqual(edits, []);
-    assert.equal(vs.collections.get("veri").map.size, 0);
+    assert.equal(vs.collections.get("veree").map.size, 0);
     assert.equal(vs.log.warnings.length, 1, "the formatter tells the user why");
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("a program that is not found gives one clear message", { skip }, async () => {
-  const vs = makeVscode({ value: "/no/such/veri" });
+  const vs = makeVscode({ value: "/no/such/veree" });
   load(vs);
   vs.handlers.open[0](vs.document(path.join(ROOT, "examples/fib.vr")));
   vs.handlers.open[0](vs.document(path.join(ROOT, "examples/gcd.vr")));
   await new Promise((r) => setTimeout(r, 200));
   assert.equal(vs.log.errors.length, 1, "told once, not once per file");
-  assert.match(vs.log.errors[0], /veri\.path/);
+  assert.match(vs.log.errors[0], /veree\.path/);
   assert.match(vs.log.errors[0], /does not exist/);
 });
 
-test("a `veri` in the opened folder is not run when named on PATH", { skip }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-ext-"));
+test("a `veree` in the opened folder is not run when named on PATH", { skip }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-ext-"));
   const savedPath = process.env.PATH;
   try {
     const { marker } = markerProgram(dir);
     process.env.PATH = `${dir}:.:`;
-    const vs = makeVscode({ value: "veri" });
+    const vs = makeVscode({ value: "veree" });
     vs.workspace.workspaceFolders = [{ uri: { fsPath: dir } }];
     load(vs);
     vs.handlers.open[0](vs.document(path.join(ROOT, "examples/fib.vr")));
@@ -201,15 +201,15 @@ test("a `veri` in the opened folder is not run when named on PATH", { skip }, as
 });
 
 test("a program that prints rubbish becomes one warning on the file, not a crash", { skip }, async () => {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-ext-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-ext-"));
   try {
-    const file = path.join(dir, "veri");
+    const file = path.join(dir, "veree");
     fs.writeFileSync(file, "#!/bin/sh\necho 'boom: something else' >&2\nexit 3\n", { mode: 0o755 });
     const vs = makeVscode({ value: file });
     load(vs);
     const doc = vs.document(path.join(ROOT, "examples/fib.vr"));
     vs.handlers.save[0](doc);
-    const c = vs.collections.get("veri");
+    const c = vs.collections.get("veree");
     await until(() => c.map.has(doc.uri.toString()));
     const [d] = c.map.get(doc.uri.toString());
     assert.equal(d.severity, 1);
@@ -217,11 +217,11 @@ test("a program that prints rubbish becomes one warning on the file, not a crash
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("formatting returns one whole-file edit, and nothing when veri fails", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+test("formatting returns one whole-file edit, and nothing when veree fails", { skip }, async () => {
+  const vs = makeVscode({ value: veree });
   load(vs);
   const token = { onCancellationRequested() {} };
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-ext-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-ext-"));
   try {
     const file = path.join(dir, "f.vr");
     fs.writeFileSync(file, "fn  main():\n    print( \"é\")\n");
@@ -243,9 +243,9 @@ test("formatting returns one whole-file edit, and nothing when veri fails", { sk
 });
 
 test("completion offers the names in scope with their types", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-ext-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-ext-"));
   try {
     const file = path.join(dir, "n.vr");
     const text = "fn f(a: i64, b: Str) -> i64:\n    let t = a\n    t\n";
@@ -258,50 +258,50 @@ test("completion offers the names in scope with their types", { skip }, async ()
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("Veri: Prove this file reports the counts and shows unproved checks", { skip: skip || (!z3Present() && "no z3") }, async () => {
-  const vs = makeVscode({ value: veri });
+test("Veree: Prove this file reports the counts and shows unproved checks", { skip: skip || (!z3Present() && "no z3") }, async () => {
+  const vs = makeVscode({ value: veree });
   load(vs);
   vs.window.activeTextEditor = { document: vs.document(path.join(ROOT, "examples/clamp.vr")) };
-  await vs.registered["veri.prove"]();
-  assert.deepEqual(vs.log.infos, ["Veri: proved 4 of 4 checks."]);
+  await vs.registered["veree.prove"]();
+  assert.deepEqual(vs.log.infos, ["Veree: proved 4 of 4 checks."]);
 
   const failing = vs.document(path.join(ROOT, "tests/golden/prove/fail_invariant.vr"));
   vs.window.activeTextEditor = { document: failing };
-  await vs.registered["veri.prove"]();
+  await vs.registered["veree.prove"]();
   assert.match(vs.log.warnings.at(-1), /proved 5 of 8 checks; 3 could not be proved/);
-  const shown = vs.collections.get("veri-prove").map.get(failing.uri.toString());
+  const shown = vs.collections.get("veree-prove").map.get(failing.uri.toString());
   assert.equal(shown.length, 3);
   assert.match(shown[0].message, /could not prove that invariant holds when the loop starts[\s\S]*hint: it fails when n = 2/);
   // An edit drops stale proof results.
   vs.handlers.change[0]({ document: failing, contentChanges: [{}] });
-  assert.equal(vs.collections.get("veri-prove").map.has(failing.uri.toString()), false);
+  assert.equal(vs.collections.get("veree-prove").map.has(failing.uri.toString()), false);
 });
 
 test("a function nothing can call is a result of the prover, not a file that does not check", { skip: skip || (!z3Present() && "no z3") }, async () => {
-  const vs = makeVscode({ value: veri });
+  const vs = makeVscode({ value: veree });
   load(vs);
   const document = vs.document(path.join(ROOT, "tests/golden/prove/fail_impossible.vr"));
   vs.window.activeTextEditor = { document };
-  await vs.registered["veri.prove"]();
+  await vs.registered["veree.prove"]();
   assert.deepEqual(vs.log.errors, []);
   assert.match(vs.log.warnings.at(-1), /proved \d+ of \d+ checks/);
-  const shown = vs.collections.get("veri-prove").map.get(document.uri.toString());
+  const shown = vs.collections.get("veree-prove").map.get(document.uri.toString());
   assert.ok(shown.some((d) => d.code === "V0304" && /can never be called/.test(d.message)));
 });
 
-test("results are dropped when the text changed while veri ran", { skip }, async () => {
-  const vs = makeVscode({ value: veri });
+test("results are dropped when the text changed while veree ran", { skip }, async () => {
+  const vs = makeVscode({ value: veree });
   load(vs);
   const document = vs.document(path.join(ROOT, "tests/golden/check/err_ignored_option.vr"));
   vs.window.activeTextEditor = { document };
-  const checking = vs.registered["veri.check"]();
+  const checking = vs.registered["veree.check"]();
   document.version = 2;
   await checking;
-  assert.equal(vs.collections.get("veri").map.has(document.uri.toString()), false);
-  const proving = vs.registered["veri.prove"]();
+  assert.equal(vs.collections.get("veree").map.has(document.uri.toString()), false);
+  const proving = vs.registered["veree.prove"]();
   await new Promise((r) => setImmediate(r)); // saved, and the prover started
   document.version = 3;
   await proving;
-  assert.equal(vs.collections.get("veri-prove").map.has(document.uri.toString()), false);
+  assert.equal(vs.collections.get("veree-prove").map.has(document.uri.toString()), false);
   assert.match(vs.log.infos.at(-1), /changed while it was being proved/);
 });

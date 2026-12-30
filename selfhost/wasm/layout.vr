@@ -1,7 +1,7 @@
 module wasm.layout
 
 # Where values of each type are in memory, as
-# crates/veri-codegen-wasm/src/layout.rs puts them: a struct box has field
+# crates/veree-codegen-wasm/src/layout.rs puts them: a struct box has field
 # i at 8 * i; a variant box has its tag at 0 and its fields from 8; an
 # array header is `{len, cap, data}` with 8-byte slots.
 

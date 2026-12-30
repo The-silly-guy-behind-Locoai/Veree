@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+assertion_line: 139
+expression: "show(&veree_cli::replay_trace(path))"
+input_file: tests/golden/replay/more_input.trace
+---
+--- stderr ---
+error: the replay of greet.vr differs from the recording: it asked for more input than was recorded
+--- exit code 1 ---

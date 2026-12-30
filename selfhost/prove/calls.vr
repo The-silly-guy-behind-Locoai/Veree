@@ -1,6 +1,6 @@
 module prove.calls
 
-# Calls, proved modularly as crates/veri-prove/src/calls.rs proves them:
+# Calls, proved modularly as crates/veree-prove/src/calls.rs proves them:
 # the callee's `requires` is a goal at the call; afterwards its
 # `ensures` is assumed about a fresh result, and the arrays its
 # arguments reach are forgotten. A small callee (no `ensures`, no loop,

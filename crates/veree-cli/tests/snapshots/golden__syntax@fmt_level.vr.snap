@@ -1,0 +1,29 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_level.vr
+---
+Level proved
+Module geo.area
+Use geo.base
+Pub
+Fn square(n: i64) -> i64
+  Block
+    Requires
+      Chain <= <=
+        Int 0
+        Name n
+        Int 1000
+    Binary *
+      Name n
+      Name n
+--- fmt ---
+@level proved
+module geo.area
+
+use geo.base
+
+pub fn square(n: i64) -> i64:
+    requires 0 <= n <= 1000
+    n * n

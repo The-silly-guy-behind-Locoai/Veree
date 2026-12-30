@@ -1,7 +1,7 @@
 # A shopping list in a SQLite database, through the `sqlite3` program:
 #
-#     veri run examples/shopping.vr list.db oat milk
-#     veri run examples/shopping.vr list.db
+#     veree run examples/shopping.vr list.db oat milk
+#     veree run examples/shopping.vr list.db
 #
 # The words come from the command line and go into the statements as
 # values, never as text of them, so no word can change what they do.

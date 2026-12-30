@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_generic_print.vr
+---
+--- stderr ---
+[V0103] Error: print works on i32, i64, f64, bool and Str, not T
+   ╭─[ err_generic_print.vr:3:25 ]
+   │
+ 3 │ fn show[T](x: T): print(x)
+   │                         ┬  
+   │                         ╰── type_mismatch
+   │ 
+   │ Help: print the fields you need, like `"{p.x}"`
+───╯
+[V0122] Error: `>` is not available for T
+   ╭─[ err_generic_print.vr:5:35 ]
+   │
+ 5 │ fn bigger[T](a: T, b: T) -> bool: a > b
+   │                                   ──┬──  
+   │                                     ╰──── invalid_operand
+   │ 
+   │ Help: ordering comparisons work on numbers
+───╯
+[V0122] Error: `+` needs two numbers of the same type, found T and T
+   ╭─[ err_generic_print.vr:7:29 ]
+   │
+ 7 │ fn sum[T](a: T, b: T) -> T: a + b
+   │                             ──┬──  
+   │                               ╰──── invalid_operand
+   │ 
+   │ Help: arithmetic works on i32, i64 and f64
+───╯
+--- exit code 1 ---

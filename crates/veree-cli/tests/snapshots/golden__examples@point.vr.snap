@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/point.vr
+---
+area: 10.0
+contains (3, 1): true
+moved corner: 5.0, copy kept: 0.0
+contains (3, 1) now: false

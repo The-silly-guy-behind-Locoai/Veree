@@ -1,6 +1,6 @@
 module export.sums
 
-# Lean types and sum types, as crates/veri-export/src/terms.rs writes
+# Lean types and sum types, as crates/veree-export/src/terms.rs writes
 # them: a struct is a structure, a sum type an inductive type with a
 # constructor per variant, `Option[T]` Lean's `Option`; `match` is
 # Lean's `match`, and `x is V` a match to `true` or `false`.

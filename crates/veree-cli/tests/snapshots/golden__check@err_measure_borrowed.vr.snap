@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_measure_borrowed.vr
+---
+--- stderr ---
+[V0136] Error: `decreases` of a function reads only parameters it owns, not `xs`
+   ╭─[ err_measure_borrowed.vr:3:15 ]
+   │
+ 3 │     decreases xs.len - i
+   │               ─────┬────  
+   │                    ╰────── invalid_borrow
+   │ 
+   │ Help: a borrowed parameter cannot be copied before each recursive call; pass it by value, or measure something else
+───╯
+--- exit code 1 ---

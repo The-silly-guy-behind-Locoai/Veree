@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_generic.vr
+---
+--- stderr ---
+[V0100] Error: `same` is a generic function, so it cannot be a value
+   ╭─[ err_fn_value_generic.vr:6:13 ]
+   │
+ 6 │     let f = same
+   │             ──┬─  
+   │               ╰─── unknown_name
+   │ 
+   │ Help: call it, or wrap a call in a function value: `fn(x: i64) -> i64: same(x)`
+───╯
+--- exit code 1 ---

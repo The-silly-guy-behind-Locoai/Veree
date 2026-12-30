@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 170
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/untrusted.vr
+---
+proved 3 of 3 checks

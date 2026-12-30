@@ -1,10 +1,10 @@
 module js.places
 
-# Places, assignment and calls, as crates/veri-codegen-js places.rs. A
+# Places, assignment and calls, as crates/veree-codegen-js places.rs. A
 # place is a local followed by field and index steps. Structs are values,
 # but the JavaScript Arrays that hold them are references, so before a
 # field is changed the struct holding it is copied and the copy put back
-# (copy on write), on every struct of the path. Veri arrays change in
+# (copy on write), on every struct of the path. Veree arrays change in
 # place: each has one owner. A `&mut` argument is a reference
 # `[container, key]`: the slot of a field or element, or a one-element
 # cell holding a local's value, copied back after the call.
@@ -72,7 +72,7 @@ fn check_indexes(g: &mut gen.Gen, p: &Path):
             let array = lvalue(&g, &p, k)
             let at = exprs.loc(&g, step.at)
             g.line(
-                "{step.temp} = veri_index({step.temp}, {array}.length, {at});",
+                "{step.temp} = veree_index({step.temp}, {array}.length, {at});",
             )
 
 # Copy every struct a field step leaves, so the place can change without

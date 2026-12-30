@@ -1,7 +1,7 @@
 module driver.limits
 
 # `ensures stack <= N`: V0140 for each function that takes more of the
-# stack in native code, as crates/veri-cli/src/lib.rs `stack_limits`.
+# stack in native code, as crates/veree-cli/src/lib.rs `stack_limits`.
 
 use check.front
 use check.state

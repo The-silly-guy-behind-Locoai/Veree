@@ -1,10 +1,10 @@
 module driver.publish
 
-# `veri publish FOLDER` in the driver, as veri-cli's publish.rs: the
+# `veree publish FOLDER` in the driver, as veree-cli's publish.rs: the
 # package's public specs are compared with the last release (kept in
-# `.veri/release/` inside the package) the way `veri diff` compares two
+# `.veree/release/` inside the package) the way `veree diff` compares two
 # files, which names the smallest version bump the changes allow. A
-# `veri.toml` still at the released version gets that bump; a version
+# `veree.toml` still at the released version gets that bump; a version
 # that is too small is refused. Publishing then records the package as
 # the new release. Folders are listed, made and removed by `find`,
 # `mkdir` and `rm`.
@@ -21,16 +21,15 @@ use syntax.types
 
 pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
     var dir = folder
-    if dir == "veri.toml": dir = "."
-    elif dir.len > 10 and dir[dir.len - 10..dir.len] == "/veri.toml":
-        dir = dir[0..dir.len - 10]
+    if dir == "veree.toml": dir = "."
+    elif in_folder(Untrusted(dir)): dir = dir[0..dir.len - in_a_folder().len]
     var text = Untrusted("")
-    match read_file("{dir}/veri.toml"):
+    match read_file("{dir}/veree.toml"):
         Ok(t): text = t
         Err(e):
-            if e.len >= 0: commands.fail(Untrusted("{dir} has no veri.toml"))
+            if e.len >= 0: commands.fail(Untrusted("{dir} has no veree.toml"))
     let m = manifest.parse(text)
-    if not m.ok: commands.fail("veri.toml: {m.message}")
+    if not m.ok: commands.fail("veree.toml: {m.message}")
     let files = vr_files(dir)
     if files.len == 0: commands.fail("package `{m.name}` has no .vr files")
     var current: [Untrusted[Str]] = []
@@ -42,7 +41,7 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
         current.push(src)
     let release = "{dir}/{release_dir()}"
     var released = manifest.parse(Untrusted(""))
-    match read_file("{release}/veri.toml"):
+    match read_file("{release}/veree.toml"):
         Ok(t): released = manifest.parse(t)
         Err(e): released.ok = e.len < 0
     if not released.ok:
@@ -59,7 +58,7 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
     var chosen = now
     if less(now, old):
         commands.fail(
-            "veri.toml says {name} {m.version}, older than the release {shown(old)}",
+            "veree.toml says {name} {m.version}, older than the release {shown(old)}",
         )
     if bump == 0 and now == old:
         commands.fail("nothing changed since {name} {shown(old)}")
@@ -68,10 +67,10 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
         # The report ends with a line break of its own.
         if said.len > 0: print(said[0..said.len - 1])
         eprint(
-            "error: veri.toml says {name} {m.version}, but the changes need a {report.bump_name(bump)} bump from {shown(old)}: at least {shown(needed)}",
+            "error: veree.toml says {name} {m.version}, but the changes need a {report.bump_name(bump)} bump from {shown(old)}: at least {shown(needed)}",
         )
         eprint(
-            "  set `version = \"{shown(needed)}\"`, or leave it at {shown(old)} and `veri publish` picks it",
+            "  set `version = \"{shown(needed)}\"`, or leave it at {shown(old)} and `veree publish` picks it",
         )
         exit(1)
     var written = text
@@ -89,7 +88,7 @@ pub fn publish(folder: Str) ! clock, diverge, fs, io, net, proc, rand:
     finish(dir, &files, &current, written)
     print("{said}published {name} {shown(chosen)}: {why}")
 
-fn release_dir() -> Str: ".veri/release"
+fn release_dir() -> Str: ".veree/release"
 
 # The path of file `rel` of the package in `dir`, for the loader.
 fn path_of(dir: Str, rel: Untrusted[Str]) -> Str:
@@ -230,7 +229,7 @@ fn finish(
     manifest_text: Untrusted[Str],
 ):
     let release = "{dir}/{release_dir()}"
-    var ok = written("{dir}/veri.toml", manifest_text)
+    var ok = written("{dir}/veree.toml", manifest_text)
     if ok: ok = done(run_program("rm", ["-rf", release], ""))
     for i in 0..files.len:
         match SafePath.check(files[i]):
@@ -244,7 +243,7 @@ fn finish(
                         Ok: ()
                         Err: ok = false
             None: ok = false
-    if ok: ok = written("{release}/veri.toml", manifest_text)
+    if ok: ok = written("{release}/veree.toml", manifest_text)
     if not ok:
         commands.fail(Untrusted("cannot record the release in {release}"))
 
@@ -265,12 +264,12 @@ fn done(r: Result[Exit, Str]) -> bool:
         Ok(d): d.code == 0
         Err(e): e.len < 0
 
-# The package's .vr files, relative to `root`: not in `.veri`, and not in
+# The package's .vr files, relative to `root`: not in `.veree`, and not in
 # a folder that is a package of its own; in the order of Rust's paths
 # (component by component).
 fn vr_files(root: Str) -> [Untrusted[Str]]:
     var listed = Untrusted("")
-    match run_program("find", [root, "-name", "*.vr", "-o", "-name", "veri.toml"], ""):
+    match run_program("find", [root, "-name", "*.vr", "-o", "-name", "veree.toml"], ""):
         Ok(d):
             if d.code == 0: listed = d.out
         Err(e):
@@ -285,13 +284,12 @@ fn vr_files(root: Str) -> [Untrusted[Str]]:
     # The folders below the root that hold a manifest.
     var packages: [Untrusted[Str]] = []
     for p in paths:
-        if p.len > 10 and p[p.len - 10..p.len] == "/veri.toml":
-            packages.push(p[0..p.len - 9])
+        # With its `/`, so that only paths below it start with it.
+        if in_folder(p): packages.push(p[0..p.len - in_a_folder().len + 1])
     var keys: [Untrusted[Str]] = []
     for p in paths:
         var keep = p.len > 3 and p[p.len - 3..p.len] == ".vr"
-        if keep and (p.len > 6 and p[0..6] == ".veri/" or has(p, "/.veri/")):
-            keep = false
+        if keep and has("/{p}", "/.veree/"): keep = false
         for pkg in packages:
             if keep and p.len > pkg.len and p[0..pkg.len] == pkg: keep = false
         if keep:
@@ -307,7 +305,7 @@ fn vr_files(root: Str) -> [Untrusted[Str]]:
     keys
 
 fn has(text: Untrusted[Str], part: Str) -> bool:
-    examples: has(Untrusted("a/.veri/b"), "/.veri/")
+    examples: has(Untrusted("a/.veree/b"), "/.veree/")
     for i in 0..text.len - part.len + 1:
         if text[i..i + part.len] == part: return true
     false
@@ -324,3 +322,13 @@ fn path_less(a: Untrusted[Str], b: Untrusted[Str]) -> bool:
         if y == 47: y = 0
         if x != y: return x < y
     a.len < b.len
+
+# How the path of a manifest in a folder ends.
+fn in_a_folder() -> Str: "/veree.toml"
+
+fn in_folder(path: Untrusted[Str]) -> bool:
+    examples:
+        in_folder(Untrusted("a/veree.toml"))
+        not in_folder(Untrusted("veree.toml"))
+    let end = in_a_folder()
+    path.len > end.len and path[path.len - end.len..path.len] == end

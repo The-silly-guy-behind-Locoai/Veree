@@ -1,6 +1,6 @@
 module prove.loops
 
-# Loops, cut at their invariants, as crates/veri-prove/src/loops.rs
+# Loops, cut at their invariants, as crates/veree-prove/src/loops.rs
 # proves them: (1) when the loop starts, the invariants hold if the body
 # runs at all (and the measure is not negative); (2) from any state where
 # they hold (every local the loop assigns, and the heap, unknown), one

@@ -1,6 +1,6 @@
 module check.measures
 
-# `decreases` at the start of a function body, as veri-check's
+# `decreases` at the start of a function body, as veree-check's
 # measures.rs: a measure of the parameters the function owns, which each
 # call it makes of itself must keep at least 0 and bring down. Such a
 # call `f(a, b)` becomes `{ let a' = a; let b' = b; assert 0 <= m(a', b')

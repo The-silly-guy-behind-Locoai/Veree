@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/laws.vr
+---
+proved 6 of 6 checks

@@ -1,0 +1,20 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_states.vr
+---
+Struct Conn[T, S: Closed or Open]
+  Field data: T
+Fn send(c: &mut Conn[Str, Open]) -> ()
+  Block
+    Assign =
+      Field data
+        Name c
+      Str
+        Text "sent"
+--- fmt ---
+type Conn[T, S: Closed or Open]:
+    data: T
+
+fn send(c: &mut Conn[Str, Open]): c.data = "sent"

@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_move_element.vr
+---
+--- stderr ---
+[V0135] Error: cannot move an element out of its owner
+   ╭─[ err_move_element.vr:3:15 ]
+   │
+ 3 │     let row = grid[0]
+   │               ───┬───  
+   │                  ╰───── use_of_moved_value
+   │ 
+   │ Help: its value moves, so it has one owner; take a copy with `.clone()`
+───╯
+--- exit code 1 ---

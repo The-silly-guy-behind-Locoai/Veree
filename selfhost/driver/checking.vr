@@ -1,6 +1,6 @@
 module driver.checking
 
-# A program checked as `veri check` checks it: loaded, parsed, its macros
+# A program checked as `veree check` checks it: loaded, parsed, its macros
 # expanded and checked, then its format, its packages' permissions and
 # the anti-slop rules; and its diagnostics drawn on the error output.
 
@@ -131,7 +131,7 @@ fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
                                 base + d.start,
                                 base + d.end,
                                 "package `{d.name}`{version} uses the effect `{e}`, which {packages.manifest_name(&pkg)} does not allow",
-                                "if that is expected, run `veri approve {d.name} {e}` in {folder}",
+                                "if that is expected, run `veree approve {d.name} {e}` in {folder}",
                             ))
 
 # The anti-slop rules on each file as written (macros not expanded); in
@@ -181,7 +181,7 @@ fn unformatted(c: &mut state.Checker, f: &front.Given):
         f.base + at,
         f.base + end,
         "{name} is not in canonical format (first difference on line {line})",
-        "run `veri fmt {name}`",
+        "run `veree fmt {name}`",
     )
 
 # Report the loader's errors, if any, and end the command.
@@ -210,7 +210,7 @@ fn drawn(k: &Checked, d: &state.Diag, warning: bool) -> Untrusted[Str]:
     let report_text = drawing.draw(&places, &d, warning)
     report_text[0..report_text.len - 1]
 
-# Sort by span, as veri-check does.
+# Sort by span, as veree-check does.
 pub fn sort(diags: &mut [state.Diag]):
     examples: sorts()
     for i in 1..diags.len:

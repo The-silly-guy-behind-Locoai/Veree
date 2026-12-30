@@ -17,7 +17,7 @@ pub fn neg(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if n.ty == "f64": return "(-{v})"
     if not g.keeps("op", n.start, n.end):
         return g.bind(n.ty, "({types.cname(n.ty)})(-{v})")
-    g.bind(n.ty, "veri_neg_{exprs.suffix(n.ty)}({v}, {g.loc(n.start)})")
+    g.bind(n.ty, "veree_neg_{exprs.suffix(n.ty)}({v}, {g.loc(n.start)})")
 
 pub fn arith(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     examples: program.emitted("fn f(x: i64) -> i64:\n    x % 7\n").len > 3
@@ -31,7 +31,7 @@ pub fn arith(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         return g.bind(n.ty, "({types.cname(n.ty)})({l} {n.text} {r})")
     g.bind(
         n.ty,
-        "veri_{op_name(n.text)}_{exprs.suffix(n.ty)}({l}, {r}, {g.loc(n.start)})",
+        "veree_{op_name(n.text)}_{exprs.suffix(n.ty)}({l}, {r}, {g.loc(n.start)})",
     )
 
 # The runtime's name for an arithmetic operator.
@@ -50,10 +50,10 @@ pub fn compare(
     r: Untrusted[Str],
 ) -> Untrusted[Str]:
     examples:
-        compare(Untrusted("!="), Untrusted("Str"), Untrusted("a"), Untrusted("b")) == "(!veri_str_eq(a, b))"
+        compare(Untrusted("!="), Untrusted("Str"), Untrusted("a"), Untrusted("b")) == "(!veree_str_eq(a, b))"
         compare(Untrusted("<"), Untrusted("i32"), Untrusted("a"), Untrusted("b")) == "(a < b)"
-    if t == "Str" and op == "==": return "veri_str_eq({l}, {r})"
-    if t == "Str": return "(!veri_str_eq({l}, {r}))"
+    if t == "Str" and op == "==": return "veree_str_eq({l}, {r})"
+    if t == "Str": return "(!veree_str_eq({l}, {r}))"
     let plain = t == "i64" or t == "i32" or t == "f64" or t == "bool"
     if plain: return "({l} {op} {r})"
     if op == "==": return "veq_{types.mangle(t)}({l}, {r})"

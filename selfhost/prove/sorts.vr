@@ -1,6 +1,6 @@
 module prove.sorts
 
-# Veri types as SMT sorts, as crates/veri-prove/src/sorts.rs makes them:
+# Veree types as SMT sorts, as crates/veree-prove/src/sorts.rs makes them:
 # i32 and i64 are `Int` (every operation that could leave the range is a
 # goal), f64 is `Float64`, `Str` an opaque sort with a length and bytes,
 # an array a reference (`Int`) into the heap, structs, sum types, Option

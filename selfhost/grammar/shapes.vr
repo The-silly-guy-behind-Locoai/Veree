@@ -1,7 +1,7 @@
 module grammar.shapes
 
 # The schema of statements, expressions and views
-# (crates/veri-grammar/src/schema/code.rs).
+# (crates/veree-grammar/src/schema/code.rs).
 
 use grammar.json
 use grammar.schema

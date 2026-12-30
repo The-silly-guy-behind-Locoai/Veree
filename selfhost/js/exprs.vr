@@ -1,7 +1,7 @@
 module js.exprs
 
-# Expressions as JavaScript, as crates/veri-codegen-js writes them, on
-# the emitter state of the C backend in Veri (emit/gen.vr). Each returns
+# Expressions as JavaScript, as crates/veree-codegen-js writes them, on
+# the emitter state of the C backend in Veree (emit/gen.vr). Each returns
 # a JavaScript expression with no side effect (a literal, a local or a
 # temporary) after writing the statements that compute it, so that
 # everything runs left to right as in the interpreter. Values are laid
@@ -38,7 +38,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         if not g.keeps("op", n.start, n.end):
             if t == "i32": return bind(&mut g, "(0 - {v})")
             return bind(&mut g, "(-{v})")
-        return bind(&mut g, "veri_neg_{suffix(t)}({v}, {loc(&g, n.start)})")
+        return bind(&mut g, "veree_neg_{suffix(t)}({v}, {loc(&g, n.start)})")
     if k == "Convert":
         let v = expr(&mut g, &n.kids[0])
         let from = g.base(n.kids[0].ty)
@@ -66,7 +66,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let b_value = expr(&mut g, &n.kids[1])
         let b = bind(&mut g, b_value)
         return "(Math.abs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
-    if k == "Steps": return Untrusted("(veri_steps - veri_start)")
+    if k == "Steps": return Untrusted("(veree_steps - veree_start)")
     if k == "Refine":
         if not g.keeps("refine", n.start, n.end):
             return expr(&mut g, &n.kids[0])
@@ -79,7 +79,7 @@ pub fn expr(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let from = g.base(n.kids[0].ty)
         let inner = n.ty[7..n.ty.len - 1]
         if from == "i64" and inner == "i32":
-            return bind(&mut g, "veri_try_i32({v})")
+            return bind(&mut g, "veree_try_i32({v})")
         if from == "i32" and inner == "i64":
             return bind(&mut g, "[1, BigInt({v})]")
         return bind(&mut g, "[1, {v}]")
@@ -204,7 +204,7 @@ pub fn arith(
     at: i64,
     keep: bool,
 ) -> Untrusted[Str]:
-    examples: added() == "let t1 = veri_add_i64(a, b, \"a.vr:1:1\");"
+    examples: added() == "let t1 = veree_add_i64(a, b, \"a.vr:1:1\");"
     if t == "f64": return bind(&mut g, "({l} {op} {r})")
     if not keep:
         if op == "/" and t == "i32":
@@ -216,7 +216,7 @@ pub fn arith(
     elif op == "-": name = "sub"
     elif op == "*": name = "mul"
     elif op == "/": name = "div"
-    bind(&mut g, "veri_{name}_{suffix(t)}({l}, {r}, {loc(&g, at)})")
+    bind(&mut g, "veree_{name}_{suffix(t)}({l}, {r}, {loc(&g, at)})")
 
 fn added() -> Untrusted[Str]:
     var g = gen.Gen.new(Untrusted("ab"), Untrusted("a.vr"), [])
@@ -246,8 +246,8 @@ fn compare(
         or t == "()"
     )
     if not plain:
-        if op == "==": return "veri_eq({l}, {r})"
-        return "(!veri_eq({l}, {r}))"
+        if op == "==": return "veree_eq({l}, {r})"
+        return "(!veree_eq({l}, {r}))"
     var sym = op
     if op == "==": sym = Untrusted("===")
     if op == "!=": sym = Untrusted("!==")

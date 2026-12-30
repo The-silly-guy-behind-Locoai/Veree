@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/export.rs
-assertion_line: 72
-expression: "show(&veri_cli::export_lean(&file))"
-input_file: tests/golden/export/recursion.vr
----
-wrote recursion.lean: 2 definitions, 3 theorems, 0 loop lemmas
-left out `halve`: it calls itself and has no `decreases`
-Lean re-checked 3 of 3 proofs

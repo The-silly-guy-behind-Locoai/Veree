@@ -1,9 +1,9 @@
 module driver.saved
 
-# The calls `veri prove --save` kept in tests/found/NAME/, which `veri
+# The calls `veree prove --save` kept in tests/found/NAME/, which `veree
 # test` runs again after the examples and tests: each in the program
 # with its `main` replaced by the call, quietly, with a step budget, as
-# veri-cli's replay does.
+# veree-cli's replay does.
 
 use check.front
 use driver.checking
@@ -14,7 +14,7 @@ use syntax.items
 use syntax.lex
 use syntax.parse
 
-# A call `veri prove --save` kept: its file's name and its lines.
+# A call `veree prove --save` kept: its file's name and its lines.
 pub type Found:
     name: Untrusted[Str]
     text: Untrusted[Str]
@@ -121,7 +121,7 @@ pub type Replay:
     kind: Str
     said: Untrusted[Str]
 
-# Run `call` in the program at `path`, as veri-cli's replay does.
+# Run `call` in the program at `path`, as veree-cli's replay does.
 pub fn replay(
     path: Str,
     src: Untrusted[Str],

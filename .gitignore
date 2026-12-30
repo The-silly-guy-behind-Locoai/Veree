@@ -1,6 +1,6 @@
 /target
 .DS_Store
-# Output of `veri build` next to example and golden sources.
+# Output of `veree build` next to example and golden sources.
 /examples/*
 !/examples/*.vr
 !/examples/*.in
@@ -23,8 +23,8 @@
 /examples/**/*.html
 /tests/golden/replay/*.recorded
 
-# Built by `veri build` inside selfhost/
+# Built by `veree build` inside selfhost/
 /selfhost/compiler
 /selfhost/compiler.c
-/selfhost/veri
-/selfhost/veri.c
+/selfhost/veree
+/selfhost/veree.c

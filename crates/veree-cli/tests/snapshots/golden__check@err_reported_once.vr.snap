@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_reported_once.vr
+---
+--- stderr ---
+[V0114] Error: Car has no field `usage`
+   ╭─[ err_reported_once.vr:8:46 ]
+   │
+ 8 │ fn far(car: Car, more: i64[km]) -> bool: car.usage * more == more
+   │                                              ──┬──  
+   │                                                ╰──── unknown_field
+   │ 
+   │ Help: its fields are `used`
+───╯
+[V0114] Error: Car has no field `usage`
+    ╭─[ err_reported_once.vr:11:20 ]
+    │
+ 11 │     let all = [car.usage]
+    │                    ──┬──  
+    │                      ╰──── unknown_field
+    │ 
+    │ Help: its fields are `used`
+────╯
+--- exit code 1 ---

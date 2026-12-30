@@ -1,4 +1,4 @@
-# `while` is not Veri: the grammar stops at the first character that
+# `while` is not Veree: the grammar stops at the first character that
 # cannot continue a valid file.
 
 fn main():

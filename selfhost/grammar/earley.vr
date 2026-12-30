@@ -1,7 +1,7 @@
 module grammar.earley
 
 # An Earley recognizer for `gbnf.Grammar`, as
-# crates/veri-grammar/src/earley.rs: does a text match the grammar, and
+# crates/veree-grammar/src/earley.rs: does a text match the grammar, and
 # if not, how far does it get? The grammar becomes plain productions over
 # symbols: a rule `r` is the symbol `r`, a character class `c` the symbol
 # `-1 - c`. Productions are kept flat (`syms` from `starts[p]`, `lens[p]`

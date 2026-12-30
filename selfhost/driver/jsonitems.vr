@@ -1,6 +1,6 @@
 module driver.jsonitems
 
-# The items of a file, views and styles as `veri ast --json` writes them:
+# The items of a file, views and styles as `veree ast --json` writes them:
 # `{"items": [...]}`, each item with its attributes, blank line, `pub`
 # and kind.
 

@@ -1,12 +1,12 @@
 # Files, programs and the command line: a file written, read back and
 # removed, a program given input, and the messages when something fails.
 
-# A folder of its own: the first `/tmp/veri-golden-files-N` that `mkdir`
+# A folder of its own: the first `/tmp/veree-golden-files-N` that `mkdir`
 # can make, so runs at the same time (the tests of several backends) do
 # not share it.
 fn own_folder() -> Str:
     for i in 0..1000:
-        let dir = "/tmp/veri-golden-files-{i}"
+        let dir = "/tmp/veree-golden-files-{i}"
         match run_program("mkdir", [dir], ""):
             Ok(exit):
                 if exit.code == 0: return dir
@@ -39,4 +39,4 @@ fn main():
         Ok(exit): print("{exit.code}: {exit.out}{exit.err}")
         Err(e): print(e)
     show(run_program("sh", ["-c", "kill -9 $$"], ""))
-    show(run_program("veri-no-such-program", ["x"], ""))
+    show(run_program("veree-no-such-program", ["x"], ""))

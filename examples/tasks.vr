@@ -1,6 +1,6 @@
 # Count the words of several lines in parallel tasks. Each task adds its
 # count to one shared total, holding the lock while it reads and writes,
-# so no update is lost: `veri check --explore` finds no order of the
+# so no update is lost: `veree check --explore` finds no order of the
 # tasks' steps that changes the result.
 
 pub fn count_words(line: Str) -> i64:

@@ -1,6 +1,6 @@
 module prove.names
 
-# Names for long terms, as in crates/veri-prove/src/names.rs. A value is
+# Names for long terms, as in crates/veree-prove/src/names.rs. A value is
 # the text of an SMT term, and `b.n += 1` writes the old `b` into the new
 # one more than once: after twenty such lines the text would fill the
 # memory. So a term that is long gets a name, which Z3 replaces by the

@@ -5,30 +5,30 @@ members = ["crates/*"]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "Apache-2.0"
 
 [workspace.dependencies]
-veri-diagnostics = { path = "crates/veri-diagnostics" }
-veri-lexer = { path = "crates/veri-lexer" }
-veri-ast = { path = "crates/veri-ast" }
-veri-parser = { path = "crates/veri-parser" }
-veri-fmt = { path = "crates/veri-fmt" }
-veri-check = { path = "crates/veri-check" }
-veri-interp = { path = "crates/veri-interp" }
-veri-codegen-c = { path = "crates/veri-codegen-c" }
-veri-codegen-js = { path = "crates/veri-codegen-js" }
-veri-codegen-web = { path = "crates/veri-codegen-web" }
-veri-codegen-native = { path = "crates/veri-codegen-native" }
-veri-codegen-wasm = { path = "crates/veri-codegen-wasm" }
-veri-context = { path = "crates/veri-context" }
-veri-diff = { path = "crates/veri-diff" }
-veri-grammar = { path = "crates/veri-grammar" }
-veri-slop = { path = "crates/veri-slop" }
-veri-macro = { path = "crates/veri-macro" }
-veri-std = { path = "crates/veri-std" }
-veri-prove = { path = "crates/veri-prove" }
-veri-explain = { path = "crates/veri-explain" }
-veri-export = { path = "crates/veri-export" }
+veree-diagnostics = { path = "crates/veree-diagnostics" }
+veree-lexer = { path = "crates/veree-lexer" }
+veree-ast = { path = "crates/veree-ast" }
+veree-parser = { path = "crates/veree-parser" }
+veree-fmt = { path = "crates/veree-fmt" }
+veree-check = { path = "crates/veree-check" }
+veree-interp = { path = "crates/veree-interp" }
+veree-codegen-c = { path = "crates/veree-codegen-c" }
+veree-codegen-js = { path = "crates/veree-codegen-js" }
+veree-codegen-web = { path = "crates/veree-codegen-web" }
+veree-codegen-native = { path = "crates/veree-codegen-native" }
+veree-codegen-wasm = { path = "crates/veree-codegen-wasm" }
+veree-context = { path = "crates/veree-context" }
+veree-diff = { path = "crates/veree-diff" }
+veree-grammar = { path = "crates/veree-grammar" }
+veree-slop = { path = "crates/veree-slop" }
+veree-macro = { path = "crates/veree-macro" }
+veree-std = { path = "crates/veree-std" }
+veree-prove = { path = "crates/veree-prove" }
+veree-explain = { path = "crates/veree-explain" }
+veree-export = { path = "crates/veree-export" }
 ariadne = "0.6"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

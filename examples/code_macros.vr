@@ -2,7 +2,7 @@
 # compiles. It takes the source text of a call's arguments and gives
 # source text, which takes the call's place. Here `squares!(10)` becomes
 # an array literal worked out at compile time, and `show!(e)` prints an
-# expression as written next to its value. `veri expand code_macros.vr`
+# expression as written next to its value. `veree expand code_macros.vr`
 # prints the code they make.
 
 use std.text

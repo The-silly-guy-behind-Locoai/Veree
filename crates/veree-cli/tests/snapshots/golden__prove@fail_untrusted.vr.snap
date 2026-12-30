@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 170
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_untrusted.vr
+---
+proved 3 of 4 checks
+--- stderr ---
+[V0300] Error: in `spread`, could not prove that the divisor `3 - s.len` is not zero
+   ╭─[ fail_untrusted.vr:6:5 ]
+   │
+ 6 │     10 / (3 - s.len)
+   │     ────────┬───────  
+   │             ╰───────── not_proved
+   │ 
+   │ Help: it fails when s = Untrusted("aaa"); running `spread(Untrusted("aaa"))` traps: division by zero
+───╯
+--- exit code 1 ---

@@ -1,4 +1,4 @@
-# Every template of `veri explain`: comparisons, chains, and/or/not,
+# Every template of `veree explain`: comparisons, chains, and/or/not,
 # implies, `is`, quantifiers, `old`, `result` and its fields, loops and
 # assertions.
 type Shape = Circle(r: i64) or Square(side: i64)

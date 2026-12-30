@@ -1,10 +1,10 @@
 module driver.compiling
 
-# A large C program compiled in parts at once, as crates/veri-cli/src/cc.rs
+# A large C program compiled in parts at once, as crates/veree-cli/src/cc.rs
 # does: every part holds the runtime, the types and the prototypes, and a
-# share of the functions; the last (`VERI_PART_MAIN`) also holds the
+# share of the functions; the last (`VEREE_PART_MAIN`) also holds the
 # runtime's state and `main`. One `sh` script splits the parts it reads
-# at `//VERI-PART` lines into a temporary folder, compiles them side by
+# at `//VEREE-PART` lines into a temporary folder, compiles them side by
 # side and links them.
 
 # Function lines at which a program is worth compiling in parts.
@@ -22,9 +22,9 @@ pub fn in_parts(
     if parts.len == 0: return false
     var input: [Untrusted[Str]] = []
     for p in parts:
-        input.push(Untrusted("//VERI-PART"))
+        input.push(Untrusted("//VEREE-PART"))
         input.push(p)
-    let script = "d=$(mktemp -d) || exit 1; awk -v d=\"$d\" '$0 == \"//VERI-PART\" \{ n++; f = d \"/part\" n \".c\"; next \} \{ print > f \}'; cc=\"$\{CC:-cc\}\"; pids=; for f in \"$d\"/part*.c; do \"$cc\" -std=c11 -O2 -w -c -o \"$\{f%.c\}.o\" \"$f\" & pids=\"$pids $!\"; done; ok=0; for p in $pids; do wait $p || ok=1; done; if [ $ok = 0 ]; then \"$cc\" -o \"$1\" \"$d\"/part*.o -lm; ok=$?; fi; rm -rf \"$d\"; exit $ok"
+    let script = "d=$(mktemp -d) || exit 1; awk -v d=\"$d\" '$0 == \"//VEREE-PART\" \{ n++; f = d \"/part\" n \".c\"; next \} \{ print > f \}'; cc=\"$\{CC:-cc\}\"; pids=; for f in \"$d\"/part*.c; do \"$cc\" -std=c11 -O2 -w -c -o \"$\{f%.c\}.o\" \"$f\" & pids=\"$pids $!\"; done; ok=0; for p in $pids; do wait $p || ok=1; done; if [ $ok = 0 ]; then \"$cc\" -o \"$1\" \"$d\"/part*.o -lm; ok=$?; fi; rm -rf \"$d\"; exit $ok"
     match run_program("sh", ["-c", script, "sh", stem], "{Str.join(input, "\n")}\n"):
         Ok(exit): exit.code == 0
         Err(why): why.len < 0
@@ -60,7 +60,7 @@ pub fn split(
     for defs < lines.len and lines[defs].len > 0:
         decreases lines.len - defs
         defs += 1
-    # Each unit is a function, `veri_main` with `main` the last.
+    # Each unit is a function, `veree_main` with `main` the last.
     var starts: [i64] = []
     var ends: [i64] = []
     var current = -1
@@ -69,7 +69,7 @@ pub fn split(
         let l = lines[i]
         if main_at < 0:
             if current < 0 and l.len > 0:
-                if begins(l, "static void veri_main(void)"): main_at = i
+                if begins(l, "static void veree_main(void)"): main_at = i
                 elif begins(l, "static "): current = i
                 else: return []
             if current >= 0 and l == "\}":
@@ -104,8 +104,8 @@ pub fn split(
     bodies.push(Str.join(body, "\n"))
     var parts: [Untrusted[Str]] = []
     for b in 0..bodies.len:
-        var defines = "#define VERI_SPLIT 1\n"
-        if b == bodies.len - 1: defines = "{defines}#define VERI_PART_MAIN 1\n"
+        var defines = "#define VEREE_SPLIT 1\n"
+        if b == bodies.len - 1: defines = "{defines}#define VEREE_PART_MAIN 1\n"
         parts.push("{defines}{head}\n{bodies[b]}")
     parts
 

@@ -74,13 +74,13 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         let msg = text.quote(g.failure(&n))
         g.spec_begin()
         let c = exprs.expr(&mut g, &cond)
-        g.line("veri_check({c}, {g.loc(n.start)}, {msg});")
+        g.line("veree_check({c}, {g.loc(n.start)}, {msg});")
         return g.spec_end()
     if k == "Todo":
         let msg = text.quote(Untrusted(
             "todo() reached: this code is not written yet",
         ))
-        return g.line("veri_trap({g.loc(n.start)}, {msg});")
+        return g.line("veree_trap({g.loc(n.start)}, {msg});")
     let v = exprs.expr(&mut g, &n)
     if dest.len > 0 and n.ty != "!": g.line("{dest} = {v};")
     elif g.frees and drops.fresh(&n):
@@ -170,7 +170,7 @@ pub fn refine_check(
     let said = g.text(g.fns[k].start, g.fns[k].end)
     let msg = text.quote("refinement of `{t}` failed: {said}")
     let loc = g.loc(at)
-    g.line("veri_check(v_{g.fn_name(k)}({loc}, {value}), {loc}, {msg});")
+    g.line("veree_check(v_{g.fn_name(k)}({loc}, {value}), {loc}, {msg});")
 
 fn op_assign(
     g: &mut gen.Gen,
@@ -185,7 +185,7 @@ fn op_assign(
     if not g.keeps("op", n.start, n.end):
         return g.line("{place} = ({types.cname(t)})({place} {op} {v});")
     let at = g.loc(n.kids[0].start)
-    let call = "veri_{operators.op_name(op)}_{exprs.suffix(t)}({place}, {v}, {at})"
+    let call = "veree_{operators.op_name(op)}_{exprs.suffix(t)}({place}, {v}, {at})"
     g.line("{place} = {call};")
 
 # The C lvalue of a local, a field or an element, with each index in a
@@ -205,7 +205,7 @@ pub fn place_of(
         let i_value = exprs.expr(&mut g, &n.kids[1])
         let i = g.bind(Untrusted("i64"), i_value)
         if g.keeps("op", n.start, n.end):
-            checks.push("veri_index({i}, {b}->len, {g.loc(n.start)});")
+            checks.push("veree_index({i}, {b}->len, {g.loc(n.start)});")
         return "{b}->ptr[{i}]"
     g.local(n.local)
 
@@ -284,7 +284,7 @@ fn drop_unnamed(
 fn spawn(g: &mut gen.Gen, n: &state.TNode):
     let at = g.loc(n.start)
     let start = text.quote(Untrusted("spawn while holding a lock"))
-    g.line("veri_check(*veri_held_count() == 0, {at}, {start});")
+    g.line("veree_check(*veree_held_count() == 0, {at}, {start});")
     into(&mut g, &n.kids[0], Untrusted(""))
     let end = text.quote(Untrusted("task ended holding a lock"))
-    g.line("veri_check(*veri_held_count() == 0, {at}, {end});")
+    g.line("veree_check(*veree_held_count() == 0, {at}, {end});")

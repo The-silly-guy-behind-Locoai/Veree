@@ -1,0 +1,70 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_safe_mixed.vr
+---
+--- stderr ---
+[V0103] Error: Untrusted[Str] does not fit into `Html` text
+   ╭─[ err_safe_mixed.vr:3:59 ]
+   │
+ 3 │ fn page(x: Untrusted[Str]) -> Html: "<p>{Html.escape(x)} {x}</p>"
+   │                                                           ┬  
+   │                                                           ╰── type_mismatch
+   │ 
+   │ Help: escape it for where it goes: `Html.escape(x)`
+───╯
+[V0103] Error: Sql does not fit into `Html` text
+   ╭─[ err_safe_mixed.vr:5:59 ]
+   │
+ 5 │ fn both(x: Untrusted[Str]) -> Html: "<p>{Html.escape(x)} {Sql.quote(x)}</p>"
+   │                                                           ──────┬─────  
+   │                                                                 ╰─────── type_mismatch
+   │ 
+   │ Help: escape it for where it goes: `Html.escape(x)`
+───╯
+[V0103] Error: a `Sql` value inside `'` quotes
+   ╭─[ err_safe_mixed.vr:7:47 ]
+   │
+ 7 │ fn query(x: Untrusted[Str]) -> Sql: "SELECT '{Sql.quote(x)}'"
+   │                                               ──────┬─────  
+   │                                                     ╰─────── type_mismatch
+   │ 
+   │ Help: remove the quotes around it: `quote` writes its own
+───╯
+[V0103] Error: the value wrapped in Html: expected Str, found Html
+   ╭─[ err_safe_mixed.vr:9:43 ]
+   │
+ 9 │ fn again(x: Untrusted[Str]) -> Html: Html("<p>{Html.escape(x)}</p>")
+   │                                           ────────────┬────────────  
+   │                                                       ╰────────────── type_mismatch
+   │ 
+   │ Help: text with a value of `Html` in it, like `"{x} ..."`, is `Html` already; `x.raw` gives its text, which is untrusted
+───╯
+[V0103] Error: two parts of a path without text between them
+    ╭─[ err_safe_mixed.vr:11:52 ]
+    │
+ 11 │ fn path(x: SafePath, y: SafePath) -> SafePath: "a/{x}{y}"
+    │                                                    ┬  
+    │                                                    ╰── type_mismatch
+    │ 
+    │ Help: write the `/` between them, like `"{folder}/{name}"`: two safe parts can make `..` together
+────╯
+[V0103] Error: an array element: expected Html, found Sql
+    ╭─[ err_safe_mixed.vr:13:58 ]
+    │
+ 13 │ fn list(xs: [Html], ys: [Sql]) -> Html: Str.join([xs[0], ys[0]], "")
+    │                                                          ──┬──  
+    │                                                            ╰──── type_mismatch
+    │ 
+    │ Help: text with a value of `Sql` in it, like `"{x} ..."`, is `Sql` already; `x.raw` gives its text, which is untrusted
+────╯
+[V0103] Error: a `Sql` value inside `"` quotes
+    ╭─[ err_safe_mixed.vr:16:16 ]
+    │
+ 16 │     "SELECT \"{Sql.quote(x)}\", '' {Sql.quote(x)}"
+    │                ──────┬─────  
+    │                      ╰─────── type_mismatch
+    │ 
+    │ Help: remove the quotes around it: `quote` writes its own
+────╯
+--- exit code 1 ---

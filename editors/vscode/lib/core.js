@@ -5,10 +5,10 @@
 const path = require("node:path");
 
 // ---------------------------------------------------------------------------
-// Positions. `veri check --json` gives each span as byte offsets into the
+// Positions. `veree check --json` gives each span as byte offsets into the
 // file as UTF-8 (`start`, `end`, end exclusive) plus a 1-based line and a
 // 1-based column counted in Unicode characters (not bytes). VS Code counts
-// UTF-16 code units from 0. `veri names` wants a column in *bytes*.
+// UTF-16 code units from 0. `veree names` wants a column in *bytes*.
 
 /** UTF-16 index of every line start. Breaks are \r\n, \n and \r, as in VS Code. */
 function lineStarts(text) {
@@ -60,7 +60,7 @@ function spanToRange(text, span, starts = lineStarts(text)) {
   return { start: positionAt(starts, start), end: positionAt(starts, end) };
 }
 
-/** 1-based UTF-8 byte column of a UTF-16 `character` on `lineText` (for `veri names`). */
+/** 1-based UTF-8 byte column of a UTF-16 `character` on `lineText` (for `veree names`). */
 function byteColumn(lineText, character) {
   return Buffer.byteLength(lineText.slice(0, character), "utf8") + 1;
 }
@@ -84,7 +84,7 @@ function describeFailure(stdout, stderr) {
   return tail(stderr) || tail(stdout) || "the program printed nothing";
 }
 
-/** Read the `--json` output of `veri check` or `veri prove`. */
+/** Read the `--json` output of `veree check` or `veree prove`. */
 function parseDiagnostics(stdout, stderr = "") {
   let value;
   try {
@@ -113,7 +113,7 @@ function parseDiagnostics(stdout, stderr = "") {
 }
 
 /** Sort diagnostics by file: `""` is the checked file, other keys are the
- *  paths (as `veri` names them) of the modules it uses. */
+ *  paths (as `veree` names them) of the modules it uses. */
 function groupByFile(diagnostics, mainFile) {
   const mainName = path.basename(mainFile);
   const groups = new Map();
@@ -143,7 +143,7 @@ function toEditorDiagnostics(text, diagnostics) {
   }));
 }
 
-/** `proved 5 of 8 checks` from the text output of `veri prove`. */
+/** `proved 5 of 8 checks` from the text output of `veree prove`. */
 function parseProveSummary(stdout) {
   const m = /proved (\d+) of (\d+) checks?/.exec(String(stdout));
   return m ? { proved: Number(m[1]), total: Number(m[2]) } : null;
@@ -160,20 +160,20 @@ function fromProver(d) {
 function proveMessage(summary, diagnostics) {
   const errors = diagnostics.filter((d) => d.severity === "error");
   if (errors.length && !errors.some(fromProver)) {
-    return { level: "error", text: "Veri: the file does not check, so nothing was proved (see Problems)." };
+    return { level: "error", text: "Veree: the file does not check, so nothing was proved (see Problems)." };
   }
   if (!summary) {
-    return { level: errors.length ? "warning" : "info", text: `Veri: prove finished with ${errors.length} unproved check(s).` };
+    return { level: errors.length ? "warning" : "info", text: `Veree: prove finished with ${errors.length} unproved check(s).` };
   }
   const failed = summary.total - summary.proved;
-  if (failed === 0) return { level: "info", text: `Veri: proved ${summary.proved} of ${summary.total} checks.` };
+  if (failed === 0) return { level: "info", text: `Veree: proved ${summary.proved} of ${summary.total} checks.` };
   return {
     level: "warning",
-    text: `Veri: proved ${summary.proved} of ${summary.total} checks; ${failed} could not be proved (see Problems).`,
+    text: `Veree: proved ${summary.proved} of ${summary.total} checks; ${failed} could not be proved (see Problems).`,
   };
 }
 
-/** Names in scope, from `veri names --json`. Null when the output is not that. */
+/** Names in scope, from `veree names --json`. Null when the output is not that. */
 function parseNames(stdout) {
   let value;
   try {
@@ -197,27 +197,27 @@ function isInside(child, folder, P = path) {
 }
 
 /**
- * Decide which `veri` to run. The setting (user or machine scope, never a
+ * Decide which `veree` to run. The setting (user or machine scope, never a
  * workspace file: package.json declares it `machine`) is the user's choice.
  * A bare name is looked up in PATH by us, skipping relative entries and
- * folders of the opened workspace, so a `veri` that a repository ships can
+ * folders of the opened workspace, so a `veree` that a repository ships can
  * never be run by accident. (`execFile` on Windows would try the current
  * folder first; this avoids that too.)
  *
  * env: PATH string and PATHEXT; fs: { isFile(p), isExecutable(p) }.
  */
 function resolveProgram({ setting, pathEnv = "", pathExt = "", platform = process.platform, workspaceFolders = [], fs }) {
-  const wanted = String(setting || "").trim() || "veri";
+  const wanted = String(setting || "").trim() || "veree";
   const win = platform === "win32";
   const P = win ? path.win32 : path.posix;
   const sep = win ? /[\\/]/ : /\//;
   if (sep.test(wanted) || path.isAbsolute(wanted)) {
     const abs = P.isAbsolute(wanted);
     if (!abs) {
-      return { ok: false, reason: "relative", message: `The setting veri.path ("${wanted}") must be an absolute path or just a program name, not a relative path.` };
+      return { ok: false, reason: "relative", message: `The setting veree.path ("${wanted}") must be an absolute path or just a program name, not a relative path.` };
     }
     if (!fs.isFile(wanted)) {
-      return { ok: false, reason: "missing", message: `The program set in veri.path does not exist: ${wanted}` };
+      return { ok: false, reason: "missing", message: `The program set in veree.path does not exist: ${wanted}` };
     }
     return { ok: true, path: wanted, source: "setting" };
   }
@@ -238,17 +238,17 @@ function resolveProgram({ setting, pathEnv = "", pathExt = "", platform = proces
     }
   }
   const extra = skipped
-    ? ` A program was found inside the opened folder (${skipped}) but is not run unless you choose it: put its absolute path in the setting veri.path.`
+    ? ` A program was found inside the opened folder (${skipped}) but is not run unless you choose it: put its absolute path in the setting veree.path.`
     : "";
   return {
     ok: false,
     reason: "notFound",
-    message: `Could not find the \`${wanted}\` program on PATH. Install Veri, or set veri.path to its absolute path.${extra}`,
+    message: `Could not find the \`${wanted}\` program on PATH. Install Veree, or set veree.path to its absolute path.${extra}`,
   };
 }
 
 // Arguments are arrays, never shell text. Names that start with `-` cannot
-// occur (paths are absolute), but `--` is not accepted by `veri`, so check.
+// occur (paths are absolute), but `--` is not accepted by `veree`, so check.
 function argsFor(command, file, extra = []) {
   if (path.basename(file).startsWith("-") && !path.isAbsolute(file)) throw new Error("file name starts with a dash");
   switch (command) {

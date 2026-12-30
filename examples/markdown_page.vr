@@ -1,4 +1,4 @@
-# Turn Markdown into HTML. `veri run examples/markdown_page.vr notes.md`
+# Turn Markdown into HTML. `veree run examples/markdown_page.vr notes.md`
 # reads a file; without an argument it renders a sample. The text is from
 # outside, so `to_html` escapes it: raw HTML and `javascript:` links in the
 # Markdown cannot reach the page.
@@ -6,7 +6,7 @@
 use std.markdown
 
 fn sample() -> Str:
-    "# Release notes\n\nVeri now has a *Markdown* module.\n\n- parses blocks and inline parts\n- escapes raw <b>HTML</b>\n- drops [bad links](javascript:alert(1))\n\nSee [the docs](https://example.com/docs \"Docs\")."
+    "# Release notes\n\nVeree now has a *Markdown* module.\n\n- parses blocks and inline parts\n- escapes raw <b>HTML</b>\n- drops [bad links](javascript:alert(1))\n\nSee [the docs](https://example.com/docs \"Docs\")."
 
 fn page(text: Untrusted[Str]) -> Html:
     let body = markdown.to_html(text)

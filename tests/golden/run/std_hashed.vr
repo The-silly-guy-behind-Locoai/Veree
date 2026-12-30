@@ -56,7 +56,7 @@ fn same():
     print("{leaf.hash() == tree.hash()} {tree.hash() == tree.clone().hash()}")
     let number = -5
     let empty = ""
-    let word = "veri"
+    let word = "veree"
     print("{number.hash()} {empty.hash()} {word.hash()} {true.hash()}")
 
 fn main():

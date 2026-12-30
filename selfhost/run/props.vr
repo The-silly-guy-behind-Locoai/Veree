@@ -1,6 +1,6 @@
 module run.props
 
-# Property tests, as veri-interp's: each function of the main file with
+# Property tests, as veree-interp's: each function of the main file with
 # an `ensures` is called with 100 generated arguments its `requires`
 # accepts; the first call that stops (a broken `ensures`, an overflow)
 # fails the property. A call that takes more than `call_steps()` shows

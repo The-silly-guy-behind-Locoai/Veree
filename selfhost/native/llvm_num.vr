@@ -1,7 +1,7 @@
 module native.llvm_num
 
 # Values and numeric instructions in LLVM's language, as
-# crates/veri-codegen-native/src/llvm/num.rs writes them. Its float
+# crates/veree-codegen-native/src/llvm/num.rs writes them. Its float
 # comparisons say what WebAssembly's do: ordered ones (`oeq`, `olt`, ...)
 # are false when either operand is NaN, and `une` is true then. Where
 # LLVM leaves a result undefined and WebAssembly does not, the operands

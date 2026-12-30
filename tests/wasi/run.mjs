@@ -19,8 +19,8 @@ if (isMainThread) {
   });
 } else {
   // The folders the program may use: the current one, and the whole
-  // disk unless VERI_WASI_FOLDERS is `.`.
-  const all = process.env.VERI_WASI_FOLDERS !== '.';
+  // disk unless VEREE_WASI_FOLDERS is `.`.
+  const all = process.env.VEREE_WASI_FOLDERS !== '.';
   const preopens = all ? { '.': '.', '/': '/' } : { '.': '.' };
   const wasi = new WASI({
     version: 'preview1',

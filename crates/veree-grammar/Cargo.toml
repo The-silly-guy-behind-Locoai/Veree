@@ -1,0 +1,17 @@
+[package]
+name = "veree-grammar"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde_json.workspace = true
+
+[dev-dependencies]
+veree-fmt.workspace = true
+veree-ast.workspace = true
+veree-parser.workspace = true
+serde_json.workspace = true

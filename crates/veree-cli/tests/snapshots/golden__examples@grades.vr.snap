@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: examples/grades.vr
+---
+ana: 82
+ben: 98
+cy: 100
+average: 85

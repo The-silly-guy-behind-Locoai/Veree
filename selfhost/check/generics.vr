@@ -1,6 +1,6 @@
 module check.generics
 
-# Generic types and functions, by copying, as veri-check does them. A
+# Generic types and functions, by copying, as veree-check does them. A
 # generic body is checked once with its type parameters open (`$T`); that
 # check reports its errors. Each use with type arguments gets its own
 # type (`Pair[i64, Str]`) or function (`first[i64]`), checked again with

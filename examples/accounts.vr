@@ -1,7 +1,7 @@
 # Move money between two accounts from several tasks. The balances are
 # behind a level-1 lock and the transfer log behind a level-2 lock, and
 # every task takes them in that order, so no two tasks can each wait for
-# the other: taking the log first does not compile. `veri check
+# the other: taking the log first does not compile. `veree check
 # --explore` finds no order that changes the result.
 
 type Balances:

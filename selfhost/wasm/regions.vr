@@ -1,6 +1,6 @@
 module wasm.regions
 
-# Giving memory back, as crates/veri-codegen-wasm/src/regions.rs: all a
+# Giving memory back, as crates/veree-codegen-wasm/src/regions.rs: all a
 # call or an iteration of a loop allocates lies above a mark, the end of
 # the heap when it started. When it is over, only a call's result and
 # what its `&mut` parameters lend, or the variables from outside the loop
@@ -124,7 +124,7 @@ fn movable(
     true
 
 # The region of a call of function `k` (in its wrapper), whose result is
-# in Veri local `result`.
+# in Veree local `result`.
 pub fn call_region(
     c: &state.Checker,
     w: &mut writer.W,

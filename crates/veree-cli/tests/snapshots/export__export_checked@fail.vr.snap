@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/export.rs
+expression: "show(&veree_cli::export_lean(&file))"
+input_file: tests/golden/export/fail.vr
+---
+wrote fail.lean: 1 definition, 1 theorem, 0 loop lemmas
+Lean re-checked 0 of 1 proofs
+  not re-checked: `sign` ensures result == 1 or result == -1

@@ -58,21 +58,21 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if k == "Wrap" or k == "Unwrap": return expr(&mut g, &n.kids[0])
     if k == "CtEq": return ct_eq(&mut g, &n)
     # The work done since the function started.
-    if k == "Steps": return Untrusted("(veri_steps - veri_start)")
+    if k == "Steps": return Untrusted("(veree_steps - veree_start)")
     if k == "Forall" or k == "Exists": return quantified(&mut g, &n)
     if k == "Random":
         let lo = expr(&mut g, &n.kids[0])
         let hi = expr(&mut g, &n.kids[1])
         return g.bind(
             Untrusted("i64"),
-            "veri_random({lo}, {hi}, {g.loc(n.start)})",
+            "veree_random({lo}, {hi}, {g.loc(n.start)})",
         )
-    if k == "Now": return g.bind(Untrusted("i64"), Untrusted("veri_now()"))
+    if k == "Now": return g.bind(Untrusted("i64"), Untrusted("veree_now()"))
     if k == "ReadLine":
         let line = g.temp()
-        g.line("veri_str {line};")
+        g.line("veree_str {line};")
         let o = types.cname(n.ty)
-        let read = "veri_read_line(&{line}) ? ({o})\{.tag = 1, .value = {line}\} : ({o})\{.tag = 0\}"
+        let read = "veree_read_line(&{line}) ? ({o})\{.tag = 1, .value = {line}\} : ({o})\{.tag = 0\}"
         return counts.made(&mut g, n.ty, read)
     if k == "Refine":
         if not g.keeps("refine", n.start, n.end):
@@ -102,7 +102,7 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let b = expr(&mut g, &n.kids[0])
         let whole = news.of(&g, &n.kids[0])
         let i = expr(&mut g, &n.kids[1])
-        var read = "{b}->ptr[veri_index({i}, {b}->len, {g.loc(n.start)})]"
+        var read = "{b}->ptr[veree_index({i}, {b}->len, {g.loc(n.start)})]"
         if not g.keeps("op", n.start, n.end): read = "{b}->ptr[{i}]"
         let v = g.bind(n.ty, read)
         return news.after_read(&mut g, whole, n.ty, v)
@@ -114,7 +114,7 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let p = expr(&mut g, &n.kids[0])
         let whole = news.of(&g, &n.kids[0])
         let s = expr(&mut g, &n.kids[1])
-        let joined = "veri_join({p}->ptr, {p}->len, {s})"
+        let joined = "veree_join({p}->ptr, {p}->len, {s})"
         let v = counts.made(&mut g, Untrusted("Str"), joined)
         return news.after_read(&mut g, whole, Untrusted("Str"), v)
     if k == "System": return system.system(&mut g, &n)
@@ -134,7 +134,7 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let o = types.cname(n.ty)
         return g.bind(
             n.ty,
-            "veri_parse_i64({s}, &{v}) ? ({o})\{.tag = 1, .value = {v}\} : ({o})\{.tag = 0\}",
+            "veree_parse_i64({s}, &{v}) ? ({o})\{.tag = 1, .value = {v}\} : ({o})\{.tag = 0\}",
         )
     if k == "Near":
         let a_value = expr(&mut g, &n.kids[0])
@@ -150,7 +150,10 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
                 Untrusted("i64"),
                 "((int64_t)(unsigned char){s}.ptr[{i}])",
             )
-        return g.bind(Untrusted("i64"), "veri_byte({s}, {i}, {g.loc(n.start)})")
+        return g.bind(
+            Untrusted("i64"),
+            "veree_byte({s}, {i}, {g.loc(n.start)})",
+        )
     if k == "Logic": return operators.logic(&mut g, &n)
     if k == "Call": return call(&mut g, &n)
     # The rest hold statements: give them a temporary to put their
@@ -175,19 +178,19 @@ fn int(n: &state.TNode) -> Untrusted[Str]:
 
 # A string from a C literal; its length is the literal's size.
 fn string(lit: Untrusted[Str]) -> Untrusted[Str]:
-    "((veri_str)\{{lit}, sizeof({lit}) - 1\})"
+    "((veree_str)\{{lit}, sizeof({lit}) - 1\})"
 
 fn interp(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let sb = g.temp()
-    g.line("veri_sb {sb} = \{0\};")
+    g.line("veree_sb {sb} = \{0\};")
     for part in n.kids:
         if part.kind == "Text":
             let lit = text.literal(part.text)
-            g.line("veri_sb_push(&{sb}, {lit}, sizeof({lit}) - 1);")
+            g.line("veree_sb_push(&{sb}, {lit}, sizeof({lit}) - 1);")
         else:
             let v = expr(&mut g, &part)
-            g.line("veri_sb_{piece(g.base(part.ty))}(&{sb}, {v});")
-    counts.made(&mut g, Untrusted("Str"), "veri_sb_done(&{sb})")
+            g.line("veree_sb_{piece(g.base(part.ty))}(&{sb}, {v});")
+    counts.made(&mut g, Untrusted("Str"), "veree_sb_done(&{sb})")
 
 # `forall v in lo..hi: body` (or `exists`): a loop that stops at the
 # first value that decides the answer.
@@ -267,7 +270,7 @@ fn try_into(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let value = "({fits}) ? ({o})\{.tag = 1, .value = ({types.cname(inner)}){s}\} : ({o})\{.tag = 0\}"
     g.bind(n.ty, value)
 
-# How a printable type is printed: `veri_print_X`, `veri_sb_X`.
+# How a printable type is printed: `veree_print_X`, `veree_sb_X`.
 fn piece(t: Untrusted[Str]) -> Str:
     if t == "f64": return "f64"
     if t == "bool": return "bool"
@@ -276,7 +279,7 @@ fn piece(t: Untrusted[Str]) -> Str:
 
 fn print_value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let v = expr(&mut g, &n.kids[0])
-    g.line("veri_print_{piece(g.base(n.kids[0].ty))}({v});")
+    g.line("veree_print_{piece(g.base(n.kids[0].ty))}({v});")
     Untrusted("0")
 
 # The runtime's suffix for an integer type.
@@ -309,12 +312,12 @@ fn ct_eq(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let x = g.bind(t, x_value)
     let y_value = expr(&mut g, &n.kids[1])
     let y = g.bind(t, y_value)
-    if t == "Str": return "veri_ct_eq({x}.ptr, {x}.len, {y}.ptr, {y}.len)"
+    if t == "Str": return "veree_ct_eq({x}.ptr, {x}.len, {y}.ptr, {y}.len)"
     if ty.is_array(t):
         let e = types.cname(ty.elem(t))
         let size = "(int64_t)sizeof({e})"
-        return "veri_ct_eq({x}->ptr, {x}->len * {size}, {y}->ptr, {y}->len * {size})"
-    "veri_ct_eq(&{x}, (int64_t)sizeof({x}), &{y}, (int64_t)sizeof({y}))"
+        return "veree_ct_eq({x}->ptr, {x}->len * {size}, {y}->ptr, {y}->len * {size})"
+    "veree_ct_eq(&{x}, (int64_t)sizeof({x}), &{y}, (int64_t)sizeof({y}))"
 
 # Text made safe: escaped, quoted, or a path checked.
 fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
@@ -323,20 +326,20 @@ fn safe_text(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     if op == "from_bytes":
         let whole = news.of(&g, &n.kids[0])
         let out = g.temp()
-        g.line("veri_str {out};")
+        g.line("veree_str {out};")
         let t = types.cname(n.ty)
-        let read = "veri_from_bytes({s_value}->ptr, {s_value}->len, &{out}) ? ({t})\{.tag = 1, .value = {out}\} : ({t})\{.tag = 0\}"
+        let read = "veree_from_bytes({s_value}->ptr, {s_value}->len, &{out}) ? ({t})\{.tag = 1, .value = {out}\} : ({t})\{.tag = 0\}"
         let made = counts.made(&mut g, n.ty, read)
         return news.after_read(&mut g, whole, n.ty, made)
     let s = g.bind(Untrusted("Str"), s_value)
     if op == "escape_html":
-        return counts.made(&mut g, n.ty, "veri_escape_html({s})")
+        return counts.made(&mut g, n.ty, "veree_escape_html({s})")
     if op == "quote_sql":
-        return counts.made(&mut g, n.ty, "veri_quote({s}, \"''\", 2)")
+        return counts.made(&mut g, n.ty, "veree_quote({s}, \"''\", 2)")
     if op == "quote_shell":
-        return counts.made(&mut g, n.ty, "veri_quote({s}, \"'\\\\''\", 4)")
+        return counts.made(&mut g, n.ty, "veree_quote({s}, \"'\\\\''\", 4)")
     let o = types.cname(n.ty)
     g.bind(
         n.ty,
-        "veri_check_path({s}) ? ({o})\{.tag = 1, .value = {s}\} : ({o})\{.tag = 0\}",
+        "veree_check_path({s}) ? ({o})\{.tag = 1, .value = {s}\} : ({o})\{.tag = 0\}",
     )

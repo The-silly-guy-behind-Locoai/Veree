@@ -1,6 +1,6 @@
 module export.body
 
-# Bodies as Lean terms, as crates/veri-export/src/body.rs writes them:
+# Bodies as Lean terms, as crates/veree-export/src/body.rs writes them:
 # each assignment a new `let` of the same name, an `if` statement the
 # tuple of the variables it changes, a loop a recursive helper
 # (export/loops.vr).

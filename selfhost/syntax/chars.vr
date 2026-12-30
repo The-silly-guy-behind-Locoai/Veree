@@ -113,7 +113,7 @@ pub fn debug(s: Untrusted[Str]) -> Untrusted[Str]:
         i += n
     "\"{out}\""
 
-# A string literal of Veri whose value is `s`.
+# A string literal of Veree whose value is `s`.
 pub fn literal(s: Untrusted[Str]) -> Untrusted[Str]:
     examples: literal(Untrusted("a\{")) == "\"a\\\{\""
     var out = Untrusted("")
@@ -146,7 +146,7 @@ pub fn string_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
 # The end of the code inside `{...}` starting at `start`: the index of
 # the closing `}`, or of the first byte that cannot be there (`{`, a line
 # break, or the end). A string literal inside is skipped whole; one not
-# closed on its line runs to the end, as in veri-lexer.
+# closed on its line runs to the end, as in veree-lexer.
 pub fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
     examples: code_end(Untrusted("x\} y"), 0, 4) == 1
     var i = start
@@ -162,7 +162,7 @@ pub fn code_end(s: Untrusted[Str], start: i64, end: i64) -> i64:
     end
 
 # Whether a byte, followed by `next`, is one of the one-character
-# punctuation tokens (`&&` is not: Veri writes it `and`).
+# punctuation tokens (`&&` is not: Veree writes it `and`).
 pub fn is_punct(c: i64, next: i64) -> bool:
     examples: is_punct(40, 0) and not is_punct(59, 0) and not is_punct(38, 38)
     if c == 38: return next != 38
@@ -171,7 +171,7 @@ pub fn is_punct(c: i64, next: i64) -> bool:
         if ok.byte(i) == c: return true
     false
 
-# Whether a number literal is one Veri reads: no leading zero, an integer
+# Whether a number literal is one Veree reads: no leading zero, an integer
 # up to 2^64 - 1, a float that is finite.
 # Whether the whole part of a number starts with a zero and has more
 # digits.

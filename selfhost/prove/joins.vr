@@ -1,6 +1,6 @@
 module prove.joins
 
-# `Str.join(parts, sep)` in the solver, as crates/veri-prove/src/joins.rs
+# `Str.join(parts, sep)` in the solver, as crates/veree-prove/src/joins.rs
 # has it: `str_join` of the array's contents, their number and the
 # separator. Each join comes with its last steps written out: of no parts
 # it is empty, of one it is that part, and of more it is the join of all

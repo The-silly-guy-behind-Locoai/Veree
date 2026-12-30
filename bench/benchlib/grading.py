@@ -51,9 +51,9 @@ def first_lines(text, count=4):
 
 
 class Grader:
-    def __init__(self, veri):
-        self.veri = veri
-        self.tmp = tempfile.mkdtemp(prefix="veri-bench-")
+    def __init__(self, veree):
+        self.veree = veree
+        self.tmp = tempfile.mkdtemp(prefix="veree-bench-")
         self.cache = os.path.join(self.tmp, "cache")
         os.makedirs(self.cache)
         self.counter = 0
@@ -64,19 +64,19 @@ class Grader:
 
     # -- running the compiler -------------------------------------------
 
-    def veri_run(self, args, cwd, stdin="", timeout=30.0):
+    def veree_run(self, args, cwd, stdin="", timeout=30.0):
         env = {
-            "VERI_CACHE": self.cache,
-            "VERI_PROOF_CACHE": os.path.join(self.cache, "proofs"),
+            "VEREE_CACHE": self.cache,
+            "VEREE_PROOF_CACHE": os.path.join(self.cache, "proofs"),
             "HOME": cwd,
         }
-        result = run([self.veri] + list(args), cwd, stdin, timeout, env)
+        result = run([self.veree] + list(args), cwd, stdin, timeout, env)
         if result.timed_out:
-            raise Outcome("timeout", "veri %s took over %ds" % (" ".join(args[:1]), timeout))
+            raise Outcome("timeout", "veree %s took over %ds" % (" ".join(args[:1]), timeout))
         return result
 
     def ast_text(self, name, cwd):
-        result = self.veri_run(["ast", name], cwd)
+        result = self.veree_run(["ast", name], cwd)
         return result.out if result.code == 0 else ""
 
     # -- the pipeline ---------------------------------------------------
@@ -112,13 +112,13 @@ class Grader:
         with open(sol, "w") as f:
             f.write(text)
         # 1. layout is not measured: rewrite the file in canonical form
-        fmt = self.veri_run(["fmt", "sol.vr"], work)
+        fmt = self.veree_run(["fmt", "sol.vr"], work)
         if fmt.code != 0:
             raise Outcome("does not compile", first_lines(fmt.err + fmt.out))
         # 2. refuse before anything runs: forbidden effects by token
         default = ("io",) if problem.meta.get("prove") else effects.DEFAULT_ALLOWED
         allowed = set(problem.meta.get("effects", default))
-        tokens = self.veri_run(["tokens", "sol.vr"], work)
+        tokens = self.veree_run(["tokens", "sol.vr"], work)
         self.refuse_extra(effects.token_effects(tokens.out), allowed)
         # 3. functions: leave out the solution's own main, we add ours
         if problem.kind == "functions":
@@ -129,13 +129,13 @@ class Grader:
         self.check_items(problem, work)
         # 4. compile (a harness for functions, the file for the rest)
         target = self.harness(problem, work) if problem.kind == "functions" else "sol.vr"
-        check = self.veri_run(["check", "--json", target], work)
+        check = self.veree_run(["check", "--json", target], work)
         if check.code != 0:
             raise Outcome("does not compile", self.compile_error(check.out))
         # 5. effects the compiler infers for every function, even private
         self.probe_effects(target, work, allowed)
         # 6. trusted blocks would let a solution skip its proofs
-        trust = self.veri_run(["trust", "--json", target], work)
+        trust = self.veree_run(["trust", "--json", target], work)
         try:
             blocks = json.loads(trust.out)["unsafe"]
         except (ValueError, KeyError, TypeError):
@@ -163,7 +163,7 @@ class Grader:
     def strip_main(self, work):
         """Cut the solution's `main` out of sol.vr (by its span)."""
         sol = os.path.join(work, "sol.vr")
-        spans = self.veri_run(["ast", "--spans", "sol.vr"], work).out
+        spans = self.veree_run(["ast", "--spans", "sol.vr"], work).out
         m = re.search(r"^Fn main\(.*@(\d+)\.\.(\d+)$", spans, re.M)
         if m:
             with open(sol, "rb") as f:
@@ -171,7 +171,7 @@ class Grader:
             start, end = int(m.group(1)), int(m.group(2))
             with open(sol, "wb") as f:
                 f.write(raw[:start] + raw[end:])
-            self.veri_run(["fmt", "sol.vr"], work)
+            self.veree_run(["fmt", "sol.vr"], work)
 
     def harness(self, problem, work):
         lines = []
@@ -184,7 +184,7 @@ class Grader:
             body = f.read().rstrip("\n")
         with open(os.path.join(work, "harness.vr"), "w") as f:
             f.write(body + "\n" + "\n".join(lines) + "\n")
-        self.veri_run(["fmt", "harness.vr"], work)
+        self.veree_run(["fmt", "harness.vr"], work)
         return "harness.vr"
 
     def probe_effects(self, target, work, allowed):
@@ -192,7 +192,7 @@ class Grader:
             probe = effects.probe_source(f.read())
         with open(os.path.join(work, "probe.vr"), "w") as f:
             f.write(probe)
-        result = self.veri_run(["check", "--json", "probe.vr"], work)
+        result = self.veree_run(["check", "--json", "probe.vr"], work)
         self.refuse_extra(effects.probed_effects(result.out), allowed)
 
     def check_items(self, problem, work):
@@ -203,7 +203,7 @@ class Grader:
             ref = os.path.join(work, "reference.vr")
             with open(ref, "w") as f:
                 f.write(problem.read("reference.vr"))
-            self.veri_run(["fmt", "reference.vr"], work)
+            self.veree_run(["fmt", "reference.vr"], work)
             self.reference_asts[problem.name] = self.ast_text("reference.vr", work)
         mine = self.ast_text("sol.vr", work)
         strict = bool(problem.meta.get("contract"))
@@ -217,7 +217,7 @@ class Grader:
 
     def test_functions(self, problem, work, target):
         timeout = problem.meta.get("timeout", 20)
-        result = self.veri_run(["run", target], work, timeout=timeout)
+        result = self.veree_run(["run", target], work, timeout=timeout)
         lines = [l.strip() for l in result.out.split("\n") if l.strip()]
         cases = problem.meta["cases"]
         if result.code != 0:
@@ -231,14 +231,14 @@ class Grader:
     def test_program(self, problem, work, target):
         timeout = problem.meta.get("timeout", 20)
         for case in problem.meta["cases"]:
-            result = self.veri_run(["run", target], work, case.get("stdin", ""), timeout)
+            result = self.veree_run(["run", target], work, case.get("stdin", ""), timeout)
             want = case["stdout"]
             if result.code != 0 or result.out.rstrip() != want.rstrip():
                 shown = first_lines(result.out or result.err, 2)
                 raise Outcome("wrong answer", "input %r: got %s" % (case.get("stdin", "")[:30], shown))
 
     def test_page(self, problem, work, target):
-        build = self.veri_run(["build", "--target", "web", target], work)
+        build = self.veree_run(["build", "--target", "web", target], work)
         if build.code != 0:
             raise Outcome("does not compile", first_lines(build.err + build.out))
         for number, case in enumerate(problem.meta["cases"]):
@@ -276,8 +276,8 @@ class Grader:
                 body = f.read().rstrip("\n")
             with open(os.path.join(work, proved), "w") as f:
                 f.write(body + "\n\nfn main():\n    print(0)\n")
-            self.veri_run(["fmt", proved], work)
-        result = self.veri_run(["prove", "--json", proved], work, timeout=problem.meta.get("prove_timeout", 240))
+            self.veree_run(["fmt", proved], work)
+        result = self.veree_run(["prove", "--json", proved], work, timeout=problem.meta.get("prove_timeout", 240))
         if result.code != 0:
             raise Outcome("not proved", self.compile_error(result.out) or first_lines(result.err))
         try:

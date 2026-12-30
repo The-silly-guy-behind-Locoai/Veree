@@ -1,0 +1,6 @@
+# The `veree` command in Veree: `veree COMMAND FILE` with every stage of the
+# compiler in Veree (selfhost/driver/commands.vr lists the commands).
+
+use driver.commands
+
+fn main(): commands.run(program_args())

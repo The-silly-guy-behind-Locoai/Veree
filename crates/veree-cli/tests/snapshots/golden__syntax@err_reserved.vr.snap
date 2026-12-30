@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_reserved.vr
+---
+--- stderr ---
+[V0013] Error: `test` is a keyword and cannot be used as a name
+   ╭─[ err_reserved.vr:2:9 ]
+   │
+ 2 │     let test = 1
+   │         ──┬─  
+   │           ╰─── reserved_keyword
+   │ 
+   │ Help: choose a different name
+───╯
+--- exit code 1 ---

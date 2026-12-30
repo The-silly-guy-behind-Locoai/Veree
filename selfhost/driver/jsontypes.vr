@@ -1,6 +1,6 @@
 module driver.jsontypes
 
-# Names, types, units, float literals and patterns as `veri ast --json`
+# Names, types, units, float literals and patterns as `veree ast --json`
 # writes them.
 
 use driver.json

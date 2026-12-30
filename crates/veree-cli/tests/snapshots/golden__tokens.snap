@@ -1,0 +1,50 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::tokens(&load(path)))"
+input_file: tests/golden/tokens/basics.vr
+---
+0..15 DocComment "Doc comment."
+15..16 Newline
+16..18 Keyword fn
+19..23 Ident main
+23..24 Punct (
+24..25 Punct )
+25..26 Punct :
+26..27 Newline
+27..31 Indent
+31..34 Keyword let
+35..36 Ident n
+37..38 Punct =
+39..40 Int 3
+42..52 Comment "trailing"
+52..53 Newline
+57..59 Keyword if
+60..61 Ident n
+62..63 Punct >
+64..65 Int 2
+65..66 Punct :
+67..72 Ident print
+72..73 Punct (
+73..82 Str
+  Text "big "
+  Code
+    79..80 Ident n
+82..83 Punct )
+83..84 Newline
+88..91 Keyword for
+92..93 Ident i
+94..96 Keyword in
+97..98 Int 0
+98..100 Punct ..
+100..101 Ident n
+101..102 Punct :
+102..103 Newline
+103..111 Indent
+111..116 Ident print
+116..117 Punct (
+117..118 Ident i
+118..119 Punct )
+119..120 Newline
+120..120 Dedent
+120..120 Dedent
+120..120 Eof

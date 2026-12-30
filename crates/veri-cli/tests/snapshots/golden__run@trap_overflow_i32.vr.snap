@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: tests/golden/run/trap_overflow_i32.vr
----
---- stderr ---
-runtime error at trap_overflow_i32.vr:3:22: integer overflow in `+` (i32)
---- exit code 101 ---

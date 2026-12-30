@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_branch_types.vr
+---
+--- stderr ---
+[V0103] Error: every branch must have the same type: expected i64, found Str
+   ╭─[ err_branch_types.vr:3:11 ]
+   │
+ 3 │     else: "negative"
+   │           ─────┬────  
+   │                ╰────── type_mismatch
+───╯
+--- exit code 1 ---

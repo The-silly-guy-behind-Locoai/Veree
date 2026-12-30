@@ -1,5 +1,5 @@
 {
-  "veri_trace": 1,
+  "veree_trace": 1,
   "program": "guestbook.vr",
   "input": "Ana: Lovely place!\nBob: <script>alert('hi')</script>\njust text\nO'Brien: It's \"fine\" & cheap\n",
   "input_ended": true,

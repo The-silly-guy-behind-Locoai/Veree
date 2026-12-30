@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/targets.rs
+expression: "threaded(path, &work.join(stem), None)"
+input_file: tests/golden/threads/deadlock.vr
+---
+--- stderr ---
+runtime error at deadlock.vr:10:5: deadlock: every task waits for a lock another task holds
+--- exit code 101 ---

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_capture.vr
+---
+--- stderr ---
+[V0161] Error: a function value copies what it uses, and `xs` is a [i64], which is not copied
+   ╭─[ err_fn_value_capture.vr:4:32 ]
+   │
+ 4 │     let f = fn(i: i64) -> i64: xs[i]
+   │                                ─┬  
+   │                                 ╰── bad_function_value
+   │ 
+   │ Help: pass it to the function as a parameter instead
+───╯
+--- exit code 1 ---

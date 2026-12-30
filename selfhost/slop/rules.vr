@@ -1,6 +1,6 @@
 module slop.rules
 
-# The anti-slop rules, as veri-slop applies them to one file that has
+# The anti-slop rules, as veree-slop applies them to one file that has
 # checked: unused locals, parameters, bindings and private functions
 # (V0142), stubs (V0143), public functions that state no purpose
 # (V0147), copied bodies (V0155), one-use wrappers (V0156), unused theme

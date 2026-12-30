@@ -1,7 +1,7 @@
 module prove.after
 
 # After a loop: the facts that hold at every way out of it, as
-# crates/veri-prove/src/after.rs keeps them. The program evaluates an
+# crates/veree-prove/src/after.rs keeps them. The program evaluates an
 # invariant each time the body is about to run, and never at the end,
 # where `xs[i]` may be out of bounds. So a fact read there does not say
 # that its own checks hold: they are proved with it, or the fact is kept

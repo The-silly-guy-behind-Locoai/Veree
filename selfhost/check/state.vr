@@ -207,7 +207,7 @@ pub type TNode:
 # A checked body: its function (`sig`, or -1 for an example line or a
 # test, -2 - i for view function i), its locals, the body and its
 # contracts. Examples and tests of the main file have a `label` for
-# `veri test`: `example f` or `test "name"`.
+# `veree test`: `example f` or `test "name"`.
 pub type Body:
     sig: i64
     locals: [Local]
@@ -321,7 +321,7 @@ pub type Checker:
     # whether it moves the local, as check/owner.vr finds: -2 if not, else
     # the local it is part of, or -1. The C backend frees arrays by it.
     reads: [i64]
-    # What `veri names` looks for (check/probe.vr).
+    # What `veree names` looks for (check/probe.vr).
     cursor: probe.Probe
     # Whether a generic template is being checked (its lambdas are
     # dropped), the function whose lambdas are being numbered, and how
@@ -331,7 +331,7 @@ pub type Checker:
     lambda_homes: [Untrusted[Str]]
     lambda_counts: [i64]
 
-# A trait law for one implementing type, as `veri prove` proves it: the
+# A trait law for one implementing type, as `veree prove` proves it: the
 # span of its name, its parameter count, its locals (the parameters
 # first) and its body, a `bool`.
 pub type Law:
@@ -437,7 +437,7 @@ impl Checker:
         self.diags.push(diag(code, start, end))
 
     # The source text from `start` to `end`, runs of white space made one
-    # space, as veri-check quotes code.
+    # space, as veree-check quotes code.
     pub fn text(self, start: i64, end: i64) -> Untrusted[Str]:
         examples: Checker.new().text(0, 1) == ""
         var m = -1
@@ -550,7 +550,7 @@ impl Checker:
                 end,
                 "`{name}` is already defined in this function",
                 Untrusted(
-                    "Veri does not allow a name to be declared again; choose a different name",
+                    "Veree does not allow a name to be declared again; choose a different name",
                 ),
             )
         let id = self.hidden(name, t, mutable)

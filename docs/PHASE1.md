@@ -25,7 +25,7 @@ Copied from the original build instructions. This is what phase 1 implements; do
 - `+` on `Str` is a type error. Build strings with interpolation.
 - Structs and variants are created with named fields only.
 - Errors are reported with `Result` values, never exceptions or sentinel values.
-- `veri fmt` prints the only accepted layout and has no options. It also rewrites `x = x + e` to `x += e` and removes a final `return`. `veri check` fails on any file that is not formatted, with a hint to run `veri fmt`.
+- `veree fmt` prints the only accepted layout and has no options. It also rewrites `x = x + e` to `x += e` and removes a final `return`. `veree check` fails on any file that is not formatted, with a hint to run `veree fmt`.
 
 ### Type safety in phase 1
 
@@ -44,7 +44,7 @@ Copied from the original build instructions. This is what phase 1 implements; do
 
 ### Example that must work
 
-```veri
+```veree
 fn max_of(xs: [i32]) -> i32:
     requires xs.len > 0
     ensures forall j in 0..xs.len: result >= xs[j]
@@ -57,7 +57,7 @@ fn max_of(xs: [i32]) -> i32:
 
 ## Phase 1 scope
 
-In: everything in the language summary, single-file programs, `veri fmt`, type checking, runtime contract checking, both backends.
+In: everything in the language summary, single-file programs, `veree fmt`, type checking, runtime contract checking, both backends.
 
 Out for now (do not build): ownership and borrow checking, effects, refinement types, user-defined generics, traits, multiple modules, SMT proving, units of measure, state types, the other targets (WebAssembly, JavaScript, HTML/CSS, native), and the `view` layer. These are in Part 2 and in the long-term plan.
 

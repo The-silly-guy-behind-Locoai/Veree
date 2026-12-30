@@ -1,6 +1,6 @@
 module prove.heap
 
-# Arrays, as crates/veri-prove/src/heap.rs models them: an array value is
+# Arrays, as crates/veree-prove/src/heap.rs models them: an array value is
 # a reference into the heap; `lens` maps it to its length and one heap
 # per element type to its contents, so every alias sees a `push`. A new
 # array gets a reference `alloc` does not yet mark as in use.

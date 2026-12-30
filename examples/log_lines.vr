@@ -1,4 +1,4 @@
-# Pick the parts out of log lines with a regular expression: `veri run
+# Pick the parts out of log lines with a regular expression: `veree run
 # examples/log_lines.vr`. A pattern cannot make the match slow, however
 # the text is written, so lines from outside are safe to read this way.
 

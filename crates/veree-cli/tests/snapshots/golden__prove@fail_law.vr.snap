@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_law.vr
+---
+proved 0 of 1 checks
+--- stderr ---
+[V0300] Error: in `Toggle for Light`, could not prove that law `twice` holds: Self.flip(Self.flip(a)) == a
+   ╭─[ fail_law.vr:6:9 ]
+   │
+ 6 │     law twice(a: Self): Self.flip(Self.flip(a)) == a
+   │         ──┬──  
+   │           ╰──── not_proved
+   │ 
+   │ Help: it fails when a = Light(on: true)
+───╯
+--- exit code 1 ---

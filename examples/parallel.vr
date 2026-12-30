@@ -1,7 +1,7 @@
 # Work split over tasks, each adding its share to a total under a lock.
-# `veri check --explore parallel.vr` finds no order that changes the
-# result, so `veri build --target c --threads parallel.vr` may run the
-# tasks on threads at once and still print what `veri run` prints.
+# `veree check --explore parallel.vr` finds no order that changes the
+# result, so `veree build --target c --threads parallel.vr` may run the
+# tasks on threads at once and still print what `veree run` prints.
 
 fn steps(n: i64) -> i64:
     requires n >= 1

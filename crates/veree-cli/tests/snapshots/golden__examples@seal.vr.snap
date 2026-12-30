@@ -1,0 +1,8 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/seal.vr
+---
+2hQntGh9fUX0iSQb0cgzSC8Z3loI8jOgnnnHXg==
+opened 12 bytes: 6d656574206174206e6f6f6e
+refused

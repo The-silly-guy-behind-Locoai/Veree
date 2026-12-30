@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_channel_moved.vr
+---
+--- stderr ---
+[V0135] Error: `xs` is used after it was moved
+   ╭─[ err_channel_moved.vr:7:11 ]
+   │
+ 7 │     print(xs.len)
+   │           ─┬  
+   │            ╰── use_of_moved_value
+   │ 
+   │ Help: `xs` was moved earlier: a value that moves has one owner; take a copy with `xs.clone()` where it was moved, or pass it borrowed with `&xs`
+───╯
+--- exit code 1 ---

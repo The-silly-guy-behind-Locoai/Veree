@@ -48,7 +48,7 @@ pub fn rhs(p: &mut parse.Parser, inline: bool) -> tree.Node ! diverge:
                 "an `unsafe:` block starts with what it promises: `trusted ensures`",
             ),
             Untrusted(
-                "write `trusted ensures cond` as its first line; the prover assumes it, and `veri trust` lists it",
+                "write `trusted ensures cond` as its first line; the prover assumes it, and `veree trust` lists it",
             ),
         )
     p.spanned(tree.one("Unsafe", Untrusted(""), body), m)
@@ -88,7 +88,7 @@ fn if_expr(p: &mut parse.Parser) -> tree.Node:
         if p.at("Keyword", "if"):
             p.say_here(
                 "V0010",
-                Untrusted("Veri writes `else if` as `elif`"),
+                Untrusted("Veree writes `else if` as `elif`"),
                 Untrusted("write `elif cond:`"),
             )
         p.expect(":")
@@ -249,7 +249,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
             Untrusted("`elif` and `else` must line up with their `if`"),
         )
     if k == "Keyword" and (w == "lemma" or w == "ghost" or w == "by"):
-        let message = "`{w}` is reserved for a later version of Veri"
+        let message = "`{w}` is reserved for a later version of Veree"
         p.say_here("V0013", message, Untrusted(""))
     let after = p.text(1)
     let used = (
@@ -260,7 +260,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         # `for` is the only loop.
         p.say_here(
             "V0011",
-            "Veri has no `{w}` loop",
+            "Veree has no `{w}` loop",
             Untrusted(
                 "`for` is the only loop: `for cond:` repeats while cond is true, `for:` repeats forever",
             ),
@@ -329,7 +329,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
     if p.kind(0) == "Punct" and (op == "/=" or op == "%="):
         p.say_here(
             "V0010",
-            "`{op}` is not a Veri operator",
+            "`{op}` is not a Veree operator",
             "write `x = x {op[0..1]} e`",
         )
     if p.kind(0) == "Punct" and (op == "++" or op == "--"):
@@ -337,7 +337,7 @@ fn stmt_kind(p: &mut parse.Parser, inline: bool) -> tree.Node:
         if op == "--": fix = "-= 1"
         p.say_here(
             "V0019",
-            "Veri has no `{op}` operator",
+            "Veree has no `{op}` operator",
             Untrusted("write `x {fix}`"),
         )
     if (

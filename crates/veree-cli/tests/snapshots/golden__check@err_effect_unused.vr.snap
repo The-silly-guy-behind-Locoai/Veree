@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_effect_unused.vr
+---
+--- stderr ---
+[V0131] Error: `double` declares the effect `io` but does not have it
+   ╭─[ err_effect_unused.vr:2:32 ]
+   │
+ 2 │ pub fn double(x: i64) -> i64 ! io: x * 2
+   │                                ─┬  
+   │                                 ╰── unused_effect
+   │ 
+   │ Help: nothing in it or in what it calls prints; remove `io`
+───╯
+--- exit code 1 ---

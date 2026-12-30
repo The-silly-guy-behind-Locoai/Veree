@@ -1,7 +1,7 @@
 module syntax.types
 
 # Types, units of measure, type parameter lists and parameter lists. The
-# tree keeps a type as the text `veri ast` prints for it.
+# tree keeps a type as the text `veree ast` prints for it.
 
 use syntax.lambdas
 use syntax.lex

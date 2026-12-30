@@ -1,7 +1,7 @@
 module check.changed
 
 # Which locals a piece of checked code changes, as
-# crates/veri-ast/src/aliases.rs.
+# crates/veree-ast/src/aliases.rs.
 
 use check.front
 use check.state

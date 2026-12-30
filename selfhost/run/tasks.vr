@@ -1,7 +1,7 @@
 module run.tasks
 
-# Tasks, shared cells, locks and channels in the interpreter in Veri, as
-# veri-interp runs them: a task runs to completion where it is spawned,
+# Tasks, shared cells, locks and channels in the interpreter in Veree, as
+# veree-interp runs them: a task runs to completion where it is spawned,
 # except under the explorer (run/sched.vr), where each operation is an
 # event. A cell is a place in the heap holding one value, written as a
 # variant with tag -100 holding the place, so that copies of a value

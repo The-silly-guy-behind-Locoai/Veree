@@ -1,7 +1,7 @@
 module run.host
 
-# Files, programs and the network for the interpreter in Veri, with the
-# messages of every backend (veri-ast's tast/system.rs). To the
+# Files, programs and the network for the interpreter in Veree, with the
+# messages of every backend (veree-ast's tast/system.rs). To the
 # interpreter every text of the program it runs is text from outside, and
 # such text cannot name a file, a program or an address. The checker has
 # already seen that the program names them only with text of its own, so
@@ -89,9 +89,9 @@ fn program(
 ) -> value.Value:
     var script = "exec {ShellArg.quote(name)}"
     for w in words: script = "{script} {ShellArg.quote(value.text_of(&w))}"
-    match run_program("sh", [ShellArg("-c"), script, ShellArg("veri-exec")], input):
+    match run_program("sh", [ShellArg("-c"), script, ShellArg("veree-exec")], input):
         Ok(r):
-            if starts(r.err, "veri-exec: "):
+            if starts(r.err, "veree-exec: "):
                 if r.code == 126:
                     return failure("run", name, "permission denied")
                 return failure("run", name, "not found")
@@ -105,7 +105,7 @@ fn program(
         Err: failure("run", name, "failed")
 
 fn starts(s: Untrusted[Str], head: Str) -> bool:
-    examples: starts(Untrusted("veri-exec: x"), "veri-exec: ")
+    examples: starts(Untrusted("veree-exec: x"), "veree-exec: ")
     s.len >= head.len and s[0..head.len] == head
 
 fn plain(address: Untrusted[Str]) -> bool:

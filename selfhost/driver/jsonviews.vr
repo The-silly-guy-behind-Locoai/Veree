@@ -1,6 +1,6 @@
 module driver.jsonviews
 
-# Styles, the theme and views as `veri ast --json` writes them.
+# Styles, the theme and views as `veree ast --json` writes them.
 
 use driver.json
 use driver.jsoncode

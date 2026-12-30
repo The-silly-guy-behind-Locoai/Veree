@@ -1,7 +1,7 @@
 # Split numbers into primes and the rest in parallel tasks. Each task
 # sends what it found on a channel, arrays and all, and `main` adds up
 # the reports as they arrive. They may arrive in any order, but only
-# their totals are printed: `veri check --explore` finds no order that
+# their totals are printed: `veree check --explore` finds no order that
 # changes the result.
 
 type Report:

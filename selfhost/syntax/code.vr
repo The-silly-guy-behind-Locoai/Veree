@@ -18,11 +18,11 @@ pub fn expr(p: &mut parse.Parser) -> tree.Node ! diverge:
         p.bump()
         let n = tree.pair("Binary", Untrusted("implies"), left, expr(&mut p))
         left = p.spanned(n, m)
-    # Veri has no `c ? a : b`.
+    # Veree has no `c ? a : b`.
     if p.at("Punct", "?"):
         p.say_here(
             "V0020",
-            Untrusted("Veri has no `?` operator in phase 1"),
+            Untrusted("Veree has no `?` operator in phase 1"),
             Untrusted(
                 "to choose a value, write `if cond: a` and `else: b` on separate lines",
             ),
@@ -53,7 +53,7 @@ fn not_expr(p: &mut parse.Parser) -> tree.Node:
     if p.at("Punct", "!"):
         p.say_here(
             "V0010",
-            Untrusted("Veri writes logical not as `not`"),
+            Untrusted("Veree writes logical not as `not`"),
             Untrusted("write `not x`"),
         )
     comparison(&mut p)
@@ -107,7 +107,7 @@ fn multiplicative(p: &mut parse.Parser) -> tree.Node:
     if p.at("Punct", "^"):
         p.say_here(
             "V0003",
-            Untrusted("bitwise operators are not part of Veri yet"),
+            Untrusted("bitwise operators are not part of Veree yet"),
             Untrusted("`^` only writes powers in units, like `f64[m/s^2]`"),
         )
     left
@@ -127,7 +127,7 @@ fn unary(p: &mut parse.Parser) -> tree.Node:
     if p.at("Punct", "++") or p.at("Punct", "--"):
         p.say_here(
             "V0019",
-            Untrusted("Veri has no `++` or `--` operators"),
+            Untrusted("Veree has no `++` or `--` operators"),
             Untrusted("write `x += 1` or `x -= 1` as a statement"),
         )
         return tree.bare("?")
@@ -231,7 +231,7 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
                 Untrusted(
                     "`\{x\}` puts a tree into the code of a `quote:` block, so it is only written there",
                 ),
-                Untrusted("Veri marks blocks by indentation, not braces"),
+                Untrusted("Veree marks blocks by indentation, not braces"),
             )
             return tree.bare("?")
         p.bump()
@@ -263,7 +263,7 @@ fn primary(p: &mut parse.Parser) -> tree.Node:
             Untrusted("bind the value with `let` first, then use the name"),
         )
     elif k == "Keyword" and (t == "lemma" or t == "ghost" or t == "by"):
-        let message = "`{t}` is reserved for a later version of Veri"
+        let message = "`{t}` is reserved for a later version of Veree"
         p.say_here("V0013", message, Untrusted(""))
     p.fail("an expression")
     tree.bare("?")

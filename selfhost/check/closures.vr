@@ -1,6 +1,6 @@
 module check.closures
 
-# Function values, as crates/veri-check/src/closures.rs checks them: a
+# Function values, as crates/veree-check/src/closures.rs checks them: a
 # lambda `fn(x: i64) -> i64: x * k` is a function of its own whose first
 # parameters hold copies of the names it uses from around it; a named
 # function can be a value; `f(3)` calls the value in local `f`. They are
@@ -100,7 +100,7 @@ pub fn lambda(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
                 written.end,
                 "`{written.text}` is already defined in this function",
                 Untrusted(
-                    "Veri does not allow a name to be declared again; choose a different name",
+                    "Veree does not allow a name to be declared again; choose a different name",
                 ),
             )
     let name = numbered(&mut c)

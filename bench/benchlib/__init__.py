@@ -1,1 +1,1 @@
-"""Helpers of the Veri benchmark grader (standard library only)."""
+"""Helpers of the Veree benchmark grader (standard library only)."""

@@ -1,6 +1,6 @@
 module wasm.values
 
-# Values in memory as WebAssembly, as crates/veri-codegen-wasm's
+# Values in memory as WebAssembly, as crates/veree-codegen-wasm's
 # values.rs and tasks.rs write them: arrays (a header `{len, cap, data}`
 # with 8-byte slots), strings (a 4-byte length, then the bytes),
 # structs (field i at 8 * i), variants (the tag at 0, fields from 8),

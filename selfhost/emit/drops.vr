@@ -1,6 +1,6 @@
 module emit.drops
 
-# Freeing arrays, as crates/veri-codegen-c's drops.rs does: a value
+# Freeing arrays, as crates/veree-codegen-c's drops.rs does: a value
 # holding an array has one owner, a local or the value it is in, and is
 # freed (`vdrop_T`) when its owner ends: a local at the end of its block
 # or at a jump out of it, a field or element when it is replaced, a new
@@ -103,10 +103,10 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
     for t in g.counted:
         if t != "Str": set.push(t)
     for t in set:
-        g.line("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a);")
+        g.line("VEREE_RT void vdrop_{types.mangle(t)}({types.cname(t)} a);")
     for t in set:
         if ty.wraps(t, "Shared"): cell_end(&mut g, t)
-        g.open("VERI_RT void vdrop_{types.mangle(t)}({types.cname(t)} a)")
+        g.open("VEREE_RT void vdrop_{types.mangle(t)}({types.cname(t)} a)")
         drop_body(&mut g, &c, t)
         g.close()
 
@@ -115,14 +115,14 @@ pub fn define(g: &mut gen.Gen, c: &state.Checker):
 # lost on its list of held ones, so that one stays.
 fn cell_end(g: &mut gen.Gen, t: Untrusted[Str]):
     let held = ty.first(t)
-    g.open("VERI_RT void vend_{types.mangle(t)}(void *cell)")
+    g.open("VEREE_RT void vend_{types.mangle(t)}(void *cell)")
     g.line("{types.cname(t)} a = cell;")
     if held == "bool":
-        g.line(Untrusted("#ifdef VERI_THREADS"))
+        g.line(Untrusted("#ifdef VEREE_THREADS"))
         g.line(Untrusted("if (a->value) return;"))
         g.line(Untrusted("#endif"))
     drop_value(&mut g, held, Untrusted("a->value"))
-    g.line(Untrusted("veri_free(a);"))
+    g.line(Untrusted("veree_free(a);"))
     g.close()
 
 fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
@@ -132,8 +132,8 @@ fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
         let each = "for (int64_t i = 0; i < a->len; i++)"
         if droppable(&g, e):
             g.line("{each} vdrop_{types.mangle(e)}(a->ptr[i]);")
-        g.line(Untrusted("veri_free(a->ptr);"))
-        return g.line(Untrusted("veri_free(a);"))
+        g.line(Untrusted("veree_free(a->ptr);"))
+        return g.line(Untrusted("veree_free(a);"))
     if ty.wraps(t, "Shared"): return g.line(Untrusted("vdrop_cell(a);"))
     # The arrays in a counted type (a function value's) are shared.
     let owns = needs_drop(&g, t)
@@ -171,7 +171,7 @@ pub fn close_scope(g: &mut gen.Gen, kept: &[i64]):
     match g.scopes.pop():
         Some(s):
             free_locals(&mut g, &s.locals, &kept)
-            if s.defers: g.line(Untrusted("veri_defer_end();"))
+            if s.defers: g.line(Untrusted("veree_defer_end();"))
         None: ()
 
 # The innermost scope owns `local`.
@@ -191,7 +191,7 @@ pub fn free_leaving(g: &mut gen.Gen, all: bool):
     for i in 0..g.scopes.len:
         let s = g.scopes[g.scopes.len - 1 - i].clone()
         free_locals(&mut g, &s.locals, &[])
-        if s.defers: g.line(Untrusted("veri_defer_end();"))
+        if s.defers: g.line(Untrusted("veree_defer_end();"))
         if s.is_loop and not all: return
 
 fn free_locals(g: &mut gen.Gen, locals: &[i64], kept: &[i64]):

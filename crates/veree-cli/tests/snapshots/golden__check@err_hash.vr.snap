@@ -1,0 +1,52 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_hash.vr
+---
+--- stderr ---
+[V0102] Error: every value has a method `hash` already
+   ╭─[ err_hash.vr:8:8 ]
+   │
+ 8 │     fn hash(self) -> i64: self.y
+   │        ──┬─  
+   │          ╰─── duplicate_definition
+   │ 
+   │ Help: choose another name
+───╯
+[V0161] Error: `.hash()` needs values that `==` compares, and fn(i64) -> i64 holds a function value
+    ╭─[ err_hash.vr:10:33 ]
+    │
+ 10 │ fn f(g: fn(i64) -> i64) -> i64: g.hash()
+    │                                 ────┬───  
+    │                                     ╰───── bad_function_value
+    │ 
+    │ Help: compare what the functions give for the same arguments
+────╯
+[V0139] Error: `.hash()` needs values that `==` compares, and Secret[i64] holds a secret
+    ╭─[ err_hash.vr:12:30 ]
+    │
+ 12 │ fn k(s: Secret[i64]) -> i64: s.hash()
+    │                              ────┬───  
+    │                                  ╰───── secret_leak
+    │ 
+    │ Help: a hash of a secret tells something about it
+────╯
+[V0150] Error: `.hash()` needs values that `==` compares, and Shared[i64] is shared between tasks
+    ╭─[ err_hash.vr:14:30 ]
+    │
+ 14 │ fn c(s: Shared[i64]) -> i64: s.hash()
+    │                              ────┬───  
+    │                                  ╰───── not_shareable
+    │ 
+    │ Help: hash the value the cell holds: `cell.get().hash()`
+────╯
+[V0137] Error: `.hash()` needs values that `==` compares, and P holds floats
+    ╭─[ err_hash.vr:17:11 ]
+    │
+ 17 │     print(P(x: 1.0).hash())
+    │           ────────┬───────  
+    │                   ╰───────── float_equality
+    │ 
+    │ Help: hash the parts that are not floats
+────╯
+--- exit code 1 ---

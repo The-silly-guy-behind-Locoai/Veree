@@ -1,7 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 165
-expression: "show(&veri_cli::prove(&load(path), false))"
-input_file: tests/golden/prove/resources.vr
----
-proved 20 of 20 checks

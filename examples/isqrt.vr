@@ -1,7 +1,7 @@
 # The integer square root, found by counting up. Z3 cannot follow the
 # loop's nonlinear arithmetic, so the loop sits in an `unsafe:` block
 # whose `trusted ensures` lines say what it gives: the prover assumes
-# them, every run checks them, and `veri trust isqrt.vr` lists them.
+# them, every run checks them, and `veree trust isqrt.vr` lists them.
 
 pub fn isqrt(n: i64) -> i64:
     requires 0 <= n <= 1000000

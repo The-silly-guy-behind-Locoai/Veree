@@ -1,6 +1,6 @@
 @level sketch
 
-# A first draft. At `sketch`, `veri check` warns about what is not done
+# A first draft. At `sketch`, `veree check` warns about what is not done
 # yet instead of failing: here `express` is never used, and heavy parcels
 # are left as `todo()`, which stops the program if it is reached. Raise
 # the file to `checked` and the warnings become errors.

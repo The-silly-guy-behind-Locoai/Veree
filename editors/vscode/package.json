@@ -1,70 +1,70 @@
 {
-  "name": "veri",
-  "displayName": "Veri",
-  "description": "Syntax colouring, diagnostics, proofs and formatting for the Veri language (.vr files).",
+  "name": "veree",
+  "displayName": "Veree",
+  "description": "Syntax colouring, diagnostics, proofs and formatting for the Veree language (.vr files).",
   "version": "0.1.0",
-  "publisher": "veri-lang",
-  "license": "MIT OR Apache-2.0",
+  "publisher": "veree-lang",
+  "license": "Apache-2.0",
   "engines": { "vscode": "^1.82.0" },
   "categories": ["Programming Languages", "Linters", "Formatters"],
-  "keywords": ["veri", "vr", "contracts", "proofs"],
+  "keywords": ["veree", "vr", "contracts", "proofs"],
   "main": "./extension.js",
-  "activationEvents": ["onLanguage:veri"],
+  "activationEvents": ["onLanguage:veree"],
   "scripts": { "test": "node --test" },
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
-      "description": "Colouring and language settings work everywhere. Checking, proving, formatting and completion run the veri program on the file, which can run code from macros and the prover, so they are off until the workspace is trusted.",
-      "restrictedConfigurations": ["veri.path"]
+      "description": "Colouring and language settings work everywhere. Checking, proving, formatting and completion run the veree program on the file, which can run code from macros and the prover, so they are off until the workspace is trusted.",
+      "restrictedConfigurations": ["veree.path"]
     }
   },
   "contributes": {
     "languages": [
       {
-        "id": "veri",
-        "aliases": ["Veri", "veri"],
+        "id": "veree",
+        "aliases": ["Veree", "veree"],
         "extensions": [".vr"],
         "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
-      { "language": "veri", "scopeName": "source.veri", "path": "./syntaxes/veri.tmLanguage.json" }
+      { "language": "veree", "scopeName": "source.veree", "path": "./syntaxes/veree.tmLanguage.json" }
     ],
     "commands": [
-      { "command": "veri.prove", "title": "Veri: Prove this file" },
-      { "command": "veri.check", "title": "Veri: Check this file" }
+      { "command": "veree.prove", "title": "Veree: Prove this file" },
+      { "command": "veree.check", "title": "Veree: Check this file" }
     ],
     "menus": {
       "commandPalette": [
-        { "command": "veri.prove", "when": "editorLangId == veri" },
-        { "command": "veri.check", "when": "editorLangId == veri" }
+        { "command": "veree.prove", "when": "editorLangId == veree" },
+        { "command": "veree.check", "when": "editorLangId == veree" }
       ]
     },
     "configurationDefaults": {
-      "[veri]": {
+      "[veree]": {
         "editor.insertSpaces": true,
         "editor.tabSize": 4,
         "editor.detectIndentation": false
       }
     },
     "configuration": {
-      "title": "Veri",
+      "title": "Veree",
       "properties": {
-        "veri.path": {
+        "veree.path": {
           "type": "string",
-          "default": "veri",
+          "default": "veree",
           "scope": "machine",
-          "markdownDescription": "The `veri` program to run: a name looked up on `PATH`, or an absolute path. A `veri` inside the opened folder is never run unless its absolute path is set here. This setting is machine-scoped: a workspace file cannot change it."
+          "markdownDescription": "The `veree` program to run: a name looked up on `PATH`, or an absolute path. A `veree` inside the opened folder is never run unless its absolute path is set here. This setting is machine-scoped: a workspace file cannot change it."
         },
-        "veri.check.enable": {
+        "veree.check.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Run `veri check` when a Veri file is opened or saved."
+          "description": "Run `veree check` when a Veree file is opened or saved."
         },
-        "veri.completion.enable": {
+        "veree.completion.enable": {
           "type": "boolean",
           "default": true,
-          "description": "Offer the local names in scope (from `veri names`) as completions. Works only where the file parses."
+          "description": "Offer the local names in scope (from `veree names`) as completions. Works only where the file parses."
         }
       }
     }

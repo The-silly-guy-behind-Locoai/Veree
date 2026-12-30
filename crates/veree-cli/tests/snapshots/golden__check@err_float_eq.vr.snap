@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_float_eq.vr
+---
+--- stderr ---
+[V0137] Error: `==` does not compare floats: rounding makes exact equality unreliable
+   ╭─[ err_float_eq.vr:3:11 ]
+   │
+ 3 │     print(x == 0.3)
+   │           ────┬───  
+   │               ╰───── float_equality
+   │ 
+   │ Help: compare with a tolerance: `a.near(b, 0.000001)`
+───╯
+--- exit code 1 ---

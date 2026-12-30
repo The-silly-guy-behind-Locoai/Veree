@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Tests of the Veri benchmark. Needs the veri binary (set VERI, or have it
-as ../target/debug/veri, ../target/release/veri or on the PATH), z3 and
+"""Tests of the Veree benchmark. Needs the veree binary (set VEREE, or have it
+as ../target/debug/veree, ../target/release/veree or on the PATH), z3 and
 node.   python3 test_bench.py      (takes some minutes: it proves)"""
 
 import json
@@ -23,26 +23,26 @@ from benchlib.grading import Grader, load_problems  # noqa: E402
 PROBLEMS = os.path.join(HERE, "problems")
 
 
-def find_veri():
-    candidates = [os.environ.get("VERI"), shutil.which("veri")]
+def find_veree():
+    candidates = [os.environ.get("VEREE"), shutil.which("veree")]
     for kind in ("debug", "release"):
-        candidates.append(os.path.join(HERE, "..", "target", kind, "veri"))
+        candidates.append(os.path.join(HERE, "..", "target", kind, "veree"))
     for path in candidates:
         if path and os.path.isfile(path):
             return os.path.abspath(path)
-    raise unittest.SkipTest("no veri binary: set VERI")
+    raise unittest.SkipTest("no veree binary: set VEREE")
 
 
-VERI = None
+VEREE = None
 GRADER = None
 PROBLEM_LIST = load_problems(PROBLEMS)
 BY_NAME = {p.name: p for p in PROBLEM_LIST}
 
 
 def setUpModule():
-    global VERI, GRADER
-    VERI = find_veri()
-    GRADER = Grader(VERI)
+    global VEREE, GRADER
+    VEREE = find_veree()
+    GRADER = Grader(VEREE)
 
 
 def tearDownModule():
@@ -135,7 +135,7 @@ class Effects(unittest.TestCase):
     anything of them runs: the marker files must never appear."""
 
     def setUp(self):
-        self.tmp = tempfile.mkdtemp(prefix="veri-bench-test-")
+        self.tmp = tempfile.mkdtemp(prefix="veree-bench-test-")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -209,8 +209,8 @@ class Effects(unittest.TestCase):
         os.makedirs(work)
         with open(os.path.join(work, "p.vr"), "w") as f:
             f.write(effects.probe_source(source))
-        subprocess.run([VERI, "fmt", "p.vr"], cwd=work, capture_output=True)
-        out = subprocess.run([VERI, "check", "--json", "p.vr"], cwd=work, capture_output=True, text=True).stdout
+        subprocess.run([VEREE, "fmt", "p.vr"], cwd=work, capture_output=True)
+        out = subprocess.run([VEREE, "check", "--json", "p.vr"], cwd=work, capture_output=True, text=True).stdout
         self.assertIn("net", effects.probed_effects(out))
 
     def test_effect_helpers(self):
@@ -226,7 +226,7 @@ class GuideSamples(unittest.TestCase):
         with open(os.path.join(HERE, "GUIDE.md")) as f:
             samples = guide.samples(f.read())
         self.assertGreater(len(samples), 15)
-        tmp = tempfile.mkdtemp(prefix="veri-guide-")
+        tmp = tempfile.mkdtemp(prefix="veree-guide-")
         try:
             for number, (info, code, output) in enumerate(samples):
                 with self.subTest(sample=number, info=info):
@@ -234,28 +234,28 @@ class GuideSamples(unittest.TestCase):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def veri(self, tmp, *args):
-        env = dict(os.environ, VERI_PROOF_CACHE=os.path.join(tmp, "proofs"))
-        return subprocess.run([VERI] + list(args), capture_output=True, text=True, cwd=tmp, env=env, timeout=240)
+    def veree(self, tmp, *args):
+        env = dict(os.environ, VEREE_PROOF_CACHE=os.path.join(tmp, "proofs"))
+        return subprocess.run([VEREE] + list(args), capture_output=True, text=True, cwd=tmp, env=env, timeout=240)
 
     def check_sample(self, tmp, number, info, code, output):
         path = os.path.join(tmp, "s%d.vr" % number)
         with open(path, "w") as f:
             f.write(code)
-        if info.startswith("veri-error"):
+        if info.startswith("veree-error"):
             want = info.split()[1]
-            result = self.veri(tmp, "check", "--json", path)
+            result = self.veree(tmp, "check", "--json", path)
             codes = [e["code"] for e in json.loads(result.stdout)]
             self.assertIn(want, codes, result.stdout)
             return
-        self.assertEqual(self.veri(tmp, "fmt", "--check", path).returncode, 0, "sample is not in canonical layout")
-        result = self.veri(tmp, "check", path)
+        self.assertEqual(self.veree(tmp, "fmt", "--check", path).returncode, 0, "sample is not in canonical layout")
+        result = self.veree(tmp, "check", path)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         if "prove" in info.split():
-            result = self.veri(tmp, "prove", path)
+            result = self.veree(tmp, "prove", path)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         if output is not None:
-            result = self.veri(tmp, "run", path)
+            result = self.veree(tmp, "run", path)
             self.assertEqual(result.stdout, output)
 
     def test_guide_is_not_too_long(self):
@@ -264,16 +264,16 @@ class GuideSamples(unittest.TestCase):
 
 
 class Extraction(unittest.TestCase):
-    def test_takes_the_veri_block(self):
-        answer = "Here you go:\n```veri\nfn f():\n    print(1)\n```\nDone."
+    def test_takes_the_veree_block(self):
+        answer = "Here you go:\n```veree\nfn f():\n    print(1)\n```\nDone."
         self.assertEqual(extract_code(answer), "fn f():\n    print(1)\n")
 
-    def test_takes_the_last_veri_block(self):
-        answer = "Draft:\n```veri\nfn a(): 1\n```\nFinal:\n```veri\nfn b(): 2\n```\n"
+    def test_takes_the_last_veree_block(self):
+        answer = "Draft:\n```veree\nfn a(): 1\n```\nFinal:\n```veree\nfn b(): 2\n```\n"
         self.assertEqual(extract_code(answer), "fn b(): 2\n")
 
     def test_other_languages_blocks_are_second_choice(self):
-        answer = "```python\nprint(1)\n```\n```veri\nfn z(): 0\n```\n```text\nok\n```"
+        answer = "```python\nprint(1)\n```\n```veree\nfn z(): 0\n```\n```text\nok\n```"
         self.assertEqual(extract_code(answer), "fn z(): 0\n")
         self.assertEqual(extract_code("```\nfn q(): 3\n```"), "fn q(): 3\n")
 
@@ -282,17 +282,17 @@ class Extraction(unittest.TestCase):
 
     def test_empty_and_unterminated(self):
         self.assertEqual(extract_code(""), "")
-        self.assertEqual(extract_code("```veri\n```"), "")
-        self.assertEqual(extract_code("```veri\nfn q(): 3\n"), "")
+        self.assertEqual(extract_code("```veree\n```"), "")
+        self.assertEqual(extract_code("```veree\nfn q(): 3\n"), "")
 
     def test_keeps_indentation_and_inner_backticks_text(self):
-        answer = '```veri\nfn q() -> Str:\n    "a `b` c"\n```'
+        answer = '```veree\nfn q() -> Str:\n    "a `b` c"\n```'
         self.assertEqual(extract_code(answer), 'fn q() -> Str:\n    "a `b` c"\n')
 
 
 class Prompts(unittest.TestCase):
     def test_writes_one_prompt_per_problem_with_guide_and_task(self):
-        tmp = tempfile.mkdtemp(prefix="veri-prompts-")
+        tmp = tempfile.mkdtemp(prefix="veree-prompts-")
         try:
             names = prompt.write_prompts(tmp, PROBLEMS)
             self.assertEqual(len(names), 40)
@@ -308,15 +308,15 @@ class Prompts(unittest.TestCase):
             shutil.rmtree(tmp, ignore_errors=True)
 
     def test_extract_answers_round_trip_and_grade(self):
-        tmp = tempfile.mkdtemp(prefix="veri-answers-")
+        tmp = tempfile.mkdtemp(prefix="veree-answers-")
         try:
             answers, solutions = os.path.join(tmp, "a"), os.path.join(tmp, "s")
             os.makedirs(answers)
             p = BY_NAME["03_leap_year"]
             with open(os.path.join(answers, p.name + ".txt"), "w") as f:
-                f.write("Sure!\n```veri\n" + p.read("reference.vr") + "```\n")
+                f.write("Sure!\n```veree\n" + p.read("reference.vr") + "```\n")
             self.assertEqual(prompt.extract_answers(answers, solutions), [p.name])
-            code = grade.main(["--veri", VERI, solutions, "--only", p.name, "--json", os.path.join(tmp, "r.json")])
+            code = grade.main(["--veree", VEREE, solutions, "--only", p.name, "--json", os.path.join(tmp, "r.json")])
             self.assertEqual(code, 0)
             with open(os.path.join(tmp, "r.json")) as f:
                 data = json.load(f)

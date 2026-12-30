@@ -38,7 +38,7 @@ pub fn into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
         let msg = exprs.quote(g.failure(&n))
         g.spec_begin()
         let c = exprs.expr(&mut g, &cond)
-        g.line("veri_check({c}, {exprs.loc(&g, n.start)}, {msg});")
+        g.line("veree_check({c}, {exprs.loc(&g, n.start)}, {msg});")
         return g.spec_end()
     if k == "Todo":
         let msg = exprs.quote(Untrusted(
@@ -93,7 +93,7 @@ pub fn refine_check(
     let msg = exprs.quote("refinement of `{t}` failed: {said}")
     let at_text = exprs.loc(&g, at)
     g.line(
-        "veri_check(v_{g.fn_name(k)}({at_text}, {value}), {at_text}, {msg});",
+        "veree_check(v_{g.fn_name(k)}({at_text}, {value}), {at_text}, {msg});",
     )
 
 # `match`: the value once, then one branch per arm, which binds the
@@ -128,10 +128,10 @@ fn match_into(g: &mut gen.Gen, n: &state.TNode, dest: Untrusted[Str]):
 fn spawn(g: &mut gen.Gen, n: &state.TNode):
     let at = exprs.loc(&g, n.start)
     let start = exprs.quote(Untrusted("spawn while holding a lock"))
-    g.line("veri_check(veri_held === 0, {at}, {start});")
+    g.line("veree_check(veree_held === 0, {at}, {start});")
     into(&mut g, &n.kids[0], Untrusted(""))
     let end = exprs.quote(Untrusted("task ended holding a lock"))
-    g.line("veri_check(veri_held === 0, {at}, {end});")
+    g.line("veree_check(veree_held === 0, {at}, {end});")
 
 # `for lo..hi`, `for x in xs`, `for cond`, `for:`; each pass checks the
 # invariants and the measure of `decreases` before the body.
@@ -160,7 +160,7 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         g.open("for (let {k} = 0; {k} < {count}; {k}++)")
         let array = n.kids[0].clone()
         let at = exprs.loc(&g, array.start)
-        var read = "{a}[veri_index({k}, {a}.length, {at})]"
+        var read = "{a}[veree_index({k}, {a}.length, {at})]"
         if not g.keeps("element", array.start, array.end): read = "{a}[{k}]"
         g.line("let {g.raw_local(n.locals[0])} = {read};")
     else:
@@ -178,10 +178,12 @@ fn loop_into(g: &mut gen.Gen, n: &state.TNode):
         let at = exprs.loc(&g, line.start)
         if line.kind == "Invariant":
             g.line(
-                "veri_check({v}, {at}, {exprs.quote("invariant failed: {said}")});",
+                "veree_check({v}, {at}, {exprs.quote("invariant failed: {said}")});",
             )
         else:
-            g.line("veri_decreases({v}, {measure}, {at}, {exprs.quote(said)});")
+            g.line(
+                "veree_decreases({v}, {measure}, {at}, {exprs.quote(said)});",
+            )
     g.spec_end()
     g.count_step()
     into(&mut g, &n.kids[n.local], Untrusted(""))

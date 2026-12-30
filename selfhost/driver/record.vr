@@ -1,7 +1,7 @@
 module driver.record
 
-# `veri run --record TRACE FILE WORDS...` and `veri replay TRACE`, as
-# veri-cli's record.rs: a recording keeps the input the run read, what it
+# `veree run --record TRACE FILE WORDS...` and `veree replay TRACE`, as
+# veree-cli's record.rs: a recording keeps the input the run read, what it
 # printed, its error output, exit code, seed, clock readings and words;
 # a replay runs the program as it is now on all of that and reports the
 # first difference. The driver reads input a line at a time, so a
@@ -16,7 +16,7 @@ use run.value
 use run.word
 use syntax.chars
 
-# The program at `path` run as `veri run` runs it, keeping its trace in
+# The program at `path` run as `veree run` runs it, keeping its trace in
 # `to`.
 pub fn record(
     path: Str,
@@ -51,9 +51,9 @@ pub fn record(
     if trapped.len > 0: eprint(trapped[0..trapped.len - 1])
     if t.exit_code != 0: exit(t.exit_code)
 
-# The seed of a recording: `VERI_SEED` as a run reads it, or a new one.
+# The seed of a recording: `VEREE_SEED` as a run reads it, or a new one.
 fn seed() -> word.Word:
-    match run_program("printenv", ["VERI_SEED"], ""):
+    match run_program("printenv", ["VEREE_SEED"], ""):
         Ok(done):
             if done.code == 0:
                 var text = done.out
@@ -79,7 +79,7 @@ fn exit_code(m: &value.Machine) -> i64:
     if m.stop == 3: return m.code
     0
 
-# `veri replay TRACE`.
+# `veree replay TRACE`.
 pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
     var text = Untrusted("")
     match read_file(to):
@@ -94,7 +94,7 @@ pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
         None: ()
     if path.len == 0:
         commands.fail(
-            "the driver in Veri replays only programs in the trace's folder or below it, with ASCII names, not {t.program}",
+            "the driver in Veree replays only programs in the trace's folder or below it, with ASCII names, not {t.program}",
         )
     var src = Untrusted("")
     match read_file(path):

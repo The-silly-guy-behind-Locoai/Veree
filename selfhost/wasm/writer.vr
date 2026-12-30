@@ -1,6 +1,6 @@
 module wasm.writer
 
-# The state of WebAssembly generation, as crates/veri-codegen-wasm's
+# The state of WebAssembly generation, as crates/veree-codegen-wasm's
 # `Ctx` (the whole module) and `FnGen` (the function being written):
 # constant strings in the data segment, the functions defined so far, the
 # functions made per type on first use, and the current function's code,
@@ -13,7 +13,7 @@ use wasm.binary
 use wasm.instr
 
 pub type W:
-    # Names, places, types and signatures, from the C backend in Veri.
+    # Names, places, types and signatures, from the C backend in Veree.
     g: gen.Gen
     data: [i64]
     seen: [Untrusted[Str]]
@@ -22,7 +22,7 @@ pub type W:
     # whether each has its code yet.
     funcs: [binary.Func]
     ready: [bool]
-    # Each Veri function's wrapper and body (-1 for those not compiled).
+    # Each Veree function's wrapper and body (-1 for those not compiled).
     wrappers: [i64]
     bodies: [i64]
     # Functions made per type: `eq`, `clone`, `size`, `move` or `wipe`, the type, the index; the
@@ -33,7 +33,7 @@ pub type W:
     queue: [i64]
     # The program reads `steps`, so steps are counted.
     steps: bool
-    # The function being written, and the Veri function it is for.
+    # The function being written, and the Veree function it is for.
     code: instr.Code
     fn_index: i64
     params: [i64]
@@ -51,7 +51,7 @@ pub type W:
     # copied for it.
     lending: bool
     owned: [Untrusted[Str]]
-    # Of each Veri function, whether its code allocates and whether it
+    # Of each Veree function, whether its code allocates and whether it
     # stores a value with a pointer in a cell (wasm/regions.vr); and
     # whether memory is overwritten when it is given back.
     allocates: [bool]
@@ -248,14 +248,14 @@ impl W:
         examples: temped() == 1
         self.g.locals[id].ty
 
-    # Push the value of Veri local `id` (a `&mut` parameter holds the
+    # Push the value of Veree local `id` (a `&mut` parameter holds the
     # address of its value).
     pub fn get(&mut self, id: i64):
         examples: temped() == 1
         self.code.local_get(self.slots[id])
         if self.g.lent[id]: self.code.load(self.slot(self.local_ty(id)), 0)
 
-    # Set Veri local `id` to the value in local `from`.
+    # Set Veree local `id` to the value in local `from`.
     pub fn set_from(&mut self, id: i64, from: i64):
         examples: temped() == 1
         if self.g.lent[id]:
@@ -267,7 +267,7 @@ impl W:
             self.code.local_get(from)
             self.code.local_set(self.slots[id])
 
-    # Set Veri local `id` to the value on the stack.
+    # Set Veree local `id` to the value on the stack.
     pub fn set(&mut self, id: i64):
         examples: temped() == 1
         let t = self.stash(self.slot(self.local_ty(id)))

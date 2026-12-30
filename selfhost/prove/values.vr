@@ -1,7 +1,7 @@
 module prove.values
 
-# The values of a counterexample as Veri source text, as
-# crates/veri-prove/src/values.rs shows them, so that the failing call
+# The values of a counterexample as Veree source text, as
+# crates/veree-prove/src/values.rs shows them, so that the failing call
 # can be written down and run. Each value is read from the model of the
 # goal that failed with `(get-value ...)`; arrays from the heap at the
 # function's entry.
@@ -238,7 +238,7 @@ fn tag_of(
 fn value_of(x: &mut exec.Exec, term: Untrusted[Str]) -> Untrusted[Str]:
     model.value(x.smt.value(term))
 
-# The failing call written as Veri source, if the function can be called
+# The failing call written as Veree source, if the function can be called
 # from `main` and every input could be written down; else "".
 pub fn call_text(
     c: &state.Checker,

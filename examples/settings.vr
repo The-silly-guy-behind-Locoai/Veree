@@ -33,7 +33,7 @@ fn parse(text: Str) -> Option[Setting]:
 
 fn main():
     let saved = [
-        Setting(key: "name", value: "Veri"),
+        Setting(key: "name", value: "Veree"),
         Setting(key: "sum", value: "1+1=2"),
     ]
     for s in saved:

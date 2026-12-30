@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
-input_file: tests/golden/run/trap_old_array.vr
----
---- stderr ---
-runtime error at trap_old_array.vr:3:5: ensures of `add` failed: xs.len == old(xs).len
---- exit code 101 ---

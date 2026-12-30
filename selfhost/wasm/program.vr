@@ -1,12 +1,12 @@
 module wasm.program
 
-# A checked program as a WebAssembly module, as crates/veri-codegen-wasm
-# writes it: the host imports, the runtime (from crates/veri-codegen-wasm,
-# carried in driver/home.vr), then two functions per Veri function: a
+# A checked program as a WebAssembly module, as crates/veree-codegen-wasm
+# writes it: the host imports, the runtime (from crates/veree-codegen-wasm,
+# carried in driver/home.vr), then two functions per Veree function: a
 # body, and a wrapper that counts call depth, checks `requires`, saves
 # `old(...)` values, calls the body and checks `ensures` (it takes the
 # call site first); the functions made per type; and the exported
-# `main`, which calls Veri's `main` with its location.
+# `main`, which calls Veree's `main` with its location.
 
 use check.bodies
 use check.code
@@ -117,7 +117,7 @@ fn module_with(
         else: names.push("main")
         funcs.push(entry)
     binary.Module(
-        from: "veri",
+        from: "veree",
         needs: binary.imports(),
         funcs: w.funcs.clone(),
         global_types: [
@@ -139,7 +139,7 @@ fn module_with(
 
 # Start writing function `k`'s body or (with `wrapper`) its wrapper: the
 # parameters (a `&mut` one is the address of its value), the result,
-# and a local for each other Veri local.
+# and a local for each other Veree local.
 fn start(c: &state.Checker, w: &mut writer.W, k: i64, wrapper: bool):
     let b = c.bodies[k].clone()
     program.start(&mut w.g, &b)

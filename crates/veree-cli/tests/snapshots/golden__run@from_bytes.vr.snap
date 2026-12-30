@@ -1,0 +1,32 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/from_bytes.vr
+---
+0 bytes: 
+2 bytes: Hi
+127: 1 bytes
+128: 2 bytes
+2047: 2 bytes
+2048: 3 bytes
+8364: 3 bytes
+55295: 3 bytes
+57344: 3 bytes
+65535: 3 bytes
+65536: 4 bytes
+128512: 4 bytes
+1114111: 4 bytes
+3 bytes: no text
+3 bytes: no text
+4 bytes: no text
+2 bytes: no text
+3 bytes: no text
+4 bytes: no text
+2 bytes: no text
+3 bytes: no text
+1 bytes: no text
+4 bytes: no text
+1 bytes: no text
+1 bytes: no text
+3 bytes: no text
+true

@@ -1,8 +1,8 @@
 module slop.walk
 
-# A walk over one body, as veri-slop's walk.rs: the locals nobody reads,
+# A walk over one body, as veree-slop's walk.rs: the locals nobody reads,
 # and the functions and methods the body calls. Names resolve through a
-# stack of scopes; Veri has no shadowing, so a name means the innermost
+# stack of scopes; Veree has no shadowing, so a name means the innermost
 # local of that name, or something outside the function.
 
 use syntax.items

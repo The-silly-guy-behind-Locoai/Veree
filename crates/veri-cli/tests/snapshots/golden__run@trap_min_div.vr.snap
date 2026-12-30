@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: tests/golden/run/trap_min_div.vr
----
---- stderr ---
-runtime error at trap_min_div.vr:4:11: integer overflow in `/` (i64)
---- exit code 101 ---

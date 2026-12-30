@@ -1,7 +1,7 @@
 module driver.names
 
-# `veri names [--json] FILE LINE:COLUMN`: the local names in scope at
-# that place of the file, with their types, as veri-cli's context.rs
+# `veree names [--json] FILE LINE:COLUMN`: the local names in scope at
+# that place of the file, with their types, as veree-cli's context.rs
 # prints them (check/probe.vr finds them).
 
 use check.front

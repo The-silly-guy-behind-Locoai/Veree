@@ -20,7 +20,7 @@ pub fn unknown(t: Untrusted[Str]) -> bool:
         if t.byte(i) == 63: return true
     false
 
-# A type as veri-check names it in messages: type parameters without
+# A type as veree-check names it in messages: type parameters without
 # their `$`, and a channel as `Channel[T]`.
 pub fn shown(t: Untrusted[Str]) -> Untrusted[Str]:
     examples:

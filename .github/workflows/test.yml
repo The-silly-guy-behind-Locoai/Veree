@@ -38,10 +38,10 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - run: cargo test -p veri-cli --no-fail-fast --test ${{ matrix.part }}
+      - run: cargo test -p veree-cli --no-fail-fast --test ${{ matrix.part }}
 
   crates:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: cargo test --workspace --exclude veri-cli
+      - run: cargo test --workspace --exclude veree-cli

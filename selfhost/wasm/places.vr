@@ -1,7 +1,7 @@
 module wasm.places
 
 # Places, assignment and calls as WebAssembly, as
-# crates/veri-codegen-wasm's places.rs and calls.rs write them. A place
+# crates/veree-codegen-wasm's places.rs and calls.rs write them. A place
 # is a local followed by field and index steps. Struct boxes are values,
 # so before a field changes, the box holding it is copied and the copy
 # put back where the box was (copy on write), on every struct of the

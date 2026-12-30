@@ -30,7 +30,7 @@ BANNED_MODULES = ("std.http",)
 
 
 def token_effects(tokens_text):
-    """Effects of the outside built-ins called in `veri tokens` output: an
+    """Effects of the outside built-ins called in `veree tokens` output: an
     identifier followed by `(`, also inside string interpolations. A
     variable that merely has the name of a built-in is not a call."""
     found = set()
@@ -76,7 +76,7 @@ def probe_source(source):
 
 
 def probed_effects(check_json_text):
-    """Effects named in the V0130 errors of a `veri check --json` run."""
+    """Effects named in the V0130 errors of a `veree check --json` run."""
     try:
         errors = json.loads(check_json_text)
     except ValueError:

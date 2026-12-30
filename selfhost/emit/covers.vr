@@ -1,6 +1,6 @@
 module emit.covers
 
-# What the backend in Veri compiles: everything the checker in Veri
+# What the backend in Veree compiles: everything the checker in Veree
 # covers. `missing` names the first thing a checked program uses beyond
 # that, should the checker grow before the backend does.
 

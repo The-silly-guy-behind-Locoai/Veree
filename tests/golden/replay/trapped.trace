@@ -1,5 +1,5 @@
 {
-  "veri_trace": 1,
+  "veree_trace": 1,
   "program": "greet.vr",
   "input": "Ana\n",
   "input_ended": true,

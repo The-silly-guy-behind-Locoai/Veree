@@ -1,7 +1,7 @@
 module driver.explain
 
-# `veri explain`: every contract of a checked program as a plain English
-# sentence, from the same templates as veri-explain, read off the syntax
+# `veree explain`: every contract of a checked program as a plain English
+# sentence, from the same templates as veree-explain, read off the syntax
 # trees (the checker's signatures give the functions, their order and
 # their modes).
 
@@ -160,7 +160,7 @@ fn examples(x: &Ctx, f: &tree.Node, out: &mut [Untrusted[Str]]):
                 if e.kind != "Comment" and e.kind != "DocComment":
                     out.push("For example: `{statement(&x, e.start, e.end)}`.")
 
-# A function's name as veri-explain prints it.
+# A function's name as veree-explain prints it.
 fn display(s: &state.Sig) -> Untrusted[Str]:
     if s.owner.len > 0: return phrases.template_name("{s.owner}.{s.name}")
     phrases.template_name(s.name)
@@ -326,7 +326,7 @@ fn code(x: &Ctx, n: &tree.Node) -> Untrusted[Str]:
     if simple: return text
     "`{text}`"
 
-# An example line's text as veri-check keeps it: with the parentheses
+# An example line's text as veree-check keeps it: with the parentheses
 # around a line written over several, runs of white space as one space
 # (inside strings too).
 fn statement(x: &Ctx, start: i64, end: i64) -> Untrusted[Str]:

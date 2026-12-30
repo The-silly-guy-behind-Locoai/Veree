@@ -1,7 +1,0 @@
----
-source: crates/veri-cli/tests/targets.rs
-expression: "drive_page(path, &work)"
-input_file: tests/golden/web/trap_start.vr
----
---- start
-pre role="alert" "runtime error at trap_start.vr:5:15: invariant of `App` failed: left < 3"

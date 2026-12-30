@@ -1,0 +1,7 @@
+---
+source: crates/veree-cli/tests/targets.rs
+expression: "threaded(path, &work.join(stem), None)"
+input_file: tests/golden/threads/captured.vr
+---
+207
+2160657 33

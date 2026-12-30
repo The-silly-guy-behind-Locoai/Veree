@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_escape_end.vr
+---
+--- stderr ---
+[V0005] Error: unknown escape sequence
+   ╭─[ err_escape_end.vr:3:22 ]
+   │
+ 3 │ fn main(): print("caf\
+   │                      ┬  
+   │                      ╰── invalid_escape
+   │ 
+   │ Help: valid escapes are \n \t \r \\ \" \{ \}
+───╯
+[V0004] Error: string is not closed
+   ╭─[ err_escape_end.vr:3:18 ]
+   │
+ 3 │ fn main(): print("caf\
+   │                  ──┬──  
+   │                    ╰──── unterminated_string
+   │ 
+   │ Help: add a closing `"` on the same line
+───╯
+--- exit code 1 ---

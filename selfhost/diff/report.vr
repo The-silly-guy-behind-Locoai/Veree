@@ -1,6 +1,6 @@
 module diff.report
 
-# The report of `veri diff`, as crates/veri-diff/src/lib.rs writes it:
+# The report of `veree diff`, as crates/veree-diff/src/lib.rs writes it:
 # spec changes and code changes apart, then the smallest version bump the
 # changes allow (0 none, 1 patch, 2 minor, 3 major): major for a removed
 # public declaration, a changed signature, a weaker `ensures`, a

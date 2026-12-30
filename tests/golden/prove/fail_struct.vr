@@ -1,4 +1,4 @@
-# Counterexamples show structs and arrays as Veri values.
+# Counterexamples show structs and arrays as Veree values.
 type Box:
     items: [i64]
     limit: i64

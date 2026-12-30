@@ -1,4 +1,4 @@
-# The old version of clamp.new.vr, for `veri diff`.
+# The old version of clamp.new.vr, for `veree diff`.
 
 pub fn clamp(x: i64, lo: i64, hi: i64) -> i64:
     requires lo <= hi

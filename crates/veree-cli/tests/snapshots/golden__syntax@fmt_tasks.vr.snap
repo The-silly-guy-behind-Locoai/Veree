@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_tasks.vr
+---
+Fn main() -> ()
+  Block
+    Let c
+      MethodCall new
+        Name Shared
+        Int 0
+    Scope
+      Block
+        Spawn
+          Block
+            MethodCall set
+              Name c
+              Int 1
+        Spawn
+          Block
+            MethodCall set
+              Name c
+              Int 2
+    Call print
+      MethodCall get
+        Name c
+--- fmt ---
+fn main():
+    let c = Shared.new(0)
+    scope:
+        spawn: c.set(1)
+        spawn: c.set(2)
+
+    print(c.get())

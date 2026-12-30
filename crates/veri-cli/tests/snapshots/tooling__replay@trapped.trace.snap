@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/tooling.rs
-assertion_line: 139
-expression: "show(&veri_cli::replay_trace(path))"
-input_file: tests/golden/replay/trapped.trace
----
---- stderr ---
-error: the replay of greet.vr differs from the recording: output line 2 was nothing, and is now `1 lines`
---- exit code 1 ---

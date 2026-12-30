@@ -1,7 +1,7 @@
 module wasm.binary
 
 # A WebAssembly module and its binary encoding, as
-# crates/veri-codegen-wasm/src/encode.rs writes it: the host imports,
+# crates/veree-codegen-wasm/src/encode.rs writes it: the host imports,
 # the functions, the globals, one memory, the exports and one data
 # segment. The bytes are written as hex text (the driver turns them
 # into the file with `xxd -r -p`).
@@ -31,11 +31,11 @@ pub type Module:
     data: [i64]
     data_base: i64
     pages: i64
-    # The function to call for each Veri function, -1 for a template.
+    # The function to call for each Veree function, -1 for a template.
     wrappers: [i64]
 
 # The functions the module imports from its runner, in the order of
-# veri-codegen-wasm's `host_imports`: name, parameters, results.
+# veree-codegen-wasm's `host_imports`: name, parameters, results.
 pub fn imports() -> [Str]:
     examples: imports()[0] == "print i -"
     [
@@ -240,7 +240,7 @@ pub fn encode(m: &Module) -> [Str]:
 pub fn empty() -> Module:
     ensures result.funcs.len == 0
     Module(
-        from: "veri",
+        from: "veree",
         needs: imports(),
         funcs: [],
         global_types: [],

@@ -1,6 +1,6 @@
 module driver.load
 
-# A program's files, read as crates/veri-cli/src/load.rs reads them: the
+# A program's files, read as crates/veree-cli/src/load.rs reads them: the
 # file named on the command line, then every module its `use` lines name,
 # directly or not, in the order they are first used. `use a.b` is the
 # file `a/b.vr` in the folder of the file given (for a file that starts
@@ -8,7 +8,7 @@ module driver.load
 # a module of the standard library (driver/home.vr). A module of the
 # program may use the file given. Each file starts one byte after the end
 # of the one before it, as in Rust's `Sources`. When `a` is a dependency
-# in `veri.toml` (driver/packages.vr), `use a.b` is `b.vr` in its folder;
+# in `veree.toml` (driver/packages.vr), `use a.b` is `b.vr` in its folder;
 # modules of one package may use each other in a cycle, packages may not.
 
 use check.front

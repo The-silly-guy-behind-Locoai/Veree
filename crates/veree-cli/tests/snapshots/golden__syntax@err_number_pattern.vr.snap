@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_number_pattern.vr
+---
+--- stderr ---
+[V0010] Error: expected a pattern such as `Some(x)` or `_`, found a number
+   ╭─[ err_number_pattern.vr:4:9 ]
+   │
+ 4 │         0: "none"
+   │         ┬  
+   │         ╰── unexpected_token
+   │ 
+   │ Help: `match` takes apart sum types, `Option` and `Result`; compare numbers, text and `bool` with `if` and `elif`
+───╯
+[V0010] Error: expected a pattern such as `Some(x)` or `_`, found a string
+   ╭─[ err_number_pattern.vr:9:9 ]
+   │
+ 9 │         "a": 1
+   │         ─┬─  
+   │          ╰─── unexpected_token
+   │ 
+   │ Help: `match` takes apart sum types, `Option` and `Result`; compare numbers, text and `bool` with `if` and `elif`
+───╯
+--- exit code 1 ---

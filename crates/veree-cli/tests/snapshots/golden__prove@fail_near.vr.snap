@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 165
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_near.vr
+---
+proved 1 of 2 checks
+--- stderr ---
+[V0300] Error: in `pick`, could not prove that `ensures` holds: result.near(b, 0.25)
+   ╭─[ fail_near.vr:3:5 ]
+   │
+ 3 │     ensures result.near(b, 0.25)
+   │     ──────────────┬─────────────  
+   │                   ╰─────────────── not_proved
+   │ 
+   │ Help: it fails when a = 2.5, b = 2.0; running `pick(2.5, 2.0)` traps: ensures of `pick` failed: result.near(b, 0.25)
+───╯
+--- exit code 1 ---

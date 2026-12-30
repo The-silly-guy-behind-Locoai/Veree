@@ -1,6 +1,6 @@
 module syntax.contracts
 
-# Where contract lines may stand, as veri-parser's `check_contracts`
+# Where contract lines may stand, as veree-parser's `check_contracts`
 # checks once a block has parsed: a function body starts with `requires`,
 # then `ensures` and `decreases`, then `examples:`; a loop body with `invariant`, then
 # `decreases`; an `unsafe:` block with `trusted ensures`. Each line of

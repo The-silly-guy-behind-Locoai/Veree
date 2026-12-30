@@ -1,0 +1,19 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 46
+expression: out
+input_file: tests/golden/syntax/fmt_effects.vr
+---
+Pub
+Fn run(n: i64) -> i64 ! io, diverge
+  Block
+    Call print
+      Name n
+    For forever
+      Block
+        Return
+          Name n
+--- fmt ---
+pub fn run(n: i64) -> i64 ! diverge, io:
+    print(n)
+    for: return n

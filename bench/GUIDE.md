@@ -1,20 +1,20 @@
-# The Veri guide
+# The Veree guide
 
-Veri is a small language with Python-like layout, Rust-like ownership, and contracts that a prover (`veri prove`, using Z3) can check. You will write Veri programs that a compiler checks, runs and sometimes proves. Read this guide fully: Veri differs from Python and Rust in small ways that the compiler enforces strictly.
+Veree is a small language with Python-like layout, Rust-like ownership, and contracts that a prover (`veree prove`, using Z3) can check. You will write Veree programs that a compiler checks, runs and sometimes proves. Read this guide fully: Veree differs from Python and Rust in small ways that the compiler enforces strictly.
 
 ## How to answer
 
-- Answer with the complete program text in **one** ` ```veri ` code block. Everything the task asks for goes in it: the types, the functions, the views.
+- Answer with the complete program text in **one** ` ```veree ` code block. Everything the task asks for goes in it: the types, the functions, the views.
 - Unless the task says "write a complete program", do **not** write `fn main()`: the grader adds its own tests (if you write one, it is removed).
 - Keep names, parameter types, return types and contracts exactly as the task gives them. Contract lines the task marks as fixed must stay word for word.
-- The layout is rewritten by `veri fmt` before grading, so spacing does not matter, but the program must pass `veri check`, which also rejects **unused** things (see "Rules the checker enforces").
-- Use only what this guide shows. Veri is not Python or Rust, and guessing a method that is not listed here fails to compile.
+- The layout is rewritten by `veree fmt` before grading, so spacing does not matter, but the program must pass `veree check`, which also rejects **unused** things (see "Rules the checker enforces").
+- Use only what this guide shows. Veree is not Python or Rust, and guessing a method that is not listed here fails to compile.
 
 ## The basics
 
 Blocks are indented by 4 spaces (no tabs). `#` starts a comment. There are no semicolons, no parentheses around conditions, no `return` at the end of a function: **a block's last expression is its value**.
 
-```veri
+```veree
 fn double(x: i64) -> i64: x * 2
 
 fn describe(n: i64) -> Str:
@@ -47,7 +47,7 @@ negative
 - No implicit conversions: `i32 + i64`, `i64 * f64`, `i64 + 1.5` are errors. `i64(x)` widens an `i32`, `f64(x)` widens an `i32`; **an `i64` cannot be turned into an `f64`**. Narrowing is `x.try_into[i32]()`, which gives an `Option[i32]`.
 - `f64` values cannot be compared with `==` or `!=` (also inside structs and arrays). Use `a.near(b, 0.0001)`, or `<` and `>`.
 
-```veri
+```veree
 fn main():
     let a: i32 = 7
     print(i64(a) * 3)
@@ -70,7 +70,7 @@ true
 
 `for` is the only loop.
 
-```veri
+```veree
 fn main():
     var total = 0
     for i in 0..5: total += i
@@ -100,7 +100,7 @@ fn main():
 - `a == b` compares text. `Str.join(parts, ", ")` joins an array of `Str` with a separator. `Str.from_bytes(bytes)` makes text of an array of byte values: an `Option[Untrusted[Str]]`, `None` if they are not valid UTF-8. `s.to_i64()` gives an `Option[i64]`: `Some(n)` only for an optional `-` and digits, nothing else (not `+5`, not ` 5`, not `1.5`, not an empty text).
 - To make text from characters, join pieces: slices of a text you already have, such as `"abc"[1..2]`.
 
-```veri
+```veree
 fn shout(name: Str, times: i64) -> Str:
     var parts: [Str] = []
     for i in 0..times: parts.push("{name}{i}")
@@ -132,7 +132,7 @@ An array is written `[1, 2, 3]` and has the type `[i64]`. `xs.len` is its length
 - A parameter `xs: &[i64]` is read inside like an array (`xs.len`, `xs[i]`), and a call passes `&xs` or a literal `&[1, 2]`.
 - Without `&`, an array parameter takes the array away from the caller.
 
-```veri
+```veree
 fn total(xs: &[i64]) -> i64:
     var t = 0
     for x in xs: t += x
@@ -160,7 +160,7 @@ true
 
 ## Structs, enums, `match`, `Option`, `Result`
 
-```veri
+```veree
 type Point:
     x: i64
     y: i64
@@ -217,7 +217,7 @@ true
 - Function values: `fn(x: i64) -> i64: x * 2` is a value of type `fn(i64) -> i64`; call it like `f(3)`.
 - Traits: `trait Shape:` lists `fn area(self) -> i64`; `impl Shape for Square:` provides them; `fn total[T: Shape](xs: &[T]) -> i64:` may call `x.area()`.
 
-```veri
+```veree
 trait Named:
     fn name(self) -> Str
 
@@ -242,7 +242,7 @@ hello dog aged 3
 
 ## Rules the checker enforces
 
-`veri check` reports **errors** for all of these, so avoid them:
+`veree check` reports **errors** for all of these, so avoid them:
 
 - A local variable, parameter, `use` line, or **private function that is never used** (`V0142`). Remove helpers you do not call. A `let` that you never read is an error too. (Loop variables may be unused.)
 - A `pub fn` without effects must have `ensures` or an `examples:` block (`V0147`). Make a function `pub` only when the task shows `pub fn`; otherwise leave it private.
@@ -273,7 +273,7 @@ Common mistakes coming from Python or Rust, and what to write:
 
 The compiler's answers are precise; each of these programs is rejected, with the code shown:
 
-```veri-error V0011
+```veree-error V0011
 fn main():
     var i = 0
     while i < 3:
@@ -281,7 +281,7 @@ fn main():
     print(i)
 ```
 
-```veri-error V0107
+```veree-error V0107
 type Light = Red or Green
 
 fn code(l: Light) -> i64:
@@ -292,7 +292,7 @@ fn code(l: Light) -> i64:
 fn main(): print(code(Red))
 ```
 
-```veri-error V0135
+```veree-error V0135
 fn size(xs: [i64]) -> i64: xs.len
 
 fn main():
@@ -301,30 +301,30 @@ fn main():
     print(xs.len)
 ```
 
-```veri-error V0142
+```veree-error V0142
 fn unused(x: i64) -> i64: x + 1
 
 fn main(): print(1)
 ```
 
-```veri-error V0147
+```veree-error V0147
 pub fn double(x: i64) -> i64: x * 2
 ```
 
-```veri-error V0110
+```veree-error V0110
 fn main():
     let a: i32 = 1
     let b: i64 = 2
     print(a + b)
 ```
 
-```veri-error V0103
+```veree-error V0103
 fn main():
     let xs = [1, 2]
     print("{xs}")
 ```
 
-```veri-error V0112
+```veree-error V0112
 fn main():
     var xs: [i64] = []
     xs.push(1)
@@ -332,19 +332,19 @@ fn main():
     print(xs.len)
 ```
 
-```veri-error V0111
+```veree-error V0111
 fn main():
     let n = 3
     print(f64(n))
 ```
 
-```veri-error V0010
+```veree-error V0010
 fn main():
     for _ in 0..3:
         print(1)
 ```
 
-```veri-error V0113
+```veree-error V0113
 fn main():
     let x = 1
     let x = 2
@@ -353,9 +353,9 @@ fn main():
 
 ## Contracts and proofs
 
-A function may start with contract lines (before anything else): `requires P` (what callers must guarantee), `ensures P` (what the result satisfies). In `ensures`, `result` is the returned value and `old(x)` is the value of `x` on entry. Inside contracts: `forall i in a..b: P`, `exists i in a..b: P`, `P implies Q`, `and`, `or`, `not`, chains like `0 <= x < n`, and `xs.len`, `xs[i]`. `examples:` is an indented list of boolean expressions run by `veri test`. All contracts are also checked while the program runs.
+A function may start with contract lines (before anything else): `requires P` (what callers must guarantee), `ensures P` (what the result satisfies). In `ensures`, `result` is the returned value and `old(x)` is the value of `x` on entry. Inside contracts: `forall i in a..b: P`, `exists i in a..b: P`, `P implies Q`, `and`, `or`, `not`, chains like `0 <= x < n`, and `xs.len`, `xs[i]`. `examples:` is an indented list of boolean expressions run by `veree test`. All contracts are also checked while the program runs.
 
-`veri prove` uses Z3 to show **statically** that no check can fail: every `ensures`, every integer overflow, every division, every index, every loop invariant. A proof needs the right bounds in `requires` (so sums cannot overflow) and **loop invariants**: the first lines of a loop body.
+`veree prove` uses Z3 to show **statically** that no check can fail: every `ensures`, every integer overflow, every division, every index, every loop invariant. A proof needs the right bounds in `requires` (so sums cannot overflow) and **loop invariants**: the first lines of a loop body.
 
 - `invariant P` says what holds at the start of every iteration (and when the loop ends). Z3 knows nothing else about variables the loop changes, so the invariant must say everything the later code needs: bounds of the counters, what has been done for `0..i`, how the accumulators relate to `i`.
 - For `for i in a..b:` Z3 knows `a <= i < b` inside the body. After the loop the invariant holds with `i` equal to `b`.
@@ -364,7 +364,7 @@ A function may start with contract lines (before anything else): `requires P` (w
 - Invariants are only for loops; `old(...)` is only for `ensures`. A proof about an array that the loop builds uses `out.len == i` and `forall j in 0..i: ...` about `out[j]`.
 - A product of two variables is hard for Z3; bound the variables first, and put bounds in the loop condition itself when a check on the condition must hold (`for r < 1000 and (r + 1) * (r + 1) <= n:`).
 
-```veri prove
+```veree prove
 pub fn count_below(xs: &[i64], limit: i64) -> i64:
     requires xs.len <= 1000
     ensures 0 <= result <= xs.len
@@ -405,7 +405,7 @@ When a proof fails the message names the check and often gives a counterexample 
 4. **Early `return` inside a loop**: the invariant describes the elements before `i`; the code after the loop then knows all of them.
 5. **Binary search**: `invariant 0 <= lo <= hi <= xs.len`, one invariant per side saying what is known about the part left and right of the open range, and `decreases hi - lo`; compute `mid = lo + (hi - lo) / 2`.
 
-```veri prove
+```veree prove
 pub fn min_of(xs: &[i64]) -> i64:
     requires xs.len > 0
     ensures forall j in 0..xs.len: result <= xs[j]
@@ -443,7 +443,7 @@ fn main():
 2
 ```
 
-The proof tasks give you the contract; the grader checks that you kept it, runs your program on hidden tests, and runs `veri prove`. A solution that proves but returns wrong results fails the tests, and one that is right but unproved fails the proof.
+The proof tasks give you the contract; the grader checks that you kept it, runs your program on hidden tests, and runs `veree prove`. A solution that proves but returns wrong results fails the tests, and one that is right but unproved fails the proof.
 
 ## The standard library
 
@@ -453,7 +453,7 @@ Add `use std.text`, `use std.math` or `use std.collections` at the top, then cal
 - `std.math` (all on `i64`): `abs`, `min`, `max`, `clamp(x, lo, hi)`, `sign`, `gcd`. `abs` needs `x >= -9223372036854775807`.
 - `std.collections`: `Set[T]` with `Set.new()`, `s.add(x)`, `s.has(x)`, `s.remove(x)`, `s.len()`, `s.items() -> [T]`; `Map[K, V]` with `Map.new()`, `m.set(k, v)`, `m.get(k) -> Option[V]`, `m.get_or(k, default)`, `m.has(k)`, `m.remove(k)`, `m.len()`, `m.keys() -> [K]` (in the order the keys were first added). Declare them with a type: `var seen: collections.Set[i64] = collections.Set.new()`. They cannot hold floats. `collections.filled(value, n)` is an array of `n` copies.
 
-```veri
+```veree
 use std.collections
 use std.text
 
@@ -477,7 +477,7 @@ fn main():
 
 A complete program has `fn main():`. `print` writes a line. `read_line()` gives the next line of the standard input without its line break as `Option[Untrusted[Str]]`, and `None` at the end of the input. Text that comes from outside is `Untrusted[Str]`: you can **compare it with `==`, measure `.len`, read `.byte(i)`, slice `[a..b]`, interpolate it, print it and call `.to_i64()`**, but you cannot pass it where a `Str` is needed (not to `std.text` functions). Scan its bytes and slice it instead. HTML text from it must go through `Html.escape`: text with an `Html` value in it, like `"<li>{Html.escape(line)}</li>"`, is `Html` too, and `.raw` is its text, for printing. `Html("<br>")` makes one from text you wrote.
 
-```veri
+```veree
 fn comma_at(line: Untrusted[Str]) -> Option[i64]:
     for i in 0..line.len:
         if line.byte(i) == 44: return Some(i)
@@ -498,13 +498,13 @@ fn main():
     print("sum {sum}")
 ```
 
-Files, programs, the network, the clock and random numbers exist in Veri but **tasks never allow them**; a solution that uses them is refused without being run.
+Files, programs, the network, the clock and random numbers exist in Veree but **tasks never allow them**; a solution that uses them is refused without being run.
 
 ## Effects of public functions
 
 A function that prints has the effect `io`. A private function needs nothing; a `pub fn` must say it: `pub fn log(x: i64) ! io:`. Pure `pub fn`s write nothing after the signature, and need `ensures` or `examples:`.
 
-```veri
+```veree
 pub fn clamp_nonneg(x: i64) -> i64:
     ensures result >= 0
     examples:
@@ -520,9 +520,9 @@ fn main(): report(clamp_nonneg(-9))
 
 ## Pages: `view`
 
-A page is made of `view` declarations; the page starts at `view App():`. `veri prove` proves that no click or typed text can break a view's `invariant`.
+A page is made of `view` declarations; the page starts at `view App():`. `veree prove` proves that no click or typed text can break a view's `invariant`.
 
-```veri prove
+```veree prove
 view Meter(level: i64):
     requires 0 <= level <= 10
     text "Level {level}"

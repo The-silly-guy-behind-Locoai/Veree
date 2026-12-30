@@ -12,7 +12,7 @@ pub type Parser:
     toks: [lex.Token]
     pos: i64
     error: Untrusted[Str]
-    # The first error's code (as veri-parser gives it) and span.
+    # The first error's code (as veree-parser gives it) and span.
     code: Str
     err_start: i64
     err_end: i64

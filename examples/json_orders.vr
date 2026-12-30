@@ -2,7 +2,7 @@
 # write the document back as compact JSON. Whole numbers stay exact (the
 # amounts are cents in an i64), text keeps its escapes and accents, and bad
 # JSON gives a message with the line and column, not a crash:
-# `veri run examples/json_orders.vr < examples/json_orders.in`
+# `veree run examples/json_orders.vr < examples/json_orders.in`
 
 use std.json
 

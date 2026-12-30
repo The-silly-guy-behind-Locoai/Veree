@@ -1,0 +1,97 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/fmt_long_lines.vr
+---
+Struct Point
+  Field x: i64
+  Field y: i64
+Fn describe(label: Str, first: Point, second: Point, third: Point) -> Str
+  Block
+    Str
+      Name label
+      Text ": "
+      Field x
+        Name first
+      Text ", "
+      Field x
+        Name second
+      Text ", "
+      Field x
+        Name third
+Fn main() -> ()
+  Block
+    Let points
+      Array
+        Call Point
+          Arg x
+            Int 100000
+          Arg y
+            Int 200000
+        Call Point
+          Arg x
+            Int 300000
+          Arg y
+            Int 400000
+        Call Point
+          Arg x
+            Int 500000
+          Arg y
+            Int 600000
+    Call print
+      Call describe
+        Str
+          Text "a fairly long label"
+        Index
+          Name points
+          Int 0
+        Call Point
+          Arg x
+            Int 1
+          Arg y
+            Int 2
+        Call Point
+          Arg x
+            Int 3
+          Arg y
+            Int 4
+    Let nested
+      Array
+        Array
+          Int 1000000000
+          Int 2000000000
+          Int 3000000000
+          Int 4000000000
+        Array
+          Int 5000000000
+          Int 6000000000
+          Int 7000000000
+          Int 8000000000
+    Call print
+      Field len
+        Name nested
+--- fmt ---
+type Point:
+    x: i64
+    y: i64
+
+fn describe(label: Str, first: Point, second: Point, third: Point) -> Str:
+    "{label}: {first.x}, {second.x}, {third.x}"
+
+fn main():
+    let points = [
+        Point(x: 100000, y: 200000),
+        Point(x: 300000, y: 400000),
+        Point(x: 500000, y: 600000),
+    ]
+    print(describe(
+        "a fairly long label",
+        points[0],
+        Point(x: 1, y: 2),
+        Point(x: 3, y: 4),
+    ))  # comment
+    let nested = [
+        [1000000000, 2000000000, 3000000000, 4000000000],
+        [5000000000, 6000000000, 7000000000, 8000000000],
+    ]
+    print(nested.len)

@@ -2,7 +2,7 @@ module run.rng
 
 use run.word
 
-# The random numbers of property tests, the same as veri-interp's: a
+# The random numbers of property tests, the same as veree-interp's: a
 # 64-bit xorshift generator seeded by the function's name with FNV-1a.
 # Its words are run/word.vr's.
 

@@ -1,7 +1,7 @@
 module prove.repeats
 
 # A function without effects gives the same result for the same
-# arguments, as in crates/veri-prove/src/repeats.rs. Its calls are proved
+# arguments, as in crates/veree-prove/src/repeats.rs. Its calls are proved
 # one by one, each with a result of its own; from the second call on, the
 # solver is told that each result is what one function of the solver,
 # `call!K`, gives for the arguments.

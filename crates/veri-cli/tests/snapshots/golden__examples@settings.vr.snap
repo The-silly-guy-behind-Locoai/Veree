@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
-input_file: examples/settings.vr
----
-name=Veri: name is Veri, same: true
-sum=1+1=2: sum is 1+1=2, same: true
-true

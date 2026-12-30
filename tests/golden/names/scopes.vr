@@ -1,4 +1,4 @@
-# `veri names FILE LINE:COLUMN`: the names in scope at each place below.
+# `veree names FILE LINE:COLUMN`: the names in scope at each place below.
 # names: 16:14
 # names: 18:9
 # names: 20:21

@@ -1,7 +1,7 @@
 module run.tape
 
-# What a run takes from outside and gives back, for `veri run --record`
-# and `veri replay` in the driver in Veri, as veri-cli's record.rs keeps
+# What a run takes from outside and gives back, for `veree run --record`
+# and `veree replay` in the driver in Veree, as veree-cli's record.rs keeps
 # it. A run that is `on` keeps what it printed, its error output and the
 # input it read; a run that is `fed` reads its input from `feed` instead
 # of standard input; a `seeded` run draws random numbers from its own
@@ -52,7 +52,7 @@ impl Tape:
         )
 
     # The fixed seed and fake clock of tests, as in every backend's tests
-    # (`TEST_SEED` and `TEST_CLOCK` in veri-ast's tast/outside.rs).
+    # (`TEST_SEED` and `TEST_CLOCK` in veree-ast's tast/outside.rs).
     pub fn fixed() -> Tape:
         examples: Tape.fixed().clock == 1767225600000
         var t = Tape.off()

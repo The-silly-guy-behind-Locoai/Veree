@@ -1,5 +1,5 @@
 # Roll two dice many times and count how often each total comes up. The
-# numbers come from `random`, the effect `rand`: with `VERI_SEED` set, as
+# numbers come from `random`, the effect `rand`: with `VEREE_SEED` set, as
 # in tests, every run and every backend rolls the same dice.
 
 use std.collections

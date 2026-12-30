@@ -6,7 +6,7 @@ const path = require("node:path");
 const { read, sourcesPresent } = require("./helpers");
 
 const dir = path.join(__dirname, "..");
-const grammar = JSON.parse(fs.readFileSync(path.join(dir, "syntaxes/veri.tmLanguage.json"), "utf8"));
+const grammar = JSON.parse(fs.readFileSync(path.join(dir, "syntaxes/veree.tmLanguage.json"), "utf8"));
 const repo = grammar.repository;
 
 /** Every pattern-like object in the grammar, with where it is. */
@@ -35,8 +35,8 @@ function rulesNamed(prefix) {
 // Rules for operators have no word list; they are skipped here.
 const wordsOfScope = (prefix) => rulesNamed(prefix).flatMap((r) => (/\((?:\?:)?[A-Za-z0-9_|]+\)/.test(r.match) ? words(r.match) : []));
 
-test("the grammar is valid JSON with the Veri scope", () => {
-  assert.equal(grammar.scopeName, "source.veri");
+test("the grammar is valid JSON with the Veree scope", () => {
+  assert.equal(grammar.scopeName, "source.veree");
   assert.ok(Object.keys(repo).length > 5);
 });
 
@@ -70,9 +70,9 @@ test("language configuration is valid and its patterns compile", () => {
 
 test("package.json declares the contributions that exist", () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf8"));
-  assert.equal(pkg.publisher, "veri-lang");
-  assert.equal(pkg.license, "MIT OR Apache-2.0");
-  assert.equal(pkg.contributes.configuration.properties["veri.path"].scope, "machine");
+  assert.equal(pkg.publisher, "veree-lang");
+  assert.equal(pkg.license, "Apache-2.0");
+  assert.equal(pkg.contributes.configuration.properties["veree.path"].scope, "machine");
   assert.equal(pkg.capabilities.untrustedWorkspaces.supported, "limited");
   assert.ok(fs.existsSync(path.join(dir, pkg.main)));
   assert.ok(fs.existsSync(path.join(dir, pkg.contributes.grammars[0].path)));
@@ -80,7 +80,7 @@ test("package.json declares the contributions that exist", () => {
 });
 
 test("the grammar's words agree with the compiler's sources", { skip: !sourcesPresent && "compiler sources not found" }, async (t) => {
-  const keywordMacro = /keywords! \{([\s\S]*?)\n\}/.exec(read("crates/veri-lexer/src/token.rs"))[1];
+  const keywordMacro = /keywords! \{([\s\S]*?)\n\}/.exec(read("crates/veree-lexer/src/token.rs"))[1];
   const rustKeywords = [...keywordMacro.matchAll(/= "([a-z]+)"/g)].map((m) => m[1]).sort();
   assert.ok(rustKeywords.length >= 34);
 
@@ -92,14 +92,14 @@ test("the grammar's words agree with the compiler's sources", { skip: !sourcesPr
   });
 
   await t.test("effects", () => {
-    const src = read("crates/veri-check/src/effects.rs");
+    const src = read("crates/veree-check/src/effects.rs");
     const list = /EFFECTS: \[&str; \d+\] = \[([^\]]*)\]/.exec(src)[1];
     const rust = [...list.matchAll(/"([a-z]+)"/g)].map((m) => m[1]).sort();
     assert.deepEqual(words(repo["effect-name"].match).sort(), rust);
   });
 
   await t.test("proof levels", () => {
-    const src = read("crates/veri-ast/src/tast/level.rs");
+    const src = read("crates/veree-ast/src/tast/level.rs");
     const body = /pub fn as_str[\s\S]*?\n    \}\n/.exec(src)[0];
     const rust = [...body.matchAll(/=> "([a-z]+)"/g)].map((m) => m[1]).sort();
     const levelRule = repo.attributes.patterns[0].match;
@@ -107,14 +107,14 @@ test("the grammar's words agree with the compiler's sources", { skip: !sourcesPr
   });
 
   await t.test("attributes the parser accepts", () => {
-    const src = read("crates/veri-parser/src/lines.rs");
+    const src = read("crates/veree-parser/src/lines.rs");
     const rust = /"linear" \| "must_use"/.test(src);
-    assert.ok(rust, "attribute names in veri-parser/src/lines.rs changed");
+    assert.ok(rust, "attribute names in veree-parser/src/lines.rs changed");
     assert.deepEqual(words(repo.attributes.patterns[1].match).sort(), ["linear", "must_use"]);
   });
 
   await t.test("built-in type names", () => {
-    const src = read("crates/veri-check/src/types.rs");
+    const src = read("crates/veree-check/src/types.rs");
     const list = /BUILTIN_TYPE_NAMES: &\[&str\] = &\[([^\]]*)\]/.exec(src)[1];
     const rust = [...list.matchAll(/"([A-Za-z]+)"/g)].map((m) => m[1]);
     const known = new Set([...wordsOfScope("support.type.builtin"), ...wordsOfScope("support.function.constructor"), ...wordsOfScope("constant.language.option")]);
@@ -123,7 +123,7 @@ test("the grammar's words agree with the compiler's sources", { skip: !sourcesPr
   });
 
   await t.test("built-in functions", () => {
-    const src = read("crates/veri-check/src/fns.rs");
+    const src = read("crates/veree-check/src/fns.rs");
     const list = /BUILTIN_FNS: &\[&str\] = &\[([^\]]*)\]/.exec(src)[1];
     const rust = [...list.matchAll(/"([a-z0-9_]+)"/g)].map((m) => m[1]);
     const known = new Set([...wordsOfScope("support.function.builtin"), ...wordsOfScope("support.type.builtin"), ...wordsOfScope("keyword.contract.contextual")]);
@@ -156,11 +156,11 @@ test("the grammar's words agree with the compiler's sources", { skip: !sourcesPr
       ...(JSON.stringify(repo.constants).includes("\\\\bself\\\\b") ? ["self"] : []),
     ]);
     const used = new Set();
-    for (const f of fs.readdirSync(path.join(require("./helpers").ROOT, "crates/veri-parser/src"))) {
+    for (const f of fs.readdirSync(path.join(require("./helpers").ROOT, "crates/veree-parser/src"))) {
       if (!f.endsWith(".rs") || f === "tests.rs") continue;
-      for (const m of read("crates/veri-parser/src", f).matchAll(/"([a-z_]+)"/g)) used.add(m[1]);
+      for (const m of read("crates/veree-parser/src", f).matchAll(/"([a-z_]+)"/g)) used.add(m[1]);
     }
     const missing = [...used].filter((w) => !known.has(w) && !ignored.has(w));
-    assert.deepEqual(missing, [], "words in veri-parser with no colour (add them to the grammar or to `ignored`)");
+    assert.deepEqual(missing, [], "words in veree-parser with no colour (add them to the grammar or to `ignored`)");
   });
 });

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_state_arity.vr
+---
+--- stderr ---
+[V0101] Error: `Door` takes 1 type argument(s), found 0
+   ╭─[ err_state_arity.vr:5:14 ]
+   │
+ 5 │ fn label(d: &Door) -> Str: d.name
+   │              ──┬─  
+   │                ╰─── unknown_type
+   │ 
+   │ Help: write `Door[S]`
+───╯
+--- exit code 1 ---

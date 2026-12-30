@@ -1,11 +1,11 @@
 # Primes below a bound with the sieve of Eratosthenes. The same program
 # runs on every target, with the same output:
 #
-#     veri run sieve.vr
-#     veri build --target c sieve.vr && ./sieve
-#     veri build --target wasm sieve.vr && node sieve.wasm.mjs
-#     veri build --target js sieve.vr && node sieve.mjs
-#     veri build --target native sieve.vr && ./sieve
+#     veree run sieve.vr
+#     veree build --target c sieve.vr && ./sieve
+#     veree build --target wasm sieve.vr && node sieve.wasm.mjs
+#     veree build --target js sieve.vr && node sieve.mjs
+#     veree build --target native sieve.vr && ./sieve
 
 fn sieve(n: i64) -> [bool]:
     requires 2 <= n <= 100000

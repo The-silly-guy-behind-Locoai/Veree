@@ -1,8 +1,8 @@
 module run.value
 
-# The values of the interpreter in Veri and the machine that holds them.
+# The values of the interpreter in Veree and the machine that holds them.
 # Numbers, text, structs and variants are values; an array is a place in
-# the machine's heap, which is sound because Veri's ownership rules let
+# the machine's heap, which is sound because Veree's ownership rules let
 # only one owner change an array (a copy is made by `.clone()`, which
 # copies the array too). `Option` and `Result` are variants: `None` and
 # `Ok` have tag 0, `Some` and `Err` tag 1.

@@ -1,4 +1,4 @@
-# Every runtime check in this file is proved: `veri prove` reports no errors.
+# Every runtime check in this file is proved: `veree prove` reports no errors.
 type Shape = Circle(r: i64) or Rect(w: i64, h: i64)
 
 type Account:

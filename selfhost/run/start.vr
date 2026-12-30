@@ -1,6 +1,6 @@
 module run.start
 
-# Run a checked program in the interpreter in Veri: `main`, with the
+# Run a checked program in the interpreter in Veree: `main`, with the
 # words after the file as its command line.
 
 use check.front
@@ -42,7 +42,7 @@ pub fn run_on(
             return out
     out
 
-# Run `main` of a program made to replay a saved call, as veri-cli's
+# Run `main` of a program made to replay a saved call, as veree-cli's
 # replay does: quietly, with at most a million calls and loop iterations.
 # Gives "ok" (it returned or called `exit`), the trap's message, or
 # "did not finish"; with `trapped` telling which.
@@ -99,7 +99,7 @@ pub fn world(c: &state.Checker, files: &[front.Given]) -> value.World:
     g.types = c.types.clone()
     value.World(c: c.clone(), g: g)
 
-# Run each example and test of the main file, as `veri test` does: an
+# Run each example and test of the main file, as `veree test` does: an
 # example fails when it is false or stops, a test when it stops (a trap,
 # `exit`, or more than a million calls and loop iterations); then the
 # property tests (run/props.vr). Prints a line for each and gives how

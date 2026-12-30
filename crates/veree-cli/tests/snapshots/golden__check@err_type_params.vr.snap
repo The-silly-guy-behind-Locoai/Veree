@@ -1,0 +1,64 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_type_params.vr
+---
+--- stderr ---
+[V0102] Error: `T` is defined more than once
+   ╭─[ err_type_params.vr:7:15 ]
+   │
+ 7 │ type Twice[T, T]:
+   │               ┬  
+   │               ╰── duplicate_definition
+───╯
+[V0102] Error: type parameter `Str` has the name of a type
+    ╭─[ err_type_params.vr:10:12 ]
+    │
+ 10 │ type Named[Str]:
+    │            ─┬─  
+    │             ╰─── duplicate_definition
+    │ 
+    │ Help: use a short name like `T`
+────╯
+[V0101] Error: `Pair` has type parameters
+    ╭─[ err_type_params.vr:13:6 ]
+    │
+ 13 │ impl Pair[A, Pair]:
+    │      ──┬─  
+    │        ╰─── unknown_type
+    │ 
+    │ Help: write `impl Pair[A, B]:`
+────╯
+[V0102] Error: type parameter `Pair` has the name of a type
+    ╭─[ err_type_params.vr:13:14 ]
+    │
+ 13 │ impl Pair[A, Pair]:
+    │              ──┬─  
+    │                ╰─── duplicate_definition
+    │ 
+    │ Help: use a short name like `T`
+────╯
+[V0102] Error: `A` is defined more than once
+    ╭─[ err_type_params.vr:17:13 ]
+    │
+ 17 │     fn with[A](self, x: A) -> A: x
+    │             ┬  
+    │             ╰── duplicate_definition
+────╯
+[V0102] Error: type parameter `Pair` has the name of a type
+    ╭─[ err_type_params.vr:19:12 ]
+    │
+ 19 │ fn pick[T, Pair, T](x: T) -> T: x
+    │            ──┬─  
+    │              ╰─── duplicate_definition
+    │ 
+    │ Help: use a short name like `T`
+────╯
+[V0102] Error: `T` is defined more than once
+    ╭─[ err_type_params.vr:19:18 ]
+    │
+ 19 │ fn pick[T, Pair, T](x: T) -> T: x
+    │                  ┬  
+    │                  ╰── duplicate_definition
+────╯
+--- exit code 1 ---

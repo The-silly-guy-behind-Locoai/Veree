@@ -1,4 +1,4 @@
-# An escape that Veri does not have, before a character of two bytes and
+# An escape that Veree does not have, before a character of two bytes and
 # before one of three.
 
 fn main():

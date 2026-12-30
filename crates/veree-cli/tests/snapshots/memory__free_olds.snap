@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/memory.rs
+expression: printed
+---
+51500
+exit 0

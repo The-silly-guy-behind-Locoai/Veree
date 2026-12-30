@@ -191,12 +191,12 @@ fn join_word(out: Untrusted[Str], word: Untrusted[Str]) -> Untrusted[Str]:
     if out.len == 0: return word
     "{out} {word}"
 
-# The C type of a Veri type.
+# The C type of a Veree type.
 pub fn ctype(t: Untrusted[Str]) -> Str:
     examples: ctype(Untrusted("i64")) == "int64_t"
     if t == "i64": return "int64_t"
     if t == "i32": return "int32_t"
     if t == "f64": return "double"
     if t == "bool": return "bool"
-    if t == "Str": return "veri_str"
-    "veri_unit"
+    if t == "Str": return "veree_str"
+    "veree_unit"

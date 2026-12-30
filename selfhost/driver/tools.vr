@@ -1,6 +1,6 @@
 module driver.tools
 
-# The driver's reports beside the compiler stages: `veri trust`, and the
+# The driver's reports beside the compiler stages: `veree trust`, and the
 # places diagnostics point at.
 
 use check.front
@@ -32,7 +32,7 @@ pub fn place(files: &[front.Given], at: i64) -> Untrusted[Str]:
 
 # Trusted by every program: the tools between the source and the run.
 fn kernel() -> Str:
-    "the Veri compiler, the Z3 solver, and each target's C compiler or JavaScript engine"
+    "the Veree compiler, the Z3 solver, and each target's C compiler or JavaScript engine"
 
 # One `unsafe:` block: where it starts, the function it is in, whether
 # that function's proof assumes it (level proved), and its `trusted
@@ -43,9 +43,9 @@ type Block:
     proved: bool
     lines: [Untrusted[Str]]
 
-# `veri trust`: each `unsafe:` block of a checked program, in the file or
+# `veree trust`: each `unsafe:` block of a checked program, in the file or
 # a module it uses, with the lines the prover assumes for it, then the
-# tools every program trusts (veri-cli's trust.rs).
+# tools every program trusts (veree-cli's trust.rs).
 pub fn trust(
     c: &state.Checker,
     files: &[front.Given],
@@ -69,7 +69,7 @@ pub fn trust(
             for t in b.lines: out = "{out}    trusted ensures {t}\n"
     "{out}\nAlways trusted: {kernel()}.\n"
 
-# `veri trust --json`: the same report as serde_json prints Rust's,
+# `veree trust --json`: the same report as serde_json prints Rust's,
 # without the final line break.
 pub fn trust_json(
     c: &state.Checker,

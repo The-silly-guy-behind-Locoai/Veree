@@ -203,7 +203,7 @@ pub fn mixed(
     end: i64,
 ):
     examples: compared("<", "i32") == "ok"
-    let message = "cannot mix {ty.shown(l.ty)} and {ty.shown(r.ty)} in `{op}`: Veri has no implicit conversions"
+    let message = "cannot mix {ty.shown(l.ty)} and {ty.shown(r.ty)} in `{op}`: Veree has no implicit conversions"
     let has32 = l.ty == "i32" or r.ty == "i32"
     let measured = ty.is_measure(l.ty) or ty.is_measure(r.ty)
     var hint = Untrusted(

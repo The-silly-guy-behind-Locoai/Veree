@@ -1,6 +1,6 @@
 # Clamp a value into a range. The contracts say what the result must be;
 # both backends check them at runtime. The examples and the test run with
-# `veri test examples/clamp.vr`.
+# `veree test examples/clamp.vr`.
 fn clamp(x: i64, lo: i64, hi: i64) -> i64:
     requires lo <= hi
     ensures lo <= result <= hi

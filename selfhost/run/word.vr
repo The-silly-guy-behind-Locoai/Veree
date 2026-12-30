@@ -1,7 +1,7 @@
 module run.word
 
 # Unsigned 64-bit words with wrapping arithmetic, for the generators of
-# the interpreter in Veri. Veri has no unsigned or wrapping arithmetic,
+# the interpreter in Veree. Veree has no unsigned or wrapping arithmetic,
 # so a word is two halves of 32 bits, each held in an `i64`; products
 # are taken 16 bits at a time so that none overflows.
 

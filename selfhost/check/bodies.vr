@@ -98,7 +98,7 @@ fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
             ))
 
 # Each `test "name":` block is checked as the body of a function that
-# takes nothing and gives nothing; tests are run by `veri test`, never
+# takes nothing and gives nothing; tests are run by `veree test`, never
 # compiled.
 pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
     examples:
@@ -170,7 +170,7 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
     c.template = f.generics.len > 0
     let ret = c.fns[k].ret
     probe.function(&mut c, shown_name(&c, k), &item.kids[0], f.origin < 0)
-    # Lambdas are named after the function, as veri-check names it.
+    # Lambdas are named after the function, as veree-check names it.
     c.home = f.name
     if f.owner.len > 0: c.home = "{f.owner}.{f.name}"
     c.start_fn(ret)

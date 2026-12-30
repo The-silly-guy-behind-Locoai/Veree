@@ -1,7 +1,7 @@
 module check.code_macros
 
-# Code macros, as crates/veri-macro runs them: `macro fn name(a: Str) ->
-# Str:` is a function run at expansion time, in the interpreter in Veri,
+# Code macros, as crates/veree-macro runs them: `macro fn name(a: Str) ->
+# Str:` is a function run at expansion time, in the interpreter in Veree,
 # on the source text of a call's arguments; the text it gives is parsed
 # and put in place of the call (check/expand.vr). A parameter or the
 # result may be a `Syntax` tree instead: the argument's tree, or a tree
@@ -232,7 +232,7 @@ pub fn generate(
             let message = "`{name}!` gave a tree that is not code: {tree_code.message}"
             return failed(from, to, message, "")
         text = tree_code.text
-    var src = Untrusted("fn veri_macro():\n")
+    var src = Untrusted("fn veree_macro():\n")
     for line in lines(text):
         if line.len > 0: src = "{src}    {line}\n"
         else: src = "{src}\n"

@@ -1,7 +1,7 @@
 module emit.program
 
-# A checked program as C, after the runtime of crates/veri-codegen-c:
-# two C functions per Veri function, as the Rust backend writes them:
+# A checked program as C, after the runtime of crates/veree-codegen-c:
+# two C functions per Veree function, as the Rust backend writes them:
 # `vb_` runs the body, and `v_` counts the call depth, checks `requires`,
 # saves `old(...)` values, calls the body and checks `ensures`. It gets
 # the caller's location, so a failed `requires` points at the call.
@@ -72,12 +72,12 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
         let f = c.fns[k].clone()
         if f.owner.len == 0 and f.name == "main":
             let at = g.loc(state.fn_node(&c, &files, k).start)
-            g.open(Untrusted("static void veri_main(void)"))
+            g.open(Untrusted("static void veree_main(void)"))
             g.line("v_{g.fn_name(k)}({at});")
             g.close()
             g.out.push(Untrusted(""))
             g.open(Untrusted("int main(int argc, char **argv)"))
-            g.line(Untrusted("return veri_run_main(argc, argv, veri_main);"))
+            g.line(Untrusted("return veree_run_main(argc, argv, veree_main);"))
             g.close()
     g.out = counts.filled(&g.out)
 
@@ -124,7 +124,9 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.open(head[0])
     let at = counts.reserve(&mut g)
     if g.steps:
-        g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
+        g.line(Untrusted(
+            "int64_t veree_start = veree_steps; (void)veree_start;",
+        ))
     let f = g.fns[k].clone()
     let ret = f.ret
     drops.open_scope(&mut g, false)
@@ -152,10 +154,12 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.open(head[1])
     let top = counts.reserve(&mut g)
     drops.open_scope(&mut g, false)
-    g.line(Untrusted("veri_enter(site);"))
+    g.line(Untrusted("veree_enter(site);"))
     g.count_step()
     if g.steps:
-        g.line(Untrusted("int64_t veri_start = veri_steps; (void)veri_start;"))
+        g.line(Untrusted(
+            "int64_t veree_start = veree_steps; (void)veree_start;",
+        ))
     g.spec_begin()
     for line in b.contracts:
         let cond = line.kids[0].clone()
@@ -165,7 +169,7 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
                 "requires of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
             )
             let v = exprs.expr(&mut g, &cond)
-            g.line("veri_check({v}, site, {msg});")
+            g.line("veree_check({v}, site, {msg});")
     # The body may free or change what it is given, so `old(x)` is a copy
     # made before it runs, freed after the checks.
     var copies: [drops.Lent] = []
@@ -195,7 +199,7 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.spec_end()
     if g.pooled > 0: counts.drain(&mut g, counts.mark())
     let defers = drops.defers(&g, &b)
-    if defers: g.line(Untrusted("veri_defer++;"))
+    if defers: g.line(Untrusted("veree_defer++;"))
     g.line("{types.cname(f.ret)} {result} = vb_{g.fn_name(k)}({args});")
     # The result stays in the pool, for the caller.
     let after = counts.reserve(&mut g)
@@ -209,14 +213,14 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
                 "ensures of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
             )
             let v = exprs.expr(&mut g, &cond)
-            g.line("veri_check({v}, {g.loc(line.start)}, {msg});")
+            g.line("veree_check({v}, {g.loc(line.start)}, {msg});")
     g.spec_end()
     if g.pooled > pooled:
-        counts.drain(&mut g, Untrusted("veri_after"))
-        counts.place_mark(&mut g, Untrusted("veri_after"), after)
-    if defers: g.line(Untrusted("veri_defer_end();"))
+        counts.drain(&mut g, Untrusted("veree_after"))
+        counts.place_mark(&mut g, Untrusted("veree_after"), after)
+    if defers: g.line(Untrusted("veree_defer_end();"))
     for l in copies: drops.drop_value(&mut g, l.ty, l.value)
-    g.line(Untrusted("veri_depth--;"))
+    g.line(Untrusted("veree_depth--;"))
     g.line("return {result};")
     counts.place_mark(&mut g, counts.mark(), top)
     g.close()

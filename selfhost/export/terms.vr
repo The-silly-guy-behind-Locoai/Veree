@@ -1,6 +1,6 @@
 module export.terms
 
-# Expressions as Lean terms, as crates/veri-export/src/terms.rs writes
+# Expressions as Lean terms, as crates/veree-export/src/terms.rs writes
 # them: `val` for a value (`Int`, `Bool`, a structure, an inductive
 # type, an `Option` or a `List`), `prop` for a condition (`Prop`). Every
 # compound term is in parentheses.
@@ -150,7 +150,7 @@ pub fn val(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
     array_term(&c, &mut w, &n)
 
 # An array as a `List`; an element past its end is the default value
-# (Veri's prover shows no index is).
+# (Veree's prover shows no index is).
 fn array_term(c: &state.Checker, w: &mut W, n: &state.TNode) -> Untrusted[Str]:
     let k = n.kind
     if k == "Array":
@@ -201,8 +201,8 @@ fn interpolated(
         else:
             let term = val(&c, &mut w, &part)
             let shown = sums.lean_ty(&c, part.ty)
-            if shown == "Bool": pieces.push("(veri_bool_text {term})")
-            elif shown == "Int": pieces.push("(veri_int_text {term})")
+            if shown == "Bool": pieces.push("(veree_bool_text {term})")
+            elif shown == "Int": pieces.push("(veree_int_text {term})")
             else: pieces.push(term)
     if pieces.len == 0: return bytes(Untrusted(""))
     if pieces.len == 1: return pieces[0]
@@ -306,7 +306,7 @@ fn words(s: Untrusted[Str]) -> [Untrusted[Str]]:
             from = i + 1
     out
 
-# Words Lean reads as its own: a Veri name that is one of them is put
+# Words Lean reads as its own: a Veree name that is one of them is put
 # in `«»`.
 fn keywords() -> [Str]:
     [
@@ -357,7 +357,7 @@ fn keywords() -> [Str]:
         "with",
     ]
 
-# A Veri name as a Lean identifier: each part of a dotted name quoted if
+# A Veree name as a Lean identifier: each part of a dotted name quoted if
 # Lean reserves it.
 pub fn ident(name: Untrusted[Str]) -> Untrusted[Str]:
     examples: ident(Untrusted("a.end")) == "a.«end»"

@@ -1,6 +1,6 @@
 module check.front
 
-# The program as the stages in Veri read it on standard input, and the
+# The program as the stages in Veree read it on standard input, and the
 # checking every stage after parsing shares: `read_files` reads the
 # files, `parse_all` parses them (spans counted from the program's
 # start), and `check_all` runs every check.
@@ -33,7 +33,7 @@ use syntax.tree
 
 # Parse every file, with its spans moved to its offset, record the
 # modules in `c`, and expand macros (their errors go to `c.diags`; code
-# macros run in the interpreter in Veri). Gives "syntax" when a file does
+# macros run in the interpreter in Veree). Gives "syntax" when a file does
 # not parse, with its errors in `c.diags`.
 pub fn parse_all(
     c: &mut state.Checker,
@@ -62,7 +62,7 @@ pub fn parse_all(
     expand.expand_all(&mut c, &mut parsed, &files)
     Untrusted("")
 
-# A file's syntax errors as veri-parser gives them: every lexer error in
+# A file's syntax errors as veree-parser gives them: every lexer error in
 # the order found, then each parse error not on a line a lexer error is
 # on (nor at the start of the line after), at most `max_errors`.
 pub fn syntax_errors(
@@ -110,7 +110,7 @@ pub fn first_error(
     if all.len > 0: all[0]
     else: state.diag("", 0, 0)
 
-# Every check, in the order veri-check runs them; the diagnostics are in
+# Every check, in the order veree-check runs them; the diagnostics are in
 # `c.diags`.
 pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     examples: parsed_count("fn main(): ()\n") == 1
@@ -149,7 +149,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         order.hold_operands(&mut c)
         order.copy_olds(&mut c)
 
-# The stages `veri names` runs, as names.rs: declarations, bodies and
+# The stages `veree names` runs, as names.rs: declarations, bodies and
 # tests, with `c.cursor` looking for the place.
 pub fn find_names(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     examples: parsed_count("fn main(): ()\n") == 1

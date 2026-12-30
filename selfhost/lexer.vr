@@ -1,7 +1,7 @@
 # The first stage of the compiler in its own language: read a source file
-# on standard input and print its tokens exactly as `veri tokens` does.
+# on standard input and print its tokens exactly as `veree tokens` does.
 # The lexer itself is in syntax/lex.vr, shared with the parser;
-# crates/veri-cli/tests/selfhost.rs compares the two on every file the
+# crates/veree-cli/tests/selfhost.rs compares the two on every file the
 # Rust lexer accepts.
 
 use syntax.lex

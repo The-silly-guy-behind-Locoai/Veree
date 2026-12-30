@@ -1,0 +1,251 @@
+//! Statements and block expressions. [`FnGen::emit_into`] emits an
+//! expression as statements, storing its value in `dest` when given.
+
+use crate::{FnGen, js_string};
+use veree_ast::tast::*;
+
+impl FnGen<'_, '_> {
+    pub fn emit_into(&mut self, id: TExprId, dest: Option<&str>) {
+        let e = self.prog.expr(id);
+        let span = e.span;
+        // A `()` or `!` value is never stored.
+        let dest = if matches!(e.ty, Ty::Unit | Ty::Never) {
+            None
+        } else {
+            dest
+        };
+        match &e.kind {
+            TExprKind::Block(items) => {
+                self.line("{");
+                self.indent += 1;
+                for (i, item) in items.iter().enumerate() {
+                    let last = i + 1 == items.len();
+                    self.emit_into(*item, if last { dest } else { None });
+                }
+                self.indent -= 1;
+                self.line("}");
+            }
+            TExprKind::If(branches, else_block) => self.if_chain(branches, *else_block, dest),
+            TExprKind::Unsafe { lowered, .. } => self.emit_into(*lowered, dest),
+            TExprKind::Match(scrutinee, arms) => self.match_arms(*scrutinee, arms, dest),
+            TExprKind::Loop {
+                kind,
+                invariants,
+                decreases,
+                body,
+            } => self.loop_stmt(kind, invariants, decreases.as_ref(), *body),
+            TExprKind::Let(local, v) => {
+                let value = self.expr(*v);
+                let name = self.local_var(*local);
+                self.line(&format!("let {name} = {value};"));
+            }
+            TExprKind::Assign(target, op, v) => self.assign(id, *target, *op, *v),
+            TExprKind::Return(v) => match v {
+                Some(v) => {
+                    let value = self.expr(*v);
+                    self.line(&format!("return {value};"));
+                }
+                None => self.line("return 0;"),
+            },
+            TExprKind::Scope(body) => self.emit_into(*body, None),
+            TExprKind::Spawn(body) => self.spawn(*body, span),
+            TExprKind::Break => self.line("break;"),
+            TExprKind::Todo => {
+                let line = format!("trap({}, {});", self.loc(span), js_string(TODO_REACHED));
+                self.line(&line);
+            }
+            TExprKind::Continue => self.line("continue;"),
+            TExprKind::Assert(c) if !self.keeps(Check::Contract(c.cond)) => {}
+            TExprKind::Assert(c) => {
+                self.spec_begin();
+                let cond = self.expr(c.cond);
+                let msg = js_string(&c.failure());
+                let line = format!("veree_check({cond}, {}, {msg});", self.loc(span));
+                self.line(&line);
+                self.spec_end();
+            }
+            _ => {
+                let value = self.expr(id);
+                if let Some(d) = dest {
+                    self.line(&format!("{d} = {value};"));
+                }
+            }
+        }
+    }
+
+    fn if_chain(
+        &mut self,
+        branches: &[(TExprId, TExprId)],
+        else_block: Option<TExprId>,
+        dest: Option<&str>,
+    ) {
+        let Some(((cond, block), rest)) = branches.split_first() else {
+            if let Some(b) = else_block {
+                self.emit_into(b, dest);
+            }
+            return;
+        };
+        let c = self.expr(*cond);
+        self.line(&format!("if ({c}) {{"));
+        self.indent += 1;
+        self.emit_into(*block, dest);
+        self.indent -= 1;
+        if rest.is_empty() && else_block.is_none() {
+            self.line("}");
+            return;
+        }
+        self.line("} else {");
+        self.indent += 1;
+        self.if_chain(rest, else_block, dest);
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    fn match_arms(&mut self, scrutinee: TExprId, arms: &[TArm], dest: Option<&str>) {
+        let value = self.expr(scrutinee);
+        let s = self.bind(&value);
+        for (i, arm) in arms.iter().enumerate() {
+            let last = i + 1 == arms.len();
+            let opener = match (&arm.pattern, i, last) {
+                (_, 0, true) | (TPattern::Wildcard, _, _) => {
+                    if i == 0 {
+                        "{".to_string()
+                    } else {
+                        "} else {".to_string()
+                    }
+                }
+                (TPattern::Tag { tag, .. }, 0, false) => format!("if ({s}[0] === {tag}) {{"),
+                (TPattern::Tag { tag, .. }, _, false) => {
+                    format!("}} else if ({s}[0] === {tag}) {{")
+                }
+                (TPattern::Tag { .. }, _, true) => "} else {".to_string(),
+            };
+            self.line(&opener);
+            self.indent += 1;
+            if let TPattern::Tag { bindings, .. } = &arm.pattern {
+                for (field, local) in bindings {
+                    let name = self.local_var(*local);
+                    self.line(&format!("let {name} = {s}[{}];", field + 1));
+                }
+            }
+            self.emit_into(arm.body, dest);
+            self.indent -= 1;
+            if matches!(arm.pattern, TPattern::Wildcard) {
+                break;
+            }
+        }
+        self.line("}");
+    }
+
+    fn loop_stmt(
+        &mut self,
+        kind: &TLoop,
+        invariants: &[TContract],
+        decreases: Option<&TContract>,
+        body: TExprId,
+    ) {
+        self.line("{");
+        self.indent += 1;
+        let decreases = decreases.filter(|c| self.keeps(Check::Contract(c.cond)));
+        let measure = decreases.map(|_| {
+            let state = self.temp();
+            self.line(&format!("const {state} = {{ has: false, prev: 0n }};"));
+            state
+        });
+        match kind {
+            TLoop::Forever | TLoop::While(_) => self.line("for (;;) {"),
+            TLoop::Range { var, lo, hi } => {
+                let lo = self.expr(*lo);
+                let lo = self.bind(&lo);
+                let hi = self.expr(*hi);
+                let hi = self.bind(&hi);
+                let v = self.local_var(*var);
+                self.line(&format!("for (let {v} = {lo}; {v} < {hi}; {v}++) {{"));
+            }
+            TLoop::Each { array, var } => {
+                let a = self.expr(*array);
+                let a = self.bind(&a);
+                // The length is read once; each element is read (and
+                // bounds-checked) when its turn comes.
+                let (k, n) = (self.temp(), self.temp());
+                let loc = self.loc(self.prog.expr(*array).span);
+                self.line(&format!("const {n} = {a}.length;"));
+                self.line(&format!("for (let {k} = 0; {k} < {n}; {k}++) {{"));
+                let read = if self.keeps(Check::Element(*array)) {
+                    format!("{a}[veree_index({k}, {a}.length, {loc})]")
+                } else {
+                    format!("{a}[{k}]")
+                };
+                let line = format!("let {} = {read};", self.local_var(*var));
+                self.indent += 1;
+                self.line(&line);
+                self.indent -= 1;
+            }
+        }
+        self.indent += 1;
+        if let TLoop::While(cond) = kind {
+            let c = self.expr(*cond);
+            self.line(&format!("if (!{c}) break;"));
+        }
+        self.spec_begin();
+        let erased = self.erased;
+        for c in invariants
+            .iter()
+            .filter(|c| !erased.contains(&Check::Contract(c.cond)))
+        {
+            let cond = self.expr(c.cond);
+            let msg = js_string(&format!("invariant failed: {}", c.text));
+            let line = format!("veree_check({cond}, {}, {msg});", self.loc(c.span));
+            self.line(&line);
+        }
+        if let (Some(c), Some(state)) = (decreases, &measure) {
+            let m = self.expr(c.cond);
+            let text = js_string(&c.text);
+            let line = format!(
+                "veree_decreases({m}, {state}, {}, {text});",
+                self.loc(c.span)
+            );
+            self.line(&line);
+        }
+        self.spec_end();
+        self.count_step();
+        self.emit_into(body, None);
+        self.indent -= 1;
+        self.line("}");
+        self.indent -= 1;
+        self.line("}");
+    }
+
+    pub fn quantified(&mut self, id: TExprId) -> String {
+        let TExprKind::Quantified {
+            forall,
+            var,
+            lo,
+            hi,
+            body,
+        } = &self.prog.expr(id).kind
+        else {
+            unreachable!("quantified expression")
+        };
+        let result = self.temp();
+        self.line(&format!("let {result} = {forall};"));
+        let l = self.expr(*lo);
+        let l = self.bind(&l);
+        let h = self.expr(*hi);
+        let h = self.bind(&h);
+        let v = self.local_var(*var);
+        self.line(&format!("for (let {v} = {l}; {v} < {h}; {v}++) {{"));
+        self.indent += 1;
+        let b = self.expr(*body);
+        let test = if *forall { format!("!{b}") } else { b };
+        self.line(&format!("if ({test}) {{"));
+        self.indent += 1;
+        self.line(&format!("{result} = {};", !forall));
+        self.line("break;");
+        self.indent -= 1;
+        self.line("}");
+        self.indent -= 1;
+        self.line("}");
+        result
+    }
+}

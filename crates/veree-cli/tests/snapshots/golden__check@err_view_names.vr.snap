@@ -1,0 +1,63 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_view_names.vr
+---
+--- stderr ---
+[V0153] Error: view `Greeting` has no parameter `who`
+   ╭─[ err_view_names.vr:9:18 ]
+   │
+ 9 │         Greeting(who: "Ana")
+   │                  ─┬─  
+   │                   ╰─── bad_view
+───╯
+[V0103] Error: an argument: expected Str, found i64
+    ╭─[ err_view_names.vr:10:24 ]
+    │
+ 10 │         Greeting(name: count)
+    │                        ──┬──  
+    │                          ╰──── type_mismatch
+────╯
+[V0153] Error: there is no view named `Missing`
+    ╭─[ err_view_names.vr:11:9 ]
+    │
+ 11 │         Missing(x: 1)
+    │         ───┬───  
+    │            ╰───── bad_view
+    │ 
+    │ Help: a view shows other views, declared with `view Name(...):`
+────╯
+[V0153] Error: there is no style named `loud`
+    ╭─[ err_view_names.vr:12:29 ]
+    │
+ 12 │         text "Count" style: loud
+    │                             ──┬─  
+    │                               ╰─── bad_view
+────╯
+[V0153] Error: a link cannot go to `Greeting`: it has parameters
+    ╭─[ err_view_names.vr:13:26 ]
+    │
+ 13 │         link "Greet" to: Greeting
+    │                          ────┬───  
+    │                              ╰───── bad_view
+    │ 
+    │ Help: a link shows a whole page, a view without parameters
+────╯
+[V0153] Error: `for` in a view goes over an array, not `i64`
+    ╭─[ err_view_names.vr:14:18 ]
+    │
+ 14 │         for c in count: text "{c}"
+    │                  ──┬──  
+    │                    ╰──── bad_view
+    │ 
+    │ Help: write `for x in xs:` or `for i in 0..n:`
+────╯
+[V0103] Error: the text shown: expected Str, found i64
+    ╭─[ err_view_names.vr:15:14 ]
+    │
+ 15 │         text count
+    │              ──┬──  
+    │                ╰──── type_mismatch
+────╯
+--- exit code 1 ---

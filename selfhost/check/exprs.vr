@@ -235,7 +235,7 @@ fn unknown_name(c: &mut state.Checker, e: &tree.Node, key: Untrusted[Str]):
         or name == "undefined"
     ):
         hint = Untrusted(
-            "Veri has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`",
+            "Veree has no null; a missing value is `None` of an `Option[T]`, so give the type: `let x: Option[i64] = None`",
         )
     elif name == "self" or name == "this":
         hint = Untrusted(

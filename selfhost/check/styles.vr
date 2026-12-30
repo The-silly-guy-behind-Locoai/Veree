@@ -1,6 +1,6 @@
 module check.styles
 
-# `style` and `theme:` declarations, checked as veri-check does: a
+# `style` and `theme:` declarations, checked as veree-check does: a
 # style's values are written out (sizes whole pixels, colors `#rgb` or
 # `#rrggbb`, `bold` and `italic` true or false, `align` left, center or
 # right), or taken from the main file's theme as `theme.name`; a style

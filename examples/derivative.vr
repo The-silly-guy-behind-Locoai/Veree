@@ -1,8 +1,8 @@
 # Code macros on trees: `derive!(e)` is the derivative of the expression
 # `e` with respect to `x`, worked out while the program compiles. The
-# macro takes `e` as a `Syntax` tree (what `veri ast` prints for it) and
+# macro takes `e` as a `Syntax` tree (what `veree ast` prints for it) and
 # builds the answer with `quote:` blocks, where `{d}` puts in a tree.
-# `veri expand derivative.vr` prints the code it makes.
+# `veree expand derivative.vr` prints the code it makes.
 
 # An integer literal as a tree.
 macro fn number(n: i64) -> Syntax:

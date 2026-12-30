@@ -1,6 +1,6 @@
 # A three-step wizard
 
-Write a page with a progress bar view and an `App` that uses it. Keep both headers, the `requires` lines of `Progress` and the `invariant` of `App` exactly as given; `veri prove` must prove the whole page: no click can leave the invariant, and `Progress` is only ever used with values its `requires` allows.
+Write a page with a progress bar view and an `App` that uses it. Keep both headers, the `requires` lines of `Progress` and the `invariant` of `App` exactly as given; `veree prove` must prove the whole page: no click can leave the invariant, and `Progress` is only ever used with values its `requires` allows.
 
 ```
 view Progress(part: i64, whole: i64):

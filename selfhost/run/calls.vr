@@ -1,6 +1,6 @@
 module run.calls
 
-# Calls in the interpreter in Veri, as veri-interp makes them: the depth
+# Calls in the interpreter in Veree, as veree-interp makes them: the depth
 # is counted (more than 10000 nested calls is a trap at the call),
 # `requires` is checked against the caller's location, `old(...)` values
 # are saved, the body runs, `ensures` is checked, and each `&mut`

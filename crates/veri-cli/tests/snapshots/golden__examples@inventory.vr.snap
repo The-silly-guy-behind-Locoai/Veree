@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 139
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: examples/inventory.vr
----
-pears left: 7
-only 7 pears left
-now 47, before 52

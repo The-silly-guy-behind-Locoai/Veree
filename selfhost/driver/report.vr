@@ -1,6 +1,6 @@
 module driver.report
 
-# Diagnostics as JSON, as veri-diagnostics' `render_json` writes them
+# Diagnostics as JSON, as veree-diagnostics' `render_json` writes them
 # with serde_json's pretty printer: for each, its code and kind, the
 # message, the place as `FILE:LINE:COLUMN`, the span within its file and
 # the hint when there is one, and whether it is a warning.

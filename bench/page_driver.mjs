@@ -1,4 +1,4 @@
-// A test driver for pages made by `veri build --target web`: runs the
+// A test driver for pages made by `veree build --target web`: runs the
 // page's script under Node.js with a small stand-in for the DOM, then
 // prints the page as an indented tree, once at the start and again after
 // each action. Usage: node driver.mjs PAGE.html [ACTIONS]

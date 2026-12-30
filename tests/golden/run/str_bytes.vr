@@ -7,6 +7,6 @@ fn codes(s: Str) -> Str:
     Str.join(parts, " ")
 
 fn main():
-    print(codes("Veri"))
+    print(codes("Veree"))
     print(codes("é"))
     print(codes(""))

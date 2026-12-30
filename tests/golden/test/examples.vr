@@ -1,4 +1,4 @@
-# `veri test` runs each line of every `examples:` and every `test` block.
+# `veree test` runs each line of every `examples:` and every `test` block.
 # An example fails when it is false, or when the function it calls breaks
 # its own contract: here `double`'s body disagrees with its `ensures`.
 

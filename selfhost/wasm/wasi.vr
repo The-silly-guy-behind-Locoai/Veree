@@ -1,7 +1,7 @@
 module wasm.wasi
 
 # Programs for WASI: a module whose host functions make the system calls
-# themselves, as crates/veri-codegen-wasm/src/wasi.rs makes it. The host
+# themselves, as crates/veree-codegen-wasm/src/wasi.rs makes it. The host
 # comes compiled (driver/home.vr): its functions and data follow the
 # runtime's, and the program's follow them. A call has the index it has
 # in every module until `link` points it at the host or at the system.

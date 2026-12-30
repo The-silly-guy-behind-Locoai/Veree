@@ -1,6 +1,6 @@
 module wasm.exprs
 
-# Expressions as WebAssembly, as crates/veri-codegen-wasm/src/exprs.rs
+# Expressions as WebAssembly, as crates/veree-codegen-wasm/src/exprs.rs
 # writes them: `expr` leaves the value of an expression on the stack
 # (nothing for `!`, after which the stack is unreachable), evaluating
 # left to right as the interpreter does.

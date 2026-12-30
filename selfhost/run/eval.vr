@@ -1,6 +1,6 @@
 module run.eval
 
-# Expressions in the interpreter in Veri, in the order veri-interp
+# Expressions in the interpreter in Veree, in the order veree-interp
 # evaluates them. After each part, a `return`, `break` or `continue` that
 # ran inside it (the machine's `flow`) stops the rest.
 

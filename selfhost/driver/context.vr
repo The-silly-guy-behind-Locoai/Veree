@@ -1,11 +1,11 @@
 module driver.context
 
-# `veri context`: the specs a task needs, without function bodies, as
-# crates/veri-context gives them. For a whole file, every declaration
+# `veree context`: the specs a task needs, without function bodies, as
+# crates/veree-context gives them. For a whole file, every declaration
 # with each function cut down to its signature and contracts. For a
 # symbol (`f`, `Type` or `Type.method`), that declaration, the
 # declarations of every function it calls, and every type and trait
-# those mention, transitively, printed by the formatter in Veri.
+# those mention, transitively, printed by the formatter in Veree.
 
 use fmt.layout
 use syntax.lex

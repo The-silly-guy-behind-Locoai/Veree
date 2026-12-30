@@ -1,7 +1,7 @@
 module wasm.moving
 
 # The functions that give memory back (wasm/regions.vr), made per type as
-# crates/veri-codegen-wasm/src/moving.rs makes them: `size(v, mark,
+# crates/veree-codegen-wasm/src/moving.rs makes them: `size(v, mark,
 # budget)`, the budget less the bytes of `v` above `mark` and 8 for each
 # value looked at, stopping once it is below 0; and `move(v, mark, top)`,
 # `v` with what is above `mark` copied to the end of the heap, its

@@ -1,5 +1,5 @@
 """Read the signature and contract lines of a function or view from the
-syntax tree text that `veri ast` prints. Layout never matters there."""
+syntax tree text that `veree ast` prints. Layout never matters there."""
 
 import re
 

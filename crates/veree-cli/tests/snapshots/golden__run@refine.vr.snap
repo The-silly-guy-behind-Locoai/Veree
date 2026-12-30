@@ -1,0 +1,11 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/refine.vr
+---
+135
+ana: 93
+60
+99
+7

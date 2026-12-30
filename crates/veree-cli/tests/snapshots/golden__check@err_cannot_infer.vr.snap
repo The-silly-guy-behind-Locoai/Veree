@@ -1,0 +1,34 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_cannot_infer.vr
+---
+--- stderr ---
+[V0116] Error: cannot tell which Option type this `None` has
+   ╭─[ err_cannot_infer.vr:2:13 ]
+   │
+ 2 │     let a = None
+   │             ──┬─  
+   │               ╰─── cannot_infer_type
+   │ 
+   │ Help: add a type annotation, like `let x: Option[i32] = None`
+───╯
+[V0116] Error: cannot tell the element type of `[]`
+   ╭─[ err_cannot_infer.vr:3:13 ]
+   │
+ 3 │     let b = []
+   │             ─┬  
+   │              ╰── cannot_infer_type
+   │ 
+   │ Help: add a type annotation, like `let xs: [i32] = []`, or call a function that returns the empty array
+───╯
+[V0116] Error: cannot tell the error type of this Result
+   ╭─[ err_cannot_infer.vr:4:13 ]
+   │
+ 4 │     let c = Ok(1)
+   │             ──┬──  
+   │               ╰──── cannot_infer_type
+   │ 
+   │ Help: add a type annotation, like `let r: Result[i32, Str] = Ok(1)`
+───╯
+--- exit code 1 ---

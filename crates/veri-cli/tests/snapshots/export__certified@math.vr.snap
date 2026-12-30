@@ -1,6 +1,0 @@
----
-source: crates/veri-cli/tests/export.rs
-expression: shown
-input_file: tests/golden/certified/math.vr
----
-built, left out 20 of 20 runtime checks

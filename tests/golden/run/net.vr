@@ -1,5 +1,5 @@
 # `exchange` where there is no other side, and a server with nothing open:
-# the messages are the same on every target. crates/veri-cli/tests/net.rs talks to a server.
+# the messages are the same on every target. crates/veree-cli/tests/net.rs talks to a server.
 
 use std.http
 

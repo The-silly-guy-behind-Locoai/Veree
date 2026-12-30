@@ -1,7 +1,7 @@
 module check.expand
 
 # Template macros, expanded on the syntax tree before checking as
-# crates/veri-macro does: `macro name(a, b) = expr` is replaced by a copy
+# crates/veree-macro does: `macro name(a, b) = expr` is replaced by a copy
 # of the expression, `macro name(a, b):` and a block by the block's
 # statements on the line of the call. Each parameter becomes the
 # argument's tree; names the body declares are renamed in each copy;
@@ -392,7 +392,7 @@ fn copy_of(
     )
     copies.copied(&mac.body, &s)
 
-# What the checker in Veri says after expanding `src`: `ok` or the first
+# What the checker in Veree says after expanding `src`: `ok` or the first
 # error's code.
 fn expanded(src: Str) -> Str:
     var c = state.Checker.new()

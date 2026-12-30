@@ -1,18 +1,18 @@
 module prove.smt
 
 # The conversation with the Z3 solver. Rust keeps one `z3 -in` running
-# and talks to it; a program in Veri can only run a program to its end,
+# and talks to it; a program in Veree can only run a program to its end,
 # so each question runs Z3 once on everything said so far (declarations
 # and assertions; questions already answered are left out) and the
 # question, after a `(push 1)` as in Rust's conversation. Answers are kept
-# in the proof cache, as crates/veri-prove src/cache.rs keeps them: by a
+# in the proof cache, as crates/veree-prove src/cache.rs keeps them: by a
 # digest of Z3's version, its limits and the whole text Z3 is given, in a
 # file the `sh` script around each run reads or writes.
 
 use prove.floats
 
 # The resource units and milliseconds Z3 may spend on one question, as
-# in crates/veri-prove.
+# in crates/veree-prove.
 fn rlimit() -> i64:
     examples: rlimit() == 15000000
     15000000
@@ -99,7 +99,7 @@ impl Session:
                     self.broken = Untrusted(e)
                     return Untrusted("")
         var d = Digest.new()
-        d.add(Untrusted("veri proof cache 2"))
+        d.add(Untrusted("veree proof cache 2"))
         d.add(self.version)
         d.add(Untrusted("{rlimit()}"))
         d.add(Untrusted("{timeout_ms()}"))
@@ -118,25 +118,25 @@ fn trimmed(out: Untrusted[Str]) -> Untrusted[Str]:
         end -= 1
     out[0..end]
 
-# Z3's program, for a shell: `$VERI_Z3`, else the `z3` on the PATH. When
-# `veri` starts this driver, it names the `z3` beside it (launch.rs).
+# Z3's program, for a shell: `$VEREE_Z3`, else the `z3` on the PATH. When
+# `veree` starts this driver, it names the `z3` beside it (launch.rs).
 fn z3() -> Str:
-    examples: z3().len == 15
-    "\"$\{VERI_Z3-z3\}\""
+    examples: z3().len == 16
+    "\"$\{VEREE_Z3-z3\}\""
 
 # The script around a run of Z3, given the key as `$1`: the answer kept
-# under the key in the proof cache folder (as crates/veri-prove src/
+# under the key in the proof cache folder (as crates/veree-prove src/
 # cache.rs finds it), else Z3's, kept there when Z3 finished; not an
 # `unknown` that took long, which another run could decide.
 fn cached() -> Str:
     examples: cached().len > 100
     let z3 = "{z3()} -in -smt2 -t:{timeout_ms()}"
     let lines = [
-        "d=$VERI_PROOF_CACHE",
+        "d=$VEREE_PROOF_CACHE",
         "if [ -z \"$d\" ]; then",
-        "  if [ -n \"$VERI_CACHE\" ]; then d=$VERI_CACHE/proofs",
-        "  elif [ -n \"$XDG_CACHE_HOME\" ]; then d=$XDG_CACHE_HOME/veri/proofs",
-        "  elif [ -n \"$HOME\" ]; then d=$HOME/.cache/veri/proofs; fi",
+        "  if [ -n \"$VEREE_CACHE\" ]; then d=$VEREE_CACHE/proofs",
+        "  elif [ -n \"$XDG_CACHE_HOME\" ]; then d=$XDG_CACHE_HOME/veree/proofs",
+        "  elif [ -n \"$HOME\" ]; then d=$HOME/.cache/veree/proofs; fi",
         "fi",
         "if [ -z \"$d\" ] || [ \"$d\" = off ]; then exec {z3}; fi",
         "k=$1; p=$d/$(printf %.2s \"$k\"); f=$p/$\{k#??\}",
@@ -150,7 +150,7 @@ fn cached() -> Str:
     ]
     Str.join(lines, "\n")
 
-# A 128-bit digest of text, as crates/veri-prove src/cache.rs computes
+# A 128-bit digest of text, as crates/veree-prove src/cache.rs computes
 # it: four FNV-1a hashes of 32 bits with different starting values, each
 # fed every byte of each text and a line break after it.
 pub type Digest:

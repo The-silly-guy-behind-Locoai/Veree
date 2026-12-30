@@ -1,6 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::prove(&load(path), false))"
-input_file: tests/golden/prove/views.vr
----
-proved 47 of 47 checks

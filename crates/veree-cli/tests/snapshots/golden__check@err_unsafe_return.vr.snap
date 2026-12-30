@@ -1,0 +1,26 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_unsafe_return.vr
+---
+--- stderr ---
+[V0158] Error: `return` cannot leave an `unsafe:` block
+   ╭─[ err_unsafe_return.vr:8:23 ]
+   │
+ 8 │             if x < 0: return 0
+   │                       ────┬───  
+   │                           ╰───── bad_unsafe
+   │ 
+   │ Help: its `trusted ensures` lines are checked where it ends; let the block end with its value
+───╯
+[V0158] Error: `break` cannot leave an `unsafe:` block
+   ╭─[ err_unsafe_return.vr:9:28 ]
+   │
+ 9 │             if x % 2 == 1: break
+   │                            ──┬──  
+   │                              ╰──── bad_unsafe
+   │ 
+   │ Help: its `trusted ensures` lines are checked where it ends; put the loop inside the block, or leave the loop after it
+───╯
+--- exit code 1 ---

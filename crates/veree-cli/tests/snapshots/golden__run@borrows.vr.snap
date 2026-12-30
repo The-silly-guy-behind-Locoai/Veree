@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/borrows.vr
+---
+6
+7
+112 2
+5
+5
+2
+2 1
+2

@@ -1,7 +1,7 @@
 module driver.commands
 
-# The commands of `veri` that have every stage in Veri, on the file named
-# after them (see selfhost/veri.vr). Each prints what the Rust command
+# The commands of `veree` that have every stage in Veree, on the file named
+# after them (see selfhost/veree.vr). Each prints what the Rust command
 # prints, errors on the error output with exit code 1 (2 for a wrong
 # command line), drawn as Rust draws them (driver/drawing.vr). Checking a
 # program is in driver/checking.vr.
@@ -172,7 +172,7 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
             else: usage()
         Err(e): fail(Untrusted(e))
 
-# The files of the program, as the stages in Veri read them on standard
+# The files of the program, as the stages in Veree read them on standard
 # input (selfhost/checker.vr): a line `FILES n`, then for each file a line
 # `PATH BASE LINES NAME ALIAS:INDEX...` and its lines.
 fn bundle(path: Str, src: Untrusted[Str]):
@@ -190,13 +190,13 @@ fn bundle(path: Str, src: Untrusted[Str]):
         print(head)
         print(f.text[0..f.text.len - 1])
 
-# `veri run FILE ARGS...`: check, then run in the interpreter in Veri,
+# `veree run FILE ARGS...`: check, then run in the interpreter in Veree,
 # with the words after the file as the program's command line.
 fn interpret(path: Str, src: Untrusted[Str], args: [Str]):
     let k = ready(path, src)
     start.run(&k.c, &k.files, &k.parsed, args)
 
-# The program checked, ready for the interpreter in Veri; ends the run
+# The program checked, ready for the interpreter in Veree; ends the run
 # with its diagnostics, or when it has no `main`.
 pub fn ready(
     path: Str,
@@ -208,7 +208,7 @@ pub fn ready(
     checking.needs_main(&k)
     checking.trusting(k)
 
-# `veri expand FILE`: the file with its macro calls expanded, in
+# `veree expand FILE`: the file with its macro calls expanded, in
 # canonical layout.
 fn expanded(path: Str, src: Untrusted[Str]):
     let loaded = load.load(path, src)
@@ -226,8 +226,8 @@ fn expanded(path: Str, src: Untrusted[Str]):
     if out.len > 0 and out.byte(out.len - 1) == 10: print(out[0..out.len - 1])
     else: print(out)
 
-# `veri test FILE`: the examples, tests and property tests of the file,
-# each run in the interpreter in Veri, then the calls saved by `veri
+# `veree test FILE`: the examples, tests and property tests of the file,
+# each run in the interpreter in Veree, then the calls saved by `veree
 # prove --save`.
 fn run_tests(path: Str, src: Untrusted[Str]):
     let k = checking.checked(path, src)
@@ -246,29 +246,29 @@ fn run_tests(path: Str, src: Untrusted[Str]):
 
 pub fn usage() ! io:
     let commands = "tokens, ast, fmt, expand, check, prove, explain, trust, context, run, test, build or bundle"
-    eprint("usage: veri COMMAND FILE, where COMMAND is {commands}")
-    eprint("       veri fmt [--check] FILE")
-    eprint("       veri fmt --from-json TREE")
-    eprint("       veri ast [--spans|--json] FILE")
-    eprint("       veri prove [--json] [--save] FILE")
-    eprint("       veri export --lean FILE")
-    eprint("       veri trust [--json] FILE")
+    eprint("usage: veree COMMAND FILE, where COMMAND is {commands}")
+    eprint("       veree fmt [--check] FILE")
+    eprint("       veree fmt --from-json TREE")
+    eprint("       veree ast [--spans|--json] FILE")
+    eprint("       veree prove [--json] [--save] FILE")
+    eprint("       veree export --lean FILE")
+    eprint("       veree trust [--json] FILE")
     eprint(
-        "       veri build [--target c|js|wasm|wasi|native|llvm|web] [--proved] [--depth N] [--arch A] [--threads] FILE",
+        "       veree build [--target c|js|wasm|wasi|native|llvm|web] [--proved] [--depth N] [--arch A] [--threads] FILE",
     )
-    eprint("       veri run [--record TRACE] FILE WORDS...")
-    eprint("       veri replay TRACE")
-    eprint("       veri diff OLD NEW")
-    eprint("       veri publish FOLDER")
-    eprint("       veri check --explore [--tasks N] [--steps N] FILE")
-    eprint("       veri check --strength FILE")
-    eprint("       veri context FILE SYMBOL")
-    eprint("       veri names [--json] FILE LINE:COLUMN")
-    eprint("       veri grammar [--gbnf]")
-    eprint("       veri grammar --check FILE")
-    eprint("       veri grammar --json-schema")
-    eprint("       veri approve DEP EFFECT")
-    eprint("       veri new FOLDER")
+    eprint("       veree run [--record TRACE] FILE WORDS...")
+    eprint("       veree replay TRACE")
+    eprint("       veree diff OLD NEW")
+    eprint("       veree publish FOLDER")
+    eprint("       veree check --explore [--tasks N] [--steps N] FILE")
+    eprint("       veree check --strength FILE")
+    eprint("       veree context FILE SYMBOL")
+    eprint("       veree names [--json] FILE LINE:COLUMN")
+    eprint("       veree grammar [--gbnf]")
+    eprint("       veree grammar --check FILE")
+    eprint("       veree grammar --json-schema")
+    eprint("       veree approve DEP EFFECT")
+    eprint("       veree new FOLDER")
     exit(2)
 
 # An error that ends the command: on the error output, exit code 1.
@@ -276,7 +276,7 @@ pub fn fail(message: Untrusted[Str]) ! io:
     eprint("error: {message}")
     exit(1)
 
-# `veri tokens`: the tokens of a file, or every error of the lexer.
+# `veree tokens`: the tokens of a file, or every error of the lexer.
 fn tokens(path: Str, src: Untrusted[Str]):
     let lexed = lex.lexed(src)
     for f in lexed.faults:
@@ -299,20 +299,20 @@ pub fn parsed(path: Str, src: Untrusted[Str]) -> [tree.Node] ! diverge, io:
     if wrong.len > 0: exit(1)
     nodes
 
-# `veri fmt`: rewrite the file in canonical layout, or with `--check`
+# `veree fmt`: rewrite the file in canonical layout, or with `--check`
 # only say that it is not.
 fn format(path: Str, src: Untrusted[Str], check_only: bool):
     let formatted = layout.file(parsed(path, src))
     if formatted == src: return
     if check_only:
-        eprint("{path} is not formatted; run `veri fmt {path}`")
+        eprint("{path} is not formatted; run `veree fmt {path}`")
         exit(1)
     match write_file(path, formatted):
         Ok(done):
             if done == (): print("formatted {path}")
         Err(e): fail(Untrusted(e))
 
-# `veri fmt --from-json tree.json`: the program of a JSON syntax tree
+# `veree fmt --from-json tree.json`: the program of a JSON syntax tree
 # written to `tree.vr` in the canonical layout.
 fn from_json(path: Str, src: Untrusted[Str]):
     let r = json.read(src)
@@ -323,7 +323,7 @@ fn from_json(path: Str, src: Untrusted[Str]):
         for k in fromitems.item_kinds(): known.push("`{k}`")
         let expected = Str.join(known, ", ")
         fail(
-            "{path}: not a Veri tree: unknown variant `{tag}`, expected one of {expected}",
+            "{path}: not a Veree tree: unknown variant `{tag}`, expected one of {expected}",
         )
     var out = path
     if path.len > 5 and path[path.len - 5..path.len] == ".json":
@@ -334,13 +334,13 @@ fn from_json(path: Str, src: Untrusted[Str]):
     for l in lines: rough = "{rough}{l}\n"
     let formatted = layout.file(parsed(out, rough))
     if layout.file(parsed(out, formatted)) != formatted:
-        fail(Untrusted("{path}: the tree does not print as canonical Veri"))
+        fail(Untrusted("{path}: the tree does not print as canonical Veree"))
     match write_file(out, formatted):
         Ok(done):
             if done == (): print("wrote {out}")
         Err(e): fail(Untrusted(e))
 
-# `veri check`: every diagnostic, in the order of the source.
+# `veree check`: every diagnostic, in the order of the source.
 fn check(path: Str, src: Untrusted[Str]):
     let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
@@ -348,7 +348,7 @@ fn check(path: Str, src: Untrusted[Str]):
     # A program with no error shows its warnings (`sketch` files).
     checking.warn(&k)
 
-# `veri check --json`: every diagnostic as JSON on the standard output.
+# `veree check --json`: every diagnostic as JSON on the standard output.
 fn check_as_json(path: Str, src: Untrusted[Str]):
     let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)
@@ -376,10 +376,10 @@ pub fn report_json(k: &checking.Checked) ! io:
     print(report.json(&places, &shown))
     if not warned: exit(1)
 
-# `veri grammar --check FILE`: whether the file matches the grammar
-# `veri grammar` prints, or where it stops matching.
+# `veree grammar --check FILE`: whether the file matches the grammar
+# `veree grammar` prints, or where it stops matching.
 fn grammar_check(path: Str, src: Untrusted[Str]):
-    let at = earley.check(&canon.veri(), src)
+    let at = earley.check(&canon.veree(), src)
     if at < 0:
         print("{load.base_name(path)} matches the grammar")
         return
@@ -387,7 +387,7 @@ fn grammar_check(path: Str, src: Untrusted[Str]):
         "{tools.place(&[load.alone(path, src)], at)}: the text leaves the grammar here",
     )
 
-# `veri context FILE [SYMBOL]`: the specs of the file, or those a symbol
+# `veree context FILE [SYMBOL]`: the specs of the file, or those a symbol
 # needs. It needs only a program that parses.
 fn contexts(path: Str, src: Untrusted[Str], symbol: Untrusted[Str]):
     let loaded = load.load(path, src)
@@ -411,14 +411,14 @@ fn contexts(path: Str, src: Untrusted[Str], symbol: Untrusted[Str]):
     if not made.ok: fail(made.text)
     if made.text.len > 0: print(made.text[0..made.text.len - 1])
 
-# `veri explain FILE`: every contract of a checked program in English.
+# `veree explain FILE`: every contract of a checked program in English.
 fn explained(path: Str, src: Untrusted[Str]):
     let k = checking.checked(path, src)
     checking.report(&k)
     let out = explain.explain(&k.c, &k.files, &k.parsed)
     print(out[0..out.len - 1])
 
-# `veri trust FILE`: the `unsafe:` blocks of a checked program.
+# `veree trust FILE`: the `unsafe:` blocks of a checked program.
 fn trusted(path: Str, src: Untrusted[Str], as_json: bool):
     let k = checking.checked(path, src)
     if k.failed.len > 0: fail(k.failed)

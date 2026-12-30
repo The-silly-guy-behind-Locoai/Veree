@@ -1,6 +1,6 @@
 module syntax.wording
 
-# Words for syntax errors, as veri-lexer and veri-parser write them: how
+# Words for syntax errors, as veree-lexer and veree-parser write them: how
 # a token looks, and names in the casing they should have.
 
 # How a token looks in source: `name `x``, `a number`, `end of line`.

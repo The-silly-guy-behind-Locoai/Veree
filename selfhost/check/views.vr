@@ -1,6 +1,6 @@
 module check.views
 
-# `view` declarations, checked as veri-check does. Each expression of a
+# `view` declarations, checked as veree-check does. Each expression of a
 # view, and each click handler, becomes a function of the names in scope
 # at that point: the view's parameters, its states, then the variables
 # of enclosing `for` lines. Handlers take the states `&mut`; the rest is

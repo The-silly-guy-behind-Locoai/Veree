@@ -1,7 +1,7 @@
 module driver.jsoncode
 
-# Statements, expressions, blocks, types and patterns as `veri ast
-# --json` writes them (crates/veri-ast json.rs): an expression as
+# Statements, expressions, blocks, types and patterns as `veree ast
+# --json` writes them (crates/veree-ast json.rs): an expression as
 # `{"expr": KIND}`, a block as `{"block": {...}}`, a type as
 # `{"type": KIND}`, each KIND as serde writes the enum.
 

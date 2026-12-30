@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_move_borrowed.vr
+---
+--- stderr ---
+[V0135] Error: cannot move `xs`: it is borrowed, not owned
+   ╭─[ err_move_borrowed.vr:1:31 ]
+   │
+ 1 │ fn keep(xs: &[i64]) -> [i64]: xs
+   │                               ─┬  
+   │                                ╰── use_of_moved_value
+   │ 
+   │ Help: take a copy with `xs.clone()`
+───╯
+--- exit code 1 ---

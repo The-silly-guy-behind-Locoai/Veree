@@ -1,7 +1,7 @@
 module wasm.stmts
 
 # Statements and control flow as WebAssembly, as
-# crates/veri-codegen-wasm/src/stmts.rs writes them: blocks, `if`,
+# crates/veree-codegen-wasm/src/stmts.rs writes them: blocks, `if`,
 # `match`, loops, `let`, assignment, `return`, `break`, `continue`,
 # `assert` and quantifiers. Each leaves its value: `()` is the i32 0.
 

@@ -1,0 +1,12 @@
+---
+source: crates/veree-cli/tests/targets.rs
+expression: shown
+input_file: tests/golden/wasi/folders.vr
+---
+written
+note.txt: héllo
+./note.txt: héllo
+cannot read `missing.txt`: not found
+cannot read `missing/note.txt`: not found
+cannot read `/etc/hosts`: permission denied
+cannot read `../note.txt`: permission denied

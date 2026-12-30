@@ -1,8 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 139
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: examples/fuel.vr
----
-van uses 35700 ml for 420 km
-that costs 6390 cents

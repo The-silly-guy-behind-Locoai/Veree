@@ -2,7 +2,7 @@ module syntax.tree
 
 # The syntax tree the parser builds: every node is what it is (`kind`),
 # its text (a name, an operator, a written-out type) and the nodes inside
-# it. It prints as `veri ast` does, one line per node.
+# it. It prints as `veree ast` does, one line per node.
 
 pub type Node:
     kind: Str
@@ -16,7 +16,7 @@ pub type Node:
     note: Untrusted[Str]
     # The pieces a declaration's header is printed from.
     parts: [Untrusted[Str]]
-    # Where it is in the source, or -1 for lines `veri ast --spans` gives
+    # Where it is in the source, or -1 for lines `veree ast --spans` gives
     # no span.
     start: i64
     end: i64

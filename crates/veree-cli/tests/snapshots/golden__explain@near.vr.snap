@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 251
+expression: "show(&veree_cli::explain(&load(path)))"
+input_file: tests/golden/explain/near.vr
+---
+pick(a, b)
+  Needs: a is within 0.5 of b.
+  Promises: the result is within 0.5 of b.

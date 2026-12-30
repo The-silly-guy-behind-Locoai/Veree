@@ -2,7 +2,7 @@ module check.renames
 
 # The names macro copies declare: renamed in the nodes that hold them,
 # and numbered by where they first appear in the expanded file, as
-# veri-macro's renumber.rs does, so the numbers do not depend on the
+# veree-macro's renumber.rs does, so the numbers do not depend on the
 # order expansion took.
 
 use fmt.layout

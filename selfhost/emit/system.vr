@@ -19,53 +19,53 @@ pub fn system(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let o = types.cname(n.ty)
     let op = n.text
     if op == "eprint":
-        g.line("veri_eprint({values[0]});")
+        g.line("veree_eprint({values[0]});")
         return Untrusted("0")
     if op == "exit":
-        g.line("veri_exit({values[0]}, {g.loc(n.start)});")
+        g.line("veree_exit({values[0]}, {g.loc(n.start)});")
         return Untrusted("0")
     if op == "program_args":
         let a = arrays.new_array(
             &mut g,
             n.ty,
-            Untrusted("(int64_t)(veri_argc > 0 ? veri_argc - 1 : 0)"),
+            Untrusted("(int64_t)(veree_argc > 0 ? veree_argc - 1 : 0)"),
         )
         g.line(
-            "for (int64_t i = 0; i < {a}->len; i++) {a}->ptr[i] = veri_from_c(veri_argv[i + 1]);",
+            "for (int64_t i = 0; i < {a}->len; i++) {a}->ptr[i] = veree_from_c(veree_argv[i + 1]);",
         )
         return a
     if op == "read_request":
-        return counts.made(&mut g, n.ty, "veri_read_request({values[0]})")
+        return counts.made(&mut g, n.ty, "veree_read_request({values[0]})")
     let t = g.temp()
     if op == "open_port" or op == "open_port_tls" or op == "next_request":
         let e = g.temp()
         g.line("int64_t {t} = 0;")
-        g.line("veri_str {e};")
+        g.line("veree_str {e};")
         return counts.made(
             &mut g,
             n.ty,
-            "veri_{op}({Str.join(values, ", ")}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
+            "veree_{op}({Str.join(values, ", ")}, &{t}, &{e}) ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {e}\}",
         )
     if op == "read_file" or op == "exchange" or op == "exchange_tls":
-        g.line("veri_str {t};")
-        let call = "veri_{op}({Str.join(values, ", ")}, &{t})"
+        g.line("veree_str {t};")
+        let call = "veree_{op}({Str.join(values, ", ")}, &{t})"
         return counts.made(
             &mut g,
             n.ty,
             "{call} ? ({o})\{.tag = 0, .ok = {t}\} : ({o})\{.tag = 1, .err = {t}\}",
         )
     if op == "write_file" or op == "send_reply":
-        g.line("veri_str {t};")
+        g.line("veree_str {t};")
         return counts.made(
             &mut g,
             n.ty,
-            "veri_{op}({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
+            "veree_{op}({values[0]}, {values[1]}, &{t}) ? ({o})\{.tag = 0, .ok = 0\} : ({o})\{.tag = 1, .err = {t}\}",
         )
     let out = g.temp()
     let err = g.temp()
     g.line("int64_t {t} = 0;")
-    g.line("veri_str {out}, {err};")
-    let call = "veri_run_program({values[0]}, {values[1]}->ptr, {values[1]}->len, {values[2]}, &{t}, &{out}, &{err})"
+    g.line("veree_str {out}, {err};")
+    let call = "veree_run_program({values[0]}, {values[1]}->ptr, {values[1]}->len, {values[2]}, &{t}, &{out}, &{err})"
     let exit = "({types.cname(Untrusted("Exit"))})\{.f_code = {t}, .f_out = {out}, .f_err = {err}\}"
     counts.made(
         &mut g,

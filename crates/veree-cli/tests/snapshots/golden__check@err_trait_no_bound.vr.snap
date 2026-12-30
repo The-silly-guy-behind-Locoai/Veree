@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_trait_no_bound.vr
+---
+--- stderr ---
+[V0121] Error: `T` has no function `show`
+   ╭─[ err_trait_no_bound.vr:2:32 ]
+   │
+ 2 │ fn describe[T](x: T) -> Str: x.show()
+   │                                ──┬─  
+   │                                  ╰─── invalid_call
+   │ 
+   │ Help: add a bound to the type parameter, like `[T: Show]`, naming a trait with `show`
+───╯
+--- exit code 1 ---

@@ -1,0 +1,20 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/closures.vr
+---
+8
+14
+4
+16
+4
+n1,n2,n3
+2 4 6
+30
+cba
+30 50
+708
+add 13
+mul 42
+42
+true

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Grade solutions of the Veri benchmark.
+"""Grade solutions of the Veree benchmark.
 
-    grade.py --veri PATH_TO_VERI SOLUTIONS_DIR [--problems DIR] [--json OUT]
+    grade.py --veree PATH_TO_VEREE SOLUTIONS_DIR [--problems DIR] [--json OUT]
              [--only NAME ...] [--keep]
 
 SOLUTIONS_DIR holds NN_name.vr for each problem NN_name of bench/problems.
@@ -52,7 +52,7 @@ def table(results):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    parser.add_argument("--veri", required=True, help="path to the veri binary")
+    parser.add_argument("--veree", required=True, help="path to the veree binary")
     parser.add_argument("solutions", help="folder with NN_name.vr files")
     parser.add_argument("--problems", default=os.path.join(HERE, "problems"))
     parser.add_argument("--json", help="write the results here as JSON")
@@ -63,7 +63,7 @@ def main(argv=None):
     if not problems:
         print("no problems found in %s" % args.problems, file=sys.stderr)
         return 2
-    grader = Grader(os.path.abspath(args.veri))
+    grader = Grader(os.path.abspath(args.veree))
     results = []
     for problem in problems:
         path = os.path.join(args.solutions, problem.name + ".vr")

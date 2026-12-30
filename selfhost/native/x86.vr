@@ -1,7 +1,7 @@
 module native.x86
 
 # x86-64: the registers and instructions of each step (native/step.vr),
-# as crates/veri-codegen-native/src/x86.rs writes them, in Intel syntax.
+# as crates/veree-codegen-native/src/x86.rs writes them, in Intel syntax.
 # rdi points at a generated function's arguments, rax (xmm0 for floats)
 # returns its result; rax, rcx, rdx and xmm0, xmm1 are scratch; r15 holds
 # the base of linear memory and r14 the address of the globals, both

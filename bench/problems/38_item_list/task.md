@@ -1,6 +1,6 @@
 # A list page with a limit
 
-Write a page, `view App()`, for a list of at most 5 items. Keep the view's header, its two states and its `invariant` line exactly as given; `veri prove` must prove that no click or typing can break the invariant.
+Write a page, `view App()`, for a list of at most 5 items. Keep the view's header, its two states and its `invariant` line exactly as given; `veree prove` must prove that no click or typing can break the invariant.
 
 ```
 fn no_items() -> [Str]:

@@ -2,7 +2,7 @@
 # the number on the command line (13 without one). As a WASI module it
 # runs anywhere, with no compiler near:
 #
-#     veri build --target wasi examples/caesar.vr
+#     veree build --target wasi examples/caesar.vr
 #     wasmtime examples/caesar.wasm 3 < letter.txt
 
 # Letter `b` moved by `shift`; every other byte as it was.

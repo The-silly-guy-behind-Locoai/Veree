@@ -1,4 +1,4 @@
-# `veri explain` says what an `unsafe:` block is trusted to give.
+# `veree explain` says what an `unsafe:` block is trusted to give.
 
 fn clamp_bits(x: i64) -> i64:
     ensures 0 <= result <= 255

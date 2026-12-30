@@ -5,7 +5,7 @@ module native.step
 # branches, calls and the numeric instructions. Each instruction set
 # (native/arm.vr, native/x86.vr) and LLVM's language (native/llvm.vr)
 # writes the same steps its own way, as the implementations of `Isa` in
-# crates/veri-codegen-native do.
+# crates/veree-codegen-native do.
 #
 # Every place (`x`, `y`, `from`, `to`, `at`) is a byte offset from the
 # stack pointer. An i32 is kept in the low 4 bytes of its 8-byte slot. A

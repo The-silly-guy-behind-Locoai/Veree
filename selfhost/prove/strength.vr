@@ -1,6 +1,6 @@
 module prove.strength
 
-# The spec strength check, as crates/veri-prove/src/strength.rs: make
+# The spec strength check, as crates/veree-prove/src/strength.rs: make
 # small changes to the body of each fully proved function that has an
 # `ensures`, and prove it again. A change that still passes every proof
 # shows a behavior the contracts do not pin down: the spec is too weak

@@ -1,5 +1,5 @@
 # The standard library's collections: `Map[K, V]` and `Set[T]`, generic
-# types written in Veri. `get` gives a copy, so a value that holds an
+# types written in Veree. `get` gives a copy, so a value that holds an
 # array stays with the map.
 
 use std.collections

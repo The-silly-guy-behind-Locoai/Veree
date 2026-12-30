@@ -1,0 +1,79 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_trait_lines.vr
+---
+--- stderr ---
+[V0010] Error: a trait function has no body
+   ╭─[ err_trait_lines.vr:2:25 ]
+   │
+ 2 │     fn show(self) -> Str: "?"
+   │                         ┬  
+   │                         ╰── unexpected_token
+   │ 
+   │ Help: write the body in each `impl` of the trait
+───╯
+[V0010] Error: expected `fn` or `law`, found name `size`
+   ╭─[ err_trait_lines.vr:5:5 ]
+   │
+ 5 │     size(self) -> i64
+   │     ──┬─  
+   │       ╰─── unexpected_token
+   │ 
+   │ Help: a trait holds function signatures and laws
+───╯
+[V0010] Error: a trait cannot have type parameters yet
+   ╭─[ err_trait_lines.vr:7:11 ]
+   │
+ 7 │ trait Pair[T]:
+   │           ┬  
+   │           ╰── unexpected_token
+   │ 
+   │ Help: use `Self` for the type that implements the trait
+───╯
+[V0010] Error: expected `type` after an attribute, found `fn`
+    ╭─[ err_trait_lines.vr:11:1 ]
+    │
+ 11 │ fn f(): ()
+    │ ─┬  
+    │  ╰── unexpected_token
+    │ 
+    │ Help: `@linear` and `@must_use` mark a type declaration
+────╯
+[V0010] Error: expected `fn`, `type`, `view` or `style` after `pub`, found `let`
+    ╭─[ err_trait_lines.vr:13:5 ]
+    │
+ 13 │ pub let x = 1
+    │     ─┬─  
+    │      ╰─── unexpected_token
+    │ 
+    │ Help: `pub` marks a declaration other modules may use; in an `impl` block, write it on each `fn`
+────╯
+[V0010] Error: empty `()` in a pattern
+    ╭─[ err_trait_lines.vr:19:9 ]
+    │
+ 19 │         Dot(): 0
+    │         ─┬─  
+    │          ╰─── unexpected_token
+    │ 
+    │ Help: write `Dot` without parentheses
+────╯
+[V0010] Error: Veree writes logical not as `not`
+    ╭─[ err_trait_lines.vr:22:24 ]
+    │
+ 22 │ fn h(b: bool) -> bool: !b
+    │                        ┬  
+    │                        ╰── unexpected_token
+    │ 
+    │ Help: write `not x`
+────╯
+[V0013] Error: `lemma` is reserved for a later version of Veree
+    ╭─[ err_trait_lines.vr:24:1 ]
+    │
+ 24 │ lemma l(): ()
+    │ ──┬──  
+    │   ╰──── reserved_keyword
+    │ 
+    │ Help: phase 1 supports only `fn` and `type` declarations
+────╯
+--- exit code 1 ---

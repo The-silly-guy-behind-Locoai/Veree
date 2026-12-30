@@ -1,7 +1,7 @@
 module check.probe
 
-# `veri names`: the local names in scope at a place in a function, as
-# the checker sees them there, found as crates/veri-check/src/names.rs
+# `veree names`: the local names in scope at a place in a function, as
+# the checker sees them there, found as crates/veree-check/src/names.rs
 # finds them. The place belongs to the innermost block whose first
 # statement starts at or before it and whose code reaches it (up to the
 # next statement of the block around it). The names are those in scope

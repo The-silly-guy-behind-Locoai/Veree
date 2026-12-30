@@ -1,7 +1,7 @@
 module driver.packages
 
-# Packages, as crates/veri-cli/src/packages.rs finds them: the program's
-# `veri.toml` and those of its dependencies, read before any module. They
+# Packages, as crates/veree-cli/src/packages.rs finds them: the program's
+# `veree.toml` and those of its dependencies, read before any module. They
 # decide where a module path leads (`log.fmt` is `fmt.vr` in the folder
 # of dependency `log`) and which packages each package may use (its own
 # dependencies only); after checking, whether each dependency keeps to
@@ -59,11 +59,11 @@ fn found(package: Untrusted[Str], rel: Untrusted[Str]) -> Located:
         hint: Untrusted(""),
     )
 
-# The manifests reachable from `dir/veri.toml`; none without that file.
+# The manifests reachable from `dir/veree.toml`; none without that file.
 pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
     examples: read_packages("/nowhere/at/all").list.len == 0
     var p = Packages(list: [], errors: [])
-    match open(dir, Untrusted("veri.toml")):
+    match open(dir, Untrusted("veree.toml")):
         Ok(text): add(&mut p, true, Untrusted(""), Untrusted(""), text)
         Err(e):
             if e.len >= 0: return p
@@ -84,7 +84,7 @@ pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
                         message: "two dependencies are called `{d.name}`: {p.list[known].dir} and {sub}",
                     ))
             else:
-                match open(dir, join(sub, Untrusted("veri.toml"))):
+                match open(dir, join(sub, Untrusted("veree.toml"))):
                     Ok(text):
                         let j = add(&mut p, false, d.name, sub, text)
                         let m = p.list[j].manifest.clone()
@@ -101,7 +101,7 @@ pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
                                 pkg: i,
                                 start: d.start,
                                 end: d.end,
-                                message: "dependency `{d.name}` has no veri.toml in {d.path}",
+                                message: "dependency `{d.name}` has no veree.toml in {d.path}",
                             ))
         i += 1
     p
@@ -183,20 +183,20 @@ pub fn locate(
     if package(&p, first) >= 0:
         return missing(
             "{place} does not list `{first}` as a dependency",
-            "add `{first}` under `[deps]` in its veri.toml",
+            "add `{first}` under `[deps]` in its veree.toml",
         )
     if from.len > 0:
         return missing(
             "package `{from}` can use only its own modules and its dependencies",
-            "name a module `{from}.NAME`, or add a dependency to its veri.toml",
+            "name a module `{from}.NAME`, or add a dependency to its veree.toml",
         )
     found(Untrusted(""), "{slashed(path)}.vr")
 
 # The manifest's file name, as diagnostics show it.
 pub fn manifest_name(k: &Package) -> Untrusted[Str]:
     examples:
-        manifest_name(&Package(own: true, name: Untrusted(""), dir: Untrusted(""), text: Untrusted(""), manifest: manifest.parse(Untrusted("")))) == "veri.toml"
-    join(k.dir, Untrusted("veri.toml"))
+        manifest_name(&Package(own: true, name: Untrusted(""), dir: Untrusted(""), text: Untrusted(""), manifest: manifest.parse(Untrusted("")))) == "veree.toml"
+    join(k.dir, Untrusted("veree.toml"))
 
 # Read `rel`, a path from the main file's folder `dir` that may start
 # with `..` parts: those go up from `dir`, and the rest must be a safe

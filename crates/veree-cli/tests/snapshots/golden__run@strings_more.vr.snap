@@ -1,0 +1,15 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/strings_more.vr
+---
+12
+hello
+world
+true
+alpha, beta, gamma
+alpha
+[]
+5
+caf
+first: alpha & beta; quoted: "gamma"

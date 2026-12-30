@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_join_untrusted.vr
+---
+--- stderr ---
+[V0103] Error: the value wrapped in Sql: expected Str, found Untrusted[Str]
+   ╭─[ err_join_untrusted.vr:3:47 ]
+   │
+ 3 │ fn query(lines: [Untrusted[Str]]) -> Sql: Sql("SELECT {Str.join(lines, ", ")}")
+   │                                               ────────────────┬───────────────  
+   │                                                               ╰───────────────── type_mismatch
+   │ 
+   │ Help: text from outside cannot be used as plain text; escape it for where it goes (`Html.escape(x)`, `Sql.quote(x)`, `ShellArg.quote(x)`), check it (`SafePath.check(x)`), or read a number (`x.to_i64()`)
+───╯
+--- exit code 1 ---

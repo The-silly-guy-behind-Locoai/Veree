@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/str_boundaries.vr
+---
+proved 18 of 18 checks

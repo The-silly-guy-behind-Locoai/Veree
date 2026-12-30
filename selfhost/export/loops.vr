@@ -1,6 +1,6 @@
 module export.loops
 
-# Loops as Lean helpers, as crates/veri-export/src/loops.rs writes them:
+# Loops as Lean helpers, as crates/veree-export/src/loops.rs writes them:
 # each loop a recursive function from the variables it reads and changes
 # to the values of those it changes, with its measure (the range, the
 # array's length, or `decreases`), and a lemma that it keeps its
@@ -207,8 +207,8 @@ fn loop_lemma(
     var inner = Untrusted("")
     for h in w.helpers:
         if h.has_lemma:
-            inner = Untrusted("    try dsimp only\n    veri_specs\n")
-    # What the functions the loop calls ensure, as Veri's prover knows a
+            inner = Untrusted("    try dsimp only\n    veree_specs\n")
+    # What the functions the loop calls ensure, as Veree's prover knows a
     # call by its contract; where that is not enough, those without a
     # contract are their bodies.
     var unfolds = Untrusted("")
@@ -225,9 +225,9 @@ fn loop_lemma(
         if count == 0 and not fragment.calls(&c.bodies[g].body, g):
             let helper = terms.ident(exec.shown_name(&c, g))
             unfolds = "{unfolds}try unfold {helper} at *; "
-    var close = Untrusted("veri_close")
+    var close = Untrusted("veree_close")
     if unfolds.len > 0:
-        close = "first\n    | veri_close\n    | ({unfolds}veri_close)"
+        close = "first\n    | veree_close\n    | ({unfolds}veree_close)"
     let proof = "by\n  fun_induction {name} {body.joined(&params, " ")}\n  all_goals\n    intros\n{inner}    {close}"
     [head, proof]
 

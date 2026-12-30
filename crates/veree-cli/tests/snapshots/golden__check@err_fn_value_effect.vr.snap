@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_fn_value_effect.vr
+---
+--- stderr ---
+[V0161] Error: a function value cannot have effects, and this one has `io`
+   ╭─[ err_fn_value_effect.vr:3:13 ]
+   │
+ 3 │     let f = fn(x: i64): print(x)
+   │             ──────────┬─────────  
+   │                       ╰─────────── bad_function_value
+   │ 
+   │ Help: function values are pure; call the function directly where its effects are allowed
+───╯
+--- exit code 1 ---

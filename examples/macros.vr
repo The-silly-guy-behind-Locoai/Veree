@@ -2,7 +2,7 @@
 # `macro name(params):` with a block for statements; a call is written
 # `name!(args)`. Expansion happens on the syntax tree before checking, so
 # the expanded code is checked, run and proved like any other, and
-# `veri expand macros.vr` prints it.
+# `veree expand macros.vr` prints it.
 
 macro square(x) = x * x
 

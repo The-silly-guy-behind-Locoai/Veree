@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 131
-expression: "show(&veri_cli::run(&load(path)))"
-input_file: tests/golden/run/resources.vr
----
-6
-5
-21

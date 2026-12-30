@@ -1,9 +1,9 @@
 module driver.compare
 
-# `veri diff OLD NEW` in the driver: both files must check; the specs of
+# `veree diff OLD NEW` in the driver: both files must check; the specs of
 # their declarations are compared (selfhost/diff), and the questions
 # about changed contracts are appended to the new file and proved there
-# with the prover in Veri, as veri-cli's diff.rs does.
+# with the prover in Veree, as veree-cli's diff.rs does.
 use check.front
 use diff.ask
 use diff.report
@@ -91,7 +91,7 @@ fn answer_all(
     for f in k.files:
         srcs.push(f.text)
         bases.push(f.base)
-    let goals = prover.prove(&k.c, srcs, bases, "veri_diff_")
+    let goals = prover.prove(&k.c, srcs, bases, "veree_diff_")
     var out: [ask.Answer] = []
     for q in qs:
         var f = -1

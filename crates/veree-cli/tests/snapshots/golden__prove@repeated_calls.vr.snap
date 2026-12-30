@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/repeated_calls.vr
+---
+proved 137 of 137 checks

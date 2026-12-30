@@ -1,5 +1,5 @@
 # Traits with laws: every shape has an area and a name, and `Scale`
-# promises that scaling by 1 changes nothing. `veri prove` proves the law
+# promises that scaling by 1 changes nothing. `veree prove` proves the law
 # for each `impl`; `largest` works for any type with an `Area`.
 trait Area:
     fn area(self) -> i64

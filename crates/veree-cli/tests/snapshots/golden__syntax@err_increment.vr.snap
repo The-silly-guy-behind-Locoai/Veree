@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_increment.vr
+---
+--- stderr ---
+[V0019] Error: Veree has no `++` operator
+   ╭─[ err_increment.vr:3:6 ]
+   │
+ 3 │     i++
+   │      ─┬  
+   │       ╰── increment_operator
+   │ 
+   │ Help: write `x += 1`
+───╯
+--- exit code 1 ---

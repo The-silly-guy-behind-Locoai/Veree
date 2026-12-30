@@ -1,6 +1,6 @@
 module check.unparse
 
-# Source code from a `Syntax` tree, as veri-ast's unparse.rs writes it:
+# Source code from a `Syntax` tree, as veree-ast's unparse.rs writes it:
 # one expression, or a block's statements, as lines indented by four
 # spaces a level. Operands that are operations themselves are put in
 # parentheses; the parser drops them again.
@@ -387,13 +387,13 @@ pub fn raw(text: Untrusted[Str]) -> Untrusted[Str]:
     unquote(&mut w, &tree.bare("Str"), text, false)
 
 # The text of a string as the dump quotes it (Rust's escapes), written
-# as a Veri string's inside when `veri`, else as it is. Characters a Veri
+# as a Veree string's inside when `veree`, else as it is. Characters a Veree
 # string cannot hold (`\0`, `\u{...}`) make the tree not code.
 fn unquote(
     w: &mut Writer,
     at: &tree.Node,
     text: Untrusted[Str],
-    veri: bool,
+    veree: bool,
 ) -> Untrusted[Str]:
     let quoted = (
         text.len >= 2
@@ -411,17 +411,17 @@ fn unquote(
     for i < text.len - 1:
         decreases text.len - i
         let b = text.byte(i)
-        let special = b == 92 or veri and (b == 123 or b == 125)
+        let special = b == 92 or veree and (b == 123 or b == 125)
         if special: out = "{out}{text[run..i]}"
         if b == 92 and i + 2 < text.len:
             let e = text.byte(i + 1)
-            if e == 110 and veri: out = "{out}\\n"
+            if e == 110 and veree: out = "{out}\\n"
             elif e == 110: out = "{out}\n"
-            elif e == 116 and veri: out = "{out}\\t"
+            elif e == 116 and veree: out = "{out}\\t"
             elif e == 116: out = "{out}\t"
-            elif e == 114 and veri: out = "{out}\\r"
+            elif e == 114 and veree: out = "{out}\\r"
             elif e == 114: out = "{out}\r"
-            elif (e == 92 or e == 34) and veri: out = "{out}{text[i..i + 2]}"
+            elif (e == 92 or e == 34) and veree: out = "{out}{text[i..i + 2]}"
             elif e == 92 or e == 34 or e == 39:
                 out = "{out}{text[i + 1..i + 2]}"
             else: fail(&mut w, &at)

@@ -110,31 +110,31 @@ test("splitLocation, parseProveSummary, proveMessage, parseNames", () => {
 const probe = (files, execs = files) => ({ isFile: (p) => files.includes(p), isExecutable: (p) => execs.includes(p) });
 
 test("resolveProgram: an absolute setting is the user's choice", () => {
-  const r = core.resolveProgram({ setting: "/opt/veri/bin/veri", platform: "linux", workspaceFolders: ["/opt/veri"], fs: probe(["/opt/veri/bin/veri"]) });
-  assert.deepEqual(r, { ok: true, path: "/opt/veri/bin/veri", source: "setting" });
-  assert.equal(core.resolveProgram({ setting: "/no/veri", platform: "linux", fs: probe([]) }).reason, "missing");
+  const r = core.resolveProgram({ setting: "/opt/veree/bin/veree", platform: "linux", workspaceFolders: ["/opt/veree"], fs: probe(["/opt/veree/bin/veree"]) });
+  assert.deepEqual(r, { ok: true, path: "/opt/veree/bin/veree", source: "setting" });
+  assert.equal(core.resolveProgram({ setting: "/no/veree", platform: "linux", fs: probe([]) }).reason, "missing");
 });
 
 test("resolveProgram: relative paths are refused", () => {
-  for (const s of ["./veri", "bin/veri", "../veri"]) {
-    assert.equal(core.resolveProgram({ setting: s, platform: "linux", fs: probe(["./veri", "bin/veri"]) }).reason, "relative", s);
+  for (const s of ["./veree", "bin/veree", "../veree"]) {
+    assert.equal(core.resolveProgram({ setting: s, platform: "linux", fs: probe(["./veree", "bin/veree"]) }).reason, "relative", s);
   }
 });
 
 test("resolveProgram: a bare name is found on PATH, never in the workspace or a relative entry", () => {
-  const files = ["/work/proj/bin/veri", "/usr/local/bin/veri", "bin/veri", "veri"];
-  const base = { setting: "veri", platform: "linux", workspaceFolders: ["/work/proj"], fs: probe(files) };
-  // Relative and empty entries are skipped, even though `veri` exists there.
+  const files = ["/work/proj/bin/veree", "/usr/local/bin/veree", "bin/veree", "veree"];
+  const base = { setting: "veree", platform: "linux", workspaceFolders: ["/work/proj"], fs: probe(files) };
+  // Relative and empty entries are skipped, even though `veree` exists there.
   const r = core.resolveProgram({ ...base, pathEnv: ":bin:.:/work/proj/bin:/usr/local/bin" });
-  assert.deepEqual(r, { ok: true, path: "/usr/local/bin/veri", source: "PATH" });
+  assert.deepEqual(r, { ok: true, path: "/usr/local/bin/veree", source: "PATH" });
   // Only in the workspace: refused, and the message says how to choose it.
   const w = core.resolveProgram({ ...base, pathEnv: "/work/proj/bin" });
   assert.equal(w.ok, false);
   assert.equal(w.reason, "notFound");
-  assert.match(w.message, /\/work\/proj\/bin\/veri/);
-  assert.match(w.message, /veri\.path/);
-  // An empty setting means `veri`.
-  assert.equal(core.resolveProgram({ ...base, setting: "  ", pathEnv: "/usr/local/bin" }).path, "/usr/local/bin/veri");
+  assert.match(w.message, /\/work\/proj\/bin\/veree/);
+  assert.match(w.message, /veree\.path/);
+  // An empty setting means `veree`.
+  assert.equal(core.resolveProgram({ ...base, setting: "  ", pathEnv: "/usr/local/bin" }).path, "/usr/local/bin/veree");
   // Not on PATH at all.
   const n = core.resolveProgram({ ...base, pathEnv: "/usr/bin" });
   assert.equal(n.ok, false);
@@ -142,11 +142,11 @@ test("resolveProgram: a bare name is found on PATH, never in the workspace or a 
 });
 
 test("resolveProgram on Windows tries PATHEXT and ignores the current folder", () => {
-  const files = ["C:\\tools\\veri.EXE", "veri.EXE"];
-  const r = core.resolveProgram({ setting: "veri", platform: "win32", pathEnv: ";.;C:\\tools", pathExt: ".EXE;.CMD", workspaceFolders: [], fs: probe(files) });
+  const files = ["C:\\tools\\veree.EXE", "veree.EXE"];
+  const r = core.resolveProgram({ setting: "veree", platform: "win32", pathEnv: ";.;C:\\tools", pathExt: ".EXE;.CMD", workspaceFolders: [], fs: probe(files) });
   assert.equal(r.ok, true);
-  assert.match(r.path, /veri\.EXE$/);
-  assert.equal(core.resolveProgram({ setting: "C:\\tools\\veri.EXE", platform: "win32", fs: probe(files) }).ok, true);
+  assert.match(r.path, /veree\.EXE$/);
+  assert.equal(core.resolveProgram({ setting: "C:\\tools\\veree.EXE", platform: "win32", fs: probe(files) }).ok, true);
 });
 
 test("argsFor makes argument arrays, not shell text", () => {

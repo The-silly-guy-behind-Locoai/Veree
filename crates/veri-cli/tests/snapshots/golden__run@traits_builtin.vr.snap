@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-expression: "show(&veri_cli::run_input(&load(path), &input_of(path)))"
-input_file: tests/golden/run/traits_builtin.vr
----
-6
-ab
-yes
-yes

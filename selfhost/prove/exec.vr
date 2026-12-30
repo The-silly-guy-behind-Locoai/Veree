@@ -1,6 +1,6 @@
 module prove.exec
 
-# The symbolic executor's state, as crates/veri-prove/src/exec.rs keeps
+# The symbolic executor's state, as crates/veree-prove/src/exec.rs keeps
 # it: each local's value as an SMT term, the heap, and the facts known on
 # the current path as a stack of scopes (assumptions, and the variables
 # of `forall`s). Every runtime check becomes a goal, proved under all of

@@ -1,5 +1,5 @@
-# A to-do list. `veri build --target web todo.vr` writes the page
-# todo.html; `veri run todo.vr` prints the summary of a sample list, with
+# A to-do list. `veree build --target web todo.vr` writes the page
+# todo.html; `veree run todo.vr` prints the summary of a sample list, with
 # the same functions the page uses.
 
 theme:

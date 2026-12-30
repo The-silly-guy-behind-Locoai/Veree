@@ -1,7 +1,7 @@
 module native.decode
 
 # The instructions of a function body, decoded from the bytes the
-# WebAssembly backend wrote, as crates/veri-codegen-native/src/decode.rs
+# WebAssembly backend wrote, as crates/veree-codegen-native/src/decode.rs
 # reads them: exactly the instructions that backend uses.
 
 # One instruction: its opcode (252 for `memory.copy`), its immediate (a

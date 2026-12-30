@@ -1,5 +1,5 @@
-# A traffic light as a sum type, with contracts that Veri's prover
-# proves and Lean checks again: `veri export --lean examples/traffic.vr`.
+# A traffic light as a sum type, with contracts that Veree's prover
+# proves and Lean checks again: `veree export --lean examples/traffic.vr`.
 
 type Light = Red or Green or Amber(seconds: i64)
 

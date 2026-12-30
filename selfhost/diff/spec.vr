@@ -1,7 +1,7 @@
 module diff.spec
 
 # The spec of each declaration in a file, read from its syntax tree as
-# crates/veri-diff/src/spec.rs reads it: what `veri diff` compares.
+# crates/veree-diff/src/spec.rs reads it: what `veree diff` compares.
 # Files are in canonical layout, so equal text means equal code.
 
 use syntax.lex
@@ -192,11 +192,11 @@ pub fn idents(text: Untrusted[Str]) -> [Untrusted[Str]] ! diverge:
 # A contract with `self` and `result` renamed for a question.
 pub fn rename(text: Untrusted[Str]) -> Untrusted[Str] ! diverge:
     examples:
-        rename(Untrusted("self.len <= result and results > 0")) == "veri_self.len <= veri_result and results > 0"
+        rename(Untrusted("self.len <= result and results > 0")) == "veree_self.len <= veree_result and results > 0"
     var out = Untrusted("")
     var at = 0
     for t in lex.lex(text):
         if t.kind == "Ident" and (t.text == "self" or t.text == "result"):
-            out = "{out}{text[at..t.start]}veri_{t.text}"
+            out = "{out}{text[at..t.start]}veree_{t.text}"
             at = t.end
     "{out}{text[at..text.len]}"

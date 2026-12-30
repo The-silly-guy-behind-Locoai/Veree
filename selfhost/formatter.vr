@@ -1,7 +1,7 @@
 # The third stage of the compiler in its own language: read a source file
 # on standard input and print it in the one canonical layout, exactly as
-# `veri fmt` writes it. The formatter is in fmt/, one module per part, over
-# the parser in syntax/; crates/veri-cli/tests/selfhost.rs compares it
+# `veree fmt` writes it. The formatter is in fmt/, one module per part, over
+# the parser in syntax/; crates/veree-cli/tests/selfhost.rs compares it
 # with the Rust formatter on every file the parser accepts.
 
 use fmt.layout

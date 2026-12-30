@@ -1,6 +1,6 @@
 module driver.phrases
 
-# Words and lists for the sentences of `veri explain`.
+# Words and lists for the sentences of `veree explain`.
 
 # How to say that a value is a variant.
 pub fn variant(name: Untrusted[Str]) -> Untrusted[Str]:

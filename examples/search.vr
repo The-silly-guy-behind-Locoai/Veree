@@ -1,4 +1,4 @@
-# Binary search in a sorted list. `veri prove search.vr` shows with Z3
+# Binary search in a sorted list. `veree prove search.vr` shows with Z3
 # that no index is ever out of bounds, that the loop ends, and that a
 # position it finds holds the value searched for.
 

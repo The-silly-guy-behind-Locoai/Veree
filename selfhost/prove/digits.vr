@@ -1,7 +1,7 @@
 module prove.digits
 
 # Numbers as text in the solver, and what is read from text, as
-# crates/veri-prove/src/digits.rs has it. The text of a number, `(int_text
+# crates/veree-prove/src/digits.rs has it. The text of a number, `(int_text
 # n)`, gives the number back: `(text_int (int_text n))` is `n`, so
 # different numbers have different text, and `to_i64` of a number's text is
 # that number. The functions on text (`to_i64`, `Html.escape` and the

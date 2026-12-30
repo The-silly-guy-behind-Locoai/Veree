@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 115
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/slop_sketch.vr
+---
+--- stderr ---
+[V0142] Warning: parameter `x` is never used
+   ╭─[ slop_sketch.vr:5:10 ]
+   │
+ 5 │ fn draft(x: i64) -> i64: 0
+   │          ┬  
+   │          ╰── unused
+   │ 
+   │ Help: remove the parameter, or use it
+───╯
+[V0142] Warning: `later` is never used
+   ╭─[ slop_sketch.vr:8:9 ]
+   │
+ 8 │     let later = 5
+   │         ──┬──  
+   │           ╰──── unused
+   │ 
+   │ Help: remove `later`
+───╯

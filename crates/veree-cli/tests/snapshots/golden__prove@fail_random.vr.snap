@@ -1,0 +1,18 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 178
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_random.vr
+---
+proved 2 of 3 checks
+--- stderr ---
+[V0300] Error: in `pick`, could not prove that the range of `random` is not empty
+   ╭─[ fail_random.vr:7:5 ]
+   │
+ 7 │     random(0, n)
+   │     ──────┬─────  
+   │           ╰─────── not_proved
+   │ 
+   │ Help: it fails when n = 0; running `pick(0)` traps: `random(lo, hi)` needs lo < hi
+───╯
+--- exit code 1 ---

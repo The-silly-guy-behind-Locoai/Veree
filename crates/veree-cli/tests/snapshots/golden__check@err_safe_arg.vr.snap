@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_safe_arg.vr
+---
+--- stderr ---
+[V0103] Error: `Html.escape` takes a Str, found i64
+   ╭─[ err_safe_arg.vr:2:38 ]
+   │
+ 2 │ fn page(n: i64) -> Html: Html.escape(n)
+   │                                      ┬  
+   │                                      ╰── type_mismatch
+───╯
+--- exit code 1 ---

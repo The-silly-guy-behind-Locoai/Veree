@@ -1,6 +1,6 @@
 module driver.trace
 
-# A trace of `veri run --record`, as veri-cli's record.rs writes and
+# A trace of `veree run --record`, as veree-cli's record.rs writes and
 # reads it: JSON in serde_json's pretty layout, the fields in this order,
 # `clock` and `args` left out when empty. The seed is a 64-bit unsigned
 # number, kept as its digits.
@@ -35,7 +35,7 @@ pub fn empty() -> Trace:
 # The trace as JSON, with a final newline.
 pub fn write(t: &Trace) -> Untrusted[Str]:
     examples: write(&empty()).len > 100
-    var out = Untrusted("\{\n  \"veri_trace\": {t.version},\n")
+    var out = Untrusted("\{\n  \"veree_trace\": {t.version},\n")
     out = "{out}  \"program\": {quote(t.program)},\n"
     out = "{out}  \"input\": {quote(t.input)},\n"
     out = "{out}  \"input_ended\": {t.input_ended},\n"
@@ -115,7 +115,7 @@ pub fn read(text: Untrusted[Str]) -> Read ! diverge:
             r.skip()
             r.expect(58)
             r.skip()
-            if key == "veri_trace": t.version = r.number()
+            if key == "veree_trace": t.version = r.number()
             elif key == "program": t.program = r.string()
             elif key == "input": t.input = r.string()
             elif key == "input_ended": t.input_ended = r.boolean()
@@ -144,7 +144,7 @@ pub fn read(text: Untrusted[Str]) -> Read ! diverge:
             else: r.value()
             if key.len > 0: seen.push(key)
             if r.ends(125): break
-    for need in ["veri_trace", "program", "input", "input_ended", "stdout", "stderr", "exit_code"]:
+    for need in ["veree_trace", "program", "input", "input_ended", "stdout", "stderr", "exit_code"]:
         if r.bad.len == 0 and not has(&seen, need):
             r.bad = "missing field `{need}`"
     Read(ok: r.bad.len == 0, trace: t, why: r.bad)

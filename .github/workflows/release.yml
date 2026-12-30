@@ -110,11 +110,11 @@ jobs:
           name: dist-${{ matrix.package }}
           path: dist
       # The environment is never activated, so nothing but its own files
-      # can lead `veri` to Z3.
+      # can lead `veree` to Z3.
       - run: |
           python -m venv clean
           clean/bin/pip install dist/*
-          sh packaging/smoke-test.sh clean/bin/veri
+          sh packaging/smoke-test.sh clean/bin/veree
 
   draft:
     needs: test
@@ -135,7 +135,7 @@ jobs:
         run: |
           draft=$(gh release view "$GITHUB_REF_NAME" --json isDraft --jq .isDraft || echo none)
           case $draft in
-            none) gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Veri $GITHUB_REF_NAME" --generate-notes ;;
+            none) gh release create "$GITHUB_REF_NAME" dist/* --draft --verify-tag --title "Veree $GITHUB_REF_NAME" --generate-notes ;;
             true) gh release upload "$GITHUB_REF_NAME" dist/* --clobber ;;
             *) echo "$GITHUB_REF_NAME is already published; its files stay as they are"; exit 1 ;;
           esac

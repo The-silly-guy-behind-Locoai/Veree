@@ -1,9 +1,0 @@
----
-source: crates/veri-cli/tests/golden.rs
-assertion_line: 312
-expression: show(&out)
-input_file: tests/golden/diff/rename.new.vr
----
-code changes:
-  area: body changed
-version bump: patch

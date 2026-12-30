@@ -1,6 +1,6 @@
 module check.quotes
 
-# `quote:` blocks, replaced before checking as crates/veri-macro does:
+# `quote:` blocks, replaced before checking as crates/veree-macro does:
 # each becomes the `Syntax(kind: ..., text: ..., kids: [...])` value of
 # the tree of its code (its one expression's, or its block's), with a
 # `.clone()` of the expression of each `{x}` in place of that node. The

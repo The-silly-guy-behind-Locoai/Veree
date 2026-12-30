@@ -1,6 +1,6 @@
 module prove.floats
 
-# A first try at questions about floats, as crates/veri-prove/src/
+# A first try at questions about floats, as crates/veree-prove/src/
 # floats.rs makes it: in terms of what is true of all rounding
 # (floats.smt2 there, carried in driver/home.vr), where only `unsat`
 # counts. Z3 decides floats bit by bit otherwise, which takes seconds

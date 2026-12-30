@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 131
+expression: "show(&veree_cli::run(&load(path)))"
+input_file: tests/golden/run/trap_method_requires.vr
+---
+3
+--- stderr ---
+runtime error at trap_method_requires.vr:12:11: requires of `Meter.add` failed: n >= 0
+--- exit code 101 ---

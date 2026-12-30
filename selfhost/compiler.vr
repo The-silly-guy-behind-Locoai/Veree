@@ -1,11 +1,11 @@
 # The compiler in its own language, for the part of the language its
 # backend covers: read a program's files on standard input (see
 # `front.read_files`), check them with the checker in check/, and print
-# the program as C (emit/), to follow the runtime of crates/veri-codegen-c.
+# the program as C (emit/), to follow the runtime of crates/veree-codegen-c.
 # A program that the checker rejects prints `error: ` and the first
 # diagnostic's code; one that uses more than the checker or the backend
 # covers prints `outside: ` and what it uses.
-# crates/veri-cli/tests/selfhost.rs builds each program it compiles and
+# crates/veree-cli/tests/selfhost.rs builds each program it compiles and
 # compares its run with the interpreter's.
 
 use check.front

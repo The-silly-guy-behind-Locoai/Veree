@@ -1,10 +1,10 @@
 # The third stage of the compiler in its own language, for the core of
 # the language: read a program's files on standard input (see
 # `front.read_files`) and print what the
-# Rust checker (crates/veri-check) finds first, `V0103 120..131` (the code
+# Rust checker (crates/veree-check) finds first, `V0103 120..131` (the code
 # and the span of the first diagnostic in source order), or `ok`. A file
 # beyond the core prints `outside: ` and what it uses. The checker is in
-# check/; crates/veri-cli/tests/selfhost.rs compares it with veri-check on
+# check/; crates/veree-cli/tests/selfhost.rs compares it with veree-check on
 # every file in the core.
 
 use check.front

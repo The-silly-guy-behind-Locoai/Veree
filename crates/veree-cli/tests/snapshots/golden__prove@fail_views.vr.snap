@@ -1,0 +1,98 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_views.vr
+---
+proved 11 of 21 checks
+--- stderr ---
+[V0300] Error: in `Half`, could not prove that the divisor `n - 1` is not zero
+   ╭─[ fail_views.vr:8:12 ]
+   │
+ 8 │     text "{100 / (n - 1)}"
+   │            ──────┬──────  
+   │                  ╰──────── not_proved
+   │ 
+   │ Help: it fails when n = 1; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+───╯
+[V0300] Error: in `Moves`, could not prove that the invariant holds when the view starts: xs.len == 2 and xs[0] == 0 and xs[1] == 2
+    ╭─[ fail_views.vr:12:15 ]
+    │
+ 12 │     invariant xs.len == 2 and xs[0] == 0 and xs[1] == 2
+    │               ────────────────────┬────────────────────  
+    │                                   ╰────────────────────── not_proved
+    │ 
+    │ Help: it can fail
+────╯
+[V0300] Error: in `Moves`, could not prove that this click keeps the invariant: xs.len == 2 and xs[0] == 0 and xs[1] == 2
+    ╭─[ fail_views.vr:14:37 ]
+    │
+ 14 │         button "Move {i}" on click: xs[i] = xs[i + 1]
+    │                                     ────────┬────────  
+    │                                             ╰────────── not_proved
+    │ 
+    │ Help: it fails when xs = [0, 2], i = 0; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `Moves`, could not prove that index `i + 1` is within the bounds of `xs`
+    ╭─[ fail_views.vr:14:45 ]
+    │
+ 14 │         button "Move {i}" on click: xs[i] = xs[i + 1]
+    │                                             ────┬────  
+    │                                                 ╰────── not_proved
+    │ 
+    │ Help: it fails when xs = [0, 2], i = 1; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `Field`, could not prove that typing here keeps the invariant: name.len == 0
+    ╭─[ fail_views.vr:19:5 ]
+    │
+ 19 │     input "Name" bind: name
+    │     ───────────┬───────────  
+    │                ╰───────────── not_proved
+    │ 
+    │ Help: it fails when name = "", the text typed = "a"; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `App`, could not prove that the invariant holds when the view starts: left <= 2 and left == at
+    ╭─[ fail_views.vr:25:15 ]
+    │
+ 25 │     invariant left <= 2 and left == at
+    │               ────────────┬───────────  
+    │                           ╰───────────── not_proved
+    │ 
+    │ Help: it can fail
+────╯
+[V0300] Error: in `App`, could not prove that this click keeps the invariant: 0 <= at < 2
+    ╭─[ fail_views.vr:27:33 ]
+    │
+ 27 │         button "Next" on click: at += 1
+    │                                 ───┬───  
+    │                                    ╰───── not_proved
+    │ 
+    │ Help: it fails when at = 1, left = 1; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `App`, could not prove that this click keeps the invariant: left <= 2 and left == at
+    ╭─[ fail_views.vr:27:33 ]
+    │
+ 27 │         button "Next" on click: at += 1
+    │                                 ───┬───  
+    │                                    ╰───── not_proved
+    │ 
+    │ Help: it fails when at = 0, left = 0; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `App`, could not prove that the divisor `left` is not zero
+    ╭─[ fail_views.vr:28:30 ]
+    │
+ 28 │         if left == 0: text "{8 / left}"
+    │                              ────┬───  
+    │                                  ╰───── not_proved
+    │ 
+    │ Help: it fails when at = 0, left = 0; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+[V0300] Error: in `App`, could not prove that `requires` of `Half` holds: n > 0
+    ╭─[ fail_views.vr:29:25 ]
+    │
+ 29 │         elif left == 1: Half(n: left - 1)
+    │                         ────────┬────────  
+    │                                 ╰────────── not_proved
+    │ 
+    │ Help: it fails when at = 1, left = 1; if the page never gets there, say so with an `invariant` of the view's states or a `requires` of its parameters
+────╯
+--- exit code 1 ---

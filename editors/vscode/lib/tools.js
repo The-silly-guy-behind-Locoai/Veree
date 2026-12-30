@@ -1,5 +1,5 @@
 "use strict";
-// Running `veri`. No `vscode` here either, so the tests can run the real
+// Running `veree`. No `vscode` here either, so the tests can run the real
 // program. Every call is execFile with an argument array: no shell.
 
 const { execFile } = require("node:child_process");
@@ -32,7 +32,7 @@ function run(program, args, { cwd, timeoutMs = 60000, signal } = {}) {
 /** Write `text` to a new private folder as `name`, run `fn(file)`, and remove
  *  the folder (which this function made, and nothing else). */
 async function withTempCopy(text, name, fn) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veri-vscode-"));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "veree-vscode-"));
   try {
     const file = path.join(dir, path.basename(name));
     fs.writeFileSync(file, text, { encoding: "utf8", mode: 0o600 });
@@ -44,24 +44,24 @@ async function withTempCopy(text, name, fn) {
 
 function failure(result, what) {
   if (result.aborted) return { ok: false, aborted: true, error: "cancelled" };
-  if (result.spawnError === "ENOENT") return { ok: false, notFound: true, error: "the veri program could not be started" };
+  if (result.spawnError === "ENOENT") return { ok: false, notFound: true, error: "the veree program could not be started" };
   if (result.timedOut) return { ok: false, error: `${what} took too long and was stopped` };
   if (result.spawnError) return { ok: false, error: `${what} could not run (${result.spawnError})` };
   return null;
 }
 
-/** `veri check --json file`: { ok, diagnostics } or { ok: false, error }. */
+/** `veree check --json file`: { ok, diagnostics } or { ok: false, error }. */
 async function check(program, file, opts) {
   const r = await run(program, core.argsFor("check", file), { cwd: path.dirname(file), ...opts });
-  return failure(r, "veri check") || core.parseDiagnostics(r.stdout, r.stderr);
+  return failure(r, "veree check") || core.parseDiagnostics(r.stdout, r.stderr);
 }
 
-/** `veri prove --json file`, then the summary line from the text output
+/** `veree prove --json file`, then the summary line from the text output
  *  (the JSON has only the failures; the second run is answered by the proof cache). */
 async function prove(program, file, opts) {
   const cwd = path.dirname(file);
   const r = await run(program, core.argsFor("prove", file), { cwd, timeoutMs: 300000, ...opts });
-  const bad = failure(r, "veri prove");
+  const bad = failure(r, "veree prove");
   if (bad) return bad;
   const parsed = core.parseDiagnostics(r.stdout, r.stderr);
   if (!parsed.ok) return parsed;
@@ -73,18 +73,18 @@ async function prove(program, file, opts) {
   return { ok: true, diagnostics: parsed.diagnostics, summary };
 }
 
-/** Format `text` on a temporary copy; the user's file is never given to `veri fmt`. */
+/** Format `text` on a temporary copy; the user's file is never given to `veree fmt`. */
 function format(program, text, name, opts) {
   return withTempCopy(text, name, async (copy) => {
     const r = await run(program, core.argsFor("fmt", copy), { cwd: path.dirname(copy), ...opts });
-    const bad = failure(r, "veri fmt");
+    const bad = failure(r, "veree fmt");
     if (bad) return bad;
     if (r.status !== 0) {
       // The compiler's error text names the temporary file; show the user's.
-      return { ok: false, syntax: true, error: (r.stderr || r.stdout).split(copy).join(name).trim() || "veri fmt failed" };
+      return { ok: false, syntax: true, error: (r.stderr || r.stdout).split(copy).join(name).trim() || "veree fmt failed" };
     }
     const out = fs.readFileSync(copy, "utf8");
-    if (out.trim() === "" && text.trim() !== "") return { ok: false, error: "veri fmt produced an empty file; kept your text" };
+    if (out.trim() === "" && text.trim() !== "") return { ok: false, error: "veree fmt produced an empty file; kept your text" };
     return { ok: true, text: out };
   });
 }

@@ -1,10 +1,10 @@
 module emit.aliases
 
 # Loop variables and `match` bindings that are part of a value the
-# function still owns, as crates/veri-codegen-c's aliases.rs: they read
+# function still owns, as crates/veree-codegen-c's aliases.rs: they read
 # its arrays without a copy, so while the loop's or the arm's code may
 # replace, move or lend the value, what is freed waits until that code
-# ends (`veri_defer`, runtime.c).
+# ends (`veree_defer`, runtime.c).
 
 use check.state
 use emit.drops
@@ -70,7 +70,7 @@ pub fn waits(
 # it.
 pub fn open_waiting(g: &mut gen.Gen):
     examples: deferred() == 1
-    g.line(Untrusted("veri_defer++;"))
+    g.line(Untrusted("veree_defer++;"))
     drops.open_scope(&mut g, false)
     g.scopes[g.scopes.len - 1].defers = true
 
@@ -78,5 +78,5 @@ fn deferred() -> i64:
     let src = "fn f(ys: [[i64]]) -> i64:\n    var xs = ys\n    var n = 0\n    for x in xs:\n        xs = []\n        n += x.len\n    n\n"
     var count = 0
     for line in program.emitted(src):
-        if line == "            veri_defer++;": count += 1
+        if line == "            veree_defer++;": count += 1
     count

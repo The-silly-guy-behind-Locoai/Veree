@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Write the prompts of the Veri benchmark and read answers back.
+"""Write the prompts of the Veree benchmark and read answers back.
 
     prompt.py write PROMPTS_DIR [--problems DIR]
         writes PROMPTS_DIR/NN_name.txt: the exact text to send to a model
@@ -22,14 +22,14 @@ sys.path.insert(0, HERE)
 from benchlib.answers import extract_code  # noqa: E402
 
 HEADER = (
-    "You will write a program in Veri, a programming language you may not "
+    "You will write a program in Veree, a programming language you may not "
     "know. Read the guide completely, then solve the task. The program is "
     "checked, run on hidden tests and, when the task says so, proved by "
-    "the real Veri compiler."
+    "the real Veree compiler."
 )
 FOOTER = (
-    "Reply with the complete program in a single ```veri code block, and "
-    "nothing else that matters: only the last ```veri block is used."
+    "Reply with the complete program in a single ```veree code block, and "
+    "nothing else that matters: only the last ```veree block is used."
 )
 
 

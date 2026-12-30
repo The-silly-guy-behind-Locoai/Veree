@@ -1,7 +1,7 @@
 module driver.fromcode
 
 # Source code from statements, expressions, blocks and types written as
-# `veri ast --json` writes them, for `veri fmt --from-json`: lines the
+# `veree ast --json` writes them, for `veree fmt --from-json`: lines the
 # formatter then puts in canonical layout. Operands that are operations
 # are put in parentheses, which the parser drops again; a node of a kind
 # no tree has makes the lines `?`, which do not parse.
@@ -352,7 +352,7 @@ pub fn expr(e: &json.Json) -> Untrusted[Str]:
         return "{q} {name(&field(&d, "var"))} in {lo}..{hi}: {expr(&field(&d, "body"))}"
     Untrusted("?")
 
-# Text as a Veri string literal writes it.
+# Text as a Veree string literal writes it.
 fn escape(text: Untrusted[Str]) -> Untrusted[Str]:
     var out = Untrusted("")
     var from = 0

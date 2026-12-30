@@ -1,5 +1,5 @@
 # The largest element of a non-empty array, with loop invariants that
-# `veri prove` uses to prove both `ensures`.
+# `veree prove` uses to prove both `ensures`.
 fn max_of(xs: [i32]) -> i32:
     requires xs.len > 0
     ensures forall j in 0..xs.len: result >= xs[j]

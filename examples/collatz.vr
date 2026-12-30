@@ -1,5 +1,5 @@
 # The longest Collatz chain below a bound: a loop-heavy program to compare
-# targets. `veri build --target llvm collatz.vr` lets clang optimize it,
+# targets. `veree build --target llvm collatz.vr` lets clang optimize it,
 # which runs it about as fast as the C build; `--target native` keeps
 # every value in memory and is several times slower.
 

@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+assertion_line: 139
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_todo.vr
+---
+0
+--- stderr ---
+runtime error at trap_todo.vr:7:11: todo() reached: this code is not written yet
+--- exit code 101 ---

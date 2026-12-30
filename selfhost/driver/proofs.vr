@@ -1,6 +1,6 @@
 module driver.proofs
 
-# `veri prove FILE` in the driver: the prover in Veri (selfhost/prove)
+# `veree prove FILE` in the driver: the prover in Veree (selfhost/prove)
 # on the checked program. It prints what Rust prints on its standard
 # output (`proved N of M checks`) and each goal it could not prove as
 # Rust draws it: V0300 when the solver found values that break it,
@@ -98,7 +98,7 @@ pub fn prove(
             drawing.show(&k.files, &shown, false)
     if items.len > 0: exit(1)
 
-# For `veri build`: every goal in a function at `@level proved` or
+# For `veree build`: every goal in a function at `@level proved` or
 # `certified` must be proved, or the build stops with the proof errors (without running the
 # calls that break them).
 pub fn require_proved(
@@ -204,14 +204,14 @@ fn save_found(
                 if done.code != 0: file = candidate
             Err(e): commands.fail(Untrusted(e))
         k += 1
-    let text = "# Found by `veri prove`: in `{function}`, {message} could fail.\n# Running this call trapped: {trap}\n{call}\n"
+    let text = "# Found by `veree prove`: in `{function}`, {message} could fail.\n# Running this call trapped: {trap}\n{call}\n"
     match write_file(file, text):
         Ok(done):
             if done == (): return Untrusted(file)
         Err(e): commands.fail(Untrusted("cannot write {file}: {e}"))
     Untrusted("")
 
-# `veri check --strength FILE`: change the bodies of proved functions in
+# `veree check --strength FILE`: change the bodies of proved functions in
 # small ways and prove them again; each change that still passes is
 # V0302, unless NAME.strength next to the file lists it as reviewed.
 pub fn strong(
@@ -243,7 +243,7 @@ pub fn strong(
     print(said)
     for f in r.unproved:
         print(
-            "skipped `{f}`: not every check in it is proved (see `veri prove`)",
+            "skipped `{f}`: not every check in it is proved (see `veree prove`)",
         )
     var review = k.files[0].file.file
     if review.len > 3 and review[review.len - 3..review.len] == ".vr":

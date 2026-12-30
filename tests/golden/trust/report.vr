@@ -1,6 +1,6 @@
 @level proved
 
-# `veri trust` lists each `unsafe:` block with the lines the prover
+# `veree trust` lists each `unsafe:` block with the lines the prover
 # assumes for it; a function at `@level proved` relies on them.
 
 ## The integer square root, by counting up: proved only on trust.

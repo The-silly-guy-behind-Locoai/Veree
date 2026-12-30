@@ -3,7 +3,7 @@ module emit.news
 # New values that own arrays and are only read: `made().len`,
 # `made().names[0]`, `f(&made().names)`. Nothing else frees one, so the
 # code that reads it does, once the part it wants is read, as
-# crates/veri-codegen-c's news.rs. `Gen.news` is the last one written.
+# crates/veree-codegen-c's news.rs. `Gen.news` is the last one written.
 
 use check.state
 use emit.counts

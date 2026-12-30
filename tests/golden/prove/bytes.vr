@@ -12,5 +12,5 @@ fn is_v(s: Str) -> bool:
 
 fn main():
     print(first("abc"))
-    print(is_v("Veri"))
-    assert "Veri".byte(1) == 101
+    print(is_v("Veree"))
+    assert "Veree".byte(1) == 101

@@ -1,13 +1,13 @@
 module driver.setup
 
-# The commands that write a package's files: `veri approve` changes its
-# manifest, `veri new` makes a new package.
+# The commands that write a package's files: `veree approve` changes its
+# manifest, `veree new` makes a new package.
 
 use driver.commands
 use driver.manifest
 
-# `veri approve DEP EFFECT`: allow dependency DEP the effect in
-# ./veri.toml.
+# `veree approve DEP EFFECT`: allow dependency DEP the effect in
+# ./veree.toml.
 pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
     let all = ["clock", "diverge", "fs", "io", "net", "proc", "rand", "task"]
     var known = false
@@ -20,19 +20,19 @@ pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
         commands.fail(Untrusted(
             "`{effect}` is not an effect; the effects are {listed}",
         ))
-    match read_file("veri.toml"):
+    match read_file("veree.toml"):
         Ok(written):
             let approved = manifest.approve(written, dep, effect)
             if not approved.ok: commands.fail(approved.text)
-            match write_file("veri.toml", approved.text):
+            match write_file("veree.toml", approved.text):
                 Ok(done):
                     if done == ():
-                        print("veri.toml: `{dep}` may now use `{effect}`")
-                Err(e): commands.fail(Untrusted("cannot write veri.toml: {e}"))
-        Err(e): commands.fail(Untrusted("cannot read veri.toml: {e}"))
+                        print("veree.toml: `{dep}` may now use `{effect}`")
+                Err(e): commands.fail(Untrusted("cannot write veree.toml: {e}"))
+        Err(e): commands.fail(Untrusted("cannot read veree.toml: {e}"))
 
-# `veri new FOLDER`: a package with a manifest and a main file that
-# checks, runs and passes `veri test`.
+# `veree new FOLDER`: a package with a manifest and a main file that
+# checks, runs and passes `veree test`.
 pub fn new_package(dir: Str) ! fs, io, proc:
     var name = dir
     for i in 0..dir.len:
@@ -47,11 +47,11 @@ pub fn new_package(dir: Str) ! fs, io, proc:
         Err(e): commands.fail(Untrusted(e))
     let manifest_text = "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\n"
     let lines = [
-        "# Run with `veri run main.vr`, test with `veri test main.vr`.",
+        "# Run with `veree run main.vr`, test with `veree test main.vr`.",
         "",
         "## The line the program prints; keep the example in step with it.",
         "fn greeting(who: Str) -> Str:",
-        "    examples: greeting(\"Veri\") == \"Hello, Veri!\"",
+        "    examples: greeting(\"Veree\") == \"Hello, Veree!\"",
         "    \"Hello, \{who\}!\"",
         "",
         "fn main(): print(greeting(\"world\"))",
@@ -61,7 +61,7 @@ pub fn new_package(dir: Str) ! fs, io, proc:
         Ok(done): made = done.code == 0
         Err(e): commands.fail(Untrusted(e))
     if made:
-        match write_file("{dir}/veri.toml", manifest_text):
+        match write_file("{dir}/veree.toml", manifest_text):
             Ok(done): made = done == ()
             Err(e): made = e.len < 0
     if made:

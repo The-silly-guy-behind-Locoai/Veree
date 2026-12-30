@@ -1,6 +1,6 @@
 # Checked arithmetic
 
-Integer overflow stops a Veri program, so code that handles untrusted numbers must check first and report the problem as a value.
+Integer overflow stops a Veree program, so code that handles untrusted numbers must check first and report the problem as a value.
 
 ```
 fn checked_add(a: i64, b: i64) -> Option[i64]

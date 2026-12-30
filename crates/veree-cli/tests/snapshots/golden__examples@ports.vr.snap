@@ -1,0 +1,12 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/ports.vr
+---
+port=8080
+port=443: 443
+port=: no port
+port=eighty: no port
+host=80: no port
+true
+09:05

@@ -1,0 +1,21 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_exit_name.vr
+---
+--- stderr ---
+[V0102] Error: `Exit` is a built-in name
+   ╭─[ err_exit_name.vr:2:6 ]
+   │
+ 2 │ type Exit:
+   │      ──┬─  
+   │        ╰─── duplicate_definition
+───╯
+[V0100] Error: unknown function `Exit`
+   ╭─[ err_exit_name.vr:5:18 ]
+   │
+ 5 │ fn main(): print(Exit(code: 1).code)
+   │                  ──┬─  
+   │                    ╰─── unknown_name
+───╯
+--- exit code 1 ---

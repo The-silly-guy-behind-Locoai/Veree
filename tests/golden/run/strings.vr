@@ -1,5 +1,5 @@
 fn main():
-    let name = "Veri"
+    let name = "Veree"
     let n: i32 = 3
     let ok = true
     let f = 1.5
@@ -9,5 +9,5 @@ fn main():
     print("")
     let s = "{name}{name}"
     print(s)
-    print(s == "VeriVeri")
-    print(s != "Veri")
+    print(s == "VereeVeree")
+    print(s != "Veree")

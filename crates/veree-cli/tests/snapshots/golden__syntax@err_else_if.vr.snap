@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_else_if.vr
+---
+--- stderr ---
+[V0010] Error: Veree writes `else if` as `elif`
+   ╭─[ err_else_if.vr:3:10 ]
+   │
+ 3 │     else if x < 0: -1
+   │          ─┬  
+   │           ╰── unexpected_token
+   │ 
+   │ Help: write `elif cond:`
+───╯
+--- exit code 1 ---
