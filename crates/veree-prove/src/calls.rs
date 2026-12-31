@@ -105,7 +105,13 @@ impl Exec<'_> {
                 None => self.fresh_ty(&callee.ret, &callee.name),
             }
         } else {
-            self.havoc_arrays(roots.as_deref(), roots.as_deref());
+            // C changes elements, never how many there are.
+            let none: [String; 0] = [];
+            let resized = match self.prog.externs.contains_key(&fid) {
+                true => Some(&none[..]),
+                false => roots.as_deref(),
+            };
+            self.havoc_arrays(roots.as_deref(), resized);
             let s = self.fresh("Int", &format!("{}_steps", callee.name));
             self.assume(format!("(>= {s} 0)"));
             self.state.steps = format!("(+ {start} {s})");

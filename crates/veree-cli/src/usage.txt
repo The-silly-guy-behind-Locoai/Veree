@@ -68,7 +68,7 @@ commands:
                               specs with the last release (.veree/release)
                               and pick or check the version bump
   build --target c|wasm|wasi|js|native|llvm|web [--proved] [--depth N]
-        [--threads] [--arch A] <file>
+        [--threads] [--arch A] [--link-dir DIR] [--include-dir DIR] <file>
                               check, then compile: to C and build it with cc,
                               to WebAssembly (`node NAME.wasm.mjs`), to one
                               WASI module (`wasmtime NAME.wasm`), to
@@ -80,7 +80,8 @@ commands:
                               (default 10000); --arch arm64|x86-64 picks the
                               processor for native code (default: this one);
                               --threads runs each task of a C build on a
-                              thread of its own
+                              thread of its own; --link-dir and --include-dir
+                              say where C libraries and their headers are
 
 environment:
   VEREE_DRIVER=veree            run the command with the driver written in

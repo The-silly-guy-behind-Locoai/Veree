@@ -18,6 +18,35 @@ pub(crate) const LIBRARIES: &[&str] = if cfg!(target_os = "linux") {
     &["-lm"]
 };
 
+/// What a program's C libraries add to the C compiler's arguments.
+#[derive(Debug, Default)]
+pub struct Foreign {
+    /// `--include-dir` and `--link-dir`.
+    pub include_dirs: Vec<PathBuf>,
+    pub link_dirs: Vec<PathBuf>,
+    /// The libraries of the `extern` blocks, checked by the checker.
+    pub libraries: Vec<String>,
+}
+
+impl Foreign {
+    /// `-I` and `-L` with each folder as an argument of its own.
+    fn folders(&self, command: &mut Command) {
+        for dir in &self.include_dirs {
+            command.arg("-I").arg(dir);
+        }
+        for dir in &self.link_dirs {
+            command.arg("-L").arg(dir);
+        }
+    }
+
+    /// The libraries, which follow the files that use them.
+    fn libraries(&self, command: &mut Command) {
+        for lib in &self.libraries {
+            command.arg(format!("-l{lib}"));
+        }
+    }
+}
+
 /// The marker the C backend puts before the prototypes.
 const FUNCTIONS: &str = "/* ---- Functions ---- */\n\n";
 
@@ -32,19 +61,24 @@ pub enum Failure {
 /// Compile `code` (already written to `c_path`) into `exe`: `cc -std=c11
 /// -O2 -o EXE C_PATH -lm`, in parts when it is large. A refusal is the
 /// whole file's, so its messages point into `c_path`.
-pub fn compile(cc: &str, code: &str, c_path: &Path, exe: &Path) -> Result<(), Failure> {
+pub fn compile(
+    cc: &str,
+    code: &str,
+    c_path: &Path,
+    exe: &Path,
+    foreign: &Foreign,
+) -> Result<(), Failure> {
     if let Some(parts) = split(code, workers())
-        && let Ok(true) = compile_parts(cc, &parts, exe)
+        && let Ok(true) = compile_parts(cc, &parts, exe, foreign)
     {
         return Ok(());
     }
-    let out: Output = Command::new(cc)
-        .args(["-std=c11", "-O2", "-o"])
-        .arg(exe)
-        .arg(c_path)
-        .args(LIBRARIES)
-        .output()
-        .map_err(Failure::Start)?;
+    let mut command = Command::new(cc);
+    command.args(["-std=c11", "-O2", "-o"]).arg(exe);
+    foreign.folders(&mut command);
+    command.arg(c_path);
+    foreign.libraries(&mut command);
+    let out: Output = command.args(LIBRARIES).output().map_err(Failure::Start)?;
     if out.status.success() {
         Ok(())
     } else {
@@ -60,7 +94,7 @@ pub fn compile(cc: &str, code: &str, c_path: &Path, exe: &Path) -> Result<(), Fa
 pub fn compile_generated(code: &str, c_path: &Path, exe: &Path) -> Result<(), String> {
     std::fs::write(c_path, code).map_err(|e| format!("cannot write {}: {e}", c_path.display()))?;
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
-    match compile(&cc, code, c_path, exe) {
+    match compile(&cc, code, c_path, exe, &Foreign::default()) {
         Ok(()) => Ok(()),
         Err(Failure::Refused(err)) => Err(err),
         Err(Failure::Start(e)) => Err(format!("cannot run the C compiler `{cc}`: {e}")),
@@ -157,7 +191,12 @@ fn units(defs: &str) -> Option<Vec<String>> {
 
 /// Compile each part to an object at once, then link them; `Ok(false)`
 /// when the C compiler refused any.
-fn compile_parts(cc: &str, parts: &[String], exe: &Path) -> std::io::Result<bool> {
+fn compile_parts(
+    cc: &str,
+    parts: &[String],
+    exe: &Path,
+    foreign: &Foreign,
+) -> std::io::Result<bool> {
     let dir = temp_dir();
     std::fs::create_dir_all(&dir)?;
     let result = (|| {
@@ -167,10 +206,11 @@ fn compile_parts(cc: &str, parts: &[String], exe: &Path) -> std::io::Result<bool
             let c = dir.join(format!("part{i}.c"));
             let o = dir.join(format!("part{i}.o"));
             std::fs::write(&c, part)?;
+            let mut command = Command::new(cc);
+            command.args(["-std=c11", "-O2", "-c", "-o"]).arg(&o);
+            foreign.folders(&mut command);
             children.push(
-                Command::new(cc)
-                    .args(["-std=c11", "-O2", "-c", "-o"])
-                    .arg(&o)
+                command
                     .arg(&c)
                     .stdout(std::process::Stdio::null())
                     .stderr(std::process::Stdio::null())
@@ -185,12 +225,11 @@ fn compile_parts(cc: &str, parts: &[String], exe: &Path) -> std::io::Result<bool
         if !all {
             return Ok(false);
         }
-        let linked = Command::new(cc)
-            .arg("-o")
-            .arg(exe)
-            .args(&objects)
-            .args(LIBRARIES)
-            .output()?;
+        let mut command = Command::new(cc);
+        command.arg("-o").arg(exe).args(&objects);
+        foreign.folders(&mut command);
+        foreign.libraries(&mut command);
+        let linked = command.args(LIBRARIES).output()?;
         Ok(linked.status.success())
     })();
     let _ = std::fs::remove_dir_all(&dir);

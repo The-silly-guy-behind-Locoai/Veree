@@ -329,6 +329,11 @@ impl Exec<'_> {
             }
             return;
         }
+        // The `ensures` of an extern function are its `trusted` lines:
+        // taken on trust, and checked when the program runs.
+        if matches!(self.prog.expr(f.body).kind, TExprKind::Extern(_)) {
+            return;
+        }
         if let Some(v) = self.exec(f.body) {
             let v = if f.ret == Ty::Unit {
                 "0".to_string()

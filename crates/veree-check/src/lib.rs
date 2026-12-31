@@ -17,6 +17,7 @@ mod control;
 mod effects;
 mod equality;
 mod exprs;
+mod externs;
 mod floats;
 mod fns;
 mod generics;
@@ -96,6 +97,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     c.check_instances();
     c.report_type_depth();
     c.check_linear_holders();
+    c.check_opaque_uses();
     if c.diags.is_empty() {
         c.check_effects();
         c.check_fn_value_effects();

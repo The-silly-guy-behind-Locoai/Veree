@@ -134,6 +134,10 @@ pub fn keeps_arrays(prog: &TProgram) -> Vec<bool> {
 }
 
 fn body_keeps(prog: &TProgram, f: &TFn, keeps: &[bool]) -> bool {
+    // C writes into the arrays it is lent with `&mut`.
+    if matches!(prog.expr(f.body).kind, TExprKind::Extern(_)) {
+        return !f.modes.contains(&ParamMode::Mut);
+    }
     let mut owned = vec![true; f.locals.len()];
     for p in &f.params {
         owned[p.0 as usize] = false;
@@ -206,7 +210,8 @@ pub fn inlinable(prog: &TProgram) -> Vec<bool> {
     prog.fns
         .iter()
         .map(|f| {
-            if !f.ensures.is_empty() {
+            // An extern function is known only by its contracts.
+            if !f.ensures.is_empty() || matches!(prog.expr(f.body).kind, TExprKind::Extern(_)) {
                 return false;
             }
             let mut stack = vec![f.body];

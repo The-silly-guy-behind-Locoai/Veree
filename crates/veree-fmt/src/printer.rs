@@ -1,5 +1,6 @@
 //! Items, blocks and statements.
 
+mod externs;
 mod items;
 mod traits;
 mod views;
@@ -11,6 +12,8 @@ pub struct Printer<'a> {
     pub(crate) ast: &'a Ast,
     out: String,
     indent: usize,
+    /// In an `extern` block, `trusted ensures` is written `trusted`.
+    in_extern: bool,
 }
 
 /// The items in order, except that each run of `use` lines is sorted by
@@ -42,6 +45,7 @@ impl<'a> Printer<'a> {
             ast,
             out: String::new(),
             indent: 0,
+            in_extern: false,
         }
     }
 
@@ -69,6 +73,13 @@ impl<'a> Printer<'a> {
             prev = Some(item);
         }
         self.out
+    }
+
+    fn contract_word(&self, kind: ContractKind) -> &'static str {
+        match kind {
+            ContractKind::Trusted if self.in_extern => "trusted",
+            _ => kind.as_str(),
+        }
     }
 
     fn pad(&mut self) {
@@ -196,7 +207,9 @@ impl<'a> Printer<'a> {
             StmtKind::Return(Some(e)) => format!("return {}", self.expr(*e)),
             StmtKind::Break => "break".into(),
             StmtKind::Continue => "continue".into(),
-            StmtKind::Contract(kind, e) => format!("{} {}", kind.as_str(), self.expr(*e)),
+            StmtKind::Contract(kind, e) => {
+                format!("{} {}", self.contract_word(*kind), self.expr(*e))
+            }
             StmtKind::Examples(_) | StmtKind::Scope(_) | StmtKind::Spawn(_) => {
                 unreachable!("`examples:`, `scope:` and `spawn:` are printed as blocks")
             }
@@ -209,7 +222,7 @@ impl<'a> Printer<'a> {
         let (prefix, rhs) = match &s.kind {
             StmtKind::Expr(e) => (String::new(), *e),
             StmtKind::Assert(e) => ("assert ".to_string(), *e),
-            StmtKind::Contract(kind, e) => (format!("{} ", kind.as_str()), *e),
+            StmtKind::Contract(kind, e) => (format!("{} ", self.contract_word(*kind)), *e),
             StmtKind::Let {
                 mutable,
                 name,

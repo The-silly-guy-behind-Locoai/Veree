@@ -359,6 +359,10 @@ pub fn test_chosen(file: &SourceFile, options: &TestOptions) -> Outcome {
     if options.list {
         return Outcome::ok(items.iter().map(|i| i.label.clone() + "\n").collect());
     }
+    let roots: Vec<_> = items.iter().filter_map(Item::func).collect();
+    if let Err(o) = crate::c_only(&prog, &sources, &roots) {
+        return o;
+    }
     // On a thread with a deep stack, as runs are: a recursive function's
     // generated calls may nest thousands deep.
     let mut report = std::thread::scope(|s| {

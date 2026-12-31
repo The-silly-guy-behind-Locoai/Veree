@@ -19,6 +19,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Break
         | TExprKind::Continue
         | TExprKind::Closure(Closure::Named(_))
+        | TExprKind::Extern(_)
         | TExprKind::Error => vec![],
         TExprKind::Closure(Closure::Lambda { captures, .. }) => captures.clone(),
         TExprKind::Closure(Closure::Call(callee, args)) => std::iter::once(*callee)

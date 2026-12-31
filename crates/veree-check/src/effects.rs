@@ -5,6 +5,7 @@
 //!   without `decreases` (directly or through a call);
 //! - `task`: it reads or changes a shared cell or lock (directly or
 //!   through a call);
+//! - `ffi`: it calls a C function not written `pure fn`;
 //! - `rand`: it draws a random number with `random(lo, hi)`;
 //! - `clock`: it reads the time with `now()`.
 //!
@@ -18,8 +19,8 @@ use veree_ast::walk::children;
 use veree_diagnostics::codes;
 
 /// The effects there are, in the order they are listed.
-pub const EFFECTS: [&str; 8] = [
-    "clock", "diverge", "fs", "io", "net", "proc", "rand", "task",
+pub const EFFECTS: [&str; 9] = [
+    "clock", "diverge", "ffi", "fs", "io", "net", "proc", "rand", "task",
 ];
 
 impl Checker<'_> {
@@ -178,7 +179,7 @@ impl Checker<'_> {
                         codes::UNKNOWN_EFFECT,
                         e.span,
                         msg,
-                        "the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
+                        "the effects are `clock`, `diverge`, `ffi`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
                     );
                 } else if declared.contains(&e.text.as_str()) {
                     self.duplicate(&e.text, e.span);
@@ -229,6 +230,7 @@ impl Checker<'_> {
                     );
                     let hint = match e.text.as_str() {
                         "io" => "nothing in it or in what it calls prints; remove `io`",
+                        "ffi" => "nothing in it or in what it calls calls C; remove `ffi`",
                         "fs" => {
                             "nothing in it or in what it calls reads or writes a file; remove `fs`"
                         }
@@ -277,6 +279,7 @@ impl Walk<'_> {
             TExprKind::Now => self.add("clock"),
             TExprKind::System(op, _) => self.add(op.effect()),
             TExprKind::Call(f, _) => self.calls.push(*f),
+            TExprKind::Extern(f) if !self.prog.externs[f].pure => self.add("ffi"),
             TExprKind::Task(op, _) if *op != TaskOp::New => self.add("task"),
             TExprKind::Assert(c) => {
                 self.in_assert = true;

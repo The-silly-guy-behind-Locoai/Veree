@@ -57,6 +57,12 @@ impl Printer<'_> {
                     veree_ast::MacroBody::Code(_) => unreachable!("printed above"),
                 }
             }
+            ItemKind::Extern {
+                library,
+                header,
+                comment,
+                members,
+            } => self.extern_block(library, header, comment, members),
             ItemKind::Test {
                 name, params, body, ..
             } => {
@@ -190,6 +196,12 @@ impl Printer<'_> {
     /// A function: header (one parameter per line if it is too long) and
     /// body, at the current indentation.
     pub(crate) fn fn_decl(&mut self, f: &FnDecl) {
+        self.signature(f);
+        self.block(f.body, true);
+    }
+
+    /// Everything of a function's header up to its `:`.
+    pub(crate) fn signature(&mut self, f: &FnDecl) {
         let params = self.param_texts(&f.params);
         let ret = match f.ret {
             Some(ret) if !matches!(self.ast.ty(ret).kind, TypeExprKind::Unit) => {
@@ -212,7 +224,6 @@ impl Printer<'_> {
             bounded(&f.type_params, &f.bounds)
         );
         self.header(&head, &params, &ret);
-        self.block(f.body, true);
     }
 
     /// Print an indented list of members (fields or match arms) with their

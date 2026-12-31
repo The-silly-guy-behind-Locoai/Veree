@@ -132,11 +132,28 @@ impl Explainer<'_> {
 
     fn lines(&self) -> Vec<String> {
         let mut out = Vec::new();
+        let external = self
+            .prog
+            .externs
+            .iter()
+            .find(|(id, _)| std::ptr::eq(self.prog.func(**id), self.f));
+        if let Some((_, e)) = external {
+            out.push(format!(
+                "Calls C: `{}` in library `{}`, which nothing here proves.",
+                e.symbol, e.library
+            ));
+        }
         for c in &self.f.requires {
             out.push(format!("Needs: {}.", self.sentence(c.cond)));
         }
         for c in &self.f.ensures {
-            out.push(format!("Promises: {}.", self.sentence(c.cond)));
+            // A `trusted` line of an extern function.
+            let says = if c.trusted {
+                "Trusted to promise"
+            } else {
+                "Promises"
+            };
+            out.push(format!("{says}: {}.", self.sentence(c.cond)));
         }
         if self.f.no_alloc.is_some() {
             out.push(

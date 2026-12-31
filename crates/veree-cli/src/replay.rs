@@ -45,6 +45,10 @@ pub fn replay(file: &SourceFile, call: &str) -> Replay {
         return Replay::Stale;
     };
     crate::trust_used(&mut prog, &sources);
+    // A call that reaches C cannot be run here, so it shows nothing.
+    if veree_ast::reach::first_extern(&prog, prog.main.as_slice()).is_some() {
+        return Replay::Stale;
+    }
     let mut sink = std::io::sink();
     let result = std::thread::scope(|s| {
         std::thread::Builder::new()

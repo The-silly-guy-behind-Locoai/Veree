@@ -14,6 +14,7 @@ pub mod erase;
 pub mod expr;
 pub mod json;
 pub mod parts;
+pub mod reach;
 pub mod syntax;
 pub mod tast;
 mod types;

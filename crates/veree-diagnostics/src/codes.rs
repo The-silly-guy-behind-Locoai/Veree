@@ -108,6 +108,12 @@ pub const BAD_LOCK: Code = code("V0166", "bad_lock_file");
 pub const COMMIT_CONFLICT: Code = code("V0167", "commit_conflict");
 pub const PACKAGE_LEAVES: Code = code("V0168", "package_leaves_folder");
 
+// ---- C libraries ----
+pub const BAD_EXTERN: Code = code("V0175", "bad_extern");
+pub const BAD_FFI_TYPE: Code = code("V0176", "bad_ffi_type");
+pub const BAD_OPAQUE: Code = code("V0177", "bad_opaque_use");
+pub const NEEDS_C: Code = code("V0178", "needs_c_target");
+
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");
 pub const PROOF_UNKNOWN: Code = code("V0301", "proof_unknown");

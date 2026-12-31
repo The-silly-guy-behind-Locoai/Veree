@@ -22,6 +22,7 @@ mod counts;
 mod drops;
 mod erase;
 mod exprs;
+mod externs;
 mod functions;
 mod loops;
 mod matching;
@@ -107,6 +108,7 @@ fn generate_erasing(
     out.push_str(RUNTIME);
     out.push_str(RUNTIME_TEXT);
     out.push_str(RUNTIME_OUTSIDE);
+    externs::declarations(prog, &mut out);
     out.push_str("\n/* ---- Types ---- */\n\n");
     types::emit_types(prog, &mut out);
     out.push_str("/* ---- Equality ---- */\n\n");

@@ -146,6 +146,12 @@ pub enum Check {
 #[derive(Clone, Debug, Default)]
 pub struct TProgram {
     pub types: Vec<TypeDef>,
+    /// The opaque pointer types of `extern` blocks: structs with one
+    /// hidden `i64` field, which only externs make and take.
+    pub opaque: std::collections::BTreeSet<TypeId>,
+    /// The functions of `extern` blocks. Their body is an
+    /// [`TExprKind::Extern`] and their `ensures` are their `trusted` lines.
+    pub externs: std::collections::BTreeMap<FnId, TExtern>,
     /// Struct types whose values move although they hold no array:
     /// copies of state types.
     pub moves: std::collections::BTreeSet<TypeId>,
@@ -310,6 +316,18 @@ pub struct TFn {
     pub level: Level,
 }
 
+/// A function of an `extern` block.
+#[derive(Clone, Debug)]
+pub struct TExtern {
+    /// The library to link, as written: `m`, `sqlite3`.
+    pub library: String,
+    pub header: Option<String>,
+    /// The C function's name.
+    pub symbol: String,
+    /// `pure fn`: the program promises it has no effect.
+    pub pure: bool,
+}
+
 /// How a parameter is passed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ParamMode {
@@ -396,6 +414,8 @@ pub enum TExprKind {
     Interp(Vec<TInterp>),
     Local(LocalId),
     Call(FnId, Vec<TExprId>),
+    /// The body of the `extern` function: the C call with its parameters.
+    Extern(FnId),
     Print(TExprId),
     Neg(TExprId),
     Not(TExprId),

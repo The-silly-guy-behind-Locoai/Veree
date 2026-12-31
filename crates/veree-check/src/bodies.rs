@@ -34,6 +34,23 @@ impl Checker<'_> {
         self.f.result = Some(result);
 
         let block = self.ast.block(decl.body);
+        if let Some(id) = id.filter(|id| self.prog.externs.contains_key(id)) {
+            let (requires, ensures) = self.extern_contracts(&block.stmts);
+            let body = self.add(TExprKind::Extern(id), tfn.ret.clone(), tfn.span);
+            self.pop_scope();
+            let f = std::mem::take(&mut self.f);
+            return Checked {
+                locals: f.locals,
+                requires,
+                ensures,
+                olds: f.olds,
+                result,
+                body,
+                no_alloc: None,
+                stack: None,
+                decreases: None,
+            };
+        }
         let mut requires = Vec::new();
         let mut ensures = Vec::new();
         let mut no_alloc = None;

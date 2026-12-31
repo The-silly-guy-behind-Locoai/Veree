@@ -190,15 +190,21 @@ impl Packages {
 pub fn permissions(program: &Program, prog: &TProgram) -> Vec<Diagnostic> {
     let modules = program.asts.len();
     let mut used: std::collections::BTreeMap<&str, BTreeSet<&str>> = Default::default();
-    for f in &prog.fns {
+    for (i, f) in prog.fns.iter().enumerate() {
+        // Calling C needs the user's yes even when the package says its
+        // function is pure: that is only the package's word.
+        let external = prog.externs.contains_key(&veree_ast::tast::FnId(i as u32));
         let file = (0..modules)
             .rev()
             .find(|&i| program.sources.files[i].base <= f.span.start)
             .unwrap_or(0);
         if let Some(p) = &program.packages[file] {
-            used.entry(p)
-                .or_default()
-                .extend(f.effects.iter().map(|e| e.as_str()));
+            used.entry(p).or_default().extend(
+                f.effects
+                    .iter()
+                    .map(|e| e.as_str())
+                    .chain(external.then_some("ffi")),
+            );
         }
     }
     let mut out = Vec::new();

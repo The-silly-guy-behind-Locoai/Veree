@@ -6,6 +6,7 @@
 
 mod block_exprs;
 mod exprs;
+mod externs;
 mod items;
 mod lambdas;
 mod lines;

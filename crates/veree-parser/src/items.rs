@@ -167,6 +167,11 @@ impl Parser {
                 && !self.at_style_decl()
                 && !self.at_macro_decl()
             {
+                if self.at_extern_block() {
+                    return Err(self
+                        .unexpected("a declaration")
+                        .with_hint("write `pub` on the lines of the `extern` block"));
+                }
                 return Err(self
                     .unexpected("`fn`, `type`, `view` or `style` after `pub`")
                     .with_hint(
@@ -188,6 +193,7 @@ impl Parser {
                 TokenKind::Ident(_) if self.at_style_decl() => self.style_decl()?,
                 TokenKind::Ident(_) if self.at_theme_decl() => self.theme_decl()?,
                 TokenKind::Ident(_) if self.at_macro_decl() => self.macro_decl()?,
+                TokenKind::Ident(_) if self.at_extern_block() => self.extern_block()?,
                 TokenKind::Keyword(Keyword::Impl) => self.impl_decl()?,
                 TokenKind::Keyword(Keyword::Trait) => self.trait_decl()?,
                 TokenKind::Keyword(Keyword::Type) if self.at_unit_decl() => self.unit_decl()?,

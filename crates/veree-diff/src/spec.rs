@@ -1,7 +1,7 @@
 //! The spec of each declaration in a file, read from its syntax tree: what
 //! `veree diff` compares.
 
-use veree_ast::{Ast, BlockId, ContractKind, FnDecl, ItemKind, Member, StmtKind};
+use veree_ast::{Ast, BlockId, ContractKind, ExternItem, FnDecl, ItemKind, Member, StmtKind};
 use veree_diagnostics::Span;
 
 /// A function or method: its signature, contracts and body, as source
@@ -104,6 +104,39 @@ pub fn specs(ast: &Ast, src: &str, base: u32) -> Spec {
                     }
                 }
             }
+            ItemKind::Extern {
+                library,
+                header,
+                members,
+                ..
+            } => {
+                let of = match header {
+                    Some(h) => format!("{} ({})", library.text, h.text),
+                    None => library.text.clone(),
+                };
+                for m in members {
+                    let Member::Item { item: decl, .. } = m else {
+                        continue;
+                    };
+                    match decl {
+                        ExternItem::Type { public, name } => out.types.push(TypeSpec {
+                            name: name.text.clone(),
+                            public: *public,
+                            text: format!("type {} of extern {of}", name.text),
+                        }),
+                        ExternItem::Fn { pure, decl, public } => {
+                            let mut f = fn_spec(ast, &text, decl, *public, None, false);
+                            // What is promised of C code is its `trusted`
+                            // lines; where it comes from is its body.
+                            if !pure {
+                                f.effects = vec!["ffi".into()];
+                            }
+                            f.body = format!("extern {of}");
+                            out.fns.push(f);
+                        }
+                    }
+                }
+            }
             ItemKind::Struct { name, .. }
             | ItemKind::Sum { name, .. }
             | ItemKind::Distinct { name, .. }
@@ -173,7 +206,9 @@ fn contracts(ast: &Ast, text: &dyn Fn(Span) -> String, body: BlockId, f: &mut Fn
                 let t = text(ast.expr(*e).span);
                 match kind {
                     ContractKind::Requires => f.requires.push(t),
-                    ContractKind::Ensures => f.ensures.push(t),
+                    // `trusted` is a line of an extern function here; an
+                    // `unsafe:` block is no line of the function's body.
+                    ContractKind::Ensures | ContractKind::Trusted => f.ensures.push(t),
                     ContractKind::Alloc => f.alloc = Some(t),
                     ContractKind::Stack => f.stack = Some(t),
                     _ => {}

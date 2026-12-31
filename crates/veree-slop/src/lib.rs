@@ -11,6 +11,7 @@ mod shapes;
 mod views;
 mod walk;
 
+use veree_ast::ExternItem;
 use veree_ast::*;
 use veree_diagnostics::{Diagnostic, Span, codes};
 use walk::{Found, Kind, Walk};
@@ -175,6 +176,28 @@ fn functions(ast: &Ast) -> Vec<Func> {
                     found,
                     stub: None,
                 });
+            }
+            // What the contracts of an extern function call is called.
+            ItemKind::Extern {
+                library, members, ..
+            } => {
+                let mut w = Walk::new(ast);
+                for m in members {
+                    if let Member::Item {
+                        item: ExternItem::Fn { decl, .. },
+                        ..
+                    } = m
+                    {
+                        w.block(decl.body);
+                    }
+                }
+                let found = Found {
+                    calls: w.found.calls,
+                    methods: w.found.methods,
+                    call_count: w.found.call_count,
+                    ..Found::default()
+                };
+                out.push(root(library, found));
             }
             ItemKind::Distinct {
                 name,

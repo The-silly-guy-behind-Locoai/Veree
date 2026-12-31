@@ -209,6 +209,7 @@ impl FnGen<'_> {
             TExprKind::Bits(op, a, b) => self.bits(id, *op, *a, *b),
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
             TExprKind::System(..) => self.system(id),
+            TExprKind::Extern(f) => self.extern_call(*f),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),
             TExprKind::Clone(v) => self.clone_value(*v, &ty),
             TExprKind::Refine(v) => {

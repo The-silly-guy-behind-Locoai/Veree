@@ -66,7 +66,8 @@ pub fn compile_native_for(
         )));
     }
     let (mut prog, sources) = whole_program(file)?;
-    needs_main(&prog, "native code")?;
+    let main = needs_main(&prog, "native code")?;
+    crate::c_only(&prog, &sources, &[main])?;
     let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
@@ -106,7 +107,8 @@ pub fn compile_llvm(
         ));
     };
     let (mut prog, sources) = whole_program(file)?;
-    needs_main(&prog, "LLVM code")?;
+    let main = needs_main(&prog, "LLVM code")?;
+    crate::c_only(&prog, &sources, &[main])?;
     let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);

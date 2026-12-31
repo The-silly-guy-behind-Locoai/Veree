@@ -161,6 +161,8 @@ fn dispatch(args: &[String]) -> Outcome {
             "--skip-tag",
             "--seeds",
             "--seed",
+            "--link-dir",
+            "--include-dir",
         ]
         .contains(&a.as_str())
         {
@@ -320,6 +322,24 @@ fn dispatch(args: &[String]) -> Outcome {
                 .cloned(),
         );
     }
+    // `build --target c --link-dir DIR --include-dir DIR`: where the
+    // program's C libraries and their headers are, if not where `cc` looks.
+    let mut foreign = veree_cli::Foreign::default();
+    for f in &flags {
+        for (name, dirs) in [
+            ("--link-dir=", &mut foreign.link_dirs),
+            ("--include-dir=", &mut foreign.include_dirs),
+        ] {
+            if let Some(dir) = f.strip_prefix(name) {
+                if command != "build" || !has("--target=c") {
+                    let flag = name.trim_end_matches('=');
+                    return usage(&format!("`{flag} DIR` needs `build --target c`"));
+                }
+                dirs.push(dir.into());
+                numbers.push(f.clone());
+            }
+        }
+    }
     let allowed: &[&str] = match command.as_str() {
         "tokens" | "run" | "explain" | "context" | "diff" | "expand" => &[],
         "test" => &["--list"],
@@ -418,7 +438,14 @@ fn dispatch(args: &[String]) -> Outcome {
                     "build needs a target: `--target c`, `--target wasm`, `--target wasi`, `--target js`, `--target native`, `--target llvm` or `--target web`",
                 );
             }
-            veree_cli::build_c(path, &file, has("--proved"), depth, has("--threads"))
+            veree_cli::build_c(
+                path,
+                &file,
+                has("--proved"),
+                depth,
+                has("--threads"),
+                foreign,
+            )
         }
         _ => unreachable!("commands are validated above"),
     }

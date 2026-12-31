@@ -192,7 +192,12 @@ pub(crate) fn wrapper_fn(
         .filter(|c| !erased.contains(&Check::Contract(c.cond)))
     {
         let cond = g.expr(c.cond);
-        let msg = c_string(&format!("ensures of `{}` failed: {}", f.name, c.text));
+        let what = if c.trusted {
+            "trusted ensures"
+        } else {
+            "ensures"
+        };
+        let msg = c_string(&format!("{what} of `{}` failed: {}", f.name, c.text));
         let loc = g.loc(c.span);
         g.line(&format!("veree_check({cond}, {loc}, {msg});"));
     }

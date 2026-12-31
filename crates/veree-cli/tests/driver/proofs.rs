@@ -404,7 +404,7 @@ fn proved_builds(
             "native" => {
                 veree_cli::build_native(at, &file, true, veree_codegen_native::Arch::host())
             }
-            _ => veree_cli::build_c(at, &file, true, None, false),
+            _ => veree_cli::build_c(at, &file, true, None, false, veree_cli::Foreign::default()),
         };
         let args = [
             "build",

@@ -58,6 +58,7 @@ impl<'a> Checker<'a> {
         for item in &ast.items {
             match &item.kind {
                 ItemKind::Fn(decl) => self.declare_fn(decl, None, item.public, item.span),
+                ItemKind::Extern { .. } => self.declare_externs(&item.kind),
                 ItemKind::Impl {
                     target,
                     params,
@@ -175,7 +176,13 @@ impl<'a> Checker<'a> {
 
     /// Record a function or method, and make its `TFn` now unless it is
     /// generic (then each use makes a copy).
-    fn declare_fn(&mut self, decl: &'a FnDecl, owner: Option<&Owner>, public: bool, span: Span) {
+    pub(crate) fn declare_fn(
+        &mut self,
+        decl: &'a FnDecl,
+        owner: Option<&Owner>,
+        public: bool,
+        span: Span,
+    ) {
         let name = &decl.name;
         let full = match owner {
             Some(o) => format!("{}.{}", o.name, name.text),
@@ -389,7 +396,7 @@ impl<'a> Checker<'a> {
 }
 
 /// The type an `impl` block adds functions to.
-struct Owner {
+pub(crate) struct Owner {
     name: String,
     self_ty: Ty,
     generics: Vec<String>,

@@ -91,7 +91,11 @@ impl Checker<'_> {
     pub(crate) fn check_ownership(&mut self) {
         let mut out: Vec<Diagnostic> = Vec::new();
         let mut moved = Vec::new();
-        for f in &self.prog.fns {
+        for (i, f) in self.prog.fns.iter().enumerate() {
+            // An extern function's body only hands its parameters to C.
+            if self.prog.externs.contains_key(&FnId(i as u32)) {
+                continue;
+            }
             let mut origin = vec![Origin::Owned; f.locals.len()];
             for (p, mode) in f.params.iter().zip(&f.modes) {
                 if *mode != ParamMode::Owned {
@@ -131,7 +135,9 @@ impl Checker<'_> {
         }
         self.diags.extend(out);
         self.prog.moved.extend(moved);
-        self.prog.owned = (0..self.prog.fns.len() as u32).collect();
+        self.prog.owned = (0..self.prog.fns.len() as u32)
+            .filter(|i| !self.prog.externs.contains_key(&FnId(*i)))
+            .collect();
     }
 }
 

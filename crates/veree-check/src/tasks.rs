@@ -47,6 +47,14 @@ impl Checker<'_> {
         self.f.conc.pop();
         let id = self.add(TExprKind::Spawn(b), Ty::Unit, span);
         let captured = self.captured(b, start);
+        let held = captured
+            .iter()
+            .map(|l| self.f.locals[l.0 as usize].ty.clone())
+            .find(|t| self.holds_opaque(t));
+        if let Some(ty) = held {
+            let what = format!("a task cannot be given {}", self.name(&ty));
+            self.opaque_use(span, &what);
+        }
         self.prog.captures.insert(id, captured);
         id
     }

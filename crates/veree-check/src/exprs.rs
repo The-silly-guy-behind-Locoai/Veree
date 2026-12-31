@@ -191,6 +191,10 @@ impl Checker<'_> {
             self.error_hint(codes::SECRET_LEAK, span, msg, hint);
             return;
         }
+        if self.holds_opaque(&ty) {
+            self.opaque_use(span, &format!("cannot print {}", self.name(&ty)));
+            return;
+        }
         let msg = format!(
             "{what} works on i32, i64, f64, bool and Str, not {}",
             self.name(&ty)

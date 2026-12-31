@@ -47,7 +47,8 @@ pub fn strength(prog: &TProgram, sources: &Sources) -> Result<Report, String> {
         file.is_some_and(|f| f.name.starts_with("std/"))
     };
     for (i, f) in prog.fns.iter().enumerate() {
-        if f.ensures.is_empty() || in_std(f.span.start) {
+        let external = prog.externs.contains_key(&FnId(i as u32));
+        if f.ensures.is_empty() || in_std(f.span.start) || external {
             continue;
         }
         let mine: Vec<_> = goals.iter().filter(|g| g.function == f.name).collect();

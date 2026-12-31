@@ -246,6 +246,11 @@ impl Interp<'_> {
             TExprKind::Task(op, args) => self.task_op(frame, *op, args, span)?,
             TExprKind::Scope(body) => self.scope(frame, *body, span)?,
             TExprKind::Spawn(body) => self.spawn(frame, *body, span)?,
+            TExprKind::Extern(f) => {
+                let name = &self.prog.func(*f).name;
+                let msg = format!("`{name}` is a C function: build with `veree build --target c`");
+                return Err(self.trap(span, msg));
+            }
             TExprKind::Error => unreachable!("checked programs contain no errors"),
             TExprKind::Closure(_) => unreachable!("the checker lowers function values"),
             TExprKind::Hash(_) => unreachable!("the checker makes hashes calls"),

@@ -1,5 +1,6 @@
 //! The tree dump of items: functions, types, `impl` blocks and `use`.
 
+use crate::ExternItem;
 use crate::ast::*;
 use crate::dump::{Dumper, type_params};
 use veree_diagnostics::quoted;
@@ -160,6 +161,34 @@ impl Dumper<'_> {
                     crate::MacroBody::Code(ref f) => {
                         self.line(0, "Macro fn");
                         self.fn_decl(1, f);
+                    }
+                }
+            }
+            ItemKind::Extern {
+                library,
+                header,
+                members,
+                ..
+            } => {
+                self.line(0, &format!("Extern {}", quoted(&library.text)));
+                if let Some(h) = header {
+                    self.line(1, &format!("Header {}", quoted(&h.text)));
+                }
+                for m in members {
+                    match m {
+                        Member::Item { item, .. } => match item {
+                            ExternItem::Type { public, name } => {
+                                let p = if *public { "Pub " } else { "" };
+                                self.line(1, &format!("{p}Type {}", name.text));
+                            }
+                            ExternItem::Fn { pure, decl, .. } => {
+                                if *pure {
+                                    self.line(1, "Pure");
+                                }
+                                self.fn_decl(1, decl);
+                            }
+                        },
+                        Member::Comment { comment, .. } => self.comment(1, comment),
                     }
                 }
             }

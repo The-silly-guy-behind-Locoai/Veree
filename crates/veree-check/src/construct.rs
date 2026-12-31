@@ -8,6 +8,9 @@ use veree_diagnostics::{Span, codes};
 impl Checker<'_> {
     /// `Point(x: 1, y: 2)` or `UserId(5)`.
     pub(crate) fn construct(&mut self, tid: TypeId, args: &[Arg], span: Span) -> TExprId {
+        if self.opaque_inside(tid, span) {
+            return self.error_expr(span);
+        }
         match self.prog.type_def(tid).clone() {
             TypeDef::Struct { name, fields } => {
                 let Some(values) = self.named_fields(&name, &fields, args, span) else {

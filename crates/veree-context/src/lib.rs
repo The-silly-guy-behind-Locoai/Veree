@@ -10,7 +10,7 @@
 mod headers;
 
 use std::collections::BTreeSet;
-use veree_ast::{Ast, FnDecl, ItemKind, Member};
+use veree_ast::{Ast, ExternItem, FnDecl, ItemKind, Member};
 use veree_diagnostics::Span;
 use veree_lexer::{StrPart, TokenKind};
 
@@ -44,6 +44,14 @@ pub fn context(files: &[File], symbol: Option<&str>) -> Result<String, String> {
                     .position(|m| method(m).is_some_and(|d| d.name.text == name))
                     .map(|k| Pick::Method(i, k)),
                 (_, None) if item_name(&item.kind) == Some(name) => Some(Pick::Whole(i)),
+                (ItemKind::Extern { members, .. }, None)
+                    if members
+                        .iter()
+                        .filter_map(extern_name)
+                        .any(|(n, _)| n == name) =>
+                {
+                    Some(Pick::Whole(i))
+                }
                 _ => None,
             };
             if let Some(p) = hit {
@@ -115,6 +123,15 @@ fn add_used(files: &[File], picks: &mut [Vec<Pick>], used: &BTreeSet<String>, ca
                         }
                     }
                 }
+                // A block is shown whole when one of its names is used.
+                ItemKind::Extern { members, .. }
+                    if members
+                        .iter()
+                        .filter_map(extern_name)
+                        .any(|(n, is_type)| (calls || is_type) && used.contains(n)) =>
+                {
+                    add(Pick::Whole(i))
+                }
                 ItemKind::Struct { name, .. }
                 | ItemKind::Sum { name, .. }
                 | ItemKind::Distinct { name, .. }
@@ -149,6 +166,17 @@ fn add_impls(files: &[File], picks: &mut [Vec<Pick>], name: &str) {
                 picks[f].push(Pick::Whole(i));
             }
         }
+    }
+}
+
+/// The name an `extern` block's line declares, and whether it is a type.
+fn extern_name(m: &Member<ExternItem>) -> Option<(&str, bool)> {
+    match m {
+        Member::Item { item, .. } => Some(match item {
+            ExternItem::Type { name, .. } => (name.text.as_str(), true),
+            ExternItem::Fn { decl, .. } => (decl.name.text.as_str(), false),
+        }),
+        Member::Comment { .. } => None,
     }
 }
 

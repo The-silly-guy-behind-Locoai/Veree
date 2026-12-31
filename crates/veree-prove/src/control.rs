@@ -152,6 +152,11 @@ impl Exec<'_> {
                 body,
             } => self.quantified(*forall, *var, *lo, *hi, *body),
             TExprKind::Task(..) | TExprKind::Scope(_) | TExprKind::Spawn(_) => self.task(id),
+            // Whatever C gives back.
+            TExprKind::Extern(f) => {
+                let ret = &self.prog.func(*f).ret;
+                Some(self.fresh_ty(ret, "c_result"))
+            }
             _ => unreachable!("every expression kind is handled"),
         }
     }

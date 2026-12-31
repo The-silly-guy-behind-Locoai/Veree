@@ -19,13 +19,14 @@ pub fn build_c(
     proved: bool,
     depth: Option<u32>,
     threads: bool,
+    foreign: crate::Foreign,
 ) -> Outcome {
     let source = Path::new(path);
     let c_path = source.with_extension("c");
     let exe_path = source.with_extension("");
     built(
         &exe_path,
-        compile_c_with(file, &c_path, &exe_path, proved, depth, threads),
+        compile_c_linked(file, &c_path, &exe_path, proved, depth, threads, foreign),
     )
 }
 
@@ -153,6 +154,20 @@ pub fn compile_c_with(
     depth: Option<u32>,
     threads: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
+    let foreign = crate::Foreign::default();
+    compile_c_linked(file, c_path, exe_path, proved, depth, threads, foreign)
+}
+
+/// [`compile_c_with`], with the folders of the program's C libraries.
+pub fn compile_c_linked(
+    file: &SourceFile,
+    c_path: &Path,
+    exe_path: &Path,
+    proved: bool,
+    depth: Option<u32>,
+    threads: bool,
+    mut foreign: crate::Foreign,
+) -> Result<Option<(usize, usize)>, Outcome> {
     let (mut prog, sources) = whole_program(file)?;
     let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
@@ -167,7 +182,13 @@ pub fn compile_c_with(
     }
     write(c_path, code.as_bytes())?;
     let cc = std::env::var("CC").unwrap_or_else(|_| "cc".into());
-    match crate::cc::compile(&cc, &code, c_path, exe_path) {
+    for e in prog.externs.values() {
+        // `c` is linked already.
+        if e.library != "c" && !foreign.libraries.contains(&e.library) {
+            foreign.libraries.push(e.library.clone());
+        }
+    }
+    match crate::cc::compile(&cc, &code, c_path, exe_path, &foreign) {
         Ok(()) => Ok(erase.map(|(_, counts)| counts)),
         Err(crate::cc::Failure::Refused(err)) => Err(failure(format!(
             "the C compiler failed on {}:\n{err}",
@@ -200,7 +221,8 @@ pub fn compile_wasm_with(
     collect: Option<veree_codegen_wasm::Collect>,
 ) -> Result<Option<(usize, usize)>, Outcome> {
     let (mut prog, sources) = whole_program(file)?;
-    needs_main(&prog, "WebAssembly")?;
+    let main = needs_main(&prog, "WebAssembly")?;
+    crate::c_only(&prog, &sources, &[main])?;
     let erase = erasure(&mut prog, &sources, proved)?;
     let none = BTreeSet::new();
     let checks = erase.as_ref().map_or(&none, |(checks, _)| checks);
@@ -227,6 +249,7 @@ pub fn compile_wasi(
 ) -> Result<Option<(usize, usize)>, Outcome> {
     let (mut prog, sources) = whole_program(file)?;
     let main = needs_main(&prog, "WASI")?;
+    crate::c_only(&prog, &sources, &[main])?;
     for (effect, what) in [("proc", "run other programs"), ("net", "use the network")] {
         if prog.func(main).effects.iter().any(|e| e == effect) {
             return Err(failure(format!(
@@ -255,7 +278,8 @@ pub fn compile_js(
     proved: bool,
 ) -> Result<Option<(usize, usize)>, Outcome> {
     let (mut prog, sources) = whole_program(file)?;
-    needs_main(&prog, "JavaScript")?;
+    let main = needs_main(&prog, "JavaScript")?;
+    crate::c_only(&prog, &sources, &[main])?;
     let erase = erasure(&mut prog, &sources, proved)?;
     let js = match &erase {
         // A proved build also runs on numbers what is proved to fit them.
@@ -297,6 +321,10 @@ pub fn drive_views(file: &SourceFile, actions: &str) -> Outcome {
         Err((s, d)) => return Outcome::errors(&d, &s, false),
     };
     crate::trust_std(&mut prog, &sources);
+    let roots: Vec<FnId> = prog.main.iter().chain(&prog.view_fns).copied().collect();
+    if let Err(o) = crate::c_only(&prog, &sources, &roots) {
+        return o;
+    }
     if let Err(d) = veree_codegen_web::generate(&prog, &sources) {
         return Outcome::errors(&[d], &sources, false);
     }

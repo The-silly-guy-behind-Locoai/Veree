@@ -38,6 +38,7 @@ impl Checker<'_> {
             let ast = self.ast;
             for (index, item) in ast.items.iter().enumerate() {
                 self.declare_type(m, index, item, &mut to_fill);
+                self.declare_opaque(item);
             }
         }
         for (m, index, id) in to_fill {
@@ -168,7 +169,7 @@ impl Checker<'_> {
 
     /// True if no type, generic type or variant of the current module has
     /// this name yet; otherwise report it.
-    fn name_is_free(&mut self, name: &str, span: Span) -> bool {
+    pub(crate) fn name_is_free(&mut self, name: &str, span: Span) -> bool {
         let key = self.key(name);
         if BUILTIN_TYPE_NAMES.contains(&name) {
             self.builtin_clash(name, span);

@@ -45,6 +45,14 @@ impl Item {
             tags: Vec::new(),
         }
     }
+
+    /// The function that running it calls.
+    pub(crate) fn func(&self) -> Option<FnId> {
+        match self.case {
+            Case::Example(f) | Case::Test(f) | Case::Property(f) => Some(f),
+            Case::Skipped(_) | Case::Saved(_) => None,
+        }
+    }
 }
 
 /// What running the chosen cases gave.
@@ -111,7 +119,12 @@ pub(crate) fn items(prog: &TProgram, sources: &Sources) -> Vec<Item> {
     let skipped = prog.not_compiled();
     for (i, f) in prog.fns.iter().enumerate() {
         let id = FnId(i as u32);
-        if f.ensures.is_empty() || skipped.contains(&i) || !here(id) {
+        // An extern function's `ensures` are its `trusted` lines.
+        if f.ensures.is_empty()
+            || skipped.contains(&i)
+            || !here(id)
+            || prog.externs.contains_key(&id)
+        {
             continue;
         }
         items.push(Item::new(

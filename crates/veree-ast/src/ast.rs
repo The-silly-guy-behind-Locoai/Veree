@@ -187,7 +187,39 @@ pub enum ItemKind {
     /// `macro name(a, b) = expr` or `macro name(a, b):` with a block:
     /// code that `name!(x, y)` stands for (expanded by veree-macro).
     Macro(MacroDecl),
+    /// `extern "name":` with the C library's header, opaque types and
+    /// functions, indented.
+    Extern {
+        /// The library, as written between the quotes.
+        library: Name,
+        /// `header "file.h"`, the block's first line if it has one.
+        header: Option<Name>,
+        /// A comment after the `:`.
+        comment: Option<Comment>,
+        #[serde(default)]
+        members: Vec<Member<ExternItem>>,
+    },
     Comment(Comment),
+}
+
+/// A declaration of an `extern` block.
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+pub enum ExternItem {
+    /// `type Db`: an opaque pointer of the library.
+    Type {
+        #[serde(default)]
+        public: bool,
+        name: Name,
+    },
+    /// `fn name(params) -> Ret`, with `requires` and `trusted` lines in
+    /// `decl.body`. `pure` promises that the function has no effect.
+    Fn {
+        #[serde(default)]
+        public: bool,
+        #[serde(default)]
+        pure: bool,
+        decl: FnDecl,
+    },
 }
 
 /// A macro: its parameters and what a call expands to.

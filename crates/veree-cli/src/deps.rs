@@ -110,6 +110,9 @@ fn declared_effects(dir: &Path) -> BTreeSet<String> {
             continue;
         };
         for item in &ast.items {
+            if matches!(item.kind, ItemKind::Extern { .. }) {
+                out.insert("ffi".to_string());
+            }
             let fns = match &item.kind {
                 ItemKind::Fn(f) => vec![f],
                 ItemKind::Impl { fns, .. } => fns

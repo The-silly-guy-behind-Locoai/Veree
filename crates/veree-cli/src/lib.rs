@@ -39,7 +39,7 @@ pub use build::{
     drive_views,
 };
 pub use bundle::program_bundle;
-pub use cc::compile_generated;
+pub use cc::{Foreign, compile_generated};
 pub use context::{context, grammar_check, names};
 pub use deps::{add, fetch, list_packages, remove};
 pub use diff::diff;
@@ -55,7 +55,7 @@ pub use setup::{WEB_IGNORED, WEB_MAIN, WEB_THEME, approve, new_package, new_web_
 pub use trust::trust;
 pub use update::update;
 
-use veree_ast::tast::{TExprKind, TProgram};
+use veree_ast::tast::{FnId, TExprKind, TProgram};
 use veree_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};
 
 /// What a command prints and its exit code.
@@ -390,8 +390,24 @@ pub(crate) fn interpret(
 /// The checked program, ready to run: it must have a `main` function.
 pub(crate) fn program(file: &SourceFile) -> Result<(TProgram, Sources), Outcome> {
     let (mut prog, sources) = whole_program(file)?;
+    c_only(&prog, &sources, prog.main.as_slice())?;
     trust_std(&mut prog, &sources);
     Ok((prog, sources))
+}
+
+/// Refuse to run code that calls a C library anywhere but as C.
+pub(crate) fn c_only(prog: &TProgram, sources: &Sources, roots: &[FnId]) -> Result<(), Outcome> {
+    let Some(id) = veree_ast::reach::first_extern(prog, roots) else {
+        return Ok(());
+    };
+    let f = prog.func(id);
+    let msg = format!(
+        "`{}` is a C function, so this program can only be built with `veree build --target c`",
+        f.name
+    );
+    let d = Diagnostic::new(codes::NEEDS_C, f.span, msg)
+        .with_hint("build it with `veree build --target c FILE` and run the program that is made");
+    Err(Outcome::errors(&[d], sources, false))
 }
 
 /// Leave out what the standard library promises: its loop invariants and

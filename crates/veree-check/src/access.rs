@@ -32,6 +32,7 @@ impl Checker<'_> {
                 };
                 self.add(TExprKind::Unwrap(b), base, span)
             }
+            (Ty::Struct(id), _) if self.opaque_inside(*id, span) => self.error_expr(span),
             (Ty::Struct(id), field) => {
                 let TypeDef::Struct { fields, .. } = self.prog.type_def(*id) else {
                     unreachable!("struct type id")
