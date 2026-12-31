@@ -132,7 +132,7 @@ fn drop_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
         let each = "for (int64_t i = 0; i < a->len; i++)"
         if droppable(&g, e):
             g.line("{each} vdrop_{types.mangle(e)}(a->ptr[i]);")
-        g.line(Untrusted("veree_free(a->ptr);"))
+        g.line(Untrusted("if (a->ptr != (void *)(a + 1)) veree_free(a->ptr);"))
         return g.line(Untrusted("veree_free(a);"))
     if ty.wraps(t, "Shared"): return g.line(Untrusted("vdrop_cell(a);"))
     # The arrays in a counted type (a function value's) are shared.

@@ -58,6 +58,17 @@ pub(crate) fn body_fn(
     if g.steps {
         g.line("int64_t veree_start = veree_steps; (void)veree_start;");
     }
+    if g.frees {
+        for (p, mode) in f.params.iter().zip(&f.modes) {
+            let ty = &f.locals[p.0 as usize].ty;
+            if *mode == ParamMode::Shared
+                && matches!(ty, Ty::Array(_))
+                && read_in_loop(prog, f.body, *p)
+            {
+                view(&mut g, ty, &local_name(f, *p));
+            }
+        }
+    }
     if f.ret == Ty::Unit {
         g.emit_into(f.body, None);
         g.close_scope(&[]);
@@ -79,6 +90,25 @@ pub(crate) fn body_fn(
         signature(prog, f, name, false),
         g.out
     )
+}
+
+/// A borrowed array stays as it is while the function runs, which C cannot
+/// know. With its header copied to the stack, a loop reads the address and
+/// the length of the elements once, not at every pass.
+fn view(g: &mut FnGen, ty: &Ty, name: &str) {
+    let header = types::struct_name(g.prog, ty);
+    g.line(&format!("struct {header} {name}_view = *{name};"));
+    g.line(&format!("{name} = &{name}_view;"));
+}
+
+/// Whether a loop in `e` reads the local `l`.
+fn read_in_loop(prog: &TProgram, e: TExprId, l: LocalId) -> bool {
+    if matches!(prog.expr(e).kind, TExprKind::Loop { .. }) {
+        return reads(prog, e, l);
+    }
+    veree_ast::walk::children(prog, e)
+        .into_iter()
+        .any(|c| read_in_loop(prog, c, l))
 }
 
 pub(crate) fn wrapper_fn(

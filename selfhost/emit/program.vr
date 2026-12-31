@@ -13,6 +13,7 @@ use check.levels
 use check.owner
 use check.signatures
 use check.state
+use check.ty
 use emit.counts
 use emit.drops
 use emit.exprs
@@ -118,6 +119,27 @@ pub fn start(g: &mut gen.Gen, b: &state.Body):
         g.lent.push(i < f.modes.len and f.modes[i] == "mut")
     g.temps = 0
 
+# A borrowed array stays as it is while the function runs, which C cannot
+# know. With its header copied to the stack, a loop reads the address and
+# the length of the elements once, not at every pass.
+fn copy_header(g: &mut gen.Gen, t: Untrusted[Str], l: i64):
+    let name = g.raw_local(l)
+    g.line("struct vs_{types.mangle(t)} {name}_view = *{name};")
+    g.line("{name} = &{name}_view;")
+
+# Whether a loop in `n` reads the local `l`.
+fn in_loop(n: &state.TNode, l: i64) -> bool:
+    if n.kind == "Loop": return reads(&n, l)
+    for kid in n.kids:
+        if in_loop(&kid, l): return true
+    false
+
+fn reads(n: &state.TNode, l: i64) -> bool:
+    if n.kind == "Local" and n.local == l: return true
+    for kid in n.kids:
+        if reads(&kid, l): return true
+    false
+
 fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     g.owner = k
     let head = heads(&mut g, &b, k)
@@ -131,6 +153,9 @@ fn body_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
     let ret = f.ret
     drops.open_scope(&mut g, false)
     for i in 0..f.params.len:
+        let borrowed = g.frees and f.modes[i] == "shared"
+        if borrowed and ty.is_array(f.params[i]) and in_loop(&b.body, i):
+            copy_header(&mut g, f.params[i], i)
         # The caller keeps the strings of a counted one.
         if f.modes[i] == "owned" and drops.needs_drop(&g, f.params[i]):
             drops.own(&mut g, i)

@@ -18,13 +18,14 @@ pub fn new_array(
 ) -> Untrusted[Str]:
     examples: made_array() > 0
     let a = g.temp()
+    let e = types.cname(elem_of(t))
+    let bytes = "{count} * (int64_t)sizeof({e})"
     g.line(
-        "{types.cname(t)} {a} = veree_alloc((int64_t)sizeof(struct vs_{types.mangle(t)}));",
+        "{types.cname(t)} {a} = veree_alloc(veree_block(sizeof(struct vs_{types.mangle(t)}), {bytes}));",
     )
     g.line("{a}->len = {count};")
     g.line("{a}->cap = {count};")
-    let e = types.cname(elem_of(t))
-    g.line("{a}->ptr = veree_alloc({count} * (int64_t)sizeof({e}));")
+    g.line("{a}->ptr = veree_elements({a} + 1, {bytes});")
     a
 
 fn elem_of(t: Untrusted[Str]) -> Untrusted[Str]: t[1..t.len - 1]
@@ -75,6 +76,18 @@ pub fn slice(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     news.free(&mut g, whole)
     a
 
+# Make sure there is room for one more element, of C type `e`, in the
+# array `a`.
+pub fn room(g: &mut gen.Gen, a: Untrusted[Str], e: Untrusted[Str]):
+    examples: made_array() > 0
+    let size = "(int64_t)sizeof({e})"
+    g.open("if ({a}->len == {a}->cap)")
+    g.line("{a}->cap = {a}->cap * 2 + 4;")
+    g.line(
+        "{a}->ptr = veree_grow({a} + 1, {a}->ptr, {a}->len * {size}, {a}->cap * {size});",
+    )
+    g.close()
+
 # `xs.push(v)`: grow the buffer when it is full, then append.
 pub fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     examples: made_array() > 0
@@ -82,12 +95,7 @@ pub fn push(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     let v = exprs.expr(&mut g, &n.kids[1])
     let elem = elem_of(n.kids[0].ty)
     let e = types.cname(elem)
-    g.open("if ({a}->len == {a}->cap)")
-    g.line("{a}->cap = {a}->cap * 2 + 4;")
-    g.line(
-        "{a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({e}));",
-    )
-    g.close()
+    room(&mut g, a, e)
     # Two lines: `v` may read the length, as `xs.push(xs.len)` does.
     g.line("{a}->ptr[{a}->len] = {v};")
     g.line("{a}->len++;")

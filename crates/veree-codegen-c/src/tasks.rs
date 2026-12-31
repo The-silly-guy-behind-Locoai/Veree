@@ -46,12 +46,7 @@ impl FnGen<'_> {
                 };
                 let ecty = self.cty(elem);
                 self.guard(true);
-                self.line(&format!("if ({a}->len == {a}->cap) {{"));
-                self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
-                self.line(&format!(
-                    "    {a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({ecty}));"
-                ));
-                self.line("}");
+                self.room(&a, &ecty);
                 self.line(&format!("{a}->ptr[{a}->len] = {};", values[1]));
                 self.line(&format!("{a}->len++;"));
                 self.count(elem, &format!("{a}->ptr[{a}->len - 1]"), How::Keep);

@@ -52,7 +52,7 @@ fn clone_body(prog: &TProgram, ty: &Ty) -> String {
             let ecty = c_type(prog, elem);
             let _ = write!(
                 s,
-                "    {t} r = veree_alloc((int64_t)sizeof(struct {header}));\n    r->len = a->len;\n    r->cap = a->len;\n    r->ptr = veree_alloc(a->len * (int64_t)sizeof({ecty}));\n    for (int64_t i = 0; i < a->len; i++) r->ptr[i] = {};\n    return r;\n",
+                "    {t} r = veree_alloc(veree_block(sizeof(struct {header}), a->len * (int64_t)sizeof({ecty})));\n    r->len = a->len;\n    r->cap = a->len;\n    r->ptr = veree_elements(r + 1, a->len * (int64_t)sizeof({ecty}));\n    for (int64_t i = 0; i < a->len; i++) r->ptr[i] = {};\n    return r;\n",
                 copy(elem, "a->ptr[i]"),
                 t = c_type(prog, ty)
             );

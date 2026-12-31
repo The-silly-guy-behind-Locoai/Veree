@@ -1,0 +1,69 @@
+# Arrays whose elements are in the block of the header, and those that
+# outgrow it: 256 bytes are 32 whole numbers.
+type Tree = Leaf or Node(kids: [Tree])
+
+fn tree(depth: i64) -> Tree:
+    if depth == 0: Leaf
+    else: Node(kids: [tree(depth - 1), tree(depth - 1)])
+
+fn leaves(t: &Tree) -> i64:
+    match t:
+        Leaf: 1
+        Node(kids): leaves_of(&kids)
+
+fn leaves_of(kids: &[Tree]) -> i64:
+    var n = 0
+    for i in 0..kids.len: n += leaves(&kids[i])
+    n
+
+fn row(n: i64) -> [i64]:
+    var out: [i64] = []
+    for i in 0..n: out.push(i * i)
+    out
+
+fn total(xs: &[i64]) -> i64:
+    var t = 0
+    for i in 0..xs.len: t += xs[i]
+    t
+
+# Borrowed on, in a loop, by a function that also reads it.
+fn halves(xs: &[i64]) -> i64:
+    if xs.len < 2: return total(&xs)
+    var t = 0
+    for part in 0..2:
+        let half = xs[part * (xs.len / 2)..(part + 1) * (xs.len / 2)]
+        t += halves(&half) + xs[part]
+    t
+
+fn first_long(names: &[Str], more: i64) -> Str:
+    for name in names:
+        if name.len > more: return "{name}!"
+    "none"
+
+fn main():
+    print(leaves(&tree(6)))
+    for n in [0, 1, 31, 32, 33, 64]:
+        var xs = row(n)
+        var cut = xs[0..n]
+        let copy = cut.clone()
+        for i in 0..5: cut.push(i)
+        xs.push(7)
+        print("{n}: {total(&xs)} {total(&cut)} {total(&copy)} {halves(&cut)}")
+        for cut.len > 0:
+            decreases cut.len
+            let last = cut.pop()
+            if last == None: print("empty")
+        cut.push(3)
+        cut = cut[0..1]
+        cut.push(4)
+        print("{cut[0]} {cut[1]} {cut.len}")
+    var names = ["a", "bc"]
+    for i in 0..12: names.push("name {i}")
+    let copies = names.clone()
+    names = names[1..3]
+    print("{first_long(&copies, 6)} {first_long(&names, 9)} {names.len}")
+    var rows = [[1], [2, 3]]
+    rows[0].push(9)
+    rows.push(rows[0].clone())
+    rows[1] = []
+    for r in rows: print("{r.len} {total(&r)}")

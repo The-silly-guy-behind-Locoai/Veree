@@ -14,12 +14,12 @@ impl FnGen<'_> {
         let header = crate::types::struct_name(self.prog, ty);
         let a = self.temp();
         self.line(&format!(
-            "{cty} {a} = veree_alloc((int64_t)sizeof(struct {header}));"
+            "{cty} {a} = veree_alloc(veree_block(sizeof(struct {header}), {n} * (int64_t)sizeof({ecty})));"
         ));
         self.line(&format!("{a}->len = {n};"));
         self.line(&format!("{a}->cap = {n};"));
         self.line(&format!(
-            "{a}->ptr = veree_alloc({n} * (int64_t)sizeof({ecty}));"
+            "{a}->ptr = veree_elements({a} + 1, {n} * (int64_t)sizeof({ecty}));"
         ));
         a
     }
@@ -84,6 +84,18 @@ impl FnGen<'_> {
         a
     }
 
+    /// Make sure there is room for one more element, of C type `ecty`, in
+    /// the array `a`.
+    pub fn room(&mut self, a: &str, ecty: &str) {
+        let size = format!("(int64_t)sizeof({ecty})");
+        self.line(&format!("if ({a}->len == {a}->cap) {{"));
+        self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
+        self.line(&format!(
+            "    {a}->ptr = veree_grow({a} + 1, {a}->ptr, {a}->len * {size}, {a}->cap * {size});"
+        ));
+        self.line("}");
+    }
+
     /// `xs.push(v)`: grow the buffer when it is full, then append.
     pub fn push(&mut self, arr: TExprId, value: TExprId) -> String {
         let a = self.expr(arr);
@@ -92,12 +104,7 @@ impl FnGen<'_> {
             unreachable!("push to an array")
         };
         let ecty = self.cty(elem);
-        self.line(&format!("if ({a}->len == {a}->cap) {{"));
-        self.line(&format!("    {a}->cap = {a}->cap * 2 + 4;"));
-        self.line(&format!(
-            "    {a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({ecty}));"
-        ));
-        self.line("}");
+        self.room(&a, &ecty);
         // Two statements: `v` may read the length, as `xs.push(xs.len)` does.
         self.line(&format!("{a}->ptr[{a}->len] = {v};"));
         self.line(&format!("{a}->len++;"));

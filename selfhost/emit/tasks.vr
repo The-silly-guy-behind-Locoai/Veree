@@ -6,6 +6,7 @@ module emit.tasks
 
 use check.state
 use check.ty
+use emit.arrays
 use emit.counts
 use emit.drops
 use emit.exprs
@@ -54,12 +55,7 @@ pub fn task(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let e = ty.elem(ty.first(n.kids[0].ty))
         let elem = types.cname(e)
         threads.guard(&mut g, true)
-        g.line("if ({a}->len == {a}->cap) \{")
-        g.line("    {a}->cap = {a}->cap * 2 + 4;")
-        g.line(
-            "    {a}->ptr = veree_realloc({a}->ptr, {a}->cap * (int64_t)sizeof({elem}));",
-        )
-        g.line(Untrusted("\}"))
+        arrays.room(&mut g, a, elem)
         g.line("{a}->ptr[{a}->len] = {values[1]};")
         g.line("{a}->len++;")
         counts.count(&mut g, e, "{a}->ptr[{a}->len - 1]", "KEEP")

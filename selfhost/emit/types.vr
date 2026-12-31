@@ -304,12 +304,13 @@ fn copy_body(g: &mut gen.Gen, c: &state.Checker, t: Untrusted[Str]):
         return g.line(Untrusted("return a;"))
     if ty.is_array(t):
         let e = ty.elem(t)
+        let bytes = "a->len * (int64_t)sizeof({cname(e)})"
         g.line(
-            "{cname(t)} r = veree_alloc((int64_t)sizeof(struct vs_{mangle(t)}));",
+            "{cname(t)} r = veree_alloc(veree_block(sizeof(struct vs_{mangle(t)}), {bytes}));",
         )
         g.line(Untrusted("r->len = a->len;"))
         g.line(Untrusted("r->cap = a->len;"))
-        g.line("r->ptr = veree_alloc(a->len * (int64_t)sizeof({cname(e)}));")
+        g.line("r->ptr = veree_elements(r + 1, {bytes});")
         g.line(
             "for (int64_t i = 0; i < a->len; i++) r->ptr[i] = vclone_{mangle(e)}(a->ptr[i]);",
         )

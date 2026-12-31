@@ -121,7 +121,7 @@ fn drop_body(prog: &TProgram, ty: &Ty) -> String {
     if let Some(each) = free(elem, "a->ptr[i]") {
         let _ = writeln!(s, "    for (int64_t i = 0; i < a->len; i++) {each}");
     }
-    s.push_str("    veree_free(a->ptr);\n    veree_free(a);\n");
+    s.push_str("    if (a->ptr != (void *)(a + 1)) veree_free(a->ptr);\n    veree_free(a);\n");
     s
 }
 
