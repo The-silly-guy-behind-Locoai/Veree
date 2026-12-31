@@ -1,6 +1,6 @@
 ---
 source: crates/veree-cli/tests/tooling.rs
-expression: "show(&veree_cli::test_found(&load(path)))"
+expression: "show(&veree_cli::test_found(&load(path))).replace(&folder, \"\")"
 input_file: tests/golden/test/random.vr
 ---
 test "the seed is given" ok (8 seeds)
@@ -10,22 +10,22 @@ test "no list adds up to more than its seed" FAILED: runtime error at random.vr:
     right: 4
     inputs: seed = 4, xs = [5]
     first found: seed = 4, xs = [9]
-    replay: veree test --seed 4 -k "no list adds up to more than its seed" /Users/luccaromano/Veri-work/wt/testing/tests/golden/test/random.vr
+    replay: veree test --seed 4 -k "no list adds up to more than its seed" random.vr
 test "no list is long" ok
 test "squares are small" FAILED: runtime error at random.vr:35:27: assert failed: side <= limit
     left: 1
     right: 0
     inputs: shapes = [Square(side: 1)], limit = 0
     first found: shapes = [Square(side: 13), Square(side: -323), Square(side: -885), Dot], limit = 2
-    replay: veree test --seed 0 -k "squares are small" /Users/luccaromano/Veri-work/wt/testing/tests/golden/test/random.vr
+    replay: veree test --seed 0 -k "squares are small" random.vr
 test "points" FAILED: runtime error at random.vr:39:5: assert failed: not flag or name.len == 0 or p.y > 100 or ratio < -100.0
     inputs: p = Point(x: 0, y: 0), name = "x", ratio = 0.0, flag = true
     first found: p = Point(x: 68, y: 3), name = "x:y", ratio = -1.0, flag = true
-    replay: veree test --seed 0 -k "points" /Users/luccaromano/Veri-work/wt/testing/tests/golden/test/random.vr
+    replay: veree test --seed 0 -k "points" random.vr
 test "trees" FAILED: runtime error at random.vr:44:28: assert failed: kids.len == 0 or value == 0
     inputs: t = Node(value: -1, kids: [Leaf])
     first found: t = Node(value: -10, kids: [Node(value: 11, kids: []), Leaf])
-    replay: veree test --seed 1 -k "trees" /Users/luccaromano/Veri-work/wt/testing/tests/golden/test/random.vr
+    replay: veree test --seed 1 -k "trees" random.vr
 property half: FAILED: `half(-3)`: runtime error at random.vr:47:5: ensures of `half` failed: 2 * result <= x
 3 passed, 5 failed
 --- exit code 1 ---

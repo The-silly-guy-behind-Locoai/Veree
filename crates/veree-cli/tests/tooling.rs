@@ -142,8 +142,9 @@ fn copy(from: &std::path::Path, to: &std::path::Path) {
 #[test]
 fn test() {
     insta::glob!("../../../tests/golden", "test/*.vr", |path| {
-        let root = format!("{}/", repo_root().display());
-        insta::assert_snapshot!(show(&veree_cli::test_found(&load(path))).replace(&root, ""));
+        // The line that repeats a failure names the file: without its folder.
+        let folder = format!("{}/", path.parent().expect("a folder").display());
+        insta::assert_snapshot!(show(&veree_cli::test_found(&load(path))).replace(&folder, ""));
     });
 }
 
