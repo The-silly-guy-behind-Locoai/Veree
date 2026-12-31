@@ -134,6 +134,8 @@ pub type Exec:
     join_declared: bool
     # The numbers written as text and read from it so far.
     digits: digits.Digits
+    # The functions for bit operations declared so far (prove/bits.vr).
+    bit_functions: [Untrusted[Str]]
     # The program looks into text (prove/text.vr).
     reads_text: bool
     # Its proof compares text, slices it, or joins it and looks at some
@@ -197,6 +199,7 @@ pub fn new_exec(s: smt.Session) -> Exec:
         joins: [],
         join_declared: false,
         digits: digits.none_yet(),
+        bit_functions: [],
         reads_text: false,
         compares_text: false,
         slices_text: false,

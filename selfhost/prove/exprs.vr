@@ -6,6 +6,7 @@ module prove.exprs
 # the prover knows nothing about (input, text from outside, cells).
 
 use check.state
+use prove.bits
 use prove.calls
 use prove.control
 use prove.digits
@@ -206,6 +207,7 @@ fn term(
         return r
     if k == "Now": return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("now"))
     if k == "System": return system(&c, &mut x, &n)
+    if k == "Bits": return bits.term(&c, &mut x, &n)
     if k == "Byte":
         let s = run(&c, &mut x, &n.kids[0])
         if s.len == 0: return none

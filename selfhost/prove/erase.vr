@@ -5,6 +5,7 @@ module prove.erase
 # check is named as goals name it (`exec.Goal.check`): its kind, then
 # the span of its node.
 
+use check.bits
 use check.state
 use prove.exec
 
@@ -172,6 +173,7 @@ fn quiet(n: &state.TNode, erased: &[Str], f: i64) -> bool:
         or k == "Index"
         or k == "Slice"
         or k == "Byte"
+        or k == "Bits" and bits.is_shift(n.text)
         or k == "Arith" and n.ty != "f64"
     )
     if checked:

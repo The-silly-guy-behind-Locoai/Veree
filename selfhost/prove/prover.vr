@@ -128,6 +128,7 @@ fn restart(x: &mut exec.Exec, prelude: &[Untrusted[Str]]):
     x.joins = []
     x.join_declared = false
     x.digits = digits.none_yet()
+    x.bit_functions = []
 
 fn starts(name: Untrusted[Str], prefix: Str) -> bool:
     name.len >= prefix.len and name[0..prefix.len] == prefix

@@ -297,6 +297,7 @@ fn node_reason(c: &state.Checker, n: &state.TNode) -> Untrusted[Str]:
         if n.text == "while": what = "a loop without `decreases`"
         else: what = "a `for:` loop"
     elif k == "Return": what = "`return`"
+    elif k == "Bits": what = "a bit operation"
     elif k == "Break" or k == "Continue": what = "`break` or `continue`"
     elif k == "Assert" and n.text.len > 0: return Untrusted("")
     elif k == "Assert": what = "`assert`"

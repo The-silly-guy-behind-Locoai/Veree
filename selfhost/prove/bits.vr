@@ -1,0 +1,138 @@
+module prove.bits
+
+# Bit operations in the solver, as crates/veree-prove/src/bits.rs writes
+# them. Where an operation is simple arithmetic it is said exactly:
+# `bit_not`, a shift by a literal and `bit_and` with a literal mask of low
+# bits. Anything else is a function the solver knows little about: its
+# result is in the type's range, and a few facts that hold for all numbers.
+
+use check.bits
+use check.state
+use prove.calls
+use prove.exec
+use prove.exprs
+use prove.obligations
+use prove.smt
+use run.arith
+
+# `2^k` in decimal, for `k` from 0 to 64.
+fn power(k: i64) -> Str:
+    requires 0 <= k <= 64
+    examples:
+        power(8) == "256"
+        power(64) == "18446744073709551616"
+    if k == 63: return "9223372036854775808"
+    if k == 64: return "18446744073709551616"
+    var out = 1
+    for i in 0..k: out = out.shift_left(1)
+    "{out}"
+
+# The value of `n` if it is a literal, or -1.
+fn literal(n: &state.TNode) -> i64:
+    if n.kind != "Int": return -1
+    arith.int_literal(n.text, n.flag)
+
+# `k` where `n` is `2^k - 1`, the mask of the lowest `k` bits, or -1.
+fn mask_bits(n: i64) -> i64:
+    examples:
+        mask_bits(255) == 8
+        mask_bits(6) == -1
+    if n < 0: return -1
+    if n == 9223372036854775807: return 63
+    if n.bit_and(n + 1) != 0: return -1
+    n.count_ones()
+
+pub fn term(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+) -> Untrusted[Str] ! proc:
+    let op = n.text
+    var width = 64
+    if n.kids[0].ty == "i32": width = 32
+    let none = Untrusted("")
+    let a = exprs.run(&c, &mut x, &n.kids[0])
+    if a.len == 0: return none
+    var b = Untrusted("")
+    if n.kids.len > 1:
+        b = exprs.run(&c, &mut x, &n.kids[1])
+        if b.len == 0: return none
+    if bits.is_shift(op):
+        let amount = n.kids[1].clone()
+        let said = exec.said(&x, amount.start, amount.end)
+        obligations.goal(
+            &c,
+            &mut x,
+            "(and (<= 0 {b}) (< {b} {width}))",
+            n.start,
+            n.end,
+            Untrusted("shift {amount.start}"),
+            "the shift amount `{said}` is in range 0..{width}",
+        )
+    let exact = arithmetic(&n, a, b, width)
+    if exact.len > 0: return exact
+    opaque(&c, &mut x, &n, a, b, width)
+
+# The operation as arithmetic, if it is simple arithmetic.
+fn arithmetic(
+    n: &state.TNode,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    width: i64,
+) -> Untrusted[Str]:
+    let op = n.text
+    if op == "bit_not": return "(- (- {a}) 1)"
+    if op == "bit_and":
+        var k = mask_bits(literal(&n.kids[1]))
+        if 0 <= k <= 63: return "(mod {a} {power(k)})"
+        k = mask_bits(literal(&n.kids[0]))
+        if 0 <= k <= 63: return "(mod {b} {power(k)})"
+    elif bits.is_shift(op):
+        let shift = literal(&n.kids[1])
+        if shift >= 0 and shift < width:
+            if op == "shift_right": return "(div {a} {power(shift)})"
+            if op == "shift_left":
+                var half = power(31)
+                var every = power(32)
+                if width == 64:
+                    half = power(63)
+                    every = power(64)
+                return "(- (mod (+ (* {a} {power(shift)}) {half}) {every}) {half})"
+            if shift == 0: return a
+            var every = power(32)
+            if width == 64: every = power(64)
+            return "(div (mod {a} {every}) {power(shift)})"
+    Untrusted("")
+
+# The operation as a function of its operands, with true facts.
+fn opaque(
+    c: &state.Checker,
+    x: &mut exec.Exec,
+    n: &state.TNode,
+    a: Untrusted[Str],
+    b: Untrusted[Str],
+    width: i64,
+) -> Untrusted[Str]:
+    let op = n.text
+    # `!` is in no other name the prover makes.
+    let name = "bit!{op}{width}"
+    let two = n.kids.len > 1
+    var known = false
+    for f in x.bit_functions:
+        if f == name: known = true
+    if not known:
+        x.bit_functions.push(name)
+        var sorts = "Int"
+        if two: sorts = "Int Int"
+        x.smt.send("(declare-fun {name} ({sorts}) Int)")
+    var r = "({name} {a})"
+    if two: r = "({name} {a} {b})"
+    calls.typed(&c, &mut x, r, n.ty)
+    if op == "bit_and":
+        for side in [b, a]:
+            exec.assume(&mut x, "(=> (<= 0 {side}) (<= 0 {r} {side}))")
+    elif op == "bit_or" or op == "bit_xor":
+        let both = "(and (<= 0 {a}) (<= 0 {b}))"
+        exec.assume(&mut x, "(=> {both} (<= 0 {r}))")
+    elif op == "count_ones": exec.assume(&mut x, "(<= 0 {r} {width})")
+    r
