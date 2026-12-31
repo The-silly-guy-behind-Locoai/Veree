@@ -1,0 +1,38 @@
+use std.json
+use std.python
+
+# Python's `statistics` and `fractions`, called from Veree. Needs `python3`.
+# A virtual environment's libraries (numpy, pandas) are reached the same way
+# with `python.Python(program: "env/bin/python")`.
+
+fn number(n: i64) -> json.Json: json.Whole(n: n)
+
+fn text(s: Str) -> json.Json: json.Text(s: Untrusted(s))
+
+fn show(answer: &Result[json.Json, Untrusted[Str]]):
+    match answer:
+        Err(why): print(why)
+        Ok(value):
+            match json.write(&value):
+                Err(why): print(why)
+                Ok(line): print(line)
+
+fn main():
+    let marks = json.List(items: [number(3), number(1), number(4), number(1)])
+    show(&python.call("statistics", "median", [marks.clone()]))
+    show(&python.call("statistics", "median", [json.List(items: [])]))
+    # A fraction has no JSON form: it stays inside Python, and later steps
+    # use it.
+    let third = python.function(
+        "fractions",
+        "Fraction",
+        [python.Value(value: text("1/3"))],
+    )
+    let steps = [
+        third.held(),
+        python.method(0, "__add__", [python.result(0)]).held(),
+        python.function("builtins", "str", [python.result(1)]),
+    ]
+    match python.batch(&steps):
+        Err(why): print(why)
+        Ok(results): show(&Ok(results[2].clone()))

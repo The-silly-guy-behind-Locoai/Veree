@@ -1,0 +1,285 @@
+@level proved
+module std.python
+
+use std.json
+
+# Python libraries, through a `python3` program. Each `call` or `batch`
+# starts one interpreter, isolated (`-I`: no `PYTHON*` variables, no user
+# packages, nothing imported from the current folder), with a fixed script.
+# What to do is sent as JSON on its input, so module and function names are
+# never part of the script's text. What the library prints goes to the
+# error output of that process, and the answer is one JSON value.
+#
+# A result comes back as JSON: `None`, truth values, numbers, text, lists,
+# tuples, dictionaries with text or integer keys, and what has `tolist()`
+# or `to_dict()` (numpy and pandas). Anything else is an error; such a
+# value is kept inside Python with `held()` and used by a later step.
+
+## Which interpreter to start: `python3`, or the `bin/python` of a virtual
+## environment, which has the libraries installed in it.
+pub type Python:
+    program: Str
+
+## An argument of a step: a value; the result of an earlier step; either of
+## them under a name (a keyword argument); or a list of arguments.
+pub type Arg = Value(value: json.Json) or Earlier(step: i64) or Named(name: Str, value: json.Json) or NamedEarlier(name: Str, step: i64) or Items(items: [Arg])
+
+## One thing to do: call a function of a module or a method of an earlier
+## result, or read an attribute of one.
+pub type Step:
+    library: Str
+    on: i64
+    name: Str
+    args: [Arg]
+    call: bool
+    hold: bool
+
+## Call `name` of the module `library` (`statistics`, `mean`; `datetime`, `date.today`).
+pub fn function(library: Str, name: Str, args: [Arg]) -> Step:
+    ensures result.call and not result.hold
+    Step(
+        library: library,
+        on: -1,
+        name: name,
+        args: args,
+        call: true,
+        hold: false,
+    )
+
+## Call the method `name` of the result of step `on`, counted from 0.
+pub fn method(on: i64, name: Str, args: [Arg]) -> Step:
+    requires on >= 0
+    ensures result.call and result.on == on
+    Step(library: "", on: on, name: name, args: args, call: true, hold: false)
+
+## Read the attribute `name` of the result of step `on`.
+pub fn attribute(on: i64, name: Str) -> Step:
+    requires on >= 0
+    ensures not result.call and result.on == on
+    Step(library: "", on: on, name: name, args: [], call: false, hold: false)
+
+## The result of step `step`, as an argument.
+pub fn result(step: i64) -> Arg:
+    requires step >= 0
+    examples: result(0) is Earlier
+    Earlier(step: step)
+
+impl Step:
+    ## The same step, with its result kept inside Python: its place in the
+    ## answer is `null`.
+    pub fn held(self) -> Step:
+        ensures result.hold and result.call == self.call
+        Step(
+            library: self.library,
+            on: self.on,
+            name: self.name,
+            args: self.args.clone(),
+            call: self.call,
+            hold: true,
+        )
+
+impl Python:
+    ## `function` of the module `library` applied to `args`, or the type and message of
+    ## the exception it raised.
+    pub fn call(
+        self,
+        library: Str,
+        function: Str,
+        args: [json.Json],
+    ) -> Result[json.Json, Untrusted[Str]] ! proc:
+        var given: [Arg] = []
+        let count = args.len
+        for i in 0..count:
+            invariant args.len == count
+            given.push(Value(value: args[i].clone()))
+        let step = Step(
+            library: library,
+            on: -1,
+            name: function,
+            args: given,
+            call: true,
+            hold: false,
+        )
+        match self.batch(&[step]):
+            Err(why): Err(why)
+            Ok(results):
+                if results.len != 1: Err(Untrusted("python gave no result"))
+                else: Ok(results[0].clone())
+
+    ## Do the steps in order in one interpreter and give one value for each.
+    ## The first exception ends it and is the error.
+    pub fn batch(
+        self,
+        steps: &[Step],
+    ) -> Result[[json.Json], Untrusted[Str]] ! proc:
+        match request(&steps):
+            Err(why): Err(Untrusted(why))
+            Ok(input):
+                match run_program(self.program, ["-I", "-c", script()], input):
+                    Err(why): Err(Untrusted(why))
+                    Ok(exit): answer(&exit, steps.len)
+
+## `python3`, `call`. See `Python.call`.
+pub fn call(
+    library: Str,
+    function: Str,
+    args: [json.Json],
+) -> Result[json.Json, Untrusted[Str]] ! proc:
+    Python(program: "python3").call(library, function, args.clone())
+
+## `python3`, `batch`. See `Python.batch`.
+pub fn batch(steps: &[Step]) -> Result[[json.Json], Untrusted[Str]] ! proc:
+    Python(program: "python3").batch(&steps)
+
+fn object(keys: [Str], vals: [json.Json]) -> json.Json:
+    var names: [Untrusted[Str]] = []
+    let count = keys.len
+    for i in 0..count:
+        invariant keys.len == count
+        names.push(Untrusted(keys[i]))
+    json.Object(keys: names, vals: vals)
+
+fn text(s: Str) -> json.Json: json.Text(s: Untrusted(s))
+
+# `depth` keeps the lists of arguments from nesting without end.
+fn argument(a: &Arg, depth: i64) -> Option[json.Json]:
+    requires 0 <= depth <= 32
+    decreases 32 - depth
+    match a:
+        Value(value): Some(object(["value"], [value.clone()]))
+        Earlier(step): Some(object(["step"], [json.Whole(n: step)]))
+        Named(name, value):
+            Some(object(["name", "value"], [text(name), value.clone()]))
+        NamedEarlier(name, step):
+            Some(object(["name", "step"], [text(name), json.Whole(n: step)]))
+        Items(items):
+            if depth >= 32: return None
+            var all: [json.Json] = []
+            let count = items.len
+            for i in 0..count:
+                invariant items.len == count
+                match argument(&items[i], depth + 1):
+                    Some(j): all.push(j.clone())
+                    None: return None
+            Some(object(["items"], [json.List(items: all)]))
+
+fn request(todo: &[Step]) -> Result[Untrusted[Str], Str]:
+    examples:
+        request(&[function("math", "sqrt", [Value(value: json.Null)])]) is Ok
+    var all: [json.Json] = []
+    let count = todo.len
+    for i in 0..count:
+        invariant todo.len == count
+        let step = todo[i].clone()
+        var args: [json.Json] = []
+        let given = step.args.len
+        for k in 0..given:
+            invariant step.args.len == given and todo.len == count
+            match argument(&step.args[k], 0):
+                Some(j): args.push(j.clone())
+                None: return Err("the arguments nest too deep")
+        let values = [
+            text(step.library),
+            json.Whole(n: step.on),
+            text(step.name),
+            json.List(items: args),
+            json.Flag(on: step.call),
+            json.Flag(on: step.hold),
+        ]
+        all.push(object(
+            ["module", "on", "name", "args", "call", "hold"],
+            values,
+        ))
+    json.write(&json.List(items: all))
+
+fn answer(exit: &Exit, count: i64) -> Result[[json.Json], Untrusted[Str]]:
+    var bad = "python ended with code {exit.code} and no answer"
+    if exit.code == 0:
+        match json.parse(exit.out):
+            Err(why): bad = "cannot read the answer of python: {why}"
+            Ok(all):
+                match json.get(&all, "err"):
+                    Some(e):
+                        match json.as_text(&e):
+                            Some(why): return Err(why)
+                            None: bad = "python gave an error without text"
+                    None:
+                        match json.get(&all, "ok"):
+                            Some(ok): return results(&ok, count)
+                            None: bad = "python gave no result"
+    let parts = [Untrusted(bad), Untrusted(": "), exit.err]
+    Err(Str.join(parts, ""))
+
+fn results(ok: &json.Json, count: i64) -> Result[[json.Json], Untrusted[Str]]:
+    match ok:
+        List(items):
+            if items.len != count:
+                return Err(Untrusted("python gave another number of results"))
+            Ok(items.clone())
+        Null: Err(Untrusted("python gave no list"))
+        Flag: Err(Untrusted("python gave no list"))
+        Whole: Err(Untrusted("python gave no list"))
+        Real: Err(Untrusted("python gave no list"))
+        Text: Err(Untrusted("python gave no list"))
+        Object: Err(Untrusted("python gave no list"))
+
+# The whole program that runs in Python. It is the same for every call.
+fn script() -> Str:
+    Str.join(
+        [
+            "import importlib, json, os, sys",
+            "def plain(v):",
+            "    if v is None or isinstance(v, (bool, str)): return v",
+            "    if isinstance(v, int):",
+            "        if -2**63 <= v < 2**63: return int(v)",
+            "        raise OverflowError('an integer does not fit in an i64')",
+            "    if isinstance(v, float): return float(v)",
+            "    if isinstance(v, (list, tuple)): return [plain(x) for x in v]",
+            "    if isinstance(v, dict):",
+            "        out = \{\}",
+            "        for k, x in v.items():",
+            "            if not isinstance(k, (str, int)):",
+            "                raise TypeError('a key is not text or an integer')",
+            "            if str(k) in out: raise ValueError('two keys read alike')",
+            "            out[str(k)] = plain(x)",
+            "        return out",
+            "    for name in ('tolist', 'to_dict'):",
+            "        f = getattr(v, name, None)",
+            "        if callable(f): return plain(f())",
+            "    raise TypeError(type(v).__name__ + ' has no JSON form (hold it)')",
+            "def arg(a, results):",
+            "    if 'value' in a: return a['value']",
+            "    if 'items' in a: return [arg(x, results) for x in a['items']]",
+            "    return earlier(a['step'], results)",
+            "def earlier(i, results):",
+            "    if 0 <= i < len(results): return results[i]",
+            "    raise IndexError('step %d is not an earlier step' % i)",
+            "def run(steps, done):",
+            "    results = []",
+            "    for s in steps:",
+            "        if s['on'] < 0: target = importlib.import_module(s['module'])",
+            "        else: target = earlier(s['on'], results)",
+            "        for part in s['name'].split('.'):",
+            "            target = getattr(target, part)",
+            "        if s['call']:",
+            "            a = [arg(x, results) for x in s['args'] if 'name' not in x]",
+            "            k = \{x['name']: arg(x, results) for x in s['args'] if 'name' in x\}",
+            "            target = target(*a, **k)",
+            "        results.append(target)",
+            "        done.append(None if s['hold'] else plain(target))",
+            "out = os.fdopen(os.dup(1), 'wb')",
+            "os.dup2(2, 1)",
+            "sys.stdout = sys.stderr",
+            "steps = json.loads(sys.stdin.buffer.read())",
+            "done = []",
+            "try:",
+            "    run(steps, done)",
+            "    line = json.dumps(\{'ok': done\}, allow_nan=False)",
+            "except BaseException as e:",
+            "    at = 'step %d: ' % len(done) if len(steps) > 1 else ''",
+            "    line = json.dumps(\{'err': at + type(e).__name__ + ': ' + str(e)\})",
+            "out.write(line.encode('ascii'))",
+            "out.flush()",
+        ],
+        "\n",
+    )

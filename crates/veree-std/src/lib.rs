@@ -46,6 +46,7 @@ pub const MODULES: &[(&str, &str)] = &[
     ),
     ("std.markdown_text", include_str!("../std/markdown_text.vr")),
     ("std.math", include_str!("../std/math.vr")),
+    ("std.python", include_str!("../std/python.vr")),
     ("std.regex", include_str!("../std/regex.vr")),
     ("std.regex_class", include_str!("../std/regex_class.vr")),
     ("std.regex_code", include_str!("../std/regex_code.vr")),
