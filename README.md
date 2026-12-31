@@ -2,6 +2,9 @@
 
 *Hey! It's me! It's Veree! Program everything!*
 
+> [!WARNING]
+> **Veree is in its early stages.** The language still changes, and programs that work today may not work with the next version. Nobody has reviewed its security, its cryptography is unaudited, and mistakes in the prover have been found before. Use it to experiment and to learn, not for anything where a failure costs money, data or safety.
+
 Veree is a systems language with Python-style syntax, Rust-style safety and built-in contracts. It is designed for AI to write:
 
 - short syntax with **exactly one way to write each thing** (one loop, one conditional, one way to build a string);
