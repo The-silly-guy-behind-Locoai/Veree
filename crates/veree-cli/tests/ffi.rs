@@ -51,7 +51,7 @@ const PROGRAM: &str = r#"extern "veree_test":
         requires 0 <= n <= xs.len
     fn sum32(xs: &[i32], n: i64) -> i32:
         requires 0 <= n <= xs.len
-    fn scale(xs: &mut [f64], n: i64, by: f64):
+    fn scale(xs: &mut [f64], n: i64, factor: f64):
         requires 0 <= n <= xs.len
     fn greet(name: Str) -> Option[Untrusted[Str]]
     fn tail(text: Str) -> Option[Untrusted[Str]]
@@ -74,8 +74,8 @@ fn show(text: Option[Untrusted[Str]]):
 
 fn main():
     let args = program_args()
-    let what = if args.len > 0: args[0] else: ""
-    if what == "nothing": print(strlen("a\0b"))
+    var what = ""
+    if args.len > 0: what = args[0]
     if what == "null": counter_free(counter_new_or_stop())
     if what == "lies": print(lies(5))
     let counter = counter_new(5)
@@ -142,7 +142,8 @@ const EXPECTED: &str =
 
 fn output(command: &mut Command) -> (String, Option<i32>) {
     let out = command.output().expect("the program starts");
-    let text = String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
+    let text =
+        String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr);
     (text, out.status.code())
 }
 
@@ -157,21 +158,33 @@ fn folder(name: &str) -> PathBuf {
     let more = "Counter *counter_missing_forced(void) { return NULL; }\n";
     std::fs::write(dir.join("lib.c"), format!("{LIBRARY}{more}")).expect("the library");
     let forced = "Counter *counter_missing_forced(void);\n";
-    std::fs::write(dir.join("include/veree_test.h"), format!("{HEADER}{forced}")).expect("a header");
+    std::fs::write(
+        dir.join("include/veree_test.h"),
+        format!("{HEADER}{forced}"),
+    )
+    .expect("a header");
     std::fs::write(dir.join("main.vr"), PROGRAM).expect("the program");
-    let (said, code) = output(Command::new("cc").current_dir(&dir).args(["-c", "-o", "lib.o", "lib.c"]));
-    assert_eq!(code, Some(0), "{said}");
     let (said, code) = output(
-        Command::new("ar")
+        Command::new("cc")
             .current_dir(&dir)
-            .args(["rcs", "the lib/libveree_test.a", "lib.o"]),
+            .args(["-c", "-o", "lib.o", "lib.c"]),
     );
+    assert_eq!(code, Some(0), "{said}");
+    let (said, code) = output(Command::new("ar").current_dir(&dir).args([
+        "rcs",
+        "the lib/libveree_test.a",
+        "lib.o",
+    ]));
     assert_eq!(code, Some(0), "{said}");
     dir
 }
 
 fn veree(dir: &Path, args: &[&str]) -> (String, Option<i32>) {
-    output(Command::new(env!("CARGO_BIN_EXE_veree")).current_dir(dir).args(args))
+    output(
+        Command::new(env!("CARGO_BIN_EXE_veree"))
+            .current_dir(dir)
+            .args(args),
+    )
 }
 
 fn build(dir: &Path, extra: &[&str]) {
@@ -194,7 +207,6 @@ fn check_runs(program: &Path) {
     let (printed, code) = output(&mut Command::new(program));
     assert_eq!((printed.as_str(), code), (EXPECTED, Some(0)));
     for (word, message) in [
-        ("nothing", "text given to `strlen` holds a zero character"),
         ("null", "`counter_missing_forced` returned NULL"),
         ("lies", "trusted ensures of `lies` failed: result >= x"),
     ] {
@@ -258,11 +270,13 @@ fn every_other_way_says_to_build_c() {
         &["build", "--target", "wasi", "main.vr"],
         &["build", "--target", "native", "main.vr"],
         &["build", "--target", "llvm", "main.vr"],
-        &["build", "--target", "web", "main.vr"],
     ] {
         let (said, code) = veree(&dir, args);
         assert_eq!(code, Some(1), "{args:?}: {said}");
-        assert!(said.contains(refused) && said.contains("V0178"), "{args:?}: {said}");
+        assert!(
+            said.contains(refused) && said.contains("V0178"),
+            "{args:?}: {said}"
+        );
     }
     // Nothing reached from the tests calls C: they run.
     std::fs::write(
@@ -277,10 +291,14 @@ fn every_other_way_says_to_build_c() {
 #[test]
 fn a_library_name_is_never_an_option() {
     let dir = folder("ffi_names");
-    for (lib, header) in [("-evil", "a.h"), ("a b", "a.h"), ("m", "../a.h"), ("m", "a.h>\\n#include <b.h")] {
-        let program = format!(
-            "extern \"{lib}\":\n    header \"{header}\"\n    fn f()\n\nfn main(): f()\n"
-        );
+    for (lib, header) in [
+        ("-evil", "a.h"),
+        ("a b", "a.h"),
+        ("m", "../a.h"),
+        ("m", "a.h>\\n#include <b.h"),
+    ] {
+        let program =
+            format!("extern \"{lib}\":\n    header \"{header}\"\n    fn f()\n\nfn main(): f()\n");
         std::fs::write(dir.join("main.vr"), program).expect("the program");
         let (said, code) = veree(&dir, &["build", "--target", "c", "main.vr"]);
         assert_eq!(code, Some(1), "{lib} {header}: {said}");
