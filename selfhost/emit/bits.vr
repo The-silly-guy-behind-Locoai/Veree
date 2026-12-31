@@ -1,0 +1,30 @@
+module emit.bits
+
+# Bit operations in C, as crates/veree-codegen-c/src/bits.rs writes them.
+
+use check.bits
+use check.state
+use emit.exprs
+use emit.gen
+use emit.program
+
+pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples: program.emitted("fn main():\n    print(1.bit_not())\n").len > 0
+    var width = 64
+    if n.kids[0].ty == "i32": width = 32
+    let x = exprs.expr(&mut g, &n.kids[0])
+    var y = Untrusted("")
+    if n.kids.len > 1: y = exprs.expr(&mut g, &n.kids[1])
+    let op = n.text
+    if bits.is_shift(op) and g.keeps("op", n.start, n.end):
+        y = "veree_shift_amount({y}, {width}, {g.loc(n.start)})"
+    var value = Untrusted("")
+    if op == "bit_and": value = "({x} & {y})"
+    elif op == "bit_or": value = "({x} | {y})"
+    elif op == "bit_xor": value = "({x} ^ {y})"
+    elif op == "bit_not": value = "(~{x})"
+    elif op == "shift_left": value = "veree_shl{width}({x}, {y})"
+    elif op == "shift_right": value = "veree_shr{width}({x}, {y})"
+    elif op == "shift_right_zeros": value = "veree_zshr{width}({x}, {y})"
+    else: value = "veree_ones{width}({x})"
+    g.bind(n.ty, value)

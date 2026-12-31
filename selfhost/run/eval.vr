@@ -6,6 +6,7 @@ module run.eval
 
 use check.state
 use run.arith
+use run.bits
 use run.calls
 use run.sched
 use run.stmts
@@ -182,6 +183,7 @@ pub fn eval(
         let tol = value.real_of(&eval(&w, &mut m, &mut fr, &n.kids[2]))
         return value.Flag(b: a.near(b, tol))
     if k == "Byte": return byte(&w, &mut m, &mut fr, &n)
+    if k == "Bits": return bits.value(&w, &mut m, &mut fr, &n)
     if k == "SafeText": return safe_text(&w, &mut m, &mut fr, &n)
     if k == "Call": return calls.call(&w, &mut m, &mut fr, &n)
     if k == "System": return calls.system(&w, &mut m, &mut fr, &n)

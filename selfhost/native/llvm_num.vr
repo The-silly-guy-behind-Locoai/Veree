@@ -60,7 +60,10 @@ pub fn num(a: &mut asm.Asm, name: Str, x: i64, y: i64, to: i64):
         flag(&mut a, c, to)
         return
     var second = q
-    if op == "shl" or op == "shr_u": second = value(&mut a, "and i32 {q}, 31")
+    if op == "shl" or op == "shr_u" or op == "shr_s":
+        var mask = 63
+        if name[0..3] == "i32": mask = 31
+        second = value(&mut a, "and {ty(v)} {q}, {mask}")
     elif op == "rem_s":
         let minus = value(&mut a, "icmp eq {ty(v)} {q}, -1")
         second = value(&mut a, "select i1 {minus}, {ty(v)} 1, {ty(v)} {q}")
@@ -87,6 +90,7 @@ fn one_operand(a: &mut asm.Asm, v: i64, op: Str, x: i64, to: i64) -> bool:
     if op == "eqz": how = "icmp eq {ty(v)}"
     elif op == "abs": how = "call double @llvm.fabs.f64(double"
     elif op == "neg": how = "fneg double"
+    elif op == "popcnt": how = "call {ty(v)} @llvm.ctpop.{ty(v)}({ty(v)}"
     elif op == "wrap_i64":
         from = i64
         how = "trunc i64"
@@ -109,7 +113,7 @@ fn one_operand(a: &mut asm.Asm, v: i64, op: Str, x: i64, to: i64) -> bool:
         flag(&mut a, c, to)
         return true
     var end = " to {ty(v)}"
-    if op == "abs": end = ")"
+    if op == "abs" or op == "popcnt": end = ")"
     elif op == "neg": end = ""
     let r = value(&mut a, "{how} {p}{end}")
     put(&mut a, v, r, to)
@@ -139,5 +143,6 @@ fn plain(name: Str) -> Str:
     let op = name[4..name.len]
     if name[0..3] == "f64": return "f{op}"
     if op == "shr_u": return "lshr"
+    if op == "shr_s": return "ashr"
     if op.len == 5: return "{op[4..5]}{op[0..3]}"
     op

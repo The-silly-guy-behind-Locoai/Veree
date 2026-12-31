@@ -421,10 +421,10 @@ impl Lexer:
                 message = Untrusted("Veree writes `||` as `or`")
                 hint = Untrusted("write `a or b`")
             elif c == 124 or c == 126:
-                message = Untrusted(
-                    "bitwise operators are not part of Veree yet",
+                message = Untrusted("Veree has no bitwise operators")
+                hint = Untrusted(
+                    "use the methods `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)` or `a.shift_left(n)`",
                 )
-                hint = Untrusted("use `and`, `or` and `not` for booleans")
             elif c == 59:
                 message = Untrusted("Veree has no semicolons")
                 hint = Untrusted("end each statement with a new line")

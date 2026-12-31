@@ -4,6 +4,7 @@ module check.methods
 # parameter, built-in methods of arrays, text, tasks and safe text, and
 # the receiver and arguments each call passes.
 
+use check.bits
 use check.calls
 use check.code
 use check.decls
@@ -212,6 +213,8 @@ pub fn method_call(
             )
             return fail
         return state.made("Clone", r.ty, &e, [r])
+    if bits.is_bit_method(m) and ty.is_int(r.ty):
+        return bits.call(&mut c, &e, m, r)
     let near = m == "near" and ty.plain(r.ty) == "f64"
     let byte = m == "byte" and (r.ty == "Str" or r.ty == "Untrusted[Str]")
     if near or byte:

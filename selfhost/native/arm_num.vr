@@ -5,7 +5,7 @@ module native.arm_num
 # floats use conditions that are false when either operand is NaN, as
 # WebAssembly requires (`mi` for less than, `ls` for at most). Division
 # never traps here: the code generator checks for zero and overflow
-# before it divides.
+# before it divides. AArch64 counts bits only in a vector register.
 
 use native.asm
 use wasm.instr
@@ -51,6 +51,27 @@ pub fn num(a: &mut asm.Asm, name: Str, p: &Places):
     elif name == "i32.xor": binary(&mut a, &p, i32, i32, &["eor w9, w9, w10"])
     elif name == "i32.shl": binary(&mut a, &p, i32, i32, &["lsl w9, w9, w10"])
     elif name == "i32.shr_u": binary(&mut a, &p, i32, i32, &["lsr w9, w9, w10"])
+    elif name == "i32.shr_s": binary(&mut a, &p, i32, i32, &["asr w9, w9, w10"])
+    elif name == "i64.or": binary(&mut a, &p, i64, i64, &["orr x9, x9, x10"])
+    elif name == "i64.shl": binary(&mut a, &p, i64, i64, &["lsl x9, x9, x10"])
+    elif name == "i64.shr_s": binary(&mut a, &p, i64, i64, &["asr x9, x9, x10"])
+    elif name == "i64.shr_u": binary(&mut a, &p, i64, i64, &["lsr x9, x9, x10"])
+    elif name == "i32.popcnt":
+        unary(
+            &mut a,
+            &p,
+            i32,
+            i32,
+            &["fmov s0, w9", "cnt v0.8b, v0.8b", "addv b0, v0.8b", "fmov w9, s0"],
+        )
+    elif name == "i64.popcnt":
+        unary(
+            &mut a,
+            &p,
+            i64,
+            i64,
+            &["fmov d0, x9", "cnt v0.8b, v0.8b", "addv b0, v0.8b", "fmov w9, s0"],
+        )
     elif name == "i64.add": binary(&mut a, &p, i64, i64, &["add x9, x9, x10"])
     elif name == "i64.sub": binary(&mut a, &p, i64, i64, &["sub x9, x9, x10"])
     elif name == "i64.mul": binary(&mut a, &p, i64, i64, &["mul x9, x9, x10"])

@@ -107,8 +107,10 @@ fn multiplicative(p: &mut parse.Parser) -> tree.Node:
     if p.at("Punct", "^"):
         p.say_here(
             "V0003",
-            Untrusted("bitwise operators are not part of Veree yet"),
-            Untrusted("`^` only writes powers in units, like `f64[m/s^2]`"),
+            Untrusted("Veree has no bitwise operators"),
+            Untrusted(
+                "use the methods `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)` or `a.shift_left(n)`",
+            ),
         )
     left
 

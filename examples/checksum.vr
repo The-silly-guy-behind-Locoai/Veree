@@ -1,0 +1,31 @@
+# CRC-32, the checksum of zip files and PNG images, worked out bit by bit.
+
+fn low_32(x: i64) -> i64:
+    ensures 0 <= result <= 4294967295
+    x.bit_and(4294967295)
+
+# The checksum so far with one more byte.
+fn add_byte(crc: i64, byte: i64) -> i64:
+    requires 0 <= crc <= 4294967295
+    ensures 0 <= result <= 4294967295
+    var c = crc.bit_xor(byte)
+    for bit in 0..8:
+        let low = c.bit_and(1)
+        c = c.shift_right(1)
+        if low == 1: c = c.bit_xor(3988292384)
+    low_32(c)
+
+pub fn crc32(text: Str) -> i64:
+    ensures 0 <= result <= 4294967295
+    examples:
+        crc32("") == 0
+        crc32("123456789") == 3421780262
+    var crc = 4294967295
+    for i in 0..text.len:
+        invariant 0 <= crc <= 4294967295
+        crc = add_byte(crc, text.byte(i))
+    low_32(crc.bit_not())
+
+fn main():
+    for text in ["", "Veree", "123456789", "héllo, wörld"]:
+        print("{text}: {crc32(text)}")

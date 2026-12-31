@@ -8,6 +8,7 @@ module check.traits
 # plain method call. Laws are checked once with `Self` open and once for
 # each type that implements the trait; they never run.
 
+use check.bits
 use check.code
 use check.decls
 use check.exprs
@@ -437,4 +438,4 @@ fn builtin_method(name: Untrusted[Str]) -> bool:
     examples: builtin_method(Untrusted("clone"))
     for m in ["clone", "hash", "to_i64", "near", "ct_eq", "byte", "try_into"]:
         if name == m: return true
-    false
+    bits.is_bit_method(name)

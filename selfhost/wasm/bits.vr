@@ -1,0 +1,53 @@
+module wasm.bits
+
+# Bit operations on WebAssembly's own instructions, as
+# crates/veree-codegen-wasm/src/bits.rs writes them.
+
+use check.bits
+use check.state
+use wasm.binary
+use wasm.exprs
+use wasm.instr
+use wasm.program
+use wasm.writer
+
+pub fn value(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
+    examples: program.built("fn main():\n    print(1.bit_not())\n").len > 0
+    let narrow = n.kids[0].ty == "i32"
+    var val = instr.i64_ty()
+    var t = "i64"
+    if narrow:
+        val = instr.i32_ty()
+        t = "i32"
+    let op = n.text
+    exprs.expr(&c, &mut w, &n.kids[0])
+    let x = w.stash(val)
+    var y = -1
+    if n.kids.len > 1:
+        exprs.expr(&c, &mut w, &n.kids[1])
+        if bits.is_shift(op):
+            if w.g.keeps("op", n.start, n.end):
+                let l = w.loc(n.start)
+                var width = 64
+                if narrow: width = 32
+                w.code.i64_const(width)
+                w.code.i32_const(l)
+                w.code.call(binary.helper("shift_amount"))
+            # The amount is an i64; an i32 is shifted by an i32.
+            if narrow: w.code.op("i32.wrap_i64")
+        y = w.stash(val)
+    w.code.local_get(x)
+    if y >= 0: w.code.local_get(y)
+    if op == "bit_and": w.code.op("{t}.and")
+    elif op == "bit_or": w.code.op("{t}.or")
+    elif op == "bit_xor": w.code.op("{t}.xor")
+    elif op == "bit_not":
+        if narrow: w.code.i32_const(-1)
+        else: w.code.i64_const(-1)
+        w.code.op("{t}.xor")
+    elif op == "shift_left": w.code.op("{t}.shl")
+    elif op == "shift_right": w.code.op("{t}.shr_s")
+    elif op == "shift_right_zeros": w.code.op("{t}.shr_u")
+    else:
+        w.code.op("{t}.popcnt")
+        if narrow: w.code.op("i64.extend_i32_u")

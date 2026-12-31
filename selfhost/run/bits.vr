@@ -1,0 +1,57 @@
+module run.bits
+
+# Bit operations in the interpreter, as veree-ast tast/bits.rs works them
+# out. A value of an i32 is held sign extended.
+
+use check.bits
+use check.state
+use run.arith
+use run.eval
+use run.value
+
+fn mask_32() -> i64: 4294967295
+
+# The i64 whose low 32 bits are those of `x`, sign extended.
+fn signed_32(x: i64) -> i64:
+    examples: signed_32(mask_32()) == -1
+    x.shift_left(32).shift_right(32)
+
+# `op` on `a` and `b` (0 where there is no argument) of an integer `width`
+# bits wide. A shift amount is already in range.
+pub fn apply(op: Untrusted[Str], a: i64, b: i64, width: i64) -> i64:
+    requires 0 <= b < width or not bits.is_shift(op)
+    examples:
+        apply(Untrusted("shift_left"), 1, 31, 32) == -2147483648
+        apply(Untrusted("shift_right_zeros"), -1, 1, 32) == 2147483647
+    var unsigned = a
+    if width == 32: unsigned = a.bit_and(mask_32())
+    var out = 0
+    if op == "bit_and": out = a.bit_and(b)
+    elif op == "bit_or": out = a.bit_or(b)
+    elif op == "bit_xor": out = a.bit_xor(b)
+    elif op == "bit_not": out = a.bit_not()
+    elif op == "shift_right": out = a.shift_right(b)
+    elif op == "count_ones": out = unsigned.count_ones()
+    else:
+        if op == "shift_left": out = a.shift_left(b)
+        else: out = unsigned.shift_right_zeros(b)
+        if width == 32: out = signed_32(out)
+    out
+
+pub fn value(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> value.Value ! clock, diverge, io, net, proc, rand:
+    var width = 64
+    if n.kids[0].ty == "i32": width = 32
+    let a = value.int_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[0]))
+    var b = 0
+    if n.kids.len > 1:
+        b = value.int_of(&eval.eval(&w, &mut m, &mut fr, &n.kids[1]))
+    if bits.is_shift(n.text) and (b < 0 or b >= width):
+        let message = "shift amount {b} is out of range 0..{width}"
+        arith.trap(&w, &mut m, n.start, Untrusted(message))
+        return value.unit()
+    value.Num(n: apply(n.text, a, b, width))

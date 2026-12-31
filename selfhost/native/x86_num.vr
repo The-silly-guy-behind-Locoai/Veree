@@ -52,10 +52,15 @@ pub fn num(a: &mut asm.Asm, name: Str, x: i64, y: i64, to: i64):
         a.ins("mov {ax}, {px}")
         a.ins("{plain(op)} {ax}, {py}")
         a.ins("mov {pt}, {ax}")
-    elif op == "shl" or op == "shr_u":
+    elif op == "shl" or op == "shr_u" or op == "shr_s":
+        var ins = op[0..3]
+        if op == "shr_s": ins = "sar"
         a.ins("mov {ax}, {px}")
         a.ins("mov {cx}, {py}")
-        a.ins("{op[0..3]} {ax}, cl")
+        a.ins("{ins} {ax}, cl")
+        a.ins("mov {pt}, {ax}")
+    elif op == "popcnt":
+        a.ins("popcnt {ax}, {px}")
         a.ins("mov {pt}, {ax}")
     elif op == "wrap_i64":
         if x != to:

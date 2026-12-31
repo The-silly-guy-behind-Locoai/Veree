@@ -91,7 +91,7 @@ fn learn(c: &state.Checker, w: &writer.W, n: &state.TNode, f: &mut Facts):
 fn allocating(n: &state.TNode) -> bool:
     let k = n.kind
     if k == "Assign": return n.kids[0].kind != "Local"
-    for quiet in ["Int", "Float", "Bool", "Str", "Unit", "Local", "Neg", "Not", "Arith", "Compare", "Chain", "Logic", "Index", "Len", "Is", "Field", "Wrap", "Unwrap", "Refine", "Byte", "CtEq", "Near", "Convert", "Block", "If", "Match", "Arm", "Loop", "Invariant", "Decreases", "Let", "Return", "Break", "Continue", "Assert", "Forall", "Exists", "Steps", "Requires", "Ensures", "Old"]:
+    for quiet in ["Int", "Float", "Bool", "Str", "Unit", "Local", "Neg", "Not", "Arith", "Compare", "Chain", "Logic", "Index", "Len", "Is", "Field", "Wrap", "Unwrap", "Refine", "Byte", "Bits", "CtEq", "Near", "Convert", "Block", "If", "Match", "Arm", "Loop", "Invariant", "Decreases", "Let", "Return", "Break", "Continue", "Assert", "Forall", "Exists", "Steps", "Requires", "Ensures", "Old"]:
         if k == quiet: return false
     true
 

@@ -10,6 +10,7 @@ module wasm.values
 use check.state
 use run.eval
 use wasm.binary
+use wasm.bits
 use wasm.exprs
 use wasm.instr
 use wasm.layout
@@ -36,6 +37,7 @@ pub fn makes(k: Str) -> bool:
         "Now",
         "System",
         "Byte",
+        "Bits",
         "SafeText",
         "ParseInt",
         "Task",
@@ -134,6 +136,7 @@ pub fn value(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.call(10)
     elif k == "Now": w.code.call(11)
     elif k == "System": outside.system(&c, &mut w, &n)
+    elif k == "Bits": bits.value(&c, &mut w, &n)
     elif k == "Byte":
         exprs.expr(&c, &mut w, &n.kids[0])
         let s = w.stash(ptr())

@@ -6,6 +6,7 @@ module js.values
 
 use check.state
 use emit.gen
+use js.bits
 use js.exprs
 use js.script
 
@@ -29,6 +30,7 @@ pub fn makes(k: Str) -> bool:
         "Now",
         "System",
         "Byte",
+        "Bits",
         "SafeText",
         "ParseInt",
         "Task",
@@ -47,6 +49,7 @@ pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
     var v: [Untrusted[Str]] = []
     for kid in n.kids: v.push(exprs.expr(&mut g, &kid))
     let at = exprs.loc(&g, n.start)
+    if k == "Bits": return bits.value(&mut g, &n, &v)
     if k == "Array" or k == "Struct":
         return bind(&mut g, "[{Str.join(v, ", ")}]")
     if k == "Variant":

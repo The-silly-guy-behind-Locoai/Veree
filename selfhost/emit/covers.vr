@@ -82,6 +82,7 @@ fn known(kind: Str) -> bool:
         "ParseInt",
         "Near",
         "Byte",
+        "Bits",
         "Match",
         "Arm",
         "Forall",

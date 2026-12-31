@@ -314,6 +314,8 @@ fn one_operand(name: Str) -> bool:
         "i32.wrap_i64",
         "i64.extend_i32_s",
         "i64.extend_i32_u",
+        "i32.popcnt",
+        "i64.popcnt",
         "f64.convert_i32_s",
         "f64.convert_i64_s",
     ]

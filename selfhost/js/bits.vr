@@ -1,0 +1,43 @@
+module js.bits
+
+# Bit operations in JavaScript, as crates/veree-codegen-js/src/bits.rs
+# writes them.
+
+use check.bits
+use check.state
+use emit.gen
+use js.exprs
+use js.script
+
+# The operation of `n` on the values `v`.
+pub fn value(
+    g: &mut gen.Gen,
+    n: &state.TNode,
+    v: &[Untrusted[Str]],
+) -> Untrusted[Str]:
+    examples: script.emitted("fn main():\n    print(1.bit_not())\n").len > 0
+    var width = 64
+    if n.kids[0].ty == "i32": width = 32
+    let narrow = width == 32
+    let x = v[0]
+    var y = Untrusted("")
+    if v.len > 1: y = v[1]
+    let op = n.text
+    if bits.is_shift(op):
+        if g.keeps("op", n.start, n.end):
+            y = "veree_shift({y}, {width}, {exprs.loc(&g, n.start)})"
+        if narrow: y = "Number({y})"
+    var value = Untrusted("")
+    if op == "bit_and": value = "({x} & {y})"
+    elif op == "bit_or": value = "({x} | {y})"
+    elif op == "bit_xor": value = "({x} ^ {y})"
+    elif op == "bit_not": value = "(~{x})"
+    elif op == "shift_left":
+        if narrow: value = "({x} << {y})"
+        else: value = "BigInt.asIntN(64, {x} << {y})"
+    elif op == "shift_right": value = "({x} >> {y})"
+    elif op == "shift_right_zeros":
+        if narrow: value = "(({x} >>> {y}) | 0)"
+        else: value = "BigInt.asIntN(64, BigInt.asUintN(64, {x}) >> {y})"
+    else: value = "veree_ones{width}({x})"
+    exprs.bind(&mut g, value)

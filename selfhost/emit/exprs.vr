@@ -8,6 +8,7 @@ module emit.exprs
 use check.state
 use check.ty
 use emit.arrays
+use emit.bits
 use emit.counts
 use emit.drops
 use emit.gen
@@ -142,6 +143,7 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let b_value = expr(&mut g, &n.kids[1])
         let b = g.bind(Untrusted("f64"), b_value)
         return "(fabs({a} - {b}) <= {expr(&mut g, &n.kids[2])})"
+    if k == "Bits": return bits.value(&mut g, &n)
     if k == "Byte":
         let s = expr(&mut g, &n.kids[0])
         let i = expr(&mut g, &n.kids[1])

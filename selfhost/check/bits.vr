@@ -1,0 +1,65 @@
+module check.bits
+
+# The built-in bit operations of `i32` and `i64`, as
+# crates/veree-check/src/bits.rs types them.
+
+use check.code
+use check.exprs
+use check.rules
+use check.state
+use check.ty
+use syntax.tree
+
+# Whether `name` is a bit operation of an integer.
+pub fn is_bit_method(name: Untrusted[Str]) -> bool:
+    examples: is_bit_method(Untrusted("bit_and"))
+    let all = [
+        "bit_and",
+        "bit_or",
+        "bit_xor",
+        "bit_not",
+        "shift_left",
+        "shift_right",
+        "shift_right_zeros",
+        "count_ones",
+    ]
+    for one in all:
+        if name == one: return true
+    false
+
+# Whether the operation shifts by an amount, which can be out of range.
+pub fn is_shift(name: Untrusted[Str]) -> bool:
+    examples: is_shift(Untrusted("shift_left"))
+    name == "shift_left" or name == "shift_right" or name == "shift_right_zeros"
+
+# `r.name(args)` on an integer `r`; `e` is the call as written.
+pub fn call(
+    c: &mut state.Checker,
+    e: &tree.Node,
+    name: Untrusted[Str],
+    r: state.TNode,
+) -> state.TNode:
+    examples: code.first_code("fn main():\n    print(1.bit_not())\n") == "ok"
+    var wanted = 1
+    if name == "bit_not" or name == "count_ones": wanted = 0
+    let found = e.kids.len - 1
+    if found != wanted:
+        var takes = Untrusted("1 argument")
+        if wanted == 0: takes = Untrusted("no arguments")
+        let message = "`{name}` takes {takes}, found {found}"
+        c.say("V0121", e.start, e.end, message, Untrusted(""))
+        exprs.check_args(&mut c, e.kids[1..e.kids.len])
+        return state.error_node(e.start, e.end)
+    var kids = [r.clone()]
+    if wanted == 1:
+        # The amount of a shift is an i64 whatever is shifted.
+        var want = r.ty
+        if is_shift(name): want = Untrusted("i64")
+        let v = exprs.expr(&mut c, &e.kids[1], want)
+        let context = "the argument of `{name}`"
+        kids.push(rules.coerce(&mut c, v, want, context))
+    var result = r.ty
+    if name == "count_ones": result = Untrusted("i64")
+    var n = state.made("Bits", result, &e, kids)
+    n.text = name
+    n
