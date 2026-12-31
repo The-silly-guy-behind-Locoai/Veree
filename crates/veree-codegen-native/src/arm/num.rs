@@ -94,8 +94,26 @@ pub(super) fn num(a: &mut Asm, op: u8, x: u64, y: Option<u64>, to: u64) {
         I64_SHR_S => t.binary(I64, I64, &["asr x9, x9, x10"]),
         I64_SHR_U => t.binary(I64, I64, &["lsr x9, x9, x10"]),
         // AArch64 counts bits only in a vector register.
-        I32_POPCNT => t.unary(I32, I32, &["fmov s0, w9", "cnt v0.8b, v0.8b", "addv b0, v0.8b", "fmov w9, s0"]),
-        I64_POPCNT => t.unary(I64, I64, &["fmov d0, x9", "cnt v0.8b, v0.8b", "addv b0, v0.8b", "fmov w9, s0"]),
+        I32_POPCNT => t.unary(
+            I32,
+            I32,
+            &[
+                "fmov s0, w9",
+                "cnt v0.8b, v0.8b",
+                "addv b0, v0.8b",
+                "fmov w9, s0",
+            ],
+        ),
+        I64_POPCNT => t.unary(
+            I64,
+            I64,
+            &[
+                "fmov d0, x9",
+                "cnt v0.8b, v0.8b",
+                "addv b0, v0.8b",
+                "fmov w9, s0",
+            ],
+        ),
         I64_XOR => t.binary(I64, I64, &["eor x9, x9, x10"]),
         F64_ABS => t.unary(F64, F64, &["fabs d0, d0"]),
         F64_NEG => t.unary(F64, F64, &["fneg d0, d0"]),

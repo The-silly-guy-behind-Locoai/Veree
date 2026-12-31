@@ -70,11 +70,7 @@ impl BitOp {
     /// extended. A shift amount is already checked to be in `0..width`.
     pub fn apply(self, a: i64, b: i64, width: u32) -> i64 {
         let narrow = |x: i64| {
-            if width == 32 {
-                i64::from(x as i32)
-            } else {
-                x
-            }
+            if width == 32 { i64::from(x as i32) } else { x }
         };
         let unsigned = if width == 32 {
             u64::from(a as u32)

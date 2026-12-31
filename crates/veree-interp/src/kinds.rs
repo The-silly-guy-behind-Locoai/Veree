@@ -5,8 +5,8 @@ use crate::eval::{Flow, Frame, Interp, R};
 use crate::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
-use veree_ast::tast::*;
 use veree_ast::tast::bits;
+use veree_ast::tast::*;
 
 impl Interp<'_> {
     /// A statement.
@@ -171,7 +171,11 @@ impl Interp<'_> {
                 Value::Int(i64::from(bytes[i as usize]))
             }
             TExprKind::Bits(op, a, b) => {
-                let width = if self.prog.expr(*a).ty == Ty::I32 { 32 } else { 64 };
+                let width = if self.prog.expr(*a).ty == Ty::I32 {
+                    32
+                } else {
+                    64
+                };
                 let x = self.eval(frame, *a)?.int();
                 let y = match b {
                     Some(b) => self.eval(frame, *b)?.int(),

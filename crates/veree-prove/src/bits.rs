@@ -103,7 +103,7 @@ impl Exec<'_> {
             format!("({name} {x})")
         };
         let ty = self.ty(id);
-        self.typed(&r, &ty);
+        self.typed(&r, ty);
         match op {
             BitOp::And => {
                 for side in [y, x] {
