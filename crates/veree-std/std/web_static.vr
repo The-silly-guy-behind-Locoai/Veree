@@ -1,0 +1,130 @@
+@level proved
+module std.web_static
+
+use std.web
+
+# Files from a folder, for stylesheets, scripts and other text. Route
+# `/static/*rest` to a handler that answers `web_static.file("static",
+# ctx.param("rest"))`.
+#
+# A name may hold letters, digits, `.`, `_`, `-` and `/`, and no part of it
+# may be empty or start with `.`, so it cannot leave the folder: `..`, an
+# absolute path, `\` and encoded forms of them are all refused. Only text is
+# served (Veree reads files as text, and would damage an image); files of
+# other kinds are 404.
+
+## `said` if it is a plain relative name, else None.
+pub fn plain_name(said: Untrusted[Str]) -> Option[Str]:
+    ensures result is Some implies 0 < said.len <= 200
+    examples:
+        plain_name(Untrusted("css/site.css")) == Some("css/site.css")
+        plain_name(Untrusted("../secret")) == None
+        plain_name(Untrusted("a/../../etc/passwd")) == None
+        plain_name(Untrusted("/etc/passwd")) == None
+        plain_name(Untrusted("a\\..\\b")) == None
+        plain_name(Untrusted("%2e%2e/x")) == None
+        plain_name(Untrusted(".env")) == None
+        plain_name(Untrusted("a//b")) == None
+        plain_name(Untrusted("a/")) == None
+        plain_name(Untrusted("")) == None
+    if said.len == 0 or said.len > 200: return None
+    var out: [Str] = []
+    var start = true
+    for i in 0..said.len:
+        let b = said.byte(i)
+        if b == 47:
+            if start: return None
+            out.push("/")
+            start = true
+        else:
+            if start and b == 46: return None
+            start = false
+            match allowed(b):
+                Some(c): out.push(c)
+                None: return None
+    if start: return None
+    Some(Str.join(out, ""))
+
+fn allowed(b: i64) -> Option[Str]:
+    examples:
+        allowed(97) == Some("a")
+        allowed(37) == None
+    let safe = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz"
+    for i in 0..safe.len:
+        if safe.byte(i) == b and b < 128: return Some(safe[i..i + 1])
+    None
+
+## The content type of a file name, for the kinds of text served.
+pub fn kind_of(name: Str) -> Option[Str]:
+    examples:
+        kind_of("a.css") == Some("text/css; charset=utf-8")
+        kind_of("a.b.js") == Some("text/javascript; charset=utf-8")
+        kind_of("a.png") == None
+        kind_of("css") == None
+    if ends(name, ".css"): Some("text/css; charset=utf-8")
+    elif ends(name, ".js") or ends(name, ".mjs"):
+        Some("text/javascript; charset=utf-8")
+    elif ends(name, ".html"): Some("text/html; charset=utf-8")
+    elif ends(name, ".svg"): Some("image/svg+xml")
+    elif ends(name, ".json"): Some("application/json; charset=utf-8")
+    elif ends(name, ".txt") or ends(name, ".md") or ends(name, ".csv"):
+        Some("text/plain; charset=utf-8")
+    else: None
+
+fn ends(name: Str, suffix: Str) -> bool:
+    if name.len < suffix.len: return false
+    let from = name.len - suffix.len
+    for i in 0..suffix.len:
+        if name.byte(from + i) != suffix.byte(i): return false
+    true
+
+## The file `name` of the folder `folder`. A symbolic link anywhere along
+## `name` is refused (`test -h` asks the system, so this needs `proc`).
+pub fn file(folder: Str, name: Untrusted[Str]) -> web.Reply ! fs, proc:
+    match plain_name(name):
+        None: web.not_found()
+        Some(plain):
+            var end = 0
+            for end < plain.len:
+                invariant 0 <= end <= plain.len
+                invariant end == 0 or end == plain.len or plain.byte(end) == 47
+                decreases plain.len - end
+                var next = end + 1
+                for next < plain.len and plain.byte(next) != 47:
+                    invariant end < next <= plain.len
+                    decreases plain.len - next
+                    next += 1
+                end = next
+                if end <= plain.len:
+                    match linked(folder, plain, end):
+                        Err: return web.fail(500, "cannot look for links")
+                        Ok(found):
+                            if found: return web.not_found()
+            read(folder, plain)
+
+fn linked(folder: Str, plain: Str, end: i64) -> Result[bool, Str]:
+    requires 0 <= end <= plain.len
+    var part = plain
+    if end < plain.len and plain.byte(end) == 47: part = plain[0..end]
+    match run_program("test", ["-h", "{folder}/{part}"], ""):
+        Ok(done): Ok(done.code == 0)
+        Err(why): Err(why)
+
+## Like `file`, but a symbolic link in the folder is followed, so it serves
+## whatever the folder's links point at. Use it for a folder only you write
+## to, or where there is no program `test` (WASI).
+pub fn file_following_links(
+    folder: Str,
+    name: Untrusted[Str],
+) -> web.Reply ! fs:
+    match plain_name(name):
+        None: web.not_found()
+        Some(plain): read(folder, plain)
+
+fn read(folder: Str, plain: Str) -> web.Reply:
+    match kind_of(plain):
+        None: web.not_found()
+        Some(kind):
+            match read_file("{folder}/{plain}"):
+                Ok(text): web.typed(kind, text)
+                Err: web.not_found()

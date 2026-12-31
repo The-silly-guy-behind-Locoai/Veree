@@ -70,6 +70,7 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.web_app", include_str!("../std/web_app.vr")),
     ("std.web_data", include_str!("../std/web_data.vr")),
     ("std.web_rows", include_str!("../std/web_rows.vr")),
+    ("std.web_static", include_str!("../std/web_static.vr")),
 ];
 
 /// What a program built for WASI is given besides the system's calls (see
