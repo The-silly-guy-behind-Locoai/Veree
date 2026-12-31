@@ -9,7 +9,6 @@ use emit.gen
 use emit.text
 use run.calls
 use run.explore
-use run.props
 use run.value
 use syntax.tree
 
@@ -98,48 +97,3 @@ pub fn world(c: &state.Checker, files: &[front.Given]) -> value.World:
         ))
     g.types = c.types.clone()
     value.World(c: c.clone(), g: g)
-
-# Run each example and test of the main file, as `veree test` does: an
-# example fails when it is false or stops, a test when it stops (a trap,
-# `exit`, or more than a million calls and loop iterations); then the
-# property tests (run/props.vr). Prints a line for each and gives how
-# many ran and how many failed.
-pub fn tests(
-    c: &state.Checker,
-    files: &[front.Given],
-) -> Tally ! clock, diverge, io, net, proc, rand:
-    let w = world(&c, &files)
-    var tally = Tally(ran: 0, failed: 0)
-    for i in 0..c.bodies.len:
-        let label = c.bodies[i].label
-        if label.len > 0:
-            tally.ran += 1
-            var m = value.Machine.testing(1000000)
-            let body = c.bodies[i].body.clone()
-            let done = calls.invoke(&w, &mut m, i, [], body.start)
-            let example = label[0..7] == "example"
-            var verdict = Untrusted("ok")
-            if m.stop == 1:
-                verdict = "FAILED: runtime error at {m.place}: {m.said}"
-            elif m.stop == 2: verdict = Untrusted("FAILED: did not finish")
-            elif m.stop == 3:
-                verdict = Untrusted(
-                    "FAILED: ended the program with exit code {m.code}",
-                )
-            elif example and not value.flag_of(&done.result):
-                verdict = Untrusted("FAILED: it is false")
-            if verdict != "ok": tally.failed += 1
-            if example:
-                print("{label}: `{w.g.text(body.start, body.end)}` {verdict}")
-            else: print("{label} {verdict}")
-    for k in 0..c.fns.len:
-        if props.tested(&c, k):
-            let found = props.property(&w, k)
-            if found >= 0: tally.ran += 1
-            if found == 1: tally.failed += 1
-    tally
-
-# How many examples and tests ran, and how many failed.
-pub type Tally:
-    ran: i64
-    failed: i64

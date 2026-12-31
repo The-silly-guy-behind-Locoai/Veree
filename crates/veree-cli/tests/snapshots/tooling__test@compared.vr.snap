@@ -1,0 +1,29 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: "show(&veree_cli::test_found(&load(path)))"
+input_file: tests/golden/test/compared.vr
+---
+example origin: `origin() == Point(x: 0, y: 1)` FAILED: it is false
+    left: Point(x: 0, y: 0)
+    right: Point(x: 0, y: 1)
+test "numbers" FAILED: runtime error at compared.vr:20:5: assert failed: a + 1 != 4
+    left: 4
+    right: 4
+test "an order" FAILED: runtime error at compared.vr:22:18: assert failed: 10 <= 9
+    left: 10
+    right: 9
+test "texts and arrays" FAILED: runtime error at compared.vr:26:5: assert failed: words == ["a b"]
+    left: ["a b", "say \"1\""]
+    right: ["a b"]
+test "structs and variants" FAILED: runtime error at compared.vr:28:30: assert failed: [Square(side: 2), Dot] == [Dot]
+    left: [Square(side: 2), Dot]
+    right: [Dot]
+test "options" FAILED: runtime error at compared.vr:32:5: assert failed: got == None
+    left: Some(UserId(7))
+    right: None
+test "a long value is cut" FAILED: runtime error at compared.vr:37:5: assert failed: long == []
+    left: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 5...
+    right: []
+test "only the test's own asserts" FAILED: runtime error at compared.vr:16:21: assert failed: n == 0
+0 passed, 8 failed
+--- exit code 1 ---

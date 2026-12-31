@@ -46,6 +46,10 @@ pub type Machine:
     tape: tape.Tape
     # The explorer's state, when it runs the program (run/sched.vr).
     sched: sched.Sched
+    # In a `test` block, a comparison that fails keeps its two sides as
+    # they are written, here.
+    explain: bool
+    seen: [Untrusted[Str]]
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -90,6 +94,8 @@ impl Machine:
             spec: 0,
             tape: tape.Tape.off(),
             sched: sched.off(),
+            explain: false,
+            seen: [],
         )
 
     # A run for a test or a code macro: it stops instead of ending the

@@ -25,6 +25,7 @@ mod record;
 mod replay;
 mod setup;
 mod sha256;
+mod test_options;
 mod testing;
 mod tls;
 mod toml;
@@ -46,7 +47,7 @@ pub use explore::{DEFAULT_LIMITS, explore};
 pub use export::{export_lean, export_text, lean_binary};
 pub use launch::{driver_binary, launch, veree_driver_chosen};
 pub use native::{build_llvm, build_native, compile_llvm, compile_native, compile_native_for};
-pub use proving::{explain, prove, prove_saving, strength, test_found};
+pub use proving::{explain, prove, prove_saving, strength, test_chosen, test_found};
 pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
@@ -448,3 +449,5 @@ pub(crate) fn failure(message: String) -> Outcome {
         ..Outcome::default()
     }
 }
+
+pub use test_options::TestOptions;

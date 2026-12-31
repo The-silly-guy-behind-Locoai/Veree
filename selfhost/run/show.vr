@@ -1,0 +1,151 @@
+module run.show
+
+# Values as Veree source text, as veree-interp's show.rs writes them: the
+# two sides of a failing comparison, and the inputs of a random test.
+
+use check.state
+use check.ty
+use emit.gen
+use run.value
+use syntax.chars
+
+# The longest value a report shows, in bytes.
+fn shown() -> i64: 200
+
+# `text`, cut after `shown()` bytes (at a whole character).
+pub fn cut(text: Untrusted[Str]) -> Untrusted[Str]:
+    examples: cut(Untrusted("ab")) == "ab"
+    if text.len <= shown(): return text
+    var end = shown()
+    for end > 0 and text.byte(end) >= 128 and text.byte(end) < 192:
+        decreases end
+        end -= 1
+    "{text[0..end]}..."
+
+# A value of type `t` as it would be written, cut when long.
+pub fn value_cut(
+    w: &value.World,
+    m: &value.Machine,
+    v: &value.Value,
+    t: Untrusted[Str],
+) -> Untrusted[Str]:
+    examples: shown_number(3) == "3"
+    cut(write(&w, &m, &v, t, shown()))
+
+fn shown_number(n: i64) -> Untrusted[Str]:
+    let w = value.World(
+        c: state.Checker.new(),
+        g: gen.Gen.new(Untrusted(""), Untrusted(""), []),
+    )
+    let v = value.Num(n: n)
+    value_cut(&w, &value.Machine.new([]), &v, Untrusted("i64"))
+
+# `v` as it would be written; once it is longer than `limit`, no more
+# parts are added.
+fn write(
+    w: &value.World,
+    m: &value.Machine,
+    v: &value.Value,
+    t: Untrusted[Str],
+    limit: i64,
+) -> Untrusted[Str]:
+    if ty.wraps(t, "Untrusted") or ty.wraps(t, "Secret"):
+        return write(&w, &m, &v, ty.first(t), limit)
+    let d = type_of(&w, t)
+    if d.kind == "distinct":
+        # A refined type has no constructor: its values are written as
+        # their base's.
+        if d.pred >= 0: return write(&w, &m, &v, d.base, limit)
+        let inner = write(&w, &m, &v, d.base, limit)
+        return "{constructor(d.name)}({inner})"
+    match v:
+        Num(n): Untrusted("{n}")
+        Real(x): Untrusted("{x}")
+        Flag(b): Untrusted("{b}")
+        Text(s): chars.literal(s)
+        Void(none):
+            if none: Untrusted("()")
+            else: Untrusted("<value>")
+        List(id): list(&w, &m, id, ty.elem(t), limit)
+        Fields(items):
+            fields(&w, &m, constructor(d.name), &d.fields, &items, limit)
+        Tag(tag, items):
+            if ty.wraps(t, "Option"):
+                if tag == 0 or items.len == 0: return Untrusted("None")
+                let some = write(&w, &m, &items[0], ty.first(t), limit)
+                return "Some({some})"
+            if ty.wraps(t, "Result"):
+                var side = ty.first(t)
+                var name = "Ok"
+                if tag == 1:
+                    side = ty.second(t)
+                    name = "Err"
+                if items.len == 0: return Untrusted("{name}")
+                let held = write(&w, &m, &items[0], side, limit)
+                return "{name}({held})"
+            if tag < 0: return Untrusted("<shared>")
+            if tag >= d.variants.len: return Untrusted("<value>")
+            let variant = d.variants[tag].clone()
+            if variant.fields.len == 0: return variant.name
+            fields(&w, &m, variant.name, &variant.fields, &items, limit)
+
+# The declaration of type `t`; one of no kind for a built-in type.
+fn type_of(w: &value.World, t: Untrusted[Str]) -> state.TypeDef:
+    let i = w.c.find_type(t)
+    if i >= 0: return w.c.types[i].clone()
+    state.TypeDef(
+        kind: "",
+        name: Untrusted(""),
+        fields: [],
+        variants: [],
+        base: Untrusted(""),
+        start: 0,
+        end: 0,
+        known: false,
+        pred: -1,
+        home: 0,
+        public: false,
+        params: [],
+        args: [],
+        origin: -1,
+        stem: Untrusted(""),
+    )
+
+# A type's name as a constructor writes it: without type arguments.
+fn constructor(name: Untrusted[Str]) -> Untrusted[Str]:
+    examples: constructor(Untrusted("P[i64]")) == "P"
+    for i in 0..name.len:
+        if name.byte(i) == 91: return name[0..i]
+    name
+
+fn list(
+    w: &value.World,
+    m: &value.Machine,
+    id: i64,
+    elem: Untrusted[Str],
+    limit: i64,
+) -> Untrusted[Str]:
+    var out = Untrusted("[")
+    for i in 0..m.heap[id].len:
+        if out.len > limit: break
+        if i > 0: out = "{out}, "
+        let item = write(&w, &m, &m.heap[id][i], elem, limit)
+        out = "{out}{item}"
+    "{out}]"
+
+# `name(field: value, ...)`.
+fn fields(
+    w: &value.World,
+    m: &value.Machine,
+    name: Untrusted[Str],
+    named: &[state.Field],
+    items: &[value.Value],
+    limit: i64,
+) -> Untrusted[Str]:
+    var out = "{name}("
+    for i in 0..items.len:
+        if out.len > limit or i >= named.len: break
+        if i > 0: out = "{out}, "
+        let held = write(&w, &m, &items[i], named[i].ty, limit)
+        out = "{out}{named[i].name}: {held}"
+    "{out})"

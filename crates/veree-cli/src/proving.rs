@@ -2,6 +2,8 @@
 //! interpreter, and the failing inputs kept in `tests/found/`.
 
 use crate::replay::{Replay, one_line, replay};
+use crate::test_options::TestOptions;
+use crate::testing::{Case, Item, Report};
 use crate::{Outcome, failure, frontend};
 use std::path::{Path, PathBuf};
 use veree_diagnostics::{Diagnostic, SourceFile, codes};
@@ -317,31 +319,65 @@ fn save_found(
     Ok(Some(path))
 }
 
-/// `veree test`: run the file's examples and `test` blocks, then every
-/// call saved in `tests/found/` for it. A call that still traps, does not
-/// finish or no longer checks fails.
+/// `veree test`: run the file's examples, `test` blocks and property tests,
+/// then every call saved in `tests/found/` for it. A call that still traps,
+/// does not finish or no longer checks fails.
 pub fn test_found(file: &SourceFile) -> Outcome {
+    test_chosen(file, &TestOptions::default())
+}
+
+/// `veree test` with options that choose what runs.
+pub fn test_chosen(file: &SourceFile, options: &TestOptions) -> Outcome {
     let (mut prog, sources) = match frontend(file) {
         Ok(p) => p,
         Err((sources, diags)) => return Outcome::errors(&diags, &sources, false),
     };
     crate::trust_used(&mut prog, &sources);
-    // On a thread with a deep stack, as runs are: a recursive function's
-    // generated calls may nest thousands deep.
-    let (mut out, mut failed, ran) = std::thread::scope(|s| {
-        std::thread::Builder::new()
-            .stack_size(crate::INTERP_STACK)
-            .spawn_scoped(s, || crate::testing::run_tests(&prog, &sources))
-            .expect("can start the test thread")
-            .join()
-            .expect("the tests do not panic")
-    });
-    let calls = found_calls(file);
-    for (path, call) in &calls {
+    let mut items = crate::testing::items(&prog, &sources);
+    for (path, call) in found_calls(file) {
         let name = path
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
+        items.push(Item {
+            label: format!("{name}: `{}`", one_line(&call)),
+            case: Case::Saved(call),
+        });
+    }
+    let all = items.len();
+    items.retain(|i| options.wants(&i.label));
+    if items.is_empty() && options.chooses() {
+        return Outcome {
+            stderr: "error: no test matches\n".to_string(),
+            code: crate::EXIT_USAGE,
+            ..Outcome::default()
+        };
+    }
+    if options.list {
+        return Outcome::ok(items.iter().map(|i| i.label.clone() + "\n").collect());
+    }
+    // On a thread with a deep stack, as runs are: a recursive function's
+    // generated calls may nest thousands deep.
+    let mut report = std::thread::scope(|s| {
+        std::thread::Builder::new()
+            .stack_size(crate::INTERP_STACK)
+            .spawn_scoped(s, || {
+                let mut report = Report::default();
+                for item in &items {
+                    if !matches!(item.case, Case::Saved(_)) {
+                        crate::testing::run_item(&prog, &sources, item, options, &mut report);
+                    }
+                }
+                report
+            })
+            .expect("can start the test thread")
+            .join()
+            .expect("the tests do not panic")
+    });
+    for item in &items {
+        let Case::Saved(call) = &item.case else {
+            continue;
+        };
         let verdict = match replay(file, call) {
             Replay::Runs => "ok".to_string(),
             Replay::Traps(trap) => format!("FAILED: {trap}"),
@@ -350,14 +386,28 @@ pub fn test_found(file: &SourceFile) -> Outcome {
                 "FAILED: the call no longer checks; update or delete the file".to_string()
             }
         };
-        if verdict != "ok" {
-            failed += 1;
-        }
-        out += &format!("{name}: `{}` {verdict}\n", one_line(call));
+        report.line(&item.label, &verdict, verdict == "ok");
     }
-    let total = ran + calls.len();
-    out += &format!("{} passed, {failed} failed\n", total - failed);
-    let mut outcome = Outcome::ok(out);
+    finish(report, options, all - items.len())
+}
+
+/// The report's last lines: the slowest runs and the counts.
+fn finish(mut report: Report, options: &TestOptions, left_out: usize) -> Outcome {
+    if let Some(n) = options.slowest {
+        // Stable: runs that took as many steps stay in the order run.
+        report.steps.sort_by(|a, b| b.0.cmp(&a.0));
+        report.out += "slowest:\n";
+        for (steps, label) in report.steps.iter().take(n) {
+            report.out += &format!("    {steps} steps: {label}\n");
+        }
+    }
+    let (passed, failed) = (report.passed, report.failed);
+    report.out += &format!("{passed} passed, {failed} failed");
+    if left_out > 0 {
+        report.out += &format!(", {left_out} left out");
+    }
+    report.out += "\n";
+    let mut outcome = Outcome::ok(report.out);
     if failed > 0 {
         outcome.code = 1;
     }

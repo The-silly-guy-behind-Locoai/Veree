@@ -17,7 +17,10 @@ commands:
                               check, then prove with Z3 that no runtime check
                               fails; --save keeps failing calls in tests/found/
   test <file>                 run examples, test blocks and property tests,
-                              then the failing calls saved in tests/found/
+                              then the failing calls saved in tests/found/;
+                              -k TEXT runs the names that contain TEXT, --list
+                              prints the names, --slowest N lists the N that
+                              took the most steps
   explain <file>              say every contract in plain English
   export --lean <file>        write file.lean: the pure functions as Lean
                               definitions, their ensures as theorems, which

@@ -81,6 +81,24 @@ fn grammar(flags: &[String], paths: &[String]) -> Outcome {
     }
 }
 
+/// The options of `veree test` among `flags` (`--name=value`).
+fn test_options(flags: &[String]) -> Result<veree_cli::TestOptions, String> {
+    let mut o = veree_cli::TestOptions::default();
+    for f in flags {
+        if let Some(text) = f.strip_prefix("-k=") {
+            o.filter = Some(text.to_string());
+        } else if let Some(n) = f.strip_prefix("--slowest=") {
+            match n.parse() {
+                Ok(n) => o.slowest = Some(n),
+                Err(_) => return Err("`--slowest N` needs a number".to_string()),
+            }
+        } else if f == "--list" {
+            o.list = true;
+        }
+    }
+    Ok(o)
+}
+
 /// Read a source file named on the command line.
 fn read(path: &str) -> Result<SourceFile, Outcome> {
     let text = std::fs::read_to_string(path).map_err(|e| Outcome {
@@ -116,7 +134,16 @@ fn dispatch(args: &[String]) -> Outcome {
         if command == "run" && !paths.is_empty() {
             program_args.push(a.clone());
         } else if [
-            "--target", "--record", "--tasks", "--steps", "--depth", "--arch", "--tag", "--rev",
+            "--target",
+            "--record",
+            "--tasks",
+            "--steps",
+            "--depth",
+            "--arch",
+            "-k",
+            "--slowest",
+            "--tag",
+            "--rev",
         ]
         .contains(&a.as_str())
         {
@@ -250,8 +277,21 @@ fn dispatch(args: &[String]) -> Outcome {
             }
         }
     }
+    let tests = match test_options(&flags) {
+        Ok(t) => t,
+        Err(message) => return usage(&message),
+    };
+    if command == "test" {
+        numbers.extend(
+            flags
+                .iter()
+                .filter(|f| f.starts_with("-k=") || f.starts_with("--slowest="))
+                .cloned(),
+        );
+    }
     let allowed: &[&str] = match command.as_str() {
-        "tokens" | "run" | "test" | "explain" | "context" | "diff" | "expand" => &[],
+        "tokens" | "run" | "explain" | "context" | "diff" | "expand" => &[],
+        "test" => &["--list"],
         "ast" => &["--json", "--spans"],
         "fmt" => &["--check", "--from-json"],
         "check" => &["--json", "--strength", "--explore"],
@@ -288,7 +328,7 @@ fn dispatch(args: &[String]) -> Outcome {
         "check" if has("--explore") => veree_cli::explore(&file, limits),
         "check" => veree_cli::check(&file, has("--json")),
         "prove" => veree_cli::prove_saving(&file, has("--json"), has("--save")),
-        "test" => veree_cli::test_found(&file),
+        "test" => veree_cli::test_chosen(&file, &tests),
         "explain" => veree_cli::explain(&file),
         "export" if has("--lean") => veree_cli::export_lean(&file),
         "export" => usage("export needs `--lean`, the only format for now"),

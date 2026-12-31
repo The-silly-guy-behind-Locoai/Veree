@@ -9,6 +9,7 @@ use run.arith
 use run.bits
 use run.calls
 use run.sched
+use run.show
 use run.stmts
 use run.tasks
 use run.value
@@ -417,6 +418,27 @@ fn safe_text(
         None: value.none()
 
 # A contract's expression: calls in it are not counted by `steps`.
+# The comparison `n`, evaluated as a contract; when it does not hold, its
+# two sides are kept in `m.seen`.
+pub fn sides(
+    w: &value.World,
+    m: &mut value.Machine,
+    fr: &mut [value.Value],
+    n: &state.TNode,
+) -> bool ! clock, diverge, io, net, proc, rand:
+    m.spec += 1
+    let l = eval(&w, &mut m, &mut fr, &n.kids[0])
+    var r = value.unit()
+    if m.flow == 0: r = eval(&w, &mut m, &mut fr, &n.kids[1])
+    m.spec -= 1
+    if m.flow > 0: return true
+    let holds = arith.compare(&m, n.text, w.g.base(n.kids[0].ty), &l, &r)
+    if not holds:
+        let left = show.value_cut(&w, &m, &l, n.kids[0].ty)
+        let right = show.value_cut(&w, &m, &r, n.kids[1].ty)
+        m.seen = [left, right]
+    holds
+
 pub fn spec(
     w: &value.World,
     m: &mut value.Machine,

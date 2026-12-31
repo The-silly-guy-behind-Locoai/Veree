@@ -33,7 +33,7 @@ impl Interp<'_> {
             TExprKind::Todo => return Err(self.trap(span, TODO_REACHED)),
             TExprKind::Continue => return Err(Flow::Continue),
             TExprKind::Assert(c) => {
-                if !self.spec_eval(frame, c.cond)?.bool() {
+                if !self.asserted(frame, c)? {
                     return Err(self.trap(c.span, c.failure()));
                 }
                 Value::Unit

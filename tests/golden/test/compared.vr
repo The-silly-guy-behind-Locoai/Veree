@@ -1,0 +1,41 @@
+# A failing comparison in a test, or an example that compares, shows both
+# sides as Veree values. A comparison inside a called function does not.
+
+type Point:
+    x: i64
+    y: i64
+
+type Shape = Square(side: i64) or Dot
+
+type UserId = distinct i64
+
+pub fn origin() -> Point:
+    examples: origin() == Point(x: 0, y: 1)
+    Point(x: 0, y: 0)
+
+fn checked(n: i64): assert n == 0
+
+test "numbers":
+    let a = 3
+    assert a + 1 != 4
+
+test "an order": assert 10 <= 9
+
+test "texts and arrays":
+    let words = ["a b", "say \"{1}\""]
+    assert words == ["a b"]
+
+test "structs and variants": assert [Square(side: 2), Dot] == [Dot]
+
+test "options":
+    let got: Option[UserId] = Some(UserId(7))
+    assert got == None
+
+test "a long value is cut":
+    var long: [i64] = []
+    for i in 0..200: long.push(i)
+    assert long == []
+
+test "only the test's own asserts": checked(5)
+
+fn main(): print(origin().x)

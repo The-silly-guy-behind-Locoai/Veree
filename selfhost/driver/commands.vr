@@ -27,8 +27,8 @@ use driver.proofs
 use driver.publish
 use driver.record
 use driver.report
-use driver.saved
 use driver.setup
+use driver.testing
 use driver.tools
 use emit.text
 use fmt.layout
@@ -77,6 +77,9 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
             Err(e): fail(Untrusted(e))
         return
     if args.len >= 3 and args[0] == "check" and orders.command(args.clone()):
+        return
+    if args.len >= 2 and args[0] == "test":
+        if not testing.command(args.clone()): usage()
         return
     if args.len >= 2 and args[0] == "build":
         building.command(args)
@@ -165,7 +168,6 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
             elif command == "prove": proofs.prove(path, src, false, false)
             elif command == "bundle": bundle(path, src)
             elif command == "run": interpret(path, src, args[2..args.len])
-            elif command == "test": run_tests(path, src)
             elif command == "expand": expanded(path, src)
             elif command == "trust": trusted(path, src, trust_json)
             elif command == "explain": explained(path, src)
@@ -230,25 +232,6 @@ fn expanded(path: Str, src: Untrusted[Str]):
     if out.len > 0 and out.byte(out.len - 1) == 10: print(out[0..out.len - 1])
     else: print(out)
 
-# `veree test FILE`: the examples, tests and property tests of the file,
-# each run in the interpreter in Veree, then the calls saved by `veree
-# prove --save`.
-fn run_tests(path: Str, src: Untrusted[Str]):
-    let whole = checking.checked(path, src)
-    if whole.failed.len > 0: fail(whole.failed)
-    if whole.c.diags.len > 0: checking.report(&whole)
-    let k = checking.trusting_used(whole)
-    let tally = start.tests(&k.c, &k.files)
-    var failed = tally.failed
-    let calls = saved.found_calls(path)
-    for call in calls:
-        let verdict = saved.replay_found(path, src, call.text)
-        if verdict != "ok": failed += 1
-        print("{call.name}: `{saved.one_line(call.text)}` {verdict}")
-    let ran = tally.ran + calls.len
-    print("{ran - failed} passed, {failed} failed")
-    if failed > 0: exit(1)
-
 pub fn usage() ! io:
     let commands = "tokens, ast, fmt, expand, check, prove, explain, trust, context, run, test, build or bundle"
     eprint("usage: veree COMMAND FILE, where COMMAND is {commands}")
@@ -263,6 +246,7 @@ pub fn usage() ! io:
     )
     eprint("       veree run [--record TRACE] FILE WORDS...")
     eprint("       veree replay TRACE")
+    eprint("       veree test [-k TEXT] [--list] [--slowest N] FILE")
     eprint("       veree diff OLD NEW")
     eprint("       veree publish FOLDER")
     eprint("       veree check --explore [--tasks N] [--steps N] FILE")

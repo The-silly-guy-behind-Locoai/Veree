@@ -55,7 +55,15 @@ pub fn run(
         tasks.spawn(&w, &mut m, &mut fr, &n)
         return value.unit()
     if k == "Assert":
-        let ok = value.flag_of(&eval.spec(&w, &mut m, &mut fr, &n.kids[0]))
+        var ok = true
+        if (
+            m.explain
+            and m.depth == 1
+            and n.kids[0].kind == "Compare"
+            and n.text.len == 0
+            and not n.flag
+        ): ok = eval.sides(&w, &mut m, &mut fr, &n.kids[0])
+        else: ok = value.flag_of(&eval.spec(&w, &mut m, &mut fr, &n.kids[0]))
         if not ok: arith.trap(&w, &mut m, n.start, w.g.failure(&n))
         return value.unit()
     if k == "Todo":

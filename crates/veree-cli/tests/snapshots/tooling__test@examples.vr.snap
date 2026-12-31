@@ -1,6 +1,5 @@
 ---
 source: crates/veree-cli/tests/tooling.rs
-assertion_line: 139
 expression: "show(&veree_cli::test_found(&load(path)))"
 input_file: tests/golden/test/examples.vr
 ---
@@ -9,8 +8,12 @@ example clamp: `clamp(-1, 0, 3) == 0` ok
 example clamp: `clamp(2, 0, 3) == 2` ok
 example double: `double(2) == 4` FAILED: runtime error at examples.vr:19:5: ensures of `double` failed: result == 2 * x
 example half: `half(9) == 5` FAILED: it is false
+    left: 4
+    right: 5
 test "clamp keeps values in range" ok
 test "clamp of a value in range is the value" FAILED: runtime error at examples.vr:33:48: assert failed: clamp(1, 0, 3) == 2
+    left: 1
+    right: 2
 property clamp: ok (54 calls; `requires` turned away 46)
 property double: FAILED: `double(12)`: runtime error at examples.vr:19:5: ensures of `double` failed: result == 2 * x
 property half: FAILED: `half(-3)`: runtime error at examples.vr:24:5: ensures of `half` failed: 2 * result <= x

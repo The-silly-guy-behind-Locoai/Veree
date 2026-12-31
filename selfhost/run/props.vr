@@ -18,6 +18,7 @@ use run.value
 pub fn property(
     w: &value.World,
     k: i64,
+    steps: &mut i64,
 ) -> i64 ! clock, diverge, io, net, proc, rand:
     let name = w.g.shown(k)
     var r = rng.Rng.new(name)
@@ -43,7 +44,9 @@ pub fn property(
         if not ok or not accepts(&w, &mut m, k, &args):
             rejected += 1
             continue
+        let before = m.done
         calls.invoke(&w, &mut m, k, args, w.c.fns[k].start)
+        steps += m.done - before
         if m.flow == 4 and m.stop == 2: long += 1
         elif m.flow == 4:
             var why = "runtime error at {m.place}: {m.said}"

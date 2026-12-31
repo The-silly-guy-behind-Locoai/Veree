@@ -1,0 +1,120 @@
+module driver.testing
+
+# `veree test [OPTIONS] FILE`: the examples, tests and property tests of
+# the file, each run in the interpreter in Veree, then the calls saved by
+# `veree prove --save`. The options choose what runs, as veree-cli's.
+
+use driver.checking
+use driver.saved
+use run.start
+use run.tests
+
+# The options: `filter` keeps names that contain it (when `filtered`),
+# `list` prints names only, `slowest` lists that many of the runs that
+# took the most steps (-1: none).
+pub type Options:
+    filtered: bool
+    filter: Str
+    list: bool
+    slowest: i64
+
+# Whether `args` are a test command this understands: then it has run.
+pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
+    examples: not command([])
+    var o = Options(filtered: false, filter: "", list: false, slowest: -1)
+    var path = ""
+    var paths = 0
+    var i = 1
+    for i < args.len:
+        decreases args.len - i
+        let word = args[i]
+        let valued = word == "-k" or word == "--slowest"
+        if valued and i + 1 >= args.len: return false
+        if word == "-k":
+            o.filtered = true
+            o.filter = args[i + 1]
+        elif word == "--slowest":
+            match args[i + 1].to_i64():
+                Some(n):
+                    if n < 0: return false
+                    o.slowest = n
+                None: return false
+        elif word == "--list": o.list = true
+        elif word.len > 0 and word.byte(0) == 45: return false
+        else:
+            path = word
+            paths += 1
+        if valued: i += 2
+        else: i += 1
+    if paths != 1: return false
+    match read_file(path):
+        Ok(src): run(path, src, o)
+        Err(e):
+            eprint("error: {e}")
+            exit(1)
+    true
+
+fn run(path: Str, src: Untrusted[Str], o: Options):
+    let whole = checking.checked(path, src)
+    if whole.failed.len > 0:
+        eprint("error: {whole.failed}")
+        exit(1)
+    if whole.c.diags.len > 0: checking.report(&whole)
+    let k = checking.trusting_used(whole)
+    let w = start.world(&k.c, &k.files)
+    var items = tests.items(&k.c, &w.g)
+    let calls = saved.found_calls(path)
+    for i in 0..calls.len:
+        items.push(tests.Item(
+            label: "{calls[i].name}: `{saved.one_line(calls[i].text)}`",
+            kind: "saved",
+            at: i,
+        ))
+    var chosen: [tests.Item] = []
+    for item in items:
+        if wanted(&o, item.label): chosen.push(item)
+    if chosen.len == 0 and o.filtered:
+        eprint("error: no test matches")
+        exit(2)
+    if o.list:
+        for item in chosen: print(item.label)
+        return
+    var report = tests.Report.new()
+    for item in chosen:
+        if item.kind != "saved": tests.run_item(&w, &item, &mut report)
+    for item in chosen:
+        if item.kind == "saved":
+            let verdict = saved.replay_found(path, src, calls[item.at].text)
+            print("{item.label} {verdict}")
+            report.count(verdict == "ok")
+    finish(&report, &o, items.len - chosen.len)
+
+fn wanted(o: &Options, label: Untrusted[Str]) -> bool:
+    if not o.filtered: return true
+    let text = o.filter
+    if text.len > label.len: return false
+    for i in 0..label.len - text.len + 1:
+        if label[i..i + text.len] == text: return true
+    false
+
+# The report's last lines: the slowest runs and the counts.
+fn finish(report: &tests.Report, o: &Options, left_out: i64):
+    if o.slowest >= 0:
+        print("slowest:")
+        var shown: [bool] = []
+        for i in 0..report.steps.len: shown.push(false)
+        for n in 0..report.steps.len:
+            if n >= o.slowest: break
+            # The most steps among those left; the first run of equals.
+            var best = -1
+            for i in 0..report.steps.len:
+                if (
+                    not shown[i]
+                    and (best < 0 or report.steps[i] > report.steps[best])
+                ): best = i
+            shown[best] = true
+            print("    {report.steps[best]} steps: {report.names[best]}")
+    var said = "{report.passed} passed, {report.failed} failed"
+    if left_out > 0: said = "{said}, {left_out} left out"
+    print(said)
+    if report.failed > 0: exit(1)

@@ -33,7 +33,13 @@ pub enum Property {
 pub const CALL_STEPS: u64 = 100_000;
 
 /// Test `f` with `tries` generated calls.
-pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Property {
+pub fn property(
+    prog: &TProgram,
+    file: &Sources,
+    f: FnId,
+    tries: usize,
+    steps: &mut u64,
+) -> Property {
     let func = prog.func(f);
     let mut rng = Rng::new(&func.name);
     let mut input: &[u8] = b"";
@@ -71,7 +77,10 @@ pub fn property(prog: &TProgram, file: &Sources, f: FnId, tries: usize) -> Prope
             rejected += 1;
             continue;
         }
-        match x.call(f, args, func.span) {
+        let before = x.done;
+        let done = x.call(f, args, func.span);
+        *steps += (x.done - before) as u64;
+        match done {
             Ok(_) => {}
             Err(Flow::Trap(message)) => return Property::Failed { call, message },
             Err(Flow::OutOfSteps) => long += 1,

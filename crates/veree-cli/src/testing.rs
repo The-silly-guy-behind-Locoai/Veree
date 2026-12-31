@@ -7,6 +7,7 @@
 //! arguments its `requires` accepts; a call that traps fails. Only the
 //! file given is tested, not the modules it uses.
 
+use crate::test_options::TestOptions;
 use veree_ast::tast::{FnId, TProgram};
 use veree_diagnostics::{Sources, quoted};
 use veree_interp::{CALL_STEPS, Property, Stop};
@@ -17,39 +18,64 @@ const TEST_STEPS: u64 = 1_000_000;
 /// Generated calls per function.
 const PROPERTY_CALLS: usize = 100;
 
-/// The report lines, how many failed, and how many ran.
-pub fn run_tests(prog: &TProgram, sources: &Sources) -> (String, usize, usize) {
-    let mut out = String::new();
-    let mut failed = 0;
-    let mut ran = 0;
+/// Something `veree test` can run.
+pub(crate) enum Case {
+    Example(FnId),
+    Test(FnId),
+    Property(FnId),
+    /// A call saved in `tests/found/`: what to run it with.
+    Saved(String),
+}
+
+/// A case with the name it is shown and chosen by.
+pub(crate) struct Item {
+    pub label: String,
+    pub case: Case,
+}
+
+/// What running the chosen cases gave.
+#[derive(Default)]
+pub(crate) struct Report {
+    pub out: String,
+    pub passed: usize,
+    pub failed: usize,
+    /// The steps each case took, with its name, in the order run.
+    pub steps: Vec<(u64, String)>,
+}
+
+impl Report {
+    fn count(&mut self, ok: bool) {
+        if ok {
+            self.passed += 1;
+        } else {
+            self.failed += 1;
+        }
+    }
+
+    /// One line `LABEL VERDICT`.
+    pub(crate) fn line(&mut self, label: &str, verdict: &str, ok: bool) {
+        self.out += &format!("{label} {verdict}\n");
+        self.count(ok);
+    }
+}
+
+/// The examples, tests and properties of the main file, in the order they
+/// run.
+pub(crate) fn items(prog: &TProgram, sources: &Sources) -> Vec<Item> {
     let main_file = sources.files[0].end();
     let here = |f: FnId| prog.func(f).span.start < main_file;
-    let examples = prog.examples.iter().filter(|e| here(e.func));
-    let mut runs: Vec<(String, FnId, bool)> = examples
-        .map(|e| {
-            (
-                format!("example {}: `{}`", e.function, e.text),
-                e.func,
-                true,
-            )
-        })
-        .collect();
-    let tests = prog.tests.iter().filter(|t| here(t.func));
-    runs.extend(tests.map(|t| (format!("test {}", quoted(&t.name)), t.func, false)));
-    for (label, f, example) in runs {
-        ran += 1;
-        let result = veree_interp::run_nullary(prog, sources, &mut std::io::sink(), f, TEST_STEPS);
-        let verdict = match result {
-            Ok(Some(false)) if example => "FAILED: it is false".to_string(),
-            Ok(_) => "ok".to_string(),
-            Err(Stop::Trap(t)) => format!("FAILED: {}", t.message),
-            Err(Stop::OutOfSteps) => "FAILED: did not finish".to_string(),
-            Err(Stop::Exit(code)) => format!("FAILED: ended the program with exit code {code}"),
-        };
-        if verdict != "ok" {
-            failed += 1;
-        }
-        out += &format!("{label} {verdict}\n");
+    let mut items = Vec::new();
+    for e in prog.examples.iter().filter(|e| here(e.func)) {
+        items.push(Item {
+            label: format!("example {}: `{}`", e.function, e.text),
+            case: Case::Example(e.func),
+        });
+    }
+    for t in prog.tests.iter().filter(|t| here(t.func)) {
+        items.push(Item {
+            label: format!("test {}", quoted(&t.name)),
+            case: Case::Test(t.func),
+        });
     }
     let skipped = prog.not_compiled();
     for (i, f) in prog.fns.iter().enumerate() {
@@ -57,32 +83,89 @@ pub fn run_tests(prog: &TProgram, sources: &Sources) -> (String, usize, usize) {
         if f.ensures.is_empty() || skipped.contains(&i) || !here(id) {
             continue;
         }
-        let verdict = match veree_interp::property(prog, sources, id, PROPERTY_CALLS) {
-            Property::Passed {
-                tried,
-                rejected,
-                long,
-            } => {
-                let mut said = format!("ok ({} calls", tried - rejected - long);
-                if rejected > 0 {
-                    said += &format!("; `requires` turned away {rejected}");
-                }
-                if long > 0 {
-                    said += &format!("; {long} not finished in {CALL_STEPS} steps");
-                }
-                said + ")"
-            }
-            Property::Failed { call, message } => format!("FAILED: `{call}`: {message}"),
-            Property::Skipped(why) => {
-                out += &format!("property {}: skipped: {why}\n", f.name);
-                continue;
-            }
-        };
-        ran += 1;
-        if verdict.starts_with("FAILED") {
-            failed += 1;
-        }
-        out += &format!("property {}: {verdict}\n", f.name);
+        items.push(Item {
+            label: format!("property {}", f.name),
+            case: Case::Property(id),
+        });
     }
-    (out, failed, ran)
+    items
+}
+
+/// Run an example, a test or a property and add its lines to `report`.
+pub(crate) fn run_item(
+    prog: &TProgram,
+    sources: &Sources,
+    item: &Item,
+    _options: &TestOptions,
+    report: &mut Report,
+) {
+    let label = &item.label;
+    match item.case {
+        Case::Example(f) => run_one(prog, sources, f, label, true, report),
+        Case::Test(f) => run_one(prog, sources, f, label, false, report),
+        Case::Property(f) => run_property(prog, sources, f, label, report),
+        Case::Saved(_) => unreachable!("saved calls are replayed by the caller"),
+    }
+}
+
+fn run_one(
+    prog: &TProgram,
+    sources: &Sources,
+    f: FnId,
+    label: &str,
+    example: bool,
+    report: &mut Report,
+) {
+    let done = veree_interp::run_case(prog, sources, f, Vec::new(), TEST_STEPS);
+    let verdict = match done.result {
+        Ok(Some(false)) if example => "FAILED: it is false".to_string(),
+        Ok(_) => "ok".to_string(),
+        Err(stop) => failure(&stop),
+    };
+    report.line(label, &verdict, verdict == "ok");
+    if let Some((left, right)) = done.comparison {
+        report.out += &format!("    left: {left}\n    right: {right}\n");
+    }
+    report.steps.push((done.steps, label.to_string()));
+}
+
+/// The verdict of a run that stopped.
+fn failure(stop: &Stop) -> String {
+    match stop {
+        Stop::Trap(t) => format!("FAILED: {}", t.message),
+        Stop::OutOfSteps => "FAILED: did not finish".to_string(),
+        Stop::Exit(code) => format!("FAILED: ended the program with exit code {code}"),
+    }
+}
+
+fn run_property(prog: &TProgram, sources: &Sources, f: FnId, label: &str, report: &mut Report) {
+    let mut steps = 0;
+    match veree_interp::property(prog, sources, f, PROPERTY_CALLS, &mut steps) {
+        Property::Passed {
+            tried,
+            rejected,
+            long,
+        } => {
+            let mut said = format!("ok ({} calls", tried - rejected - long);
+            if rejected > 0 {
+                said += &format!("; `requires` turned away {rejected}");
+            }
+            if long > 0 {
+                said += &format!("; {long} not finished in {CALL_STEPS} steps");
+            }
+            report.line(&format!("{label}:"), &(said + ")"), true);
+        }
+        Property::Failed { call, message } => {
+            report.line(
+                &format!("{label}:"),
+                &format!("FAILED: `{call}`: {message}"),
+                false,
+            );
+        }
+        Property::Skipped(why) => {
+            report.out += &format!("{label}: skipped: {why}\n");
+            return;
+        }
+    }
+    report.steps.push((steps, label.to_string()));
 }

@@ -46,6 +46,10 @@ pub struct Interp<'a> {
     pub sched: Option<crate::sched::Sched>,
     /// Random numbers and the clock.
     pub outside: &'a mut crate::Outside,
+    /// Set for `test` blocks: keep the sides of a comparison that fails.
+    pub explain: bool,
+    /// The sides of the comparison that failed, as they are written.
+    pub comparison: Option<(String, String)>,
     /// The ports and connections of a server.
     pub(crate) net: crate::net::Net,
 }
@@ -76,6 +80,8 @@ impl<'a> Interp<'a> {
             held: 0,
             sched: None,
             outside,
+            explain: false,
+            comparison: None,
             net: Default::default(),
         }
     }

@@ -9,6 +9,7 @@
 mod collections;
 mod control;
 mod eval;
+mod explain;
 mod explore;
 mod format;
 mod kinds;
@@ -18,8 +19,10 @@ mod outside;
 mod page;
 mod props;
 mod sched;
+mod show;
 mod system;
 mod tasks;
+mod testrun;
 mod text;
 mod value;
 
@@ -30,6 +33,7 @@ pub use page::drive;
 pub use explore::{CHANGES, Ending, Exploration, Limits, Outcome, explore};
 pub use props::{CALL_STEPS, Property, property};
 use std::io::{BufRead, Write};
+pub use testrun::{Ran, run_case};
 use veree_ast::tast::{FnId, TProgram};
 use veree_diagnostics::{Sources, Span};
 
