@@ -132,6 +132,8 @@ Veree's types carry three things: what a value is, who owns it, and what facts a
 
 Integer overflow is never silent. Plain `+` must be proven not to overflow, or it traps at runtime in lower proof levels. Wrapping and checked math are explicit: `a +% b` wraps, `a +? b` returns an `Option`.
 
+Bit operations are methods of `i32` and `i64`: `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)`, `a.bit_not()`, `a.shift_left(n)` (bits pushed out are dropped), `a.shift_right(n)` (keeps the sign), `a.shift_right_zeros(n)` and `a.count_ones()`. A shift by less than 0 or by the width of the type or more traps.
+
 ### Refinement types
 
 A refinement attaches a fact to a type. The verifier proves it wherever a value is created.
@@ -655,7 +657,8 @@ The `veree` binary does everything:
 | `veree new` | Create a package |
 | `veree build --target <t>` | Compile for a target |
 | `veree check` | Type, ownership and proof check; `--json` for agents |
-| `veree test` | Run `test` blocks, `examples` and generated property tests |
+| `veree test` | Run `test` blocks, `examples` and generated property tests; choose tests, repeat a random one by its seed |
+| `veree add`, `fetch`, `update`, `remove` | Packages from git repositories or folders, fixed by `veree.lock` |
 | `veree fmt` | Rewrite into canonical form |
 | `veree context <symbol>` | Print the specs a task needs, without bodies |
 | `veree diff` | Show code changes and spec changes separately |

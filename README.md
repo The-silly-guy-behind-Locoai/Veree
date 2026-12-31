@@ -118,13 +118,15 @@ Every command takes one `.vr` file.
 | `veree export --lean file.vr` | Write file.lean: the pure functions, their loops and contracts as Lean 4 definitions and theorems; Lean re-checks the proofs if it is installed |
 | `veree trust file.vr [--json]` | List what the program rests on without proof: each `unsafe:` block with its `trusted ensures` lines, and the tools every program trusts |
 | `veree check --strength file.vr` | Change proved code in small ways and report each change every proof still accepts: a sign the spec is too weak |
-| `veree test file.vr` | Run examples, `test` blocks and property tests, then the failing calls saved in `tests/found/` (they fail until the bug is fixed) |
+| `veree test file.vr` | Run examples, `test` blocks and property tests, then the failing calls saved in `tests/found/` (they fail until the bug is fixed). `-k TEXT`, `--tag A` and `--skip-tag A` choose tests, `--list` names them, `--seed` and `--seeds` pick random inputs, `--slowest N` ranks them |
 | `veree names file.vr LINE:COLUMN` | List the local names in scope at that place, with their types and whether each is a parameter, a `var` or a `let` (`--json` too); for editors and for decoding that knows what a name may be |
 | `veree context file.vr [symbol]` | Print the specs a task needs without function bodies: the whole file, or a function, type or `Type.method` with what it uses |
 | `veree diff old.vr new.vr` | Report spec changes apart from code changes; mark a weaker `ensures` or a stronger `requires` (decided by Z3, with an example input) for review, and name the smallest allowed version bump |
 | `veree run --record trace file.vr` | Run, and save the input the run read and what it printed to a trace (JSON) |
 | `veree replay trace` | Rerun the recorded program, as it is now, on the recorded input; report the first difference in output, trap message, exit code or input read |
 | `veree approve dep effect` | Allow dependency `dep` the effect `effect` in `./veree.toml` |
+| `veree add name source` | Use the package at `source`, a git address or a folder, as `name` (`--tag T` or `--rev COMMIT` picks the version); lists the effects it asks for and allows none |
+| `veree fetch` | Get the packages that `veree.lock` names and check their SHA-256 (`--locked` fails if the lock file would change); `veree update [name]` moves to newer versions, `veree packages` lists them, `veree remove name` drops one |
 | `veree new folder` | Create a package: `veree.toml` and a `main.vr` that already checks and passes `veree test` |
 | `veree publish folder` | Release a package: compare its specs with the last release in `.veree/release/` and pick the smallest allowed version bump, or refuse a version in `veree.toml` that is too small |
 | `veree grammar` | Print the grammar of canonical Veree as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it; `--json-schema` prints the JSON Schema of the syntax tree that `veree ast --json` writes and `veree fmt --from-json` reads |
@@ -156,6 +158,7 @@ Exit codes: 0 success, 1 compile errors, 2 bad usage, 101 runtime error.
 | Modules | `use stats.summary` loads `stats/summary.vr` (which starts with `module stats.summary`); its `pub` items are `summary.Summary`, `summary.f(x)`. Modules of one package may use each other in a cycle |
 | Conditionals | `if` / `elif` / `else`, an expression |
 | Loops | `for:`, `for cond:`, `for x in xs:`, `for i in 0..n:` with `break`, `continue` |
+| Bits | Methods of `i32` and `i64`: `bit_and`, `bit_or`, `bit_xor`, `bit_not`, `shift_left`, `shift_right`, `shift_right_zeros`, `count_ones` (examples/checksum.vr) |
 | Strings | `"Hello, {name}!"`; interpolation is the only way to build strings. `s.len` is in bytes (UTF-8), `s[i..j]` slices at character boundaries, `s.byte(i)` reads one byte (0 to 255), `Str.join(parts, sep)` joins; `Str.from_bytes(bytes)` makes text of an `[i64]`, if it is valid UTF-8 |
 | Conversions | `i64(x)` when lossless, `x.try_into[i32]()` returning `Option` |
 | Contracts | `requires`, `ensures` with `result` and `old(x)`, `invariant`, `decreases`, `assert`, `forall`/`exists` |
@@ -210,6 +213,16 @@ fn clamp(x: i64, lo: i64, hi: i64) -> i64:
 test "a value already in range is kept":
     for x in 0..11: assert clamp(x, 0, 10) == x
 ```
+
+When a comparison in a test fails, both sides are shown. A test with parameters runs with random inputs, a failing input is made as small as possible, and the report ends with the command that repeats it:
+
+```veree
+@tag("lists")
+test "reversing twice gives the same" (xs: [i64]):
+    assert reversed(&reversed(&xs)) == xs
+```
+
+Tests read and write files in memory, see a fixed clock and fixed random numbers, and cannot start programs or use the network. `@skip("why")` leaves a test out. See examples/testing.vr.
 
 ### Tasks
 
@@ -405,6 +418,18 @@ log = { path = "../log", effects = ["io"] }    # may print
 `veree publish` compares a package's specs with its last release, the way `veree diff` does, and picks the version: removing a public function, weakening an `ensures` or strengthening a `requires` (decided by Z3) needs a major bump, a new public function a minor one, and changed bodies a patch.
 
 `use currency.cents` reads `cents.vr` from the `currency` folder. If `currency` starts printing, `veree check` stops with "package `currency` 1.5.0 uses the effect `io`, which veree.toml does not allow", and `veree approve currency io` allows it.
+
+Packages also come from git repositories. There is no central registry:
+
+```
+veree add web https://example.com/veree-web      # the newest version tag
+veree add log git@example.com:me/log.git --tag v1.2.0
+veree approve log io                             # what `veree add` said it needs
+veree fetch --locked                             # get what veree.lock names, for example in CI
+veree update
+```
+
+Commit `veree.toml` and `veree.lock`, which holds each package's commit and the SHA-256 of its files. Nothing of a package runs when it is added.
 
 ### Errors as data
 

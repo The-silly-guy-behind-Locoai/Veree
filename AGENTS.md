@@ -85,6 +85,7 @@ small
 | `for _ in 0..n`, `range(n)` | `for i in 0..n` (`i` may stay unused) |
 | `a + b` on text, `f"{x}"`, `str(x)` | `"{a}{b}"` |
 | `len(xs)`, `xs.len()` | `xs.len` (but `m.len()` on a `Map` or `Set`) |
+| `a & b`, `a << n` | `a.bit_and(b)`, `a.shift_left(n)` |
 | `return x` as the last line | `x`: a block's last expression is its value (`veree fmt` removes the `return`) |
 | `x.unwrap()`, `x?`, `if let` | `match x:`, or `x is Some` |
 | `_` in a `match` on your own type | every variant |
@@ -104,6 +105,7 @@ small
 - `i64` (integer literals), `i32`, `f64` (literals like `1.5`), `bool`, `Str`, `()`, `[T]`, `Option[T]`, `Result[T, E]`, structs and sum types.
 - Nothing converts by itself. `i64(x)` and `f64(x)` widen an `i32`; `x.try_into[i32]()` gives an `Option[i32]`. An `i64` cannot become an `f64`.
 - Overflow, division by zero and a bad index **stop the program**; they never wrap. `/` truncates toward zero, and `%` has the sign of the left side.
+- Bits have methods, not operators: `a.bit_and(b)`, `bit_or`, `bit_xor`, `a.bit_not()`, `a.shift_left(n)`, `shift_right` (keeps the sign), `shift_right_zeros`, `a.count_ones()`.
 - `==` works on everything except floats: use `a.near(b, 0.001)`. Comparisons chain: `0 <= i < n`.
 - An empty array needs a type: `var xs: [i64] = []`. There is no `[0; n]`: use `collections.filled(0, n)`.
 - An `Option` or `Result` that is ignored is an error.
@@ -198,6 +200,8 @@ fn main():
 101
 104
 ```
+
+A test may take random inputs, `test "sorted twice" (xs: [i64]):`, or `(seed: i64)`; a failure prints the smallest input it finds and the command that repeats it. `@tag("slow")` and `@skip("why")` go on the line before. Tests see files in memory, a fixed clock and fixed random numbers, and neither programs nor the network. `assert` calls only pure functions: `let` the result of others first.
 
 ## Contracts and proofs
 
@@ -474,7 +478,7 @@ version = "0.1.0"
 currency = { path = "../currency" }
 ```
 
-A dependency may have no effects until `veree approve currency fs` allows one. Leave that decision to the person you work for. There is no online package registry.
+A dependency may have no effects until `veree approve currency fs` allows one. Leave that decision to the person you work for. `veree add NAME SOURCE [--tag T]` adds a package from a git address or a folder; there is no online package registry. Never edit `veree.lock` or `.veree/` by hand, and run `veree fetch` when a command reports V0165.
 
 ## Macros
 

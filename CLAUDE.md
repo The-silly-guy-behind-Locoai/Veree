@@ -42,6 +42,8 @@ veree run --record t file.vr    run, saving input and output to the trace t
 veree replay t                  rerun the program of trace t on its input; report the first difference
 veree approve dep effect        allow dependency dep the effect in ./veree.toml
 veree new folder                create a package: veree.toml and a main.vr that passes its tests
+veree add name source           use a package from git or a folder (--tag, --rev); also remove, fetch, update, packages
+veree test -k text file.vr      choose tests (--list, --tag, --skip-tag, --seed, --seeds, --slowest)
 veree publish folder            release a package: pick or check the version bump from its specs
 veree check --strength file.vr  mutate proved code; report changes the specs allow
 veree check --explore file.vr   run tasks in many orders; report one that changes the result
@@ -287,4 +289,7 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - Calls in C (decision 366): every function gets `int64_t veree_depth` first and hands it on.
 - Arrays in C (decisions 369 and 370): a new array of at most 256 bytes has its elements after its header in one block (runtime.c `veree_block`, `veree_elements`, `veree_grow`; free `ptr` only if it is not `a + 1`). A function with a loop reads borrowed arrays through a copy of the header (functions.rs `view`, selfhost emit/program.vr `copy_header`). Test: free/near_arrays.vr.
 - Equality of maps (decision 372): veree-check src/equality.rs (`compared` asks for `same` and `digest` where types are checked, `Made::equal_fn` writes `equal T` in hashing.rs `lower`), selfhost check/equality.vr. Nothing outside std/collections.vr and std/collections_table.vr may read `keys`, `values` or `items` of a map or set: there may be gaps. Tests: run/std_map_gaps.vr, check/err_map_chain.vr.
+- Bit operations (decision 373): `TExprKind::Bits(BitOp, a, Option<b>)` (veree-ast tast/bits.rs), a bits.rs in veree-check, -prove and each backend (selfhost check/, emit/, js/, wasm/, run/, prove/bits.vr). Tests: run/bits.vr, prove/bits.vr; examples/checksum.vr.
+- Git packages (decisions 374, 375): veree-cli src/walk.rs (finding manifests), fetch.rs, deps.rs, update.rs, git.rs, lock.rs, address.rs, sha256.rs; selfhost driver/{packages,manifest,lock,address,paths,toml}.vr read them. A new manifest rule needs the same words and span in both. Tests: tests/fetching.rs, golden package/, driver/tooling.rs.
+- Testing (decisions 376, 377): veree-interp src/testrun.rs (`run_case`), random.rs, generate.rs, shrink.rs (props.rs is gone), explain.rs, `Outside::sandbox`; veree-cli src/testing.rs, test_options.rs. Selfhost driver/testing.vr, run/{tests,random,props,shrink,sandbox,show}.vr. Both must draw, shrink and print the same. Tests: tests/golden/test; examples/testing.vr.
 - Sorting (decision 371): std/sort.vr `sorted(xs, before)`. Test: run/std_sort.vr; examples/ranking.vr.
