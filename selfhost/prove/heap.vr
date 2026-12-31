@@ -299,7 +299,7 @@ pub fn pop(
     x.state.lens = "(ite (> {len} 0) (store {lens} {r} (- {len} 1)) {lens})"
     value
 
-fn any_array(roots: &[Untrusted[Str]]) -> bool:
+pub fn any_array(roots: &[Untrusted[Str]]) -> bool:
     examples: any_array(&[Untrusted("?")])
     roots.len == 1 and roots[0] == "?"
 
@@ -350,6 +350,23 @@ pub fn havoc_arrays(
         &mut x,
         "(forall ((r Int)) (=> (and {Str.join(kept, " ")}) (and {Str.join(same, " ")})))",
     )
+
+# The arrays `refs` have the length and contents they had in `before`.
+pub fn unchanged(
+    x: &mut exec.Exec,
+    before: &exec.State,
+    refs: &[Untrusted[Str]],
+):
+    examples: true
+    for r in refs:
+        var same = [
+            "(= (select {before.lens} {r}) (select {x.state.lens} {r}))",
+        ]
+        for i in 0..before.heap.len:
+            same.push(
+                "(= (select {before.heap[i]} {r}) (select {x.state.heap[i]} {r}))",
+            )
+        exec.assume(&mut x, "(and {Str.join(same, " ")})")
 
 # Every array length is between 0 and `sorts.max_len()`.
 pub fn length_facts(x: &mut exec.Exec):

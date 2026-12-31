@@ -1,0 +1,13 @@
+# What a call is lent with `&mut` may change, also when it takes over an
+# array inside an `Option`.
+
+fn swap(xs: &mut [i64], extra: Option[[i64]]):
+    match extra:
+        Some(more): xs.push(more.len)
+        None: ()
+    if xs.len > 0: xs[0] = 1
+
+fn main():
+    var xs = [7]
+    swap(&mut xs, Some([2]))
+    assert xs.len == 1

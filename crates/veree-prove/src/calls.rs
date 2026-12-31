@@ -111,7 +111,16 @@ impl Exec<'_> {
                 true => Some(&none[..]),
                 false => roots.as_deref(),
             };
+            let before = self.state.clone();
             self.havoc_arrays(roots.as_deref(), resized);
+            if roots.is_none() {
+                // Nothing in the same call can change what it is lent (V0136).
+                for (refs, mode) in kept.iter().zip(&callee.modes) {
+                    if *mode == ParamMode::Shared {
+                        self.unchanged(&before, refs);
+                    }
+                }
+            }
             let s = self.fresh("Int", &format!("{}_steps", callee.name));
             self.assume(format!("(>= {s} 0)"));
             self.state.steps = format!("(+ {start} {s})");

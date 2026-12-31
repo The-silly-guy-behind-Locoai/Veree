@@ -150,7 +150,13 @@ pub fn call(
         # C changes elements, never how many there are.
         var resized = roots.clone()
         if b.body.kind == "Extern": resized = no_roots()
+        let before = x.state.clone()
         heap.havoc_arrays(&mut x, &roots, &resized)
+        if heap.any_array(&roots):
+            # Nothing in the same call can change what it is lent (V0136).
+            for i in 0..kept.len:
+                if f.modes[i] == "shared":
+                    heap.unchanged(&mut x, &before, &kept[i])
         let s = exec.fresh(&mut x, Untrusted("Int"), "{f.name}_steps")
         exec.assume(&mut x, "(>= {s} 0)")
         x.state.steps = "(+ {start} {s})"

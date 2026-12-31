@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_lent_arrays.vr
+---
+proved 1 of 2 checks
+--- stderr ---
+[V0300] Error: in `main`, could not prove that `assert` holds: xs.len == 1
+    ╭─[ fail_lent_arrays.vr:13:5 ]
+    │
+ 13 │     assert xs.len == 1
+    │     ─────────┬────────  
+    │              ╰────────── not_proved
+    │ 
+    │ Help: it can fail
+────╯
+--- exit code 1 ---

@@ -3,7 +3,7 @@
 //! So every alias sees a `push`, as at runtime. A new array gets a
 //! reference that `alloc` does not yet mark as in use.
 
-use crate::exec::Exec;
+use crate::exec::{Exec, State};
 use crate::sorts;
 use veree_ast::tast::*;
 use veree_diagnostics::Span;
@@ -294,6 +294,23 @@ impl Exec<'_> {
             same.join(" ")
         );
         self.assume(fact);
+    }
+
+    /// The arrays `refs` have the length and contents they had in `before`.
+    pub fn unchanged(&mut self, before: &State, refs: &[String]) {
+        for r in refs {
+            let mut same = vec![format!(
+                "(= (select {} {r}) (select {} {r}))",
+                before.lens, self.state.lens
+            )];
+            for (h, v) in &before.heap {
+                same.push(format!(
+                    "(= (select {v} {r}) (select {} {r}))",
+                    self.state.heap[h]
+                ));
+            }
+            self.assume(format!("(and {})", same.join(" ")));
+        }
     }
 
     /// Every array length is between 0 and [`sorts::MAX_LEN`]: no machine
