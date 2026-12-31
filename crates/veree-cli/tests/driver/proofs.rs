@@ -433,10 +433,14 @@ fn proved_builds(
         } else {
             super::run_with(Path::new("node"), &[module.to_str().unwrap()], &input)
         };
-        let run = veree_cli::run_input(&file, &input);
-        if (ours.0.as_str(), ours.1.as_str(), ours.2)
-            != (run.stdout.as_str(), run.stderr.as_str(), run.code)
-        {
+        // The interpreter cannot call C: such a program runs like Rust's.
+        let expected = if file.text.contains("\nextern \"") {
+            super::run_built(&theirs_path.with_extension(""), &input)
+        } else {
+            let run = veree_cli::run_input(&file, &input);
+            (run.stdout, run.stderr, run.code)
+        };
+        if ours != expected {
             wrong.push(format!("{target} {name}: runs differently: {ours:?}"));
         }
     }
