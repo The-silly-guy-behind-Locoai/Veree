@@ -356,6 +356,7 @@ The standard library is written in Veree and built into the compiler; `use std.t
 | `std.markdown` | `to_html(text)`: the HTML of a Markdown text from anywhere, as `Html`; nothing in the text can become a tag, an attribute or a link that runs code. No tables, raw HTML or reference links |
 | `std.math` | `abs`, `min`, `max`, `clamp`, `sign`, `gcd` |
 | `std.regex` | `Regex.compile(pattern)`, then `is_match`, `find`, `find_all`, `split`, `replace`, each also for text from outside (`_untrusted`); a match takes time in proportion to the text whatever the pattern, so there are no back-references or look-around |
+| `std.sort` | `sorted(xs, before)`: a stable merge sort; `before(a, b)` says whether `a` has to come before `b` |
 | `std.sql` | SQLite databases through the `sqlite3` program: `query(path, &statement)` (`Rows` with `len` and `get(row, column)`), `transaction(path, &statements)` (all or none), `render`; a `Statement` is the program's own `Sql` with `?` where each `Value` goes, so no value can change what it does |
 | `std.text` | `starts_with`, `ends_with`, `find`, `contains`, `split`, `replace`, `trim`, `repeat`, `character(code)` (the character with this number in Unicode, if there is one) |
 

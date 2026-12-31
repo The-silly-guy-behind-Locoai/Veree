@@ -352,6 +352,7 @@ code 0, said 3 bytes
 | `std.collections` | `Map[K, V]`, `Set[T]`, `filled(value, n)` |
 | `std.json` | `parse`, `write`, `get`, `at`, `count`, `as_text`, `as_i64`, `as_f64`, `as_bool`; the type `Json` |
 | `std.regex` | `Regex.compile(p)`, then `is_match`, `find`, `find_all`, `split`, `replace`; each has an `_untrusted` form |
+| `std.sort` | `sorted(xs, before)`: `before(a, b)` says whether `a` must come before `b`; equal ones keep their order |
 | `std.http` | `get(url)`, `post(url, kind, body)`; `Server.listen(address)`, `listen_tls` |
 | `std.sql` | SQLite: `query(path, &statement)`, `transaction(path, &statements)` (needs the `sqlite3` program) |
 | `std.markdown` | `to_html(text)`, safe for untrusted text |

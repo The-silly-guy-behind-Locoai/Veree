@@ -50,6 +50,7 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.regex_scan", include_str!("../std/regex_scan.vr")),
     ("std.regex_state", include_str!("../std/regex_state.vr")),
     ("std.regex_vm", include_str!("../std/regex_vm.vr")),
+    ("std.sort", include_str!("../std/sort.vr")),
     ("std.sql", include_str!("../std/sql.vr")),
     ("std.sql_big", include_str!("../std/sql_big.vr")),
     ("std.sql_float", include_str!("../std/sql_float.vr")),

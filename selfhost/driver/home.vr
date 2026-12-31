@@ -11983,6 +11983,111 @@ fn std_regex_vm() -> [Str]:
         "    else: []",
     ]
 
+# The source of `std.sort`, line by line.
+fn std_sort() -> [Str]:
+    [
+        "@level proved",
+        "module std.sort",
+        "",
+        "# Runs of this many elements are put in order one element at a time,",
+        "# which is faster than merging runs of one.",
+        "fn run() -> i64: 8",
+        "",
+        "# Put `xs[lo..hi]` in order, each element moved back to its place.",
+        "fn insert[T](xs: &mut [T], lo: i64, hi: i64, before: fn(T, T) -> bool):",
+        "    requires 0 <= lo <= hi <= xs.len",
+        "    ensures xs.len == old(xs.len)",
+        "    for i in lo..hi:",
+        "        let x = xs[i].clone()",
+        "        var at = i",
+        "        for at > lo and before(x.clone(), xs[at - 1].clone()):",
+        "            invariant lo <= at <= i",
+        "            decreases at",
+        "            xs[at] = xs[at - 1].clone()",
+        "            at -= 1",
+        "        xs[at] = x",
+        "",
+        "# Put `from[lo..mid]` and `from[mid..hi]`, each in order, into `to[lo..hi]`",
+        "# in order. Of two equal elements the one from the first part comes first.",
+        "fn merge[T](",
+        "    from: &[T],",
+        "    to: &mut [T],",
+        "    lo: i64,",
+        "    mid: i64,",
+        "    hi: i64,",
+        "    before: fn(T, T) -> bool,",
+        "):",
+        "    requires 0 <= lo <= mid <= hi <= from.len and to.len == from.len",
+        "    ensures to.len == old(to.len)",
+        "    var i = lo",
+        "    var j = mid",
+        "    for k in lo..hi:",
+        "        invariant lo <= i <= mid <= j <= hi and i + j == k + mid",
+        "        if i >= mid or j < hi and before(from[j].clone(), from[i].clone()):",
+        "            to[k] = from[j].clone()",
+        "            j += 1",
+        "        else:",
+        "            to[k] = from[i].clone()",
+        "            i += 1",
+        "",
+        "# Twice `width`, or `n` when that is less.",
+        "fn doubled(width: i64, n: i64) -> i64:",
+        "    requires 0 < width and 0 <= n",
+        "    ensures result > 0",
+        "    ensures result > width or result >= n",
+        "    examples: doubled(8, 100) == 16 and doubled(60, 100) == 100",
+        "    if width < n - width: 2 * width",
+        "    elif n > 0: n",
+        "    else: width",
+        "",
+        "# Merge each two runs of `width` elements next to each other in `from`",
+        "# into one in `to`.",
+        "fn pass[T](from: &[T], to: &mut [T], width: i64, before: fn(T, T) -> bool):",
+        "    requires width > 0 and to.len == from.len",
+        "    ensures to.len == old(to.len)",
+        "    let n = from.len",
+        "    var lo = 0",
+        "    for lo < n:",
+        "        invariant 0 <= lo <= n and to.len == n",
+        "        decreases n - lo",
+        "        var mid = n",
+        "        if n - lo > width: mid = lo + width",
+        "        var hi = n",
+        "        if n - mid > width: hi = mid + width",
+        "        merge(&from, &mut to, lo, mid, hi, before)",
+        "        lo = hi",
+        "",
+        "## The elements of `xs` in order: `before(a, b)` says whether `a` has to",
+        "## come before `b`. Elements of which neither does stay in the order they",
+        "## had. It takes time in proportion to n * log(n).",
+        "pub fn sorted[T](xs: [T], before: fn(T, T) -> bool) -> [T]:",
+        "    ensures result.len == xs.len",
+        "    examples:",
+        "        sorted([3, 1, 2], fn(a: i64, b: i64) -> bool: a < b) == [1, 2, 3]",
+        "        sorted([\"b\", \"\", \"a\"], fn(a: Str, b: Str) -> bool: a.len > b.len) == [\"b\", \"a\", \"\"]",
+        "    let n = xs.len",
+        "    var out = xs",
+        "    var lo = 0",
+        "    for lo < n:",
+        "        invariant 0 <= lo <= n and out.len == n",
+        "        decreases n - lo",
+        "        var hi = n",
+        "        if n - lo > run(): hi = lo + run()",
+        "        insert(&mut out, lo, hi, before)",
+        "        lo = hi",
+        "    if n <= run(): return out",
+        "    var other = out.clone()",
+        "    var width = run()",
+        "    for width < n:",
+        "        invariant width > 0 and out.len == n and other.len == n",
+        "        decreases n - width",
+        "        let twice = doubled(width, n)",
+        "        pass(&out, &mut other, width, before)",
+        "        pass(&other, &mut out, twice, before)",
+        "        width = doubled(twice, n)",
+        "    out",
+    ]
+
 # The source of `std.sql`, line by line.
 fn std_sql() -> [Str]:
     [
@@ -13100,6 +13205,7 @@ pub fn std_module(path: Untrusted[Str]) -> [Str]:
     if path == "std.regex_scan": return std_regex_scan()
     if path == "std.regex_state": return std_regex_state()
     if path == "std.regex_vm": return std_regex_vm()
+    if path == "std.sort": return std_sort()
     if path == "std.sql": return std_sql()
     if path == "std.sql_big": return std_sql_big()
     if path == "std.sql_float": return std_sql_float()
@@ -13111,4 +13217,4 @@ pub fn std_module(path: Untrusted[Str]) -> [Str]:
 # The modules of the standard library, as messages list them.
 pub fn std_paths() -> Str:
     examples: std_paths().len > 0
-    "std.collections, std.crypto, std.crypto_aead, std.crypto_bits, std.crypto_chacha, std.crypto_encoding, std.crypto_poly1305, std.crypto_sha256, std.http, std.json, std.json_number, std.json_text, std.markdown, std.markdown_blocks, std.markdown_inline, std.markdown_lines, std.markdown_links, std.markdown_text, std.math, std.regex, std.regex_class, std.regex_code, std.regex_parse, std.regex_repeat, std.regex_scan, std.regex_state, std.regex_vm, std.sql, std.sql_big, std.sql_float, std.sql_read, std.sql_write, std.text"
+    "std.collections, std.crypto, std.crypto_aead, std.crypto_bits, std.crypto_chacha, std.crypto_encoding, std.crypto_poly1305, std.crypto_sha256, std.http, std.json, std.json_number, std.json_text, std.markdown, std.markdown_blocks, std.markdown_inline, std.markdown_lines, std.markdown_links, std.markdown_text, std.math, std.regex, std.regex_class, std.regex_code, std.regex_parse, std.regex_repeat, std.regex_scan, std.regex_state, std.regex_vm, std.sort, std.sql, std.sql_big, std.sql_float, std.sql_read, std.sql_write, std.text"

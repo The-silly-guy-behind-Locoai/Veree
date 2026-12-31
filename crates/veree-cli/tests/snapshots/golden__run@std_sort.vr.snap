@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_sort.vr
+---
+0 wrong
+ 0c0 0c4 0c8 0c12 0c16 1c3 1c7 1c11 1c15 1c19 2c2 2c6 2c10 2c14 2c18 3c1 3c5 3c9 3c13 3c17
+9
+4
+1
+0
+1
+2
+30

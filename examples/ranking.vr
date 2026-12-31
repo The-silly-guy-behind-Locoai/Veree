@@ -1,19 +1,10 @@
 # Ranking a class with function values: the order to sort by and the test
 # a mark must pass are arguments, so one sort and one filter serve all.
+use std.sort
+
 type Mark:
     name: Str
     score: i64
-
-fn sort_by[T](xs: [T], before: fn(T, T) -> bool) -> [T]:
-    var out: [T] = []
-    for x in xs:
-        var i = out.len
-        out.push(x)
-        for i > 0 and before(x, out[i - 1]):
-            out[i] = out[i - 1]
-            i -= 1
-        out[i] = x
-    out
 
 fn keep[T](xs: [T], wanted: fn(T) -> bool) -> [T]:
     var out: [T] = []
@@ -42,9 +33,9 @@ fn main():
         Mark(name: "Di", score: 66),
         Mark(name: "Ed", score: 83),
     ]
-    show("by score", sort_by(class.clone(), by_score))
+    show("by score", sort.sorted(class.clone(), by_score))
     let later = fn(a: Mark, b: Mark) -> bool: a.name.byte(0) > b.name.byte(0)
-    show("by name, from the end", sort_by(class.clone(), later))
+    show("by name, from the end", sort.sorted(class.clone(), later))
     let passed = keep(class.clone(), at_least(70))
     show("passed", passed.clone())
     let points = total(passed.clone(), fn(r: Mark) -> i64: r.score)

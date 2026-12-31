@@ -1,0 +1,62 @@
+use std.sort
+
+# std.sort on every length up to past the size where it starts to merge,
+# on numbers, text, structs and lists; and that equal ones keep their
+# order.
+type Card:
+    suit: Str
+    rank: i64
+
+fn less(a: i64, b: i64) -> bool: a < b
+
+fn lower(a: Card, b: Card) -> bool: a.rank < b.rank
+
+fn shorter(a: [i64], b: [i64]) -> bool: a.len < b.len
+
+fn numbers(n: i64) -> [i64]:
+    var out: [i64] = []
+    var s = n
+    for i in 0..n:
+        s = (s * 7919 + 17) % 1009
+        out.push(s % 40 - 20)
+    out
+
+# How often `x` is in `xs`.
+fn count(xs: &[i64], x: i64) -> i64:
+    var n = 0
+    for y in xs:
+        if x == y: n += 1
+    n
+
+fn right(xs: &[i64], ys: &[i64]) -> bool:
+    if xs.len != ys.len: return false
+    for i in 0..ys.len:
+        if i > 0 and ys[i] < ys[i - 1]: return false
+        if count(&xs, ys[i]) != count(&ys, ys[i]): return false
+    true
+
+fn main():
+    var wrong = 0
+    for n in 0..70:
+        let xs = numbers(n)
+        let ys = sort.sorted(xs.clone(), less)
+        if not right(&xs, &ys): wrong += 1
+        if sort.sorted(ys.clone(), less) != ys: wrong += 1
+    print("{wrong} wrong")
+
+    var cards: [Card] = []
+    for i in 0..20: cards.push(Card(suit: "c{i}", rank: i * 7 % 4))
+    var line = ""
+    for c in sort.sorted(cards, lower): line = "{line} {c.rank}{c.suit}"
+    print(line)
+
+    let up = false
+    let either = fn(a: i64, b: i64) -> bool: (a < b) == up
+    for x in sort.sorted([4, 9, 1], either): print(x)
+
+    for row in sort.sorted([[5, 6], [], [7]], shorter): print(row.len)
+
+    # An order that contradicts itself gives some order, and no trap.
+    print(
+        sort.sorted(numbers(30), fn(a: i64, b: i64) -> bool: a <= b or a > b).len,
+    )
