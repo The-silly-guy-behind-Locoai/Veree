@@ -304,7 +304,10 @@ pub fn plain_pages(p: Pages) -> Html:
 pub fn layout(s: Shell) -> Html:
     examples:
         layout(Shell(title: Untrusted("<"), style: "/s.css", header: Html(""), main: Html("<p>"))).raw == "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>&lt;</title><link rel=\"stylesheet\" href=\"/s.css\"></head><body><header></header><main><p></main></body></html>"
-    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{Html.escape(s.title)}</title><link rel=\"stylesheet\" href=\"{escaped(safe_href(s.style))}\"></head><body><header>{s.header}</header><main>{s.main}</main></body></html>"
+    var link = Html("")
+    if s.style != "":
+        link = "<link rel=\"stylesheet\" href=\"{escaped(safe_href(s.style))}\">"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{Html.escape(s.title)}</title>{link}</head><body><header>{s.header}</header><main>{s.main}</main></body></html>"
 
 ## The headers every reply gets: no scripts or styles but the site's own
 ## files, no framing, no guessing of types, and no address sent elsewhere.

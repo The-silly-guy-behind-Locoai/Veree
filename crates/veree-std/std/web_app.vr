@@ -214,11 +214,11 @@ fn prepare[T](
         Err(no): return refused(&app, &input, no.status, no.why)
         Ok(found): queries = found
     var form: [web_forms.Field] = []
-    if is_form(&input):
+    if input.is_form():
         match web_forms.urlencoded(input.body, fields, size):
             Err(no): return refused(&app, &input, no.status, no.why)
             Ok(found): form = found
-    let held = held_session(&app, &input)
+    let held = web_session.sent(&app.sessions, &input.head, input.now)
     var session = web_session.session("")
     var newcomer = true
     match held:
@@ -284,26 +284,6 @@ fn refused[T](
     let code = if 400 <= status <= 599: status
     else: 400
     refuse(&app, &input, code, why)
-
-fn is_form(input: &web_input.Input) -> bool:
-    match input.header("Content-Type"):
-        None: false
-        Some(kind):
-            let wanted = "application/x-www-form-urlencoded"
-            if kind.len < wanted.len: return false
-            for i in 0..wanted.len:
-                if kind.byte(i) != wanted.byte(i): return false
-            true
-
-fn held_session[T](
-    app: &App[T],
-    input: &web_input.Input,
-) -> Option[web_session.Session]:
-    for c in web_session.cookies(&input.head):
-        if c.name == app.sessions.cookie:
-            let found = web_session.open(&app.sessions, c.value, input.now)
-            if found is Some: return found
-    None
 
 ## The handler's `reply` to `ctx`, as it goes out.
 pub fn finish[T](app: &App[T], ctx: &web.Ctx[T], reply: web.Reply) -> Response:
@@ -376,19 +356,25 @@ fn render[T](
         Some(s):
             if web_session.usable(&app.sessions):
                 let value = web_session.seal(&app.sessions, &s, input.now)
+                if value == "":
+                    return broken("the session is too large for a cookie\n")
                 head.push(named(
                     "Set-Cookie",
                     web_session.set_cookie(&app.sessions, value),
                 ))
-    if not http.headers_ok(&head):
-        return Response(
-            status: 500,
-            head: [named("Content-Type", "text/plain; charset=utf-8")],
-            body: Untrusted("a header had a line break\n"),
-        )
+    if not http.headers_ok(&head): return broken("a header had a line break\n")
     let status = if 200 <= shown.status <= 599: shown.status
     else: 500
     Response(status: status, head: head, body: body)
+
+# The 500 of a reply that cannot be sent as it is.
+fn broken(why: Str) -> Response:
+    ensures result.status == 500
+    Response(
+        status: 500,
+        head: [named("Content-Type", "text/plain; charset=utf-8")],
+        body: Untrusted(why),
+    )
 
 fn named(name: Str, value: Str) -> http.Header:
     http.Header(name: name, value: Untrusted(value))

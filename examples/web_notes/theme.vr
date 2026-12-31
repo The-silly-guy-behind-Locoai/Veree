@@ -1,0 +1,50 @@
+module theme
+
+use std.web
+use std.web_app
+use std.web_page
+
+# The look of web_notes: its own theme, layout, one component and error
+# page. Each is a value or a function of the same shape as the default, so
+# nothing of the framework is copied.
+
+## A dark green theme, with a few rules of its own.
+pub fn theme() -> web_page.Theme:
+    examples: theme().accent == "#14532d"
+    var t = web_page.theme()
+    t.accent = "#14532d"
+    t.background = "#f2f5f1"
+    t.radius = 2
+    t.extra = "header nav\{display:flex;gap:12px;align-items:center\} header form\{margin:0\}"
+    t
+
+## The page around every page: the default, with a footer.
+pub fn layout(s: web_page.Shell) -> Html:
+    examples:
+        layout(web_page.Shell(title: Untrusted("T"), style: "/s", header: Html(""), main: Html(""))).raw.len > 100
+    var page = s
+    page.main = "{s.main}<footer><small>web_notes, a Veree example</small></footer>"
+    web_page.layout(page)
+
+## The app's own alert, in place of `web_page.plain_alert`.
+pub fn alert(a: web_page.Alert) -> Html:
+    examples:
+        alert(web_page.Alert(kind: "error", said: Untrusted("<"))).raw == "<div class=\"alert error\" role=\"alert\"><strong>Sorry.</strong> &lt;</div>"
+    let lead = if a.kind == "error": Html("<strong>Sorry.</strong> ")
+    else: Html("")
+    let class = if a.kind == "error": Html("alert error")
+    else: Html("alert")
+    "<div class=\"{class}\" role=\"alert\">{lead}{Html.escape(a.said)}</div>"
+
+## The app's error page. The layout still goes around it.
+pub fn error_page(p: web_app.Problem) -> web.Reply:
+    examples:
+        error_page(web_app.Problem(status: 404, why: "gone", path: Untrusted("/"))).status == 404
+    let status = if 400 <= p.status <= 599: p.status
+    else: 500
+    let said = alert(web_page.Alert(kind: "error", said: Untrusted(p.why)))
+    let shown = web.page(
+        Untrusted("Error {status}"),
+        "<h1>Error {status}</h1>{said}<p><a href=\"/\">Back to your notes</a></p>",
+    )
+    shown.with_status(status)

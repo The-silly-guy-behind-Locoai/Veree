@@ -48,6 +48,13 @@ impl Session:
         ensures self.fields.len == 0 implies result is None
         web_forms.get(&self.fields, name)
 
+    ## Whether the session can be kept in a cookie: the whole value may take
+    ## `most_cookie()` bytes, since browsers drop larger cookies. A reply
+    ## with a session that does not fit is a 500 that says so.
+    pub fn fits(self, c: &Config) -> bool:
+        ensures not usable(&c) implies not result
+        seal(&c, &self, 1000000000000000) != ""
+
     ## Set `name`, which may not start with `_`.
     pub fn set(&mut self, name: Str, value: Untrusted[Str]):
         ensures self.fields.len >= 1
@@ -137,8 +144,14 @@ fn until(c: &Config, now: i64) -> i64:
     else: now
     start + seconds * 1000
 
+## The most bytes of a cookie's name and value together.
+pub fn most_cookie() -> i64:
+    ensures result == 3800
+    3800
+
 ## The value of the cookie that holds `s`, from the time `now` (in
-## milliseconds) for `c.seconds`; empty without a key.
+## milliseconds) for `c.seconds`; empty without a key, or if it would pass
+## `most_cookie()` bytes.
 pub fn seal(c: &Config, s: &Session, now: i64) -> Str:
     ensures not usable(&c) implies result == ""
     if not usable(&c): return ""
@@ -147,8 +160,10 @@ pub fn seal(c: &Config, s: &Session, now: i64) -> Str:
         parts.push("{web_forms.encode(f.name)}={web_forms.encode(f.value)}")
     let payload = Str.join(parts, "&")
     let named = "{c.cookie}={payload}"
-    if named.len > 100000: return ""
-    "{payload}.{signed(&c, Untrusted(named))}"
+    if named.len > most_cookie(): return ""
+    let mac = signed(&c, Untrusted(named))
+    if named.len + 1 + mac.len > most_cookie(): return ""
+    "{payload}.{mac}"
 
 ## The session in the cookie `value`, if the server made it and it has not
 ## ended.
@@ -205,6 +220,15 @@ pub fn set_cookie(c: &Config, value: Str) -> Str:
     var line = "{c.cookie}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={c.seconds}"
     if c.secure: line = "{line}; Secure"
     line
+
+## The session a request's header lines send, if one of them is good.
+pub fn sent(c: &Config, head: &[Untrusted[Str]], now: i64) -> Option[Session]:
+    ensures not usable(&c) implies result is None
+    for cookie in cookies(&head):
+        if cookie.name == c.cookie:
+            let found = open(&c, cookie.value, now)
+            if found is Some: return found
+    None
 
 ## The cookies a request's header lines send, at most 100.
 pub fn cookies(head: &[Untrusted[Str]]) -> [web_forms.Field]:
@@ -284,21 +308,40 @@ pub fn read_key(text: Untrusted[Str]) -> Option[Str]:
     if not 32 <= key.len <= 1000: return None
     Some(key)
 
-## The key in the file `path`; if there is none, a new one is made, written
-## there and closed to other users. Keep that file out of version control.
+## The key in the file `path`; if there is no such file (or an empty one),
+## a new key is made and written there, after the file is closed to other
+## users with `chmod 600`. A file that is there and cannot be read is an
+## error, not a reason for a new key. Keep it out of version control.
 pub fn key_file(path: Str) -> Result[Str, Str] ! fs, proc:
     match read_file(path):
         Ok(text):
+            if text.len == 0: return make_key_file(path)
             match read_key(text):
                 Some(key): Ok(key)
                 None: Err("`{path}` does not hold a key of hexadecimal digits")
-        Err:
-            match new_key():
+        Err(why):
+            match run_program("test", ["-e", path], ""):
+                Err(no): Err(no)
+                Ok(there):
+                    if there.code == 1: return make_key_file(path)
+                    Err(why)
+
+# Write an empty file, close it, and only then put a new key in it.
+fn make_key_file(path: Str) -> Result[Str, Str]:
+    match write_file(path, ""):
+        Err(why): Err(why)
+        Ok:
+            match run_program("chmod", ["600", path], ""):
                 Err(why): Err(why)
-                Ok(key):
-                    match write_file(path, "{key}\n"):
-                        Err(why): Err(why)
-                        Ok:
-                            match run_program("chmod", ["600", path], ""):
-                                Ok: Ok(key)
-                                Err(why): Err(why)
+                Ok(closed):
+                    if closed.code != 0:
+                        return Err("cannot close `{path}` to other users")
+                    write_key(path)
+
+fn write_key(path: Str) -> Result[Str, Str]:
+    match new_key():
+        Err(why): Err(why)
+        Ok(key):
+            match write_file(path, "{key}\n"):
+                Ok: Ok(key)
+                Err(why): Err(why)

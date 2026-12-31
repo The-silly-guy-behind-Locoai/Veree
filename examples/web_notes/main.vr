@@ -1,0 +1,355 @@
+# Notes with a login, a form, a table and a JSON API, on std.web. Run it in
+# this folder, so `session.key` and `notes.db` are made here:
+#
+#     veree run main.vr 127.0.0.1:8080 a-shared-password
+#
+# then open http://127.0.0.1:8080/. Anyone who knows the password signs in
+# under any name and sees only that name's notes. For real accounts, store a
+# salted `crypto.pbkdf2_sha256` hash per user. Safari keeps the session cookie
+# off plain http: set `app.sessions.secure = false` while you develop there.
+
+use std.crypto
+use std.crypto_encoding
+use std.http
+use std.json
+use std.sql
+use std.web
+use std.web_app
+use std.web_data
+use std.web_input
+use std.web_page
+use std.web_rows
+use std.web_session
+use theme
+
+type Page = Home or LoginPage or Login or Logout or Add or Remove or Api
+
+fn routes() -> [web_app.Route[Page]]:
+    [
+        web_app.get("/", Home),
+        web_app.get("/login", LoginPage),
+        web_app.post("/login", Login),
+        web_app.post("/logout", Logout),
+        web_app.post("/notes", Add),
+        web_app.post("/notes/:id/delete", Remove),
+        web_app.get("/api/notes", Api),
+    ]
+
+fn notes() -> web_data.Table:
+    web_data.Table(
+        name: "note",
+        columns: [web_data.words("owner"), web_data.words("title")],
+    )
+
+# Only the rows of `user`: every statement about notes carries this.
+fn own(user: Untrusted[Str]) -> [web_data.Cell]:
+    [web_data.text_cell("owner", user)]
+
+fn database() -> Str: "notes.db"
+
+# An old address moves to its new one before any route is looked for.
+fn moved(input: web_input.Input) -> Option[web.Reply]:
+    if input.target == "/index.html": Some(web.redirect(Untrusted("/")))
+    else: None
+
+fn new_app() -> web_app.App[Page]:
+    var app = web_app.app(routes())
+    app.theme = theme.theme()
+    app.kit.alert = fn(a: web_page.Alert) -> Html: theme.alert(a)
+    app.layout = fn(s: web_page.Shell) -> Html: theme.layout(s)
+    app.on_error = fn(p: web_app.Problem) -> web.Reply: theme.error_page(p)
+    app.before = moved
+    app.limits.body = 65536
+    app
+
+# The header of a signed-in visitor: their name and a button to sign out.
+fn bar(app: &web_app.App[Page], ctx: &web.Ctx[Page]) -> Html:
+    match ctx.user():
+        None: Html("<nav><a href=\"/login\">Sign in</a></nav>")
+        Some(user):
+            let out = web_page.form(
+                &app.kit,
+                web_page.Form(
+                    action: "/logout",
+                    token: ctx.csrf,
+                    fields: [],
+                    button: "Sign out",
+                ),
+            )
+            "<nav><span>{Html.escape(user)}</span>{out}</nav>"
+
+fn login_form(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    wrong: Str,
+) -> web.Reply:
+    let name = web_page.field(
+        &app.kit,
+        web_page.Input(
+            name: "name",
+            label: "Name",
+            kind: "text",
+            value: ctx.form("name"),
+            wrong: "",
+        ),
+    )
+    let password = web_page.field(
+        &app.kit,
+        web_page.Input(
+            name: "password",
+            label: "Password",
+            kind: "password",
+            value: Untrusted(""),
+            wrong: wrong,
+        ),
+    )
+    let form = web_page.form(
+        &app.kit,
+        web_page.Form(
+            action: "/login",
+            token: ctx.csrf,
+            fields: [name, password],
+            button: "Sign in",
+        ),
+    )
+    web.page(Untrusted("Sign in"), "<h1>Sign in</h1>{form}")
+
+# Whether two texts are equal, in the same time wherever they differ.
+fn same_password(given: Untrusted[Str], wanted: Str) -> bool:
+    if given.len > 1000 or wanted.len > 1000: return false
+    var bytes: [i64] = []
+    for i in 0..given.len:
+        invariant bytes.len == i
+        invariant forall k in 0..i: 0 <= bytes[k] <= 255
+        bytes.push(given.byte(i))
+    let right = crypto_encoding.bytes_of(wanted)
+    crypto.ct_equal(&bytes, &right)
+
+fn login(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    password: Str,
+) -> web.Reply:
+    var check = ctx.reader()
+    let name = check.text("name", 1, 40)
+    if not check.ok():
+        let again = login_form(&app, &ctx, "give a name and the password")
+        return again.with_status(422)
+    if not same_password(ctx.form("password"), password):
+        return login_form(&app, &ctx, "wrong password").with_status(403)
+    web.redirect(Untrusted("/")).with_session(ctx.sign_in(name))
+
+# The rows of a query about `user`'s notes, or why not.
+fn rows_of(user: Untrusted[Str]) -> Result[sql.Rows, Untrusted[Str]]:
+    run(web_data.list(&notes(), 1, 100, &own(user)))
+
+fn run(made: Result[sql.Statement, Str]) -> Result[sql.Rows, Untrusted[Str]]:
+    match made:
+        Err(why): Err(Untrusted(why))
+        Ok(statement): sql.query(database(), &statement)
+
+# The reason of a database failure goes to the terminal, not to the visitor.
+fn database_failed(why: Untrusted[Str]) -> web.Reply:
+    eprint(why)
+    web.fail(500, "the database failed")
+
+fn home(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    user: Untrusted[Str],
+    note_wrong: Str,
+) -> web.Reply:
+    match rows_of(user):
+        Err(why): database_failed(why)
+        Ok(rows):
+            var lines: [[Html]] = []
+            for i in 0..rows.len():
+                let id = web_rows.integer(&rows, i, "id")
+                let remove = web_page.form(
+                    &app.kit,
+                    web_page.Form(
+                        action: "/notes/{id}/delete",
+                        token: ctx.csrf,
+                        fields: [],
+                        button: "Remove",
+                    ),
+                )
+                lines.push([
+                    Html.escape(web_rows.text(&rows, i, "title")),
+                    remove,
+                ])
+            let list = web_page.table(
+                &app.kit,
+                web_page.Table(
+                    headings: ["Note", ""],
+                    rows: lines,
+                    empty: "No notes yet.",
+                ),
+            )
+            let field = web_page.field(
+                &app.kit,
+                web_page.Input(
+                    name: "title",
+                    label: "A new note",
+                    kind: "text",
+                    value: ctx.form("title"),
+                    wrong: note_wrong,
+                ),
+            )
+            let add = web_page.form(
+                &app.kit,
+                web_page.Form(
+                    action: "/notes",
+                    token: ctx.csrf,
+                    fields: [field],
+                    button: "Add",
+                ),
+            )
+            web.page(Untrusted("Notes"), "<h1>Notes</h1>{list}{add}")
+
+fn add(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    user: Untrusted[Str],
+) -> web.Reply:
+    var check = ctx.reader()
+    let title = check.text("title", 1, 200)
+    if not check.ok():
+        let again = home(&app, &ctx, user, "give a note of 1 to 200 characters")
+        return again.with_status(422)
+    var row = own(user)
+    row.push(web_data.text_cell("title", title))
+    match run(web_data.insert(&notes(), &row)):
+        Err(why): database_failed(why)
+        Ok: web.redirect(Untrusted("/"))
+
+fn remove(ctx: &web.Ctx[Page], user: Untrusted[Str]) -> web.Reply:
+    match ctx.param("id").to_i64():
+        None: web.not_found()
+        Some(id):
+            match run(web_data.delete(&notes(), id, &own(user))):
+                Err(why): database_failed(why)
+                Ok: web.redirect(Untrusted("/"))
+
+fn api(user: Untrusted[Str]) -> web.Reply:
+    match rows_of(user):
+        Err(why): database_failed(why)
+        Ok(rows):
+            var items: [json.Json] = []
+            for i in 0..rows.len():
+                items.push(json.Object(
+                    keys: [Untrusted("id"), Untrusted("title")],
+                    vals: [
+                        json.Whole(n: web_rows.integer(&rows, i, "id")),
+                        json.Text(s: web_rows.text(&rows, i, "title")),
+                    ],
+                ))
+            match json.write(&json.List(items: items)):
+                Ok(text): web.json(text)
+                Err(why):
+                    eprint(why)
+                    web.fail(500, "cannot write the notes")
+
+fn handle(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    password: Str,
+) -> web.Reply:
+    match ctx.route:
+        LoginPage: login_form(&app, &ctx, "")
+        Login: login(&app, &ctx, password)
+        Logout: web.redirect(Untrusted("/login")).with_session(ctx.sign_out())
+        Home:
+            match ctx.user():
+                Some(user): home(&app, &ctx, user, "")
+                None: web.redirect(Untrusted("/login"))
+        Add:
+            match ctx.user():
+                Some(user): add(&app, &ctx, user)
+                None: web.fail(403, "sign in first")
+        Remove:
+            match ctx.user():
+                Some(user): remove(&ctx, user)
+                None: web.fail(403, "sign in first")
+        Api:
+            match ctx.user():
+                Some(user): api(user)
+                None: web.fail(401, "sign in first")
+
+# What the app answers to one request.
+fn answer(
+    app: &web_app.App[Page],
+    input: web_input.Input,
+    password: Str,
+) -> web_app.Response:
+    match web_app.begin(&app, input):
+        Done(reply): reply
+        Run(ctx):
+            var shown = app.clone()
+            shown.header = bar(&app, &ctx)
+            web_app.finish(&shown, &ctx, handle(&app, &ctx, password))
+
+fn ask(text: Str) -> web_app.Response:
+    var app = new_app()
+    app.sessions.key = "0123456789abcdef0123456789abcdef"
+    let input = web_input.parse(Untrusted(text), 1000, 1)
+    match web_app.begin(&app, input):
+        Done(reply): reply
+        Run(ctx):
+            let reply = match ctx.route:
+                LoginPage: login_form(&app, &ctx, "")
+                Home: web.redirect(Untrusted("/login"))
+                Login: web.not_found()
+                Logout: web.not_found()
+                Add: web.not_found()
+                Remove: web.not_found()
+                Api: web.not_found()
+            web_app.finish(&app, &ctx, reply)
+
+test "the error page is the app's own":
+    let reply = ask("GET /nothing HTTP/1.1")
+    assert reply.status == 404
+
+test "a change without the form's token is refused":
+    let reply = ask("POST /notes HTTP/1.1")
+    assert reply.status == 403
+
+test "the old address moves":
+    let reply = ask("GET /index.html HTTP/1.1")
+    assert reply.status == 303
+
+fn main():
+    let words = program_args()
+    if words.len != 2:
+        print("usage: veree run main.vr ADDRESS PASSWORD")
+        return
+    var app = new_app()
+    match web_session.key_file("session.key"):
+        Ok(key): app.sessions.key = key
+        Err(why):
+            eprint(why)
+            exit(1)
+    match web_data.setup(database(), &[notes()]):
+        Ok: ()
+        Err(why):
+            eprint(why)
+            exit(1)
+    match http.Server.listen(words[0]):
+        Err(why):
+            eprint(why)
+            exit(1)
+        Ok(server):
+            print("listening on http://{words[0]}/")
+            var count = 0
+            for:
+                match server.next():
+                    Err(why):
+                        eprint(why)
+                        break
+                    Ok(request):
+                        count += 1
+                        let input = web_input.incoming(&request, now(), count)
+                        let reply = answer(&app, input, words[1])
+                        match web_app.send(request, reply):
+                            Ok: ()
+                            Err(why): eprint(why)

@@ -160,6 +160,14 @@ fn flow(port: u16, name: &str) {
     assert!(!list.contains("<script>"), "{name}: {list}");
     let forged = post(port, "/notes", cookie, "title=x");
     assert_eq!(status(&forged), 403, "{name}");
+    let head = send(port, b"HEAD / HTTP/1.1\r\nHost: x\r\n\r\n");
+    assert_eq!(status(&head), 200, "{name}: {head}");
+    assert!(head.contains("Content-Security-Policy"), "{name}: {head}");
+    assert!(head.ends_with("\r\n\r\n"), "{name}: a body after HEAD: {head}");
+    let length: u64 = between(&head, "Content-Length: ", "\r\n")
+        .parse()
+        .expect("a length");
+    assert!(length > 100, "{name}: {head}");
     let stolen = post(port, "/notes", "", &body);
     assert_eq!(status(&stolen), 403, "{name}");
     let empty = post(port, "/notes", cookie, &format!("_csrf={token}&title="));
@@ -242,6 +250,74 @@ fn the_new_web_app_serves_on_every_target() {
     let key = std::fs::metadata(dir.join("session.key")).expect("a key was made");
     assert_eq!(key.len(), 65);
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The key file is made closed to other users, kept from then on, and a
+/// file that cannot be read is an error, not a reason for a new key.
+#[test]
+#[cfg(unix)]
+fn the_key_file_is_closed_and_kept() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = std::env::temp_dir().join(format!("veree-key-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    std::fs::create_dir_all(&root).expect("a folder");
+    let program = "\
+use std.web_session
+
+fn main():
+    match web_session.key_file(\"session.key\"):
+        Ok(key): print(key)
+        Err: print(\"no key\")
+";
+    std::fs::write(root.join("main.vr"), program).expect("a program");
+    let run = || {
+        let out = Command::new(VEREE)
+            .args(["run", "main.vr"])
+            .current_dir(&root)
+            .output()
+            .expect("veree runs");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let key = root.join("session.key");
+    let mode = |m: u32| std::fs::set_permissions(&key, std::fs::Permissions::from_mode(m));
+    let first = run();
+    assert_eq!(first.len(), 64, "{first}");
+    let made = std::fs::metadata(&key).expect("a key file");
+    assert_eq!(made.permissions().mode() & 0o777, 0o600);
+    assert_eq!(run(), first);
+    mode(0o000).expect("closed");
+    // The superuser reads it anyway.
+    if std::fs::read(&key).is_err() {
+        assert_eq!(run(), "no key");
+    }
+    mode(0o600).expect("opened");
+    assert_eq!(run(), first);
+    std::fs::write(&key, "").expect("emptied");
+    let again = run();
+    assert_eq!(again.len(), 64);
+    assert_ne!(again, first);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// The example app checks without warnings and passes its tests.
+#[test]
+fn the_example_app_checks() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/web_notes");
+    for (command, file) in [
+        ("check", "main.vr"),
+        ("check", "theme.vr"),
+        ("test", "main.vr"),
+        ("test", "theme.vr"),
+    ] {
+        let out = Command::new(VEREE)
+            .args([command, file])
+            .current_dir(&dir)
+            .output()
+            .expect("veree runs");
+        let errors = String::from_utf8_lossy(&out.stderr);
+        assert!(out.status.success(), "{command} {file}: {errors}");
+        assert_eq!(errors, "", "{command} {file}");
+    }
 }
 
 /// Static files cannot be taken from outside their folder, and links are

@@ -250,8 +250,27 @@ fn noise(app: &web_app.App[Page]):
         if status < 200 or status >= 500: bad += 1
     print(bad)
 
+# A session too large for a cookie is not dropped in silence.
+fn too_large(app: &web_app.App[Page]):
+    var big = "x"
+    for i in 0..12: big = "{big}{big}"
+    match web_app.begin(&app, web_input.parse(Untrusted("GET / HTTP/1.1"), 1000, 2)):
+        Done(reply): print(reply.status)
+        Run(ctx):
+            let session = ctx.sign_in(Untrusted(big))
+            print(session.fits(&app.sessions))
+            print(ctx.sign_in(Untrusted("ann")).fits(&app.sessions))
+            let out = web_app.finish(
+                &app,
+                &ctx,
+                web.text(Untrusted("in")).with_session(session),
+            )
+            print(out.status)
+            print(out.body)
+
 fn main():
     let app = new_app()
+    too_large(&app)
     routing(&app)
     redirects(&app)
     forms(&app)

@@ -43,6 +43,18 @@ impl Input:
         ensures self.head.len == 0 implies result is None
         http.header_line(&self.head, name)
 
+    ## Whether the body says it is an `application/x-www-form-urlencoded` form.
+    pub fn is_form(self) -> bool:
+        ensures self.head.len == 0 implies not result
+        match self.header("Content-Type"):
+            None: false
+            Some(kind):
+                let wanted = "application/x-www-form-urlencoded"
+                if kind.len < wanted.len: return false
+                for i in 0..wanted.len:
+                    if kind.byte(i) != wanted.byte(i): return false
+                true
+
 pub fn incoming(r: &http.Request, now: i64, nonce: i64) -> Input:
     ensures result.now == now
     Input(
