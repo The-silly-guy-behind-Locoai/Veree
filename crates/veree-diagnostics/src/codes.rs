@@ -100,6 +100,11 @@ pub const UNKNOWN_MACRO: Code = code("V0159", "unknown_macro");
 pub const BAD_MACRO: Code = code("V0160", "bad_macro");
 pub const BAD_FN_VALUE: Code = code("V0161", "bad_function_value");
 
+pub const NOT_FETCHED: Code = code("V0165", "package_not_fetched");
+pub const BAD_LOCK: Code = code("V0166", "bad_lock_file");
+pub const COMMIT_CONFLICT: Code = code("V0167", "commit_conflict");
+pub const PACKAGE_LEAVES: Code = code("V0168", "package_leaves_folder");
+
 // ---- Proofs ----
 pub const NOT_PROVED: Code = code("V0300", "not_proved");
 pub const PROOF_UNKNOWN: Code = code("V0301", "proof_unknown");

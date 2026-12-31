@@ -199,7 +199,7 @@ fn bumped(v: Version, bump: Bump) -> Version {
 
 /// The package's .vr files, relative to `root`: not in `.veree`, and not in
 /// a folder that is a package of its own.
-fn vr_files(root: &Path, rel: &Path) -> Vec<PathBuf> {
+pub(crate) fn vr_files(root: &Path, rel: &Path) -> Vec<PathBuf> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir(root.join(rel)) else {
         return out;

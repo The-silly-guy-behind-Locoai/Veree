@@ -24,6 +24,34 @@ fn main() -> ExitCode {
     ExitCode::from(outcome.code.clamp(0, 255) as u8)
 }
 
+/// The commands on the dependencies of the package in this folder.
+fn dependencies(command: &str, flags: &[String], paths: &[String]) -> Outcome {
+    let here = std::path::Path::new(".");
+    let paths: Vec<&str> = paths.iter().map(String::as_str).collect();
+    let tag = flags.iter().find_map(|f| f.strip_prefix("--tag="));
+    let rev = flags.iter().find_map(|f| f.strip_prefix("--rev="));
+    let known = |f: &String| match command {
+        "add" => f.starts_with("--tag=") || f.starts_with("--rev="),
+        "fetch" => f == "--locked",
+        _ => false,
+    };
+    if let Some(bad) = flags.iter().find(|f| !known(f)) {
+        return usage(&format!("unknown option `{bad}` for `{command}`"));
+    }
+    match (command, paths.as_slice()) {
+        ("add", [name, source]) => veree_cli::add(here, name, source, tag, rev),
+        ("add", _) => usage("`add` takes a name and a source: `veree add log ../log`"),
+        ("remove", [name]) => veree_cli::remove(here, name),
+        ("remove", _) => usage("`remove` takes a dependency: `veree remove log`"),
+        ("fetch", []) => veree_cli::fetch(here, !flags.is_empty()),
+        ("update", []) => veree_cli::update(here, None),
+        ("update", [name]) => veree_cli::update(here, Some(name)),
+        ("packages", []) => veree_cli::list_packages(here),
+        ("update", _) => usage("`update` takes at most one dependency"),
+        _ => usage(&format!("`{command}` takes no argument")),
+    }
+}
+
 /// `veree grammar [--gbnf]` prints the grammar; `veree grammar --check
 /// <file>` says where a file leaves it; `--json-schema` prints the
 /// schema of syntax trees as JSON.
@@ -88,7 +116,7 @@ fn dispatch(args: &[String]) -> Outcome {
         if command == "run" && !paths.is_empty() {
             program_args.push(a.clone());
         } else if [
-            "--target", "--record", "--tasks", "--steps", "--depth", "--arch",
+            "--target", "--record", "--tasks", "--steps", "--depth", "--arch", "--tag", "--rev",
         ]
         .contains(&a.as_str())
         {
@@ -112,6 +140,9 @@ fn dispatch(args: &[String]) -> Outcome {
             }
             _ => usage("`approve` takes a dependency and an effect: `veree approve log io`"),
         };
+    }
+    if let "add" | "remove" | "fetch" | "update" | "packages" = command.as_str() {
+        return dependencies(command, &flags, &paths);
     }
     if command == "new" {
         return match (flags.as_slice(), paths.as_slice()) {

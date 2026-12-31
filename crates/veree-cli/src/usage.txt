@@ -44,6 +44,18 @@ commands:
   replay <trace>              rerun a recorded program on its recorded input
                               and report the first difference
   new <folder>                create a package: veree.toml and main.vr
+  add <name> <source> [--tag T | --rev COMMIT]
+                              add a dependency to ./veree.toml: a folder, or
+                              a git repository (https://, ssh://, file:// or
+                              git@host:path); says which effects to approve
+  remove <name>               take a dependency out of ./veree.toml
+  fetch [--locked]            fetch what veree.toml and veree.lock name into
+                              .veree/packages/, checking each SHA-256;
+                              --locked refuses if veree.lock would change
+  update [name]               move git dependencies to the newest version tag
+                              with the same major number, or the newest commit
+  packages                    list the dependencies, their versions and the
+                              effects they are allowed
   approve <dep> <effect>      allow dependency <dep> the effect <effect> in
                               ./veree.toml
   publish <folder>            release the package in <folder>: compare its

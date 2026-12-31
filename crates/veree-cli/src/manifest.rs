@@ -7,13 +7,16 @@
 //!
 //! [deps]
 //! log = { path = "../log", effects = ["io"] }
+//! web = { git = "https://example.com/web", tag = "v1.2.0" }
 //! ```
 //!
 //! The format is the part of TOML a manifest needs: sections, `key =
 //! value` lines, strings, arrays of strings and one-line tables. A
-//! dependency is a folder with its own `veree.toml`; `effects` lists what
-//! its code may do (none when left out).
+//! dependency is a folder with its own `veree.toml`, given by `path`, or
+//! a git repository, given by `git` with an optional `tag` or `rev` (see
+//! fetch.rs); `effects` lists what its code may do (none when left out).
 
+use crate::address;
 use std::ops::Range;
 
 pub struct Manifest {
@@ -22,14 +25,44 @@ pub struct Manifest {
     pub deps: Vec<Dep>,
 }
 
+#[derive(Clone)]
 pub struct Dep {
     pub name: String,
-    pub path: String,
+    pub source: Source,
     pub effects: Vec<String>,
     /// The dependency's line, for errors.
     pub span: Range<usize>,
     /// The `effects` array, brackets included, if there is one.
     pub effects_span: Option<Range<usize>>,
+    /// The `tag = "..."` or `rev = "..."` field, if there is one.
+    pub ask_span: Option<Range<usize>>,
+}
+
+/// Where a dependency comes from.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Source {
+    Path(String),
+    Git { url: String, ask: Ask },
+}
+
+/// Which commit of a git repository is wanted.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Ask {
+    /// The newest commit of the default branch.
+    Branch,
+    Tag(String),
+    Rev(String),
+}
+
+impl Ask {
+    /// How the lock file and messages write it.
+    pub fn text(&self) -> String {
+        match self {
+            Ask::Branch => "branch".to_string(),
+            Ask::Tag(t) => format!("tag {t}"),
+            Ask::Rev(r) => format!("rev {r}"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -142,10 +175,20 @@ fn dependency(name: &str, value: Value, span: Range<usize>) -> Result<Dep, Error
             format!("dependency `{name}` must be a table: `{{ path = \"...\" }}`"),
         ));
     };
-    let (mut path, mut effects, mut effects_span) = (None, Vec::new(), None);
+    let (mut path, mut git, mut tag, mut rev) = (None, None, None, None);
+    let (mut effects, mut effects_span, mut ask_span) = (Vec::new(), None, None);
     for (key, value, at) in fields {
         match (key.as_str(), value) {
             ("path", Value::Str(s)) => path = Some(s),
+            ("git", Value::Str(s)) => git = Some((s, at)),
+            ("tag", Value::Str(s)) => {
+                tag = Some((s, at.clone()));
+                ask_span = Some(at);
+            }
+            ("rev", Value::Str(s)) => {
+                rev = Some((s, at.clone()));
+                ask_span = Some(at);
+            }
             ("effects", Value::List(list)) => {
                 effects = list;
                 effects_span = Some(at);
@@ -154,22 +197,70 @@ fn dependency(name: &str, value: Value, span: Range<usize>) -> Result<Dep, Error
                 return Err((
                     at,
                     format!(
-                        "dependency `{name}` takes `path = \"...\"` and `effects = [...]`, not `{k}`"
+                        "dependency `{name}` takes `path`, `git`, `tag`, `rev` and `effects`, not `{k}`"
                     ),
                 ));
             }
         }
     }
-    let path = path.ok_or((
-        span.clone(),
-        format!("dependency `{name}` needs `path = \"...\"`"),
-    ))?;
+    let wrong =
+        |at: &Range<usize>, what: String| Err((at.clone(), format!("dependency `{name}`{what}")));
+    let source = match (path, git) {
+        (Some(_), Some(_)) => return wrong(&span, " takes `path` or `git`, not both".into()),
+        (None, None) => return wrong(&span, " needs `path = \"...\"` or `git = \"...\"`".into()),
+        (Some(path), None) => {
+            if tag.is_some() || rev.is_some() {
+                return wrong(
+                    &span,
+                    ": `tag` and `rev` go with `git`, not with `path`".into(),
+                );
+            }
+            Source::Path(path)
+        }
+        (None, Some((url, at))) => {
+            // The name becomes part of a folder name.
+            if !veree_parser::is_snake_case(name) {
+                let msg = format!(
+                    "`{name}` is not a package name: use lower case and `_`, like `my_tool`"
+                );
+                return Err((span, msg));
+            }
+            if !address::is_git_address(&url) {
+                let what = format!(
+                    ": `{url}` is not a git address; use https://, ssh://, file:// or git@host:path"
+                );
+                return wrong(&at, what);
+            }
+            let ask = match (tag, rev) {
+                (Some(_), Some(_)) => {
+                    return wrong(&span, " takes `tag` or `rev`, not both".into());
+                }
+                (Some((tag, at)), None) => {
+                    if !address::is_tag(&tag) {
+                        return wrong(&at, format!(": `{tag}` is not a tag name"));
+                    }
+                    Ask::Tag(tag)
+                }
+                (None, Some((rev, at))) => {
+                    if !address::is_rev(&rev) {
+                        let what =
+                            format!(": `{rev}` is not a commit; write 7 to 64 of its hex digits");
+                        return wrong(&at, what);
+                    }
+                    Ask::Rev(rev)
+                }
+                (None, None) => Ask::Branch,
+            };
+            Source::Git { url, ask }
+        }
+    };
     Ok(Dep {
         name: name.to_string(),
-        path,
+        source,
         effects,
         span,
         effects_span,
+        ask_span,
     })
 }
 
@@ -297,34 +388,6 @@ impl ValueParser<'_> {
     }
 }
 
-/// The manifest text with `effect` allowed for dependency `dep`: `veree
-/// approve`.
-pub fn approve(text: &str, dep: &str, effect: &str) -> Result<String, String> {
-    let manifest = parse(text).map_err(|(_, msg)| format!("veree.toml: {msg}"))?;
-    let Some(d) = manifest.deps.iter().find(|d| d.name == dep) else {
-        return Err(format!("veree.toml has no dependency `{dep}`"));
-    };
-    if d.effects.iter().any(|e| e == effect) {
-        return Err(format!("`{dep}` may already use `{effect}`"));
-    }
-    let mut effects = d.effects.clone();
-    effects.push(effect.to_string());
-    effects.sort();
-    let list: Vec<String> = effects.iter().map(|e| format!("\"{e}\"")).collect();
-    let list = format!("effects = [{}]", list.join(", "));
-    let mut out = text.to_string();
-    match &d.effects_span {
-        Some(at) => out.replace_range(at.clone(), &list),
-        None => {
-            let line = &text[d.span.clone()];
-            let close = d.span.start + line.rfind('}').expect("a dependency is a table");
-            let before = text[..close].trim_end().len();
-            out.replace_range(before..close, &format!(", {list} "));
-        }
-    }
-    Ok(out)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -343,22 +406,14 @@ mod tests {
     }
 
     #[test]
-    fn approve_adds_an_effect() {
-        let once = approve(TEXT, "log", "io").expect("approved");
-        assert!(once.contains("log = { path = \"../log\", effects = [\"io\"] }  # logging\n"));
-        let twice = approve(&once, "log", "diverge").expect("approved");
-        assert!(twice.contains("effects = [\"diverge\", \"io\"] }"));
-        assert!(approve(&twice, "log", "io").is_err());
-        assert!(approve(TEXT, "nope", "io").is_err());
-    }
-
-    #[test]
     fn rejects_what_it_does_not_know() {
         for bad in [
             "[package]\nname = \"a\"\nversion = \"1.0.0\"\nedition = \"x\"\n",
             "[tools]\n",
             "[package]\nname = \"a\"\n",
             "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nx = { path = \"p\", url = \"u\" }\n",
+            "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nx = { path = \"p\", git = \"https://h/x\" }\n",
+            "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nx = { git = \"-u\" }\n",
             "[package]\nname = \"a\"\nversion = \"1.0.0\"\n[deps]\nx = \"1.0\"\n",
         ] {
             assert!(parse(bad).is_err(), "accepted:\n{bad}");

@@ -1,15 +1,20 @@
 //! The `veree` driver. Each command is a function from a source file to an
 //! [`Outcome`], so golden tests can run commands without a subprocess.
 
+mod address;
 mod build;
 mod bundle;
 mod cc;
 mod context;
 mod diff;
+mod edit;
 mod explore;
 mod export;
+mod fetch;
+mod git;
 mod launch;
 mod load;
+mod lock;
 mod manifest;
 mod native;
 mod packages;
@@ -17,9 +22,11 @@ mod proving;
 mod publish;
 mod record;
 mod replay;
+mod sha256;
 mod testing;
 mod tls;
 mod trust;
+mod update;
 
 pub use build::{
     build_c, build_js, build_wasi, build_wasm, build_web, compile_c, compile_c_deep,
@@ -32,6 +39,7 @@ pub use context::{context, grammar_check, names};
 pub use diff::diff;
 pub use explore::{DEFAULT_LIMITS, explore};
 pub use export::{export_lean, export_text, lean_binary};
+pub use fetch::{add, fetch, list_packages, remove};
 pub use launch::{driver_binary, launch, veree_driver_chosen};
 pub use native::{build_llvm, build_native, compile_llvm, compile_native, compile_native_for};
 pub use packages::{approve, new_package};
@@ -40,6 +48,7 @@ pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
 pub use trust::trust;
+pub use update::update;
 
 use veree_ast::tast::{TExprKind, TProgram};
 use veree_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes, render_json, render_text};
