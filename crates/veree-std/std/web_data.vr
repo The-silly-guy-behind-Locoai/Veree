@@ -214,17 +214,19 @@ pub fn setup(path: Str, tables: &[Table]) -> Result[(), Untrusted[Str]] ! proc:
             Ok(made):
                 match sql.query(path, &made):
                     Err(why): return Err(why)
-                    Ok:
-                        match sql.query(path, &columns_query(&tables[i])):
-                            Err(why): return Err(why)
-                            Ok(have):
-                                match extend(&tables[i], &have):
-                                    Err(why): return Err(Untrusted(why))
-                                    Ok(more):
-                                        match sql.transaction(path, &more):
-                                            Err(why): return Err(why)
-                                            Ok: ()
+                    Ok: ()
+        match add_columns(path, &tables[i]):
+            Err(why): return Err(why)
+            Ok: ()
     Ok(())
+
+fn add_columns(path: Str, t: &Table) -> Result[(), Untrusted[Str]]:
+    match sql.query(path, &columns_query(&t)):
+        Err(why): Err(why)
+        Ok(have):
+            match extend(&t, &have):
+                Err(why): Err(Untrusted(why))
+                Ok(more): sql.transaction(path, &more)
 
 # ` WHERE a = ? AND b = ?` for the cells, their values pushed on `values`.
 fn condition(only: &[Cell], values: &mut [sql.Value]) -> Result[Str, Str]:
