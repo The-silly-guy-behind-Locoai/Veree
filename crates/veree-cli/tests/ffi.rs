@@ -281,7 +281,7 @@ fn every_other_way_says_to_build_c() {
     // Nothing reached from the tests calls C: they run.
     std::fs::write(
         dir.join("main.vr"),
-        "extern \"c\":\n    fn abs(x: i32) -> i32\n\nfn twice(x: i64) -> i64:\n    ensures result == x * 2\n    requires_small(x)\n\nfn requires_small(x: i64) -> i64:\n    if -100 < x < 100: x * 2 else: 0\n\nfn main(): print(abs(-1))\n",
+        "extern \"c\":\n    fn abs(x: i32) -> i32\n\nfn twice(x: i64) -> i64:\n    ensures result == x * 2\n    requires_small(x)\n\nfn requires_small(x: i64) -> i64:\n    if -100 < x and x < 100: x * 2\n    else: 0\n\nfn main(): print(twice(i64(abs(-1))))\n",
     )
     .expect("the program");
     let (said, _) = veree(&dir, &["test", "main.vr"]);
