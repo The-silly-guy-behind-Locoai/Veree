@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/checksum.vr
+---
+: 0
+Veree: 263093324
+123456789: 3421780262
+héllo, wörld: 210754866

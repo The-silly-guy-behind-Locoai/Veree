@@ -1,0 +1,26 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/fail_bits.vr
+---
+proved 2 of 4 checks
+--- stderr ---
+[V0300] Error: in `shifted`, could not prove that the shift amount `n` is in range 0..64
+   ╭─[ fail_bits.vr:5:5 ]
+   │
+ 5 │     1.shift_left(n)
+   │     ───────┬───────  
+   │            ╰───────── not_proved
+   │ 
+   │ Help: it fails when n = 64; running `shifted(64)` traps: shift amount 64 is out of range 0..64
+───╯
+[V0300] Error: in `masked`, could not prove that `ensures` holds: result == x
+   ╭─[ fail_bits.vr:9:5 ]
+   │
+ 9 │     ensures result == x
+   │     ─────────┬─────────  
+   │              ╰─────────── not_proved
+   │ 
+   │ Help: it fails when x = 8; running `masked(8)` traps: ensures of `masked` failed: result == x
+───╯
+--- exit code 1 ---

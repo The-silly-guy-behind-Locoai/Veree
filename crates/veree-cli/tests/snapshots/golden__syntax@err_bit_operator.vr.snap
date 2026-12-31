@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_bit_operator.vr
+---
+--- stderr ---
+[V0003] Error: Veree has no bitwise operators
+   ╭─[ err_bit_operator.vr:4:13 ]
+   │
+ 4 │     print(5 | 3)
+   │             ┬  
+   │             ╰── unexpected_character
+   │ 
+   │ Help: use the methods `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)` or `a.shift_left(n)`
+───╯
+--- exit code 1 ---

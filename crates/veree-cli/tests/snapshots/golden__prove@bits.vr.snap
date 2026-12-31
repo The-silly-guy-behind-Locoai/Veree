@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::prove(&load(path), false))"
+input_file: tests/golden/prove/bits.vr
+---
+proved 30 of 30 checks

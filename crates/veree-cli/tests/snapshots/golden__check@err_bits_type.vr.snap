@@ -1,0 +1,39 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_bits_type.vr
+---
+--- stderr ---
+[V0103] Error: the argument of `bit_and`: expected i32, found i64
+   ╭─[ err_bits_type.vr:4:44 ]
+   │
+ 4 │ fn mixed(a: i32, b: i64) -> i32: a.bit_and(b)
+   │                                            ┬  
+   │                                            ╰── type_mismatch
+   │ 
+   │ Help: narrow with `x.try_into[i32]()`, which returns an Option
+───╯
+[V0103] Error: the argument of `shift_left`: expected i64, found bool
+   ╭─[ err_bits_type.vr:8:24 ]
+   │
+ 8 │     print(3.shift_left(true))
+   │                        ──┬─  
+   │                          ╰─── type_mismatch
+───╯
+[V0121] Error: `bit_not` takes no arguments, found 1
+   ╭─[ err_bits_type.vr:9:11 ]
+   │
+ 9 │     print(3.bit_not(1))
+   │           ──────┬─────  
+   │                 ╰─────── invalid_call
+───╯
+[V0121] Error: f64 has no method `count_ones`
+    ╭─[ err_bits_type.vr:10:15 ]
+    │
+ 10 │     print(1.5.count_ones())
+    │               ─────┬────  
+    │                    ╰────── invalid_call
+    │ 
+    │ Help: methods are declared in an `impl` block; the built-in ones are `xs.push(v)`, `xs.pop()` and `x.try_into[T]()`
+────╯
+--- exit code 1 ---

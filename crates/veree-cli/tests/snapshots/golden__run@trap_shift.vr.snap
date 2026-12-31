@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/trap_shift.vr
+---
+1
+-2147483648
+--- stderr ---
+runtime error at trap_shift.vr:7:33: shift amount 32 is out of range 0..32
+--- exit code 101 ---
