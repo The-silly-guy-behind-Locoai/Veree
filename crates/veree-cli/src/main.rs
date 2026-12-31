@@ -96,6 +96,16 @@ fn test_options(flags: &[String]) -> Result<veree_cli::TestOptions, String> {
             o.tags.push(tag.to_string());
         } else if let Some(tag) = f.strip_prefix("--skip-tag=") {
             o.skip_tags.push(tag.to_string());
+        } else if let Some(text) = f.strip_prefix("--seeds=") {
+            let Some(seeds) = veree_cli::parse_seeds(text) else {
+                return Err("`--seeds START:COUNT` needs numbers, COUNT up to 1000000".into());
+            };
+            o.seeds = Some(seeds);
+        } else if let Some(text) = f.strip_prefix("--seed=") {
+            match text.parse::<i64>() {
+                Ok(s) if s < i64::MAX => o.seeds = Some((s, 1)),
+                _ => return Err("`--seed S` needs a number".into()),
+            }
         } else if f == "--list" {
             o.list = true;
         }
@@ -149,6 +159,8 @@ fn dispatch(args: &[String]) -> Outcome {
             "--tag",
             "--rev",
             "--skip-tag",
+            "--seeds",
+            "--seed",
         ]
         .contains(&a.as_str())
         {
@@ -291,9 +303,16 @@ fn dispatch(args: &[String]) -> Outcome {
             flags
                 .iter()
                 .filter(|f| {
-                    ["-k=", "--slowest=", "--tag=", "--skip-tag="]
-                        .iter()
-                        .any(|name| f.starts_with(name))
+                    [
+                        "-k=",
+                        "--slowest=",
+                        "--tag=",
+                        "--skip-tag=",
+                        "--seeds=",
+                        "--seed=",
+                    ]
+                    .iter()
+                    .any(|name| f.starts_with(name))
                 })
                 .cloned(),
         );
@@ -337,7 +356,16 @@ fn dispatch(args: &[String]) -> Outcome {
         "check" if has("--explore") => veree_cli::explore(&file, limits),
         "check" => veree_cli::check(&file, has("--json")),
         "prove" => veree_cli::prove_saving(&file, has("--json"), has("--save")),
-        "test" => veree_cli::test_chosen(&file, &tests),
+        "test" => {
+            let file_name = path.to_string();
+            veree_cli::test_chosen(
+                &file,
+                &veree_cli::TestOptions {
+                    file: file_name,
+                    ..tests
+                },
+            )
+        }
         "explain" => veree_cli::explain(&file),
         "export" if has("--lean") => veree_cli::export_lean(&file),
         "export" => usage("export needs `--lean`, the only format for now"),

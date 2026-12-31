@@ -57,9 +57,16 @@ impl Printer<'_> {
                     veree_ast::MacroBody::Code(_) => unreachable!("printed above"),
                 }
             }
-            ItemKind::Test { name, body, .. } => {
-                self.out
-                    .push_str(&format!("test \"{}\"", crate::expr::escape(name)));
+            ItemKind::Test {
+                name, params, body, ..
+            } => {
+                let head = format!("test \"{}\"", crate::expr::escape(name));
+                if params.is_empty() {
+                    self.out.push_str(&head);
+                } else {
+                    let params = self.param_texts(params);
+                    self.header(&format!("{head} "), &params, "");
+                }
                 self.block(*body, false);
             }
             ItemKind::Trait {
@@ -150,18 +157,40 @@ impl Printer<'_> {
         }
     }
 
-    /// A function: header (one parameter per line if it is too long) and
-    /// body, at the current indentation.
-    pub(crate) fn fn_decl(&mut self, f: &FnDecl) {
-        let params: Vec<String> = f
-            .params
+    /// Each parameter as it is written.
+    fn param_texts(&mut self, params: &[Param]) -> Vec<String> {
+        params
             .iter()
             .map(|p| match p.ty {
                 Some(t) => format!("{}: {}", p.name.text, self.ty(t)),
                 None if p.mut_self => "&mut self".to_string(),
                 None => p.name.text.clone(),
             })
-            .collect();
+            .collect()
+    }
+
+    /// `head(params)ret`, one parameter per line if it is too long, like a
+    /// long argument list.
+    fn header(&mut self, head: &str, params: &[String], ret: &str) {
+        let flat = format!("{head}({}){ret}:", params.join(", "));
+        if self.current_line_width() + flat.chars().count() <= MAX_WIDTH || params.is_empty() {
+            self.out
+                .push_str(&format!("{head}({}){ret}", params.join(", ")));
+        } else {
+            self.out.push_str(&format!("{head}(\n"));
+            let pad = "    ".repeat(self.indent + 1);
+            for p in params {
+                self.out.push_str(&format!("{pad}{p},\n"));
+            }
+            self.pad();
+            self.out.push_str(&format!("){ret}"));
+        }
+    }
+
+    /// A function: header (one parameter per line if it is too long) and
+    /// body, at the current indentation.
+    pub(crate) fn fn_decl(&mut self, f: &FnDecl) {
+        let params = self.param_texts(&f.params);
         let ret = match f.ret {
             Some(ret) if !matches!(self.ast.ty(ret).kind, TypeExprKind::Unit) => {
                 format!(" -> {}", self.ty(ret))
@@ -182,20 +211,7 @@ impl Printer<'_> {
             f.name.text,
             bounded(&f.type_params, &f.bounds)
         );
-        let flat = format!("{head}({}){ret}:", params.join(", "));
-        if self.current_line_width() + flat.chars().count() <= MAX_WIDTH || params.is_empty() {
-            self.out
-                .push_str(&format!("{head}({}){ret}", params.join(", ")));
-        } else {
-            // One parameter per line, like a long argument list.
-            self.out.push_str(&format!("{head}(\n"));
-            let pad = "    ".repeat(self.indent + 1);
-            for p in &params {
-                self.out.push_str(&format!("{pad}{p},\n"));
-            }
-            self.pad();
-            self.out.push_str(&format!("){ret}"));
-        }
+        self.header(&head, &params, &ret);
         self.block(f.body, true);
     }
 

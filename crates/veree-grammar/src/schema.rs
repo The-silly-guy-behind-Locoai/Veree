@@ -225,7 +225,11 @@ fn items(def: &mut impl FnMut(&str, Value)) {
             variant("View", r("ViewDecl")),
             variant(
                 "Test",
-                obj(vec![req("name", string()), req("body", r("Block"))]),
+                obj(vec![
+                    req("name", string()),
+                    params(),
+                    req("body", r("Block")),
+                ]),
             ),
             variant(
                 "Macro",

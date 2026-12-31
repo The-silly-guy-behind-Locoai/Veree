@@ -1,0 +1,173 @@
+module run.random
+
+# A `test` block with parameters, as veree-interp's random.rs runs it:
+# once for each seed, with the other inputs drawn from the seed, up to
+# the first that fails, whose inputs are then made smaller.
+
+use run.calls
+use run.props
+use run.rng
+use run.show
+use run.shrink
+use run.value
+
+# The most calls and loop iterations one example or test may take.
+fn steps() -> i64: 1000000
+
+# A machine for an example or a test.
+pub fn machine() -> value.Machine:
+    examples: machine().explain
+    var m = value.Machine.testing(steps())
+    m.explain = true
+    m
+
+# The verdict of a run that stopped.
+pub fn failure(m: &value.Machine) -> Untrusted[Str]:
+    examples:
+        failure(&machine()) == "FAILED: ended the program with exit code 0"
+    if m.stop == 1: return "FAILED: runtime error at {m.place}: {m.said}"
+    if m.stop == 2: return Untrusted("FAILED: did not finish")
+    Untrusted("FAILED: ended the program with exit code {m.code}")
+
+# How one run went: why it stopped (0: it did not), where, its verdict,
+# the two sides of a failing comparison and the steps it took.
+type Ran:
+    stop: i64
+    place: Untrusted[Str]
+    code: i64
+    verdict: Untrusted[Str]
+    seen: [Untrusted[Str]]
+    steps: i64
+
+# How a test went over its seeds: how many ran and were turned away, the
+# steps they took, and, if one failed, what `veree test` shows of it.
+pub type Outcome:
+    ran: i64
+    rejected: i64
+    steps: i64
+    failed: bool
+    verdict: Untrusted[Str]
+    seen: [Untrusted[Str]]
+    inputs: Untrusted[Str]
+    first: Untrusted[Str]
+    seed: i64
+
+fn run(
+    w: &value.World,
+    store: &value.Machine,
+    at: i64,
+    args: &[value.Value],
+) -> Ran:
+    var m = machine()
+    var copies: [value.Value] = []
+    for a in args: copies.push(shrink.copy(&store, &mut m, &a))
+    calls.invoke(&w, &mut m, at, copies, w.c.bodies[at].body.start)
+    var verdict = Untrusted("ok")
+    if m.stop > 0: verdict = failure(&m)
+    Ran(
+        stop: m.stop,
+        place: m.place,
+        code: m.code,
+        verdict: verdict,
+        seen: m.seen.clone(),
+        steps: m.done,
+    )
+
+# `name = value` for each parameter.
+fn inputs_text(
+    w: &value.World,
+    store: &value.Machine,
+    at: i64,
+    args: &[value.Value],
+) -> Untrusted[Str]:
+    var out = Untrusted("")
+    for i in 0..args.len:
+        let local = w.c.bodies[at].locals[i]
+        let shown = show.value_cut(&w, &store, &args[i], local.ty)
+        if i > 0: out = "{out}, "
+        out = "{out}{local.name} = {shown}"
+    out
+
+# Run test body `at`, which has `inputs` parameters, once for each of the
+# `count` seeds from `start`; with no `count`, 8 seeds if it takes the
+# seed, else 100.
+pub fn sweep(
+    w: &value.World,
+    at: i64,
+    inputs: i64,
+    start: i64,
+    count: i64,
+) -> Outcome ! clock, diverge, io, net, proc, rand:
+    var tys: [Untrusted[Str]] = []
+    var drawn: [Untrusted[Str]] = []
+    var seeded = -1
+    for i in 0..inputs:
+        let local = w.c.bodies[at].locals[i]
+        tys.push(local.ty)
+        if local.name == "seed" and local.ty == "i64": seeded = i
+        else: drawn.push(local.ty)
+    var cases = count
+    if count == 0:
+        cases = 100
+        if seeded >= 0: cases = 8
+    var out = Outcome(
+        ran: 0,
+        rejected: 0,
+        steps: 0,
+        failed: false,
+        verdict: Untrusted(""),
+        seen: [],
+        inputs: Untrusted(""),
+        first: Untrusted(""),
+        seed: 0,
+    )
+    for k in 0..cases:
+        let seed = start + k
+        var store = value.Machine.testing(steps())
+        var r = rng.Rng.new(Untrusted("seed {seed}"))
+        let made = props.draw(&w, &mut store, &mut r, &drawn)
+        if made.kind != 0:
+            out.rejected += 1
+            continue
+        var args: [value.Value] = []
+        var next = 0
+        for i in 0..inputs:
+            if i == seeded: args.push(value.Num(n: seed))
+            else:
+                args.push(made.args[next].clone())
+                next += 1
+        var done = run(&w, &store, at, &args)
+        out.steps += done.steps
+        out.ran += 1
+        if done.stop == 0: continue
+        let first = inputs_text(&w, &store, at, &args)
+        var runs = 0
+        for done.stop != 2:
+            decreases shrink.runs() - runs
+            var smaller = false
+            for trial in shrink.trials(&w, &mut store, &args, &tys, seeded):
+                if runs >= shrink.runs(): break
+                runs += 1
+                var check = value.Machine.testing(props.call_steps())
+                var copies: [value.Value] = []
+                for a in trial: copies.push(shrink.copy(&store, &mut check, &a))
+                if not props.allowed(&w, &mut check, &copies, &tys): continue
+                let again = run(&w, &store, at, &trial)
+                out.steps += again.steps
+                var same = again.stop == done.stop
+                if done.stop == 1: same = same and again.place == done.place
+                if done.stop == 3: same = same and again.code == done.code
+                if same:
+                    done = again
+                    args = trial.clone()
+                    smaller = true
+                    break
+            if not smaller or runs >= shrink.runs(): break
+        out.failed = true
+        out.verdict = done.verdict
+        out.seen = done.seen.clone()
+        out.inputs = inputs_text(&w, &store, at, &args)
+        if first != out.inputs: out.first = first
+        out.seed = seed
+        return out
+    out

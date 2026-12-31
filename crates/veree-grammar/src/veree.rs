@@ -87,6 +87,7 @@ fn items(g: &mut Grammar) {
                 ])),
                 lit("test "),
                 r("string"),
+                opt(seq(vec![lit(" "), r("params")])),
                 r("block-0"),
             ]),
             seq(vec![opt(lit("pub ")), lit("macro "), r("fn-0")]),

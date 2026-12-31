@@ -323,7 +323,12 @@ fn save_found(
 /// then every call saved in `tests/found/` for it. A call that still traps,
 /// does not finish or no longer checks fails.
 pub fn test_found(file: &SourceFile) -> Outcome {
-    test_chosen(file, &TestOptions::default())
+    let named = file.path.as_ref().map(|p| p.display().to_string());
+    let options = TestOptions {
+        file: named.unwrap_or_else(|| file.name.clone()),
+        ..TestOptions::default()
+    };
+    test_chosen(file, &options)
 }
 
 /// `veree test` with options that choose what runs.

@@ -131,8 +131,18 @@ impl Dumper<'_> {
                     self.expr(2, *p);
                 }
             }
-            ItemKind::Test { name, body, .. } => {
-                self.line(0, &format!("Test {}", quoted(name)));
+            ItemKind::Test {
+                name, params, body, ..
+            } => {
+                let mut head = format!("Test {}", quoted(name));
+                if !params.is_empty() {
+                    let params: Vec<String> = params
+                        .iter()
+                        .filter_map(|p| Some(format!("{}: {}", p.name.text, self.ty(p.ty?))))
+                        .collect();
+                    head = format!("{head} ({})", params.join(", "));
+                }
+                self.line(0, &head);
                 self.block(1, *body);
             }
             ItemKind::Macro(m) => {

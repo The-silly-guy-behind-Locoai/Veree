@@ -111,6 +111,7 @@ fn items(g: &mut gbnf.Grammar):
                 ])),
                 l("test "),
                 r("string"),
+                gbnf.opt(gbnf.seq([l(" "), r("params")])),
                 r("block-0"),
             ]),
             gbnf.seq([pub_word(), l("macro "), r("fn-0")]),

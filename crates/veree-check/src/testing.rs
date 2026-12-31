@@ -7,8 +7,8 @@
 
 use crate::{Checker, FnCtx, Mode};
 use veree_ast::tast::*;
-use veree_ast::{BlockId, FnDecl, ItemKind, Member, Name, StmtKind};
-use veree_diagnostics::Span;
+use veree_ast::{BlockId, FnDecl, ItemKind, Member, Name, Param, StmtKind};
+use veree_diagnostics::{Span, codes};
 
 impl Checker<'_> {
     pub(crate) fn check_tests(&mut self) {
@@ -30,8 +30,9 @@ impl Checker<'_> {
                     ItemKind::Test {
                         name,
                         name_span,
+                        params,
                         body,
-                    } => self.test(name, *name_span, *body, &item.attrs),
+                    } => self.test(name, *name_span, params, *body, &item.attrs),
                     _ => {}
                 }
             }
@@ -72,12 +73,22 @@ impl Checker<'_> {
         }
     }
 
-    fn test(&mut self, name: &str, span: Span, body: BlockId, attrs: &[Name]) {
+    fn test(&mut self, name: &str, span: Span, params: &[Param], body: BlockId, attrs: &[Name]) {
         self.probe_function(&format!("test {name:?}"), Some(body));
+        let inputs: Vec<(&Name, Ty)> = params
+            .iter()
+            .filter_map(|p| Some((&p.name, self.input(p)?)))
+            .collect();
         let func = self.nullary(&format!("test {name:?}"), span, Ty::Unit, |c| {
+            for (name, ty) in &inputs {
+                c.declare(&name.text, ty.clone(), false, name.span);
+            }
             let block = c.ast.block(body);
             c.stmts(&block.stmts, Mode::Discard, true, block.span)
         });
+        let f = &mut self.prog.fns[func.0 as usize];
+        f.params = (0..inputs.len() as u32).map(LocalId).collect();
+        f.modes = vec![ParamMode::Owned; inputs.len()];
         let skip = attrs.iter().find_map(|a| argument(&a.text, "skip"));
         let mut tags: Vec<String> = attrs
             .iter()
@@ -90,6 +101,66 @@ impl Checker<'_> {
             skip,
             tags,
         });
+    }
+
+    /// The type of a test's parameter, which `veree test` draws values of.
+    fn input(&mut self, p: &Param) -> Option<Ty> {
+        let (mode, written) = self.param_type(p.ty?);
+        let ty = self.resolve(written);
+        let name = &p.name.text;
+        let span = p.name.span;
+        let wrong = if ty == Ty::Error {
+            return Some(ty);
+        } else if mode != ParamMode::Owned {
+            Some((
+                "a test's inputs are values, not borrows".to_string(),
+                "remove the `&`".to_string(),
+            ))
+        } else if name == "seed" && ty != Ty::I64 {
+            Some((
+                "`seed` is the seed of the run, an `i64`".to_string(),
+                "write `seed: i64`, or give the input another name".to_string(),
+            ))
+        } else if !self.drawn(&ty, &mut Vec::new()) {
+            Some((
+                format!("`veree test` cannot make values of type `{}`", self.prog.ty_name(&ty)),
+                "a test's inputs are numbers, `bool`, `Str`, arrays, `Option`, `Result` and your own types of these".to_string(),
+            ))
+        } else {
+            None
+        };
+        if let Some((message, hint)) = wrong {
+            self.error_hint(codes::BAD_TEST_INPUT, span, message, hint);
+        }
+        Some(ty)
+    }
+
+    /// Whether values of `ty` can be made. `seen` holds the types being
+    /// looked into.
+    fn drawn(&self, ty: &Ty, seen: &mut Vec<TypeId>) -> bool {
+        let id = match ty {
+            Ty::I32 | Ty::I64 | Ty::F64 | Ty::Bool | Ty::Str | Ty::Unit => return true,
+            Ty::Array(t) | Ty::Option(t) | Ty::Secret(t) | Ty::Untrusted(t) => {
+                return self.drawn(t, seen);
+            }
+            Ty::Measure(base, _) => return self.drawn(base, seen),
+            Ty::Result(t, e) => return self.drawn(t, seen) && self.drawn(e, seen),
+            Ty::Struct(id) | Ty::Sum(id) | Ty::Distinct(id) => *id,
+            _ => return false,
+        };
+        if seen.contains(&id) {
+            return true;
+        }
+        seen.push(id);
+        let all = match &self.prog.types[id.0 as usize] {
+            TypeDef::Struct { fields, .. } => fields.iter().all(|f| self.drawn(&f.ty, seen)),
+            TypeDef::Sum { variants, .. } => variants
+                .iter()
+                .all(|v| v.fields.iter().all(|f| self.drawn(&f.ty, seen))),
+            TypeDef::Distinct { base, .. } => self.drawn(base, seen),
+        };
+        seen.pop();
+        all
     }
 
     /// A function with no parameters whose body `body` checks.

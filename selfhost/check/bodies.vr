@@ -4,6 +4,7 @@ module check.bodies
 # predicates of refinement types, `examples:` lines and `test` blocks.
 
 use check.code
+use check.decls
 use check.exprs
 use check.generics
 use check.measures
@@ -97,6 +98,76 @@ fn examples(c: &mut state.Checker, item: &tree.Node, k: i64):
                 label: label,
             ))
 
+# The parameters of a test, which `veree test` draws values of: its
+# first locals.
+fn declare_inputs(c: &mut state.Checker, item: &tree.Node):
+    var names: [tree.Node] = []
+    var tys: [Untrusted[Str]] = []
+    for i in 1..item.info.len:
+        let written = item.info[i].kids[0].clone()
+        let name = item.info[i].info[0].clone()
+        let borrowed = written.kind == "TRef"
+        var t = Untrusted("")
+        if borrowed: t = decls.resolve(&mut c, &written.kids[0])
+        else: t = decls.resolve(&mut c, &written)
+        names.push(name.clone())
+        tys.push(t)
+        if t == "?": continue
+        var message = Untrusted("")
+        var hint = Untrusted("")
+        var seen: [Untrusted[Str]] = []
+        if borrowed:
+            message = Untrusted("a test's inputs are values, not borrows")
+            hint = Untrusted("remove the `&`")
+        elif name.text == "seed" and t != "i64":
+            message = Untrusted("`seed` is the seed of the run, an `i64`")
+            hint = Untrusted(
+                "write `seed: i64`, or give the input another name",
+            )
+        elif not drawn(&c, t, &mut seen):
+            message = "`veree test` cannot make values of type `{ty.shown(t)}`"
+            hint = Untrusted(
+                "a test's inputs are numbers, `bool`, `Str`, arrays, `Option`, `Result` and your own types of these",
+            )
+        if message.len > 0: c.say("V0172", name.start, name.end, message, hint)
+    for i in 0..names.len:
+        c.declare(names[i].text, tys[i], false, names[i].start, names[i].end)
+
+# Whether values of type `t` can be made. `seen` holds the types being
+# looked into.
+fn drawn(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    seen: &mut [Untrusted[Str]],
+) -> bool:
+    if t == "i32" or t == "i64" or t == "f64" or t == "bool": return true
+    if t == "Str" or t == "()" or ty.is_measure(t): return true
+    if ty.is_array(t): return drawn(&c, ty.elem(t), &mut seen)
+    if (
+        ty.wraps(t, "Option")
+        or ty.wraps(t, "Secret")
+        or ty.wraps(t, "Untrusted")
+    ): return drawn(&c, ty.first(t), &mut seen)
+    if ty.wraps(t, "Result"):
+        return (
+            drawn(&c, ty.first(t), &mut seen)
+            and drawn(&c, ty.second(t), &mut seen)
+        )
+    let i = c.find_type(t)
+    if i < 0: return false
+    for s in seen:
+        if s == t: return true
+    seen.push(t)
+    let d = c.types[i].clone()
+    var all = d.kind == "struct" or d.kind == "sum" or d.kind == "distinct"
+    for f in d.fields:
+        if all: all = drawn(&c, f.ty, &mut seen)
+    for v in d.variants:
+        for f in v.fields:
+            if all: all = drawn(&c, f.ty, &mut seen)
+    if all and d.kind == "distinct": all = drawn(&c, d.base, &mut seen)
+    all
+
 # Each `test "name":` block is checked as the body of a function that
 # takes nothing and gives nothing; tests are run by `veree test`, never
 # compiled.
@@ -107,10 +178,11 @@ pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
         c.enter(m)
         for item in files[m]:
             if item.kind == "Test":
-                let named = "test {item.text}"
+                let named = "test {item.info[0].text}"
                 probe.function(&mut c, named, &item.kids[0], true)
                 c.start_fn(Untrusted("()"))
                 c.push_scope()
+                declare_inputs(&mut c, &item)
                 let v = code.block(
                     &mut c,
                     &item.kids[0],
@@ -122,7 +194,7 @@ pub fn check_tests(c: &mut state.Checker, files: &[[tree.Node]]):
                 c.result = c.hidden(Untrusted("result"), Untrusted("()"), false)
                 let locals = c.locals.clone()
                 var label = Untrusted("")
-                if m == 0: label = "test {item.text}"
+                if m == 0: label = "test {item.info[0].text}"
                 c.bodies.push(state.Body(
                     sig: -1,
                     locals: locals,

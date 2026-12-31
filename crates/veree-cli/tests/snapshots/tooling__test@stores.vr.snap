@@ -3,8 +3,10 @@ source: crates/veree-cli/tests/tooling.rs
 expression: "show(&veree_cli::test_found(&load(path)))"
 input_file: tests/golden/test/stores.vr
 ---
-property end: FAILED: `end(Row(cells: []), -15)`: runtime error at stores.vr:9:5: index -1 is out of bounds for an array of length 0
-property add: FAILED: `add([9223372036854775806, 12, -13, 19], 18)`: runtime error at stores.vr:14:5: integer overflow in `+` (i64)
+property end: FAILED: `end(Row(cells: []), 0)`: runtime error at stores.vr:9:5: index -1 is out of bounds for an array of length 0
+    first found: `end(Row(cells: []), -15)`
+property add: FAILED: `add([9223372036854775790], 18)`: runtime error at stores.vr:14:5: integer overflow in `+` (i64)
+    first found: `add([9223372036854775806, 12, -13, 19], 18)`
 property first: ok (80 calls; `requires` turned away 20)
 1 passed, 2 failed
 --- exit code 1 ---

@@ -145,7 +145,11 @@ fn item_lines(out: &mut fromcode.Out, kind: &json.Json, public: Str):
                 )
     elif tag == "View": view_lines(&mut out, &d, public)
     elif tag == "Test":
-        out.lines.push("test \"{json.text_of(&fromcode.field(&d, "name"))}\":")
+        var ps = param_list(&fromcode.field(&d, "params"))
+        if ps.len > 0: ps = " ({ps})"
+        out.lines.push(
+            "test \"{json.text_of(&fromcode.field(&d, "name"))}\"{ps}:",
+        )
         fromcode.block(&mut out, &fromcode.field(&d, "body"), 1)
     elif tag == "Macro": macro_lines(&mut out, &d, public)
     elif tag == "Comment": out.lines.push(fromcode.comment_text(&d))

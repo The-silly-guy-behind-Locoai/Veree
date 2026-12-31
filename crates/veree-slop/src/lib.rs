@@ -135,8 +135,10 @@ fn functions(ast: &Ast) -> Vec<Func> {
                 body,
                 name_span,
                 name,
+                params,
             } => {
                 let mut w = Walk::new(ast);
+                declare_params(&mut w, params);
                 w.block(*body);
                 let name = Name {
                     text: format!("test {name:?}"),

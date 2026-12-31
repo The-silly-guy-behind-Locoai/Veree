@@ -28,6 +28,13 @@ pub fn show_cut(prog: &TProgram, v: &Value, ty: &Ty) -> String {
     cut(&out)
 }
 
+/// A value of type `ty` as it would be written, whole.
+pub fn show(prog: &TProgram, v: &Value, ty: &Ty) -> String {
+    let mut out = String::new();
+    write(prog, v, ty, usize::MAX, &mut out);
+    out
+}
+
 /// A type's name as a constructor writes it: without type arguments.
 fn constructor(name: &str) -> &str {
     name.split('[').next().unwrap_or(name)

@@ -20,6 +20,7 @@ pub type Options:
     slowest: i64
     tags: [Str]
     skip_tags: [Str]
+    seeds: tests.Seeds
 
 # Whether `args` are a test command this understands: then it has run.
 pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
@@ -31,6 +32,7 @@ pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
         slowest: -1,
         tags: [],
         skip_tags: [],
+        seeds: tests.Seeds(start: 0, count: 0, file: ""),
     )
     var path = ""
     var paths = 0
@@ -39,7 +41,8 @@ pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
         decreases args.len - i
         let word = args[i]
         let tagging = word == "--tag" or word == "--skip-tag"
-        let valued = word == "-k" or word == "--slowest" or tagging
+        let seeding = word == "--seeds" or word == "--seed"
+        let valued = word == "-k" or word == "--slowest" or tagging or seeding
         if valued and i + 1 >= args.len: return false
         if word == "-k":
             o.filtered = true
@@ -50,6 +53,15 @@ pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
                     if n < 0: return false
                     o.slowest = n
                 None: return false
+        elif word == "--seed":
+            match args[i + 1].to_i64():
+                Some(n):
+                    if n == 9223372036854775807: return false
+                    o.seeds.start = n
+                    o.seeds.count = 1
+                None: return false
+        elif word == "--seeds":
+            if not seeds(args[i + 1], &mut o.seeds): return false
         elif word == "--tag": o.tags.push(args[i + 1])
         elif word == "--skip-tag": o.skip_tags.push(args[i + 1])
         elif word == "--list": o.list = true
@@ -60,12 +72,34 @@ pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
         if valued: i += 2
         else: i += 1
     if paths != 1: return false
+    o.seeds.file = path
     match read_file(path):
         Ok(src): run(path, src, o)
         Err(e):
             eprint("error: {e}")
             exit(1)
     true
+
+# `START:COUNT`, or `COUNT` seeds from 0, up to a million.
+fn seeds(text: Str, out: &mut tests.Seeds) -> bool:
+    var colon = -1
+    for i in 0..text.len:
+        if colon < 0 and text.byte(i) == 58: colon = i
+    var first = Some(0)
+    if colon >= 0: first = text[0..colon].to_i64()
+    var count = text.to_i64()
+    if colon >= 0: count = text[colon + 1..text.len].to_i64()
+    match first:
+        Some(s):
+            match count:
+                Some(n):
+                    if n < 1 or n > 1000000: return false
+                    if s > 9223372036854775807 - n: return false
+                    out.start = s
+                    out.count = n
+                    true
+                None: false
+        None: false
 
 fn run(path: Str, src: Untrusted[Str], o: Options):
     let whole = checking.checked(path, src)
@@ -85,6 +119,7 @@ fn run(path: Str, src: Untrusted[Str], o: Options):
             at: i,
             skip: Untrusted(""),
             tags: [],
+            inputs: 0,
         ))
     var chosen: [tests.Item] = []
     for item in items:
@@ -98,7 +133,8 @@ fn run(path: Str, src: Untrusted[Str], o: Options):
         return
     var report = tests.Report.new()
     for item in chosen:
-        if item.kind != "saved": tests.run_item(&w, &item, &mut report)
+        if item.kind != "saved":
+            tests.run_item(&w, &item, &o.seeds, &mut report)
     for item in chosen:
         if item.kind == "saved":
             let verdict = saved.replay_found(path, src, calls[item.at].text)

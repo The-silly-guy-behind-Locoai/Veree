@@ -179,6 +179,9 @@ pub enum ItemKind {
         name: String,
         #[serde(skip)]
         name_span: Span,
+        /// `test "name" (seed: i64):` inputs drawn for each run.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        params: Vec<Param>,
         body: BlockId,
     },
     /// `macro name(a, b) = expr` or `macro name(a, b):` with a block:

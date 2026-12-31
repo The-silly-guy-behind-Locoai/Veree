@@ -450,4 +450,4 @@ pub(crate) fn failure(message: String) -> Outcome {
     }
 }
 
-pub use test_options::TestOptions;
+pub use test_options::{TestOptions, parse_seeds};

@@ -9,8 +9,8 @@
 
 use crate::test_options::TestOptions;
 use veree_ast::tast::{FnId, TProgram};
-use veree_diagnostics::{Sources, quoted, str_literal};
-use veree_interp::{CALL_STEPS, Property, Stop};
+use veree_diagnostics::{Sources, str_literal};
+use veree_interp::{CALL_STEPS, Property, Random, Stop, cut};
 
 /// The most calls and loop iterations one example or test may take.
 const TEST_STEPS: u64 = 1_000_000;
@@ -90,7 +90,7 @@ pub(crate) fn items(prog: &TProgram, sources: &Sources) -> Vec<Item> {
             None => Case::Test(t.func),
         };
         items.push(Item {
-            label: format!("test {}", quoted(&t.name)),
+            label: format!("test {}", str_literal(&t.name)),
             case,
             tags: t.tags.clone(),
         });
@@ -114,12 +114,15 @@ pub(crate) fn run_item(
     prog: &TProgram,
     sources: &Sources,
     item: &Item,
-    _options: &TestOptions,
+    options: &TestOptions,
     report: &mut Report,
 ) {
     let label = &item.label;
     match item.case {
         Case::Example(f) => run_one(prog, sources, f, label, true, report),
+        Case::Test(f) if !prog.func(f).params.is_empty() => {
+            run_random(prog, sources, f, label, options, report);
+        }
         Case::Test(f) => run_one(prog, sources, f, label, false, report),
         Case::Skipped(ref why) => {
             report.skipped += 1;
@@ -151,6 +154,80 @@ fn run_one(
     report.steps.push((done.steps, label.to_string()));
 }
 
+/// A test with parameters: a run for each seed.
+fn run_random(
+    prog: &TProgram,
+    sources: &Sources,
+    f: FnId,
+    label: &str,
+    options: &TestOptions,
+    report: &mut Report,
+) {
+    let mut steps = 0;
+    let seeds = options.seeds;
+    match veree_interp::random_test(prog, sources, f, seeds, TEST_STEPS, &mut steps) {
+        Random::Passed { ran: 0, .. } => {
+            report.skipped += 1;
+            report.out += &format!("{label} skipped: no input drawn was one its types allow\n");
+            return;
+        }
+        Random::Passed { ran, rejected } => {
+            let seeded = prog
+                .func(f)
+                .params
+                .iter()
+                .any(|p| prog.func(f).locals[p.0 as usize].name == "seed");
+            let what = if seeded { "seed" } else { "case" };
+            let many = if ran == 1 { "" } else { "s" };
+            let mut said = format!("ok ({ran} {what}{many}");
+            if rejected > 0 {
+                said += &format!("; {rejected} turned away");
+            }
+            report.line(label, &(said + ")"), true);
+        }
+        Random::Failed(failed) => {
+            let stop = match &failed.ran.result {
+                Err(stop) => failure(stop),
+                Ok(_) => unreachable!("a failed run stopped"),
+            };
+            report.line(label, &stop, false);
+            if let Some((left, right)) = &failed.ran.comparison {
+                report.out += &format!("    left: {left}\n    right: {right}\n");
+            }
+            report.out += &format!("    inputs: {}\n", failed.inputs);
+            if let Some(first) = &failed.first {
+                report.out += &format!("    first found: {first}\n");
+            }
+            // The label is `test "NAME"`; `-k` chooses by it.
+            let name = &label["test \"".len()..label.len() - 1];
+            report.out += &format!(
+                "    replay: veree test --seed {} -k {} {}\n",
+                failed.seed,
+                shell_word(name, true),
+                shell_word(&options.file, false),
+            );
+        }
+    }
+    report.steps.push((steps, label.to_string()));
+}
+
+/// `text` as one word of a shell command: in quotes when `quote` says so
+/// or it has characters a shell reads.
+fn shell_word(text: &str, quote: bool) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_./-".contains(c);
+    if !quote && !text.is_empty() && text.chars().all(plain) {
+        return text.to_string();
+    }
+    let mut out = String::from("\"");
+    for c in text.chars() {
+        if "\\\"$`".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out + "\""
+}
+
 /// The verdict of a run that stopped.
 fn failure(stop: &Stop) -> String {
     match stop {
@@ -177,12 +254,16 @@ fn run_property(prog: &TProgram, sources: &Sources, f: FnId, label: &str, report
             }
             report.line(&format!("{label}:"), &(said + ")"), true);
         }
-        Property::Failed { call, message } => {
-            report.line(
-                &format!("{label}:"),
-                &format!("FAILED: `{call}`: {message}"),
-                false,
-            );
+        Property::Failed {
+            call,
+            message,
+            first,
+        } => {
+            let verdict = format!("FAILED: `{call}`: {message}");
+            report.line(&format!("{label}:"), &verdict, false);
+            if let Some(first) = first {
+                report.out += &format!("    first found: `{}`\n", cut(&first));
+            }
         }
         Property::Skipped(why) => {
             report.out += &format!("{label}: skipped: {why}\n");

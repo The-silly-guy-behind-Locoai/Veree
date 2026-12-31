@@ -108,7 +108,11 @@ fn decl(pr: &mut out.Printer, n: &tree.Node):
     elif k == "Style": views.style_decl(&mut pr, &n)
     elif k == "View": views.view_decl(&mut pr, &n)
     elif k == "Test":
-        pr.add("test \"{exprs.unquote(n.text)}\"")
+        let head = "test \"{exprs.unquote(n.info[0].text)}\""
+        var params: [Untrusted[Str]] = []
+        for i in 1..n.info.len: params.push(n.info[i].text)
+        if params.len == 0: pr.add(head)
+        else: header(&mut pr, "{head} ", &params, Untrusted(""))
         blocks.block(&mut pr, &n.kids[0], false)
     elif k == "Macro" and n.text == "fn":
         pr.add(Untrusted("macro "))
@@ -152,6 +156,16 @@ fn fn_decl(pr: &mut out.Printer, f: &tree.Node):
     let head = "{f.parts[0]}fn {f.parts[1]}"
     var params: [Untrusted[Str]] = []
     for i in 4..f.parts.len: params.push(f.parts[i])
+    header(&mut pr, head, &params, ret)
+    blocks.block(&mut pr, &f.kids[0], true)
+
+# `head(params)ret`, one parameter per line if it is too long.
+fn header(
+    pr: &mut out.Printer,
+    head: Untrusted[Str],
+    params: &[Untrusted[Str]],
+    ret: Untrusted[Str],
+):
     let flat = "{head}({types.join(params.clone(), ", ")}){ret}"
     if pr.col + out.width(flat) + 1 <= 80 or params.len == 0: pr.add(flat)
     else:
@@ -160,7 +174,6 @@ fn fn_decl(pr: &mut out.Printer, f: &tree.Node):
         for p in params: pr.add("{pad}{p},\n")
         pr.pad()
         pr.add("){ret}")
-    blocks.block(&mut pr, &f.kids[0], true)
 
 # One blank line after a method, the source's choice after a comment.
 fn impl_decl(pr: &mut out.Printer, n: &tree.Node):

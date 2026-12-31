@@ -88,11 +88,17 @@ impl Parser {
                 .with_hint("say what the test shows: `test \"pops in order\":`"));
         }
         self.bump();
+        let params = if self.at(&TokenKind::LParen) {
+            self.params(false)?
+        } else {
+            Vec::new()
+        };
         self.expect(&TokenKind::Colon)?;
         let body = self.block(BlockCtx::Other)?;
         Ok(ItemKind::Test {
             name,
             name_span,
+            params,
             body,
         })
     }

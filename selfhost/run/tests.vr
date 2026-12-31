@@ -11,6 +11,7 @@ use emit.gen
 use run.calls
 use run.eval
 use run.props
+use run.random
 use run.value
 use syntax.tree
 
@@ -25,8 +26,17 @@ pub type Item:
     # `tag("...")` attributes.
     skip: Untrusted[Str]
     tags: [Untrusted[Str]]
+    # How many parameters a test has.
+    inputs: i64
 
 # How many passed and failed, and the steps each run took with its name.
+# The seeds `--seeds` or `--seed` asked for (`count` 0: none), and the
+# file as the command line named it, for the line that repeats a failure.
+pub type Seeds:
+    start: i64
+    count: i64
+    file: Str
+
 pub type Report:
     passed: i64
     failed: i64
@@ -54,7 +64,14 @@ fn counted() -> i64:
     r.failed
 
 fn item(label: Untrusted[Str], kind: Str, at: i64) -> Item:
-    Item(label: label, kind: kind, at: at, skip: Untrusted(""), tags: [])
+    Item(
+        label: label,
+        kind: kind,
+        at: at,
+        skip: Untrusted(""),
+        tags: [],
+        inputs: 0,
+    )
 
 # The examples and tests of the main file, whose items are `nodes`, then
 # its properties.
@@ -64,11 +81,14 @@ pub fn items(c: &state.Checker, files: &gen.Gen, nodes: &[tree.Node]) -> [Item]:
     var out: [Item] = []
     # The attributes of each `test`, in the order written.
     var marks: [[Untrusted[Str]]] = []
+    var inputs: [i64] = []
     var held: [Untrusted[Str]] = []
     for n in nodes:
         if n.kind == "Attr": held.push(n.text)
         else:
-            if n.kind == "Test": marks.push(held.clone())
+            if n.kind == "Test":
+                marks.push(held.clone())
+                inputs.push(n.info.len - 1)
             if n.kind != "Pub": held = []
     var tests = 0
     for i in 0..c.bodies.len:
@@ -80,7 +100,9 @@ pub fn items(c: &state.Checker, files: &gen.Gen, nodes: &[tree.Node]) -> [Item]:
                 out.push(item("{label}: `{text}`", "example", i))
             else:
                 var made = item(label, "test", i)
-                if tests < marks.len: mark(&mut made, &marks[tests])
+                if tests < marks.len:
+                    mark(&mut made, &marks[tests])
+                    made.inputs = inputs[tests]
                 tests += 1
                 out.push(made)
     for k in 0..c.fns.len:
@@ -101,6 +123,7 @@ fn mark(it: &mut Item, attrs: &[Untrusted[Str]]):
 pub fn run_item(
     w: &value.World,
     item: &Item,
+    seeds: &Seeds,
     report: &mut Report,
 ) ! clock, diverge, io, net, proc, rand:
     if item.kind == "property":
@@ -114,23 +137,18 @@ pub fn run_item(
         report.skipped += 1
         print("{item.label} skipped: {item.skip}")
         return
+    if item.inputs > 0:
+        randomly(&w, &item, &seeds, &mut report)
+        return
     one(&w, &item, &mut report)
-
-fn machine() -> value.Machine:
-    var m = value.Machine.testing(steps())
-    m.explain = true
-    m
-
-# The most calls and loop iterations one example or test may take.
-fn steps() -> i64: 1000000
 
 fn one(w: &value.World, item: &Item, report: &mut Report):
     let example = item.kind == "example"
-    var m = machine()
+    var m = random.machine()
     let body = w.c.bodies[item.at].body.clone()
     let done = calls.invoke(&w, &mut m, item.at, [], body.start)
     var verdict = Untrusted("ok")
-    if m.stop > 0: verdict = failure(&m)
+    if m.stop > 0: verdict = random.failure(&m)
     elif example and not value.flag_of(&done.result):
         verdict = Untrusted("FAILED: it is false")
     print("{item.label} {verdict}")
@@ -139,16 +157,65 @@ fn one(w: &value.World, item: &Item, report: &mut Report):
     # An example that is a comparison and is false: evaluate its sides
     # again, which gives what they gave before.
     if example and verdict == "FAILED: it is false" and body.kind == "Compare":
-        m = machine()
+        m = random.machine()
         var fr: [value.Value] = []
         for k in 0..w.c.bodies[item.at].locals.len: fr.push(value.unit())
         if eval.sides(&w, &mut m, &mut fr, &body): m.seen = []
-    if m.seen.len == 2:
-        print("    left: {m.seen[0]}")
-        print("    right: {m.seen[1]}")
+    sides(&m.seen)
 
-# The verdict of a run that stopped.
-fn failure(m: &value.Machine) -> Untrusted[Str]:
-    if m.stop == 1: return "FAILED: runtime error at {m.place}: {m.said}"
-    if m.stop == 2: return Untrusted("FAILED: did not finish")
-    Untrusted("FAILED: ended the program with exit code {m.code}")
+# A test with parameters: a run for each seed.
+fn randomly(w: &value.World, item: &Item, seeds: &Seeds, report: &mut Report):
+    let got = random.sweep(&w, item.at, item.inputs, seeds.start, seeds.count)
+    if got.ran == 0:
+        report.skipped += 1
+        print("{item.label} skipped: no input drawn was one its types allow")
+        return
+    report.took(got.steps, item.label)
+    if not got.failed:
+        var what = "case"
+        for i in 0..item.inputs:
+            if w.c.bodies[item.at].locals[i].name == "seed": what = "seed"
+        var many = "s"
+        if got.ran == 1: many = ""
+        var said = "ok ({got.ran} {what}{many}"
+        if got.rejected > 0: said = "{said}; {got.rejected} turned away"
+        print("{item.label} {said})")
+        report.count(true)
+        return
+    print("{item.label} {got.verdict}")
+    report.count(false)
+    sides(&got.seen)
+    print("    inputs: {got.inputs}")
+    if got.first.len > 0: print("    first found: {got.first}")
+    # The label is `test "NAME"`; `-k` chooses by it.
+    let name = item.label[6..item.label.len - 1]
+    let file = shell_word(Untrusted(seeds.file), false)
+    print(
+        "    replay: veree test --seed {got.seed} -k {shell_word(name, true)} {file}",
+    )
+
+fn sides(seen: &[Untrusted[Str]]):
+    if seen.len == 2:
+        print("    left: {seen[0]}")
+        print("    right: {seen[1]}")
+
+# `text` as one word of a shell command: in quotes when `quote` says so
+# or it has characters a shell reads.
+fn shell_word(text: Untrusted[Str], quote: bool) -> Untrusted[Str]:
+    var plain = text.len > 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        let letter = b >= 65 and b <= 90 or b >= 97 and b <= 122
+        # `_`, `-`, `.`, `/` and digits.
+        let other = b == 95 or b == 45 or b >= 46 and b <= 57
+        if not letter and not other: plain = false
+    if plain and not quote: return text
+    var out = Untrusted("\"")
+    var from = 0
+    for i in 0..text.len:
+        let b = text.byte(i)
+        # `\`, `"`, `$` and a backtick.
+        if b == 92 or b == 34 or b == 36 or b == 96:
+            out = "{out}{text[from..i]}\\"
+            from = i
+    "{out}{text[from..text.len]}\""

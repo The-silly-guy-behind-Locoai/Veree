@@ -1,0 +1,234 @@
+module run.shrink
+
+# Making a failing input smaller, as veree-interp's shrink.rs: every
+# input one step simpler than the one that failed, in a fixed order. Each
+# is nearer to 0, shorter, or a simpler variant, so shrinking ends. The
+# arrays of all these values are kept in a machine of their own.
+
+use check.state
+use check.ty
+use emit.gen
+use run.show
+use run.value
+
+# The most runs one shrinking may take.
+pub fn runs() -> i64:
+    examples: runs() > 0
+    1000
+
+# The arguments of types `tys` with one of them made simpler, those at
+# the start of `args` first. The one at `fixed` stays (a test's seed).
+pub fn trials(
+    w: &value.World,
+    store: &mut value.Machine,
+    args: &[value.Value],
+    tys: &[Untrusted[Str]],
+    fixed: i64,
+) -> [[value.Value]]:
+    examples: trial_count() == 0
+    var out: [[value.Value]] = []
+    for i in 0..args.len:
+        if i == fixed: continue
+        for c in candidates(&w, &mut store, &args[i], tys[i]):
+            var changed = args.clone()
+            changed[i] = c.clone()
+            out.push(changed)
+    out
+
+fn trial_count() -> i64:
+    let w = value.World(
+        c: state.Checker.new(),
+        g: gen.Gen.new(Untrusted(""), Untrusted(""), []),
+    )
+    var store = value.Machine.new([])
+    trials(&w, &mut store, &[], &[], -1).len
+
+# `v`, whose arrays are in `from`, with its arrays copied into `to`.
+pub fn copy(
+    from: &value.Machine,
+    to: &mut value.Machine,
+    v: &value.Value,
+) -> value.Value:
+    examples: copied() == 2
+    match v:
+        List(id):
+            var items: [value.Value] = []
+            for x in from.heap[id]: items.push(copy(&from, &mut to, &x))
+            to.list(items)
+        Fields(items): value.Fields(items: each(&from, &mut to, &items))
+        Tag(tag, items):
+            value.Tag(tag: tag, items: each(&from, &mut to, &items))
+        Num(n): value.Num(n: n)
+        Real(x): value.Real(x: x)
+        Flag(b): value.Flag(b: b)
+        Text(s): value.Text(s: s)
+        Void(none): value.Void(none: none)
+
+fn each(
+    from: &value.Machine,
+    to: &mut value.Machine,
+    items: &[value.Value],
+) -> [value.Value]:
+    var out: [value.Value] = []
+    for x in items: out.push(copy(&from, &mut to, &x))
+    out
+
+fn copied() -> i64:
+    var from = value.Machine.new([])
+    var to = value.Machine.new([])
+    let v = from.list([value.Num(n: 1), value.Num(n: 2)])
+    match copy(&from, &mut to, &v):
+        List(id): to.heap[id].len
+        Fields(items): items.len
+        Tag(tag, items): tag + items.len
+        Num(n): n
+        Real: 0
+        Flag: 0
+        Text(s): s.len
+        Void: 0
+
+# The values simpler than `v`, of type `t`, the simplest first.
+fn candidates(
+    w: &value.World,
+    store: &mut value.Machine,
+    v: &value.Value,
+    t: Untrusted[Str],
+) -> [value.Value]:
+    if ty.wraps(t, "Untrusted") or ty.wraps(t, "Secret"):
+        return candidates(&w, &mut store, &v, ty.first(t))
+    let d = show.type_of(&w, t)
+    if d.kind == "distinct": return candidates(&w, &mut store, &v, d.base)
+    var out: [value.Value] = []
+    match v:
+        Num(n):
+            if n != 0:
+                out.push(value.Num(n: 0))
+                var step = n / 2
+                for step != 0:
+                    decreases abs(step)
+                    out.push(value.Num(n: n - step))
+                    step = step / 2
+        Flag(b):
+            if b: out.push(value.Flag(b: false))
+        Real(x):
+            let size = magnitude(x)
+            if 0.0 < size: out.push(value.Real(x: 0.0))
+            if 1.0 < size:
+                out.push(value.Real(x: 1.0))
+                out.push(value.Real(x: -1.0))
+        Text(s): shorter_texts(s, &mut out)
+        List(id): shorter_arrays(&w, &mut store, id, ty.elem(t), &mut out)
+        Fields(items):
+            var tys: [Untrusted[Str]] = []
+            for f in d.fields: tys.push(f.ty)
+            for changed in trials(&w, &mut store, &items, &tys, -1):
+                out.push(value.Fields(items: changed.clone()))
+        Tag(tag, items):
+            if ty.wraps(t, "Option"):
+                if tag == 1:
+                    out.push(value.Tag(tag: 0, items: []))
+                    one_field(
+                        &w,
+                        &mut store,
+                        tag,
+                        &items,
+                        ty.first(t),
+                        &mut out,
+                    )
+            elif ty.wraps(t, "Result"):
+                var side = ty.first(t)
+                if tag == 1: side = ty.second(t)
+                one_field(&w, &mut store, tag, &items, side, &mut out)
+            elif d.kind == "sum":
+                variants(&w, &mut store, &d, tag, &items, t, &mut out)
+        Void: ()
+    out
+
+fn abs(n: i64) -> i64:
+    if n < 0: return -n
+    n
+
+fn magnitude(x: f64) -> f64:
+    if x < 0.0: return -x
+    x
+
+# Variant `tag` with its one value made simpler.
+fn one_field(
+    w: &value.World,
+    store: &mut value.Machine,
+    tag: i64,
+    items: &[value.Value],
+    t: Untrusted[Str],
+    out: &mut [value.Value],
+):
+    if items.len == 0: return
+    for c in candidates(&w, &mut store, &items[0], t):
+        out.push(value.Tag(tag: tag, items: [c.clone()]))
+
+fn variants(
+    w: &value.World,
+    store: &mut value.Machine,
+    d: &state.TypeDef,
+    tag: i64,
+    items: &[value.Value],
+    t: Untrusted[Str],
+    out: &mut [value.Value],
+):
+    if tag < 0 or tag >= d.variants.len: return
+    let held = d.variants[tag].fields.clone()
+    # Variants without fields: any of them for a variant with fields, an
+    # earlier one for one without.
+    var last = d.variants.len
+    if held.len == 0: last = tag
+    for i in 0..last:
+        if d.variants[i].fields.len == 0: out.push(value.Tag(tag: i, items: []))
+    # A part of a tree in place of the tree.
+    for i in 0..items.len:
+        if i < held.len and held[i].ty == t: out.push(items[i].clone())
+    var tys: [Untrusted[Str]] = []
+    for f in held: tys.push(f.ty)
+    for changed in trials(&w, &mut store, &items, &tys, -1):
+        out.push(value.Tag(tag: tag, items: changed.clone()))
+
+fn shorter_texts(s: Untrusted[Str], out: &mut [value.Value]):
+    # Where each character starts, and the end.
+    var at: [i64] = []
+    for i in 0..s.len:
+        if s.byte(i) < 128 or s.byte(i) >= 192: at.push(i)
+    let n = at.len
+    at.push(s.len)
+    if n > 0: out.push(value.Text(s: Untrusted("")))
+    if n > 1:
+        let half = at[n / 2]
+        out.push(value.Text(s: s[0..half]))
+        out.push(value.Text(s: s[half..s.len]))
+        for i in 0..n:
+            out.push(value.Text(s: "{s[0..at[i]]}{s[at[i + 1]..s.len]}"))
+
+fn shorter_arrays(
+    w: &value.World,
+    store: &mut value.Machine,
+    id: i64,
+    elem: Untrusted[Str],
+    out: &mut [value.Value],
+):
+    let items = store.heap[id].clone()
+    let n = items.len
+    if n > 0: out.push(store.list([]))
+    if n > 1:
+        out.push(store.list(part(&items, 0, n / 2)))
+        out.push(store.list(part(&items, n / 2, n)))
+        for i in 0..n:
+            var rest = part(&items, 0, i)
+            for x in part(&items, i + 1, n): rest.push(x.clone())
+            out.push(store.list(rest))
+    for i in 0..n:
+        for c in candidates(&w, &mut store, &items[i], elem):
+            var changed = items.clone()
+            changed[i] = c.clone()
+            out.push(store.list(changed))
+
+fn part(items: &[value.Value], from: i64, to: i64) -> [value.Value]:
+    var out: [value.Value] = []
+    for i in from..to: out.push(items[i].clone())
+    out

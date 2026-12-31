@@ -326,8 +326,19 @@ fn keyword_item(p: &mut parse.Parser, w: Untrusted[Str]) -> tree.Node:
                 Untrusted("say what the test shows: `test \"pops in order\":`"),
             )
         p.bump()
+        var params: [tree.Node] = []
+        if p.at("Punct", "("): params = types.param_nodes(&mut p, false)
         p.expect(":")
-        return tree.one("Test", "\"{name}\"", stmts.block(&mut p))
+        var head = "\"{name}\""
+        var info = [tree.node("Name", head)]
+        var texts: [Untrusted[Str]] = []
+        for param in params:
+            texts.push(param.text)
+            info.push(param.clone())
+        if texts.len > 0: head = "{head} ({types.join(texts, ", ")})"
+        var n = tree.one("Test", head, stmts.block(&mut p))
+        n.info = info
+        return n
     if w == "lemma" or w == "ghost" or w == "by":
         p.say_here(
             "V0013",

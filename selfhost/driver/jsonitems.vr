@@ -115,16 +115,23 @@ fn item_kind(n: &tree.Node) -> json.Json:
     if k == "Impl": return impl_json(&n)
     if k == "Style": return jsonviews.style_json(&n)
     if k == "View": return jsonviews.view_json(&n, params(&n))
-    if k == "Test":
-        return json.tagged(
-            "Test",
-            json.object(
-                ["body", "name"],
-                [jsoncode.block(&n.kids[0]), json.text(unparse.raw(n.text))],
-            ),
-        )
+    if k == "Test": return test_json(&n)
     if k == "Macro": return macro_json(&n)
     json.tagged("Comment", jsoncode.comment_node(&n))
+
+# A test: its parameters only when it has any.
+fn test_json(n: &tree.Node) -> json.Json:
+    let body = jsoncode.block(&n.kids[0])
+    let name = json.text(unparse.raw(n.info[0].text))
+    if n.info.len == 1:
+        return json.tagged("Test", json.object(["body", "name"], [body, name]))
+    json.tagged(
+        "Test",
+        json.object(
+            ["body", "name", "params"],
+            [body, name, json.list(params(&n))],
+        ),
+    )
 
 # `name: T` from a `Field` node (info: the name and the type).
 fn field(f: &tree.Node) -> json.Json:

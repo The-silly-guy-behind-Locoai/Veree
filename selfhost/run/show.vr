@@ -42,13 +42,14 @@ fn shown_number(n: i64) -> Untrusted[Str]:
 
 # `v` as it would be written; once it is longer than `limit`, no more
 # parts are added.
-fn write(
+pub fn write(
     w: &value.World,
     m: &value.Machine,
     v: &value.Value,
     t: Untrusted[Str],
     limit: i64,
 ) -> Untrusted[Str]:
+    examples: shown_number(-2) == "-2"
     if ty.wraps(t, "Untrusted") or ty.wraps(t, "Secret"):
         return write(&w, &m, &v, ty.first(t), limit)
     let d = type_of(&w, t)
@@ -90,7 +91,9 @@ fn write(
             fields(&w, &m, variant.name, &variant.fields, &items, limit)
 
 # The declaration of type `t`; one of no kind for a built-in type.
-fn type_of(w: &value.World, t: Untrusted[Str]) -> state.TypeDef:
+pub fn type_of(w: &value.World, t: Untrusted[Str]) -> state.TypeDef:
+    examples:
+        type_of(&value.World(c: state.Checker.new(), g: gen.Gen.new(Untrusted(""), Untrusted(""), [])), Untrusted("i64")).kind == ""
     let i = w.c.find_type(t)
     if i >= 0: return w.c.types[i].clone()
     state.TypeDef(

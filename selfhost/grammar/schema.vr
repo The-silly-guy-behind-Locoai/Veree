@@ -230,7 +230,11 @@ fn items(defs: &mut json.J):
             variant("View", r("ViewDecl")),
             variant(
                 "Test",
-                obj([req("name", typed("string")), req("body", r("Block"))]),
+                obj([
+                    req("name", typed("string")),
+                    may("params", list(r("Param"))),
+                    req("body", r("Block")),
+                ]),
             ),
             variant("Macro", obj(macros)),
             variant("Comment", r("Comment")),

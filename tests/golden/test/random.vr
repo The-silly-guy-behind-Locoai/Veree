@@ -1,0 +1,50 @@
+# A test with parameters runs many times, with inputs drawn from a seed. A
+# failure is made smaller, and says how to run it again.
+
+type Shape = Square(side: i64) or Dot
+
+type Small = i64 where 0 <= self <= 9
+
+type Tree = Leaf or Node(value: i64, kids: [Tree])
+
+type Point:
+    x: i64
+    y: Small
+
+fn total(xs: [i64]) -> i64:
+    var sum = 0
+    for x in xs:
+        if -1000 <= x <= 1000: sum += x
+    sum
+
+test "the seed is given" (seed: i64): assert 0 <= seed < 8
+
+test "a reversed list has the same total" (xs: [i64]):
+    var reversed: [i64] = []
+    for i in 0..xs.len: reversed.push(xs[xs.len - 1 - i])
+    assert total(reversed) == total(xs)
+
+test "no list adds up to more than its seed" (seed: i64, xs: [i64]):
+    assert total(xs) <= seed
+
+test "no list is long": assert true
+
+test "squares are small" (shapes: [Shape], limit: Small):
+    for s in shapes:
+        match s:
+            Square(side): assert side <= limit
+            Dot: ()
+
+test "points" (p: Point, name: Str, ratio: f64, flag: bool):
+    assert not flag or name.len == 0 or p.y > 100 or ratio < -100.0
+
+test "trees" (t: Tree):
+    match t:
+        Leaf: ()
+        Node(value, kids): assert kids.len == 0 or value == 0
+
+fn half(x: i64) -> i64:
+    ensures 2 * result <= x
+    x / 2
+
+fn main(): print(half(total([1])))

@@ -93,6 +93,7 @@ fn functions(file: &[tree.Node]) -> [Func]:
                     out.push(root(&item, w))
         elif k == "Test" or k == "Refined":
             var w = walk.Walk.new()
+            if k == "Test": params(&mut w, &item)
             for kid in item.kids: w.node(&kid)
             out.push(root(&item, w))
         elif k == "Macro":

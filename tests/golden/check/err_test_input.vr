@@ -1,0 +1,4 @@
+test "x" (seed: i32, a: &mut [i64], f: fn(i64) -> i64):
+    assert a.len == 0 or f(i64(seed)) == 0
+
+fn main(): print(1)
