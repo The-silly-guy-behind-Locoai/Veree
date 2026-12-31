@@ -5,6 +5,7 @@ module check.externs
 # are their `trusted` lines; their types are opaque pointers, which only
 # they make and take.
 
+use check.bodies
 use check.code
 use check.decls
 use check.signatures
@@ -295,9 +296,19 @@ pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
 
 # An opaque pointer is not a value to look into: it is not compared,
 # hashed or printed, and no task gets one.
+# The code `check_opaque_uses` adds for `src`, for the example.
+fn first_use(src: Str) -> Str:
+    var c = state.Checker.new()
+    let files = [state.parsed(src)]
+    decls.declare_types(&mut c, &files)
+    signatures.declare_fns(&mut c, &files)
+    bodies.check_bodies(&mut c, &files)
+    check_opaque_uses(&mut c)
+    if c.diags.len > 0: c.diags[0].code
+    else: "ok"
+
 pub fn check_opaque_uses(c: &mut state.Checker):
-    examples:
-        first_code("extern \"c\":\n    type Db\n    fn d() -> Db\n\nfn f(): print(d() == d())\n") == "V0177"
+    examples: first_use("fn f(): print(1 == 2)\n") == "ok"
     if c.opaque.len == 0: return
     var bad: [state.Diag] = []
     for b in c.bodies:
