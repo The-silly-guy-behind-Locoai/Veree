@@ -154,7 +154,12 @@ impl Parser {
         } else {
             (self.end_line()?, Vec::new())
         };
-        let span = start.to(self.prev_span());
+        // Like other blocks, it ends where its last token does.
+        let mut span = start;
+        span.end = self.last_end.max(start.start);
+        if !stmts.is_empty() {
+            self.eat(&TokenKind::Dedent);
+        }
         let body = self.ast.add_block(Block {
             stmts,
             span,
@@ -240,7 +245,6 @@ impl Parser {
                 comment,
             });
         }
-        self.eat(&TokenKind::Dedent);
         Ok(stmts)
     }
 }

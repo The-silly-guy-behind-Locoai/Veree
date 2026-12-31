@@ -1,0 +1,88 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_extern_types.vr
+---
+--- stderr ---
+[V0176] Error: `xs` cannot be given to C: [i64] does not cross
+   ╭─[ err_extern_types.vr:6:17 ]
+   │
+ 6 │     fn take(xs: [i64], point: Point, flag: &mut bool, name: &Str)
+   │                 ──┬──  
+   │                   ╰──── bad_ffi_type
+   │ 
+   │ Help: a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs
+───╯
+[V0176] Error: `point` cannot be given to C: Point does not cross
+   ╭─[ err_extern_types.vr:6:31 ]
+   │
+ 6 │     fn take(xs: [i64], point: Point, flag: &mut bool, name: &Str)
+   │                               ──┬──  
+   │                                 ╰──── bad_ffi_type
+   │ 
+   │ Help: a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs
+───╯
+[V0176] Error: `flag` cannot be given to C: &mut bool does not cross
+   ╭─[ err_extern_types.vr:6:44 ]
+   │
+ 6 │     fn take(xs: [i64], point: Point, flag: &mut bool, name: &Str)
+   │                                            ────┬────  
+   │                                                ╰────── bad_ffi_type
+   │ 
+   │ Help: a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs
+───╯
+[V0176] Error: `name` cannot be given to C: &Str does not cross
+   ╭─[ err_extern_types.vr:6:61 ]
+   │
+ 6 │     fn take(xs: [i64], point: Point, flag: &mut bool, name: &Str)
+   │                                                             ──┬─  
+   │                                                               ╰─── bad_ffi_type
+   │ 
+   │ Help: a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs
+───╯
+[V0176] Error: C cannot give back Str
+   ╭─[ err_extern_types.vr:7:18 ]
+   │
+ 7 │     fn give() -> Str
+   │                  ─┬─  
+   │                   ╰─── bad_ffi_type
+   │ 
+   │ Help: a result is one of i32, i64, f64, bool, an opaque type, `Option[Db]`, nothing, or text as `Option[Untrusted[Str]]`
+───╯
+[V0176] Error: C cannot give back [i64]
+   ╭─[ err_extern_types.vr:8:18 ]
+   │
+ 8 │     fn list() -> [i64]
+   │                  ──┬──  
+   │                    ╰──── bad_ffi_type
+   │ 
+   │ Help: a result is one of i32, i64, f64, bool, an opaque type, `Option[Db]`, nothing, or text as `Option[Untrusted[Str]]`
+───╯
+[V0176] Error: C cannot give back Option[i64]
+   ╭─[ err_extern_types.vr:9:19 ]
+   │
+ 9 │     fn maybe() -> Option[i64]
+   │                   ─────┬─────  
+   │                        ╰─────── bad_ffi_type
+   │ 
+   │ Help: a result is one of i32, i64, f64, bool, an opaque type, `Option[Db]`, nothing, or text as `Option[Untrusted[Str]]`
+───╯
+[V0176] Error: `db` cannot be given to C: &mut Db does not cross
+    ╭─[ err_extern_types.vr:10:19 ]
+    │
+ 10 │     fn nested(db: &mut Db) -> Result[i64, Str]
+    │                   ───┬───  
+    │                      ╰───── bad_ffi_type
+    │ 
+    │ Help: a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs
+────╯
+[V0176] Error: C cannot give back Result[i64, Str]
+    ╭─[ err_extern_types.vr:10:31 ]
+    │
+ 10 │     fn nested(db: &mut Db) -> Result[i64, Str]
+    │                               ────────┬───────  
+    │                                       ╰───────── bad_ffi_type
+    │ 
+    │ Help: a result is one of i32, i64, f64, bool, an opaque type, `Option[Db]`, nothing, or text as `Option[Untrusted[Str]]`
+────╯
+--- exit code 1 ---

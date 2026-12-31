@@ -1,0 +1,14 @@
+type Point:
+    x: i64
+
+extern "c":
+    type Db
+    fn take(xs: [i64], point: Point, flag: &mut bool, name: &Str)
+    fn give() -> Str
+    fn list() -> [i64]
+    fn maybe() -> Option[i64]
+    fn nested(db: &mut Db) -> Result[i64, Str]
+
+fn main():
+    let p = Point(x: 1)
+    print(p.x)

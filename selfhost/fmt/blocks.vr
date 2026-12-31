@@ -141,6 +141,33 @@ fn same_place(a: &tree.Node, b: &tree.Node) -> bool:
         )
     false
 
+# A function's header up to its body, one parameter per line if it is too
+# long. `ret` is what follows the parameters.
+pub fn header(
+    pr: &mut out.Printer,
+    head: Untrusted[Str],
+    params: [Untrusted[Str]],
+    ret: Untrusted[Str],
+):
+    examples: headed("fn f") == "fn f()"
+    var flat = "{head}("
+    for i in 0..params.len:
+        if i > 0: flat = "{flat}, "
+        flat = "{flat}{params[i]}"
+    flat = "{flat}){ret}"
+    if pr.col + out.width(flat) + 1 <= 80 or params.len == 0: pr.add(flat)
+    else:
+        pr.add("{head}(\n")
+        let pad = out.spaces(pr.indent + 1)
+        for p in params: pr.add("{pad}{p},\n")
+        pr.pad()
+        pr.add("){ret}")
+
+# One `requires` or `trusted` line of an extern function, or a comment.
+pub fn line(pr: &mut out.Printer, s: &tree.Node):
+    examples: lined("a") == "a\n"
+    stmt(&mut pr, &s, false)
+
 fn stmt(pr: &mut out.Printer, s: &tree.Node, tail: bool):
     pr.pad()
     let k = s.kind
@@ -153,7 +180,8 @@ fn stmt(pr: &mut out.Printer, s: &tree.Node, tail: bool):
         return
     var prefix = Untrusted("")
     var rhs_tail = false
-    let words = contract(&s)
+    var words = contract(&s)
+    if pr.in_extern and k == "Trusted": words = "trusted"
     if k == "Assert": prefix = Untrusted("assert ")
     elif words.len > 0: prefix = Untrusted("{words} ")
     elif k == "Let": prefix = "let {s.text} = "
@@ -274,4 +302,14 @@ fn formatted(src: Str) -> Untrusted[Str]:
     let b = stmts.block(&mut p)
     var pr = out.Printer.new()
     for s in b.kids: stmt(&mut pr, &s, false)
+    pr.out
+
+fn headed(head: Str) -> Untrusted[Str]:
+    var pr = out.Printer.new()
+    header(&mut pr, Untrusted(head), [], Untrusted(""))
+    pr.out
+
+fn lined(name: Str) -> Untrusted[Str]:
+    var pr = out.Printer.new()
+    line(&mut pr, &tree.node("Name", Untrusted(name)))
     pr.out

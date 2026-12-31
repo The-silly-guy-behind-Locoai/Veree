@@ -1,0 +1,27 @@
+# context: first
+extern "c":
+    type Handle
+    fn handle_open(name: Str) -> Option[Handle]
+    fn handle_read(handle: &Handle, into: &mut [i64], n: i64) -> i64:
+        requires 0 <= n <= into.len
+        trusted -1 <= result <= n
+    fn handle_close(handle: Handle)
+    pure fn labs(x: i64) -> i64:
+        trusted result >= 0
+
+pub fn first(name: Str) -> i64 ! ffi:
+    match handle_open(name):
+        None: 0
+        Some(handle):
+            var into: [i64] = [0, 0]
+            let n = handle_read(&handle, &mut into, 2)
+            handle_close(handle)
+            n
+
+pub fn size(x: i64) -> i64:
+    ensures result >= 0
+    labs(x)
+
+fn main():
+    print(first("x"))
+    print(size(-1))

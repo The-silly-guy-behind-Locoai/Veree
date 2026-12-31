@@ -1,0 +1,43 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_extern_linear.vr
+---
+--- stderr ---
+[V0138] Error: `db` holds a linear Db, which is dropped when the function ends here
+   ╭─[ err_extern_linear.vr:8:12 ]
+   │
+ 8 │ fn leak(): let db = open_db()
+   │            ─────────┬────────  
+   │                     ╰────────── linear_value
+   │ 
+   │ Help: use it up exactly once: pass `db` to a function that takes it, or return it
+───╯
+[V0135] Error: `a` is used after it was moved
+    ╭─[ err_extern_linear.vr:13:14 ]
+    │
+ 13 │     close_db(a)
+    │              ┬  
+    │              ╰── use_of_moved_value
+    │ 
+    │ Help: `a` was moved earlier: a linear value is used up once; pass it borrowed with `&a` where it was moved, if that call only looks at it
+────╯
+[V0138] Error: `b` holds a linear Db, which is dropped when the function ends here
+    ╭─[ err_extern_linear.vr:17:5 ]
+    │
+ 17 │     leak()
+    │     ───┬──  
+    │        ╰──── linear_value
+    │ 
+    │ Help: use it up exactly once: pass `b` to a function that takes it, or return it
+────╯
+[V0138] Error: `m` holds a linear Option[Db], which is dropped when the function ends here
+    ╭─[ err_extern_linear.vr:17:5 ]
+    │
+ 17 │     leak()
+    │     ───┬──  
+    │        ╰──── linear_value
+    │ 
+    │ Help: use it up exactly once: pass `m` to a function that takes it, or return it
+────╯
+--- exit code 1 ---

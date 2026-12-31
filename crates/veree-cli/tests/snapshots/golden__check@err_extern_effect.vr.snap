@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_extern_effect.vr
+---
+--- stderr ---
+[V0130] Error: `size` has the effect `ffi`, but its signature does not say so
+   ╭─[ err_extern_effect.vr:4:8 ]
+   │
+ 4 │ pub fn size(x: i32) -> i32:
+   │        ──┬─  
+   │          ╰─── undeclared_effect
+   │ 
+   │ Help: a `pub fn` lists its effects: add `! ffi` before the `:`
+───╯
+[V0133] Error: a contract can only call pure functions, but `abs` has the effect `ffi`
+   ╭─[ err_extern_effect.vr:9:14 ]
+   │
+ 9 │     requires abs(x) > 0
+   │              ───┬──  
+   │                 ╰──── impure_contract
+   │ 
+   │ Help: a contract states a fact and must not change what the program does, and `--proved` builds leave it out; call the function from the body instead
+───╯
+--- exit code 1 ---

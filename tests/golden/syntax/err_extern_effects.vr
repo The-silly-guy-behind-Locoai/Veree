@@ -1,0 +1,6 @@
+extern "m":
+    fn sqrt(x: f64) -> f64 ! ffi
+
+extern "c":
+    header "stdio.h"
+    fn Puts(text: Str) -> i32

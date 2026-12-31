@@ -1,0 +1,12 @@
+extern "c":
+    fn fill(into: &mut [i64], n: i64):
+        requires 0 <= n <= into.len
+    fn pick(below: i64) -> i64:
+        requires below > 0
+        trusted 0 <= result < below
+
+fn main():
+    var into = [1, 2, 3]
+    fill(&mut into, 3)
+    assert into.len == 3
+    print(into[pick(3)])

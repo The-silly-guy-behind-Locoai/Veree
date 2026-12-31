@@ -1,0 +1,12 @@
+extern "c":
+    fn abs(x: i32) -> i32
+
+pub fn size(x: i32) -> i32:
+    examples: size(-1) == 1
+    abs(x)
+
+fn checked(x: i32) -> i32:
+    requires abs(x) > 0
+    x
+
+fn main(): print(checked(size(2)))

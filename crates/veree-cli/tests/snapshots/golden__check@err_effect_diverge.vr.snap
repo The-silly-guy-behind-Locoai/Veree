@@ -20,6 +20,6 @@ input_file: tests/golden/check/err_effect_diverge.vr
    │                       ──┬─  
    │                         ╰─── unknown_effect
    │ 
-   │ Help: the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`
+   │ Help: the effects are `clock`, `diverge`, `ffi`, `fs`, `io`, `net`, `proc`, `rand` and `task`
 ───╯
 --- exit code 1 ---

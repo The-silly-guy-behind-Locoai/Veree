@@ -1,0 +1,263 @@
+module syntax.externs
+
+# `extern "name":` blocks: a C library's header, opaque types and
+# functions. The block is an `Extern` node with the library's name, written
+# as `veree ast` writes it; its parts are the name as it is, its kids a
+# `Header`, comments, `Type` nodes, and for each function a `Fn` node with
+# a `Pure` node before it when it is written `pure fn`.
+
+use syntax.chars
+use syntax.code
+use syntax.lex
+use syntax.parse
+use syntax.tree
+use syntax.types
+
+# Whether an `extern` block starts here.
+pub fn at_block(p: &parse.Parser) -> bool:
+    examples: at_text("extern \"m\":\n") and not at_text("extern()\n")
+    p.at("Ident", "extern") and p.kind(1) == "Str"
+
+pub fn extern_block(p: &mut parse.Parser) -> tree.Node ! diverge:
+    examples: members_of("extern \"m\":\n    fn f()\n") == 1
+    p.bump()
+    let s = p.start()
+    let e = p.end()
+    let library = plain_string(&mut p, "the library's name")
+    p.expect(":")
+    var n = tree.node("Extern", chars.debug(library))
+    n.parts = [library]
+    var name = tree.node("Name", library)
+    name.start = s
+    name.end = e
+    n.info = [name]
+    n.note = p.end_line()
+    p.leading(&mut n.kids)
+    if not p.eat("Indent", ""):
+        p.fail_hint(
+            "indented declarations",
+            "put each `type` and `fn` of the library on its own indented lines",
+        )
+    var declared = false
+    var headed = false
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof" and p.error.len == 0:
+        for p.kind(0) == "Newline": p.bump()
+        if p.kind(0) == "Dedent": break
+        let blank = p.blank_before()
+        match p.comment():
+            Some(c):
+                p.end_line()
+                n.kids.push(c)
+            None:
+                if p.at("Ident", "header"):
+                    if headed or declared:
+                        p.say_here(
+                            "V0010",
+                            Untrusted(
+                                "`header` comes once, first in its block",
+                            ),
+                            Untrusted("write it on the line after `extern`"),
+                        )
+                    p.bump()
+                    let header = header_node(&mut p)
+                    headed = true
+                    n.kids.push(header)
+                else:
+                    member(&mut p, &mut n.kids, blank)
+                    declared = true
+    if p.kind(0) == "Dedent": p.bump()
+    if not declared:
+        p.say(
+            "V0010",
+            s,
+            e,
+            Untrusted("an `extern` block needs at least one declaration"),
+            Untrusted(""),
+        )
+    n
+
+# The name after `header`, and the end of its line.
+fn header_node(p: &mut parse.Parser) -> tree.Node:
+    let s = p.start()
+    let e = p.end()
+    let header = plain_string(&mut p, "the header's name")
+    var n = tree.node("Header", chars.debug(header))
+    n.parts = [header]
+    var name = tree.node("Name", header)
+    name.start = s
+    name.end = e
+    n.info = [name]
+    p.end_line()
+    n
+
+# A string with nothing put into it.
+fn plain_string(p: &mut parse.Parser, what: Str) -> Untrusted[Str]:
+    var text = Untrusted("")
+    if p.kind(0) != "Str":
+        p.fail("{what} in quotes")
+        return text
+    let parts = p.parts()
+    var plain = parts.len <= 1
+    for part in parts:
+        if part.kind == "Text": text = part.text
+        else: plain = false
+    if not plain:
+        p.say_here(
+            "V0010",
+            Untrusted("{what} is plain text"),
+            Untrusted("leave `\{...\}` out of it"),
+        )
+    p.bump()
+    text
+
+# `type Name`, or a function and its lines.
+fn member(p: &mut parse.Parser, out: &mut [tree.Node], blank: bool):
+    let public = p.eat("Keyword", "pub")
+    if p.eat("Keyword", "type"):
+        let name = p.type_named("a type name")
+        var kind = "Type"
+        if public: kind = "Pub Type"
+        var t = tree.node(kind, name.text)
+        t.info = [name]
+        t.blank = blank
+        t.note = p.end_line()
+        out.push(t)
+        return
+    let pure = (
+        p.at("Ident", "pure")
+        and p.kind(1) == "Keyword"
+        and p.text(1) == "fn"
+    )
+    if pure:
+        p.bump()
+        out.push(tree.bare("Pure"))
+    if not p.eat("Keyword", "fn"):
+        p.fail_hint(
+            "`type` or `fn`",
+            "an `extern` block holds opaque types and functions",
+        )
+    var f = function(&mut p, public)
+    f.blank = blank
+    out.push(f)
+
+# The function after `fn`, as the node syntax.items makes of a function.
+fn function(p: &mut parse.Parser, public: bool) -> tree.Node:
+    let named = c_name(&mut p)
+    let head = named.text
+    let param_nodes = types.param_nodes(&mut p, false)
+    var params: [Untrusted[Str]] = []
+    for param in param_nodes: params.push(param.text)
+    let joined = types.join(params.clone(), ", ")
+    var ret = Untrusted("()")
+    var ret_node = tree.node("TUnit", Untrusted("()"))
+    if p.eat("Punct", "->"):
+        ret_node = types.type_node(&mut p)
+        ret = ret_node.text
+    if p.at("Punct", "!"):
+        p.say_here(
+            "V0010",
+            Untrusted("an extern function writes no effects"),
+            Untrusted(
+                "it has the effect `ffi`, unless it is written `pure fn`",
+            ),
+        )
+    let m = p.mark()
+    let body = lines(&mut p, m)
+    var kind = "Fn"
+    if public: kind = "Pub Fn"
+    var n = tree.one(kind, "{head}({joined}) -> {ret}", body)
+    var mark = ""
+    if public: mark = "pub "
+    n.parts = [Untrusted(mark), head, ret, Untrusted("")]
+    for param in params: n.parts.push(param)
+    var info = [named, ret_node]
+    for param in param_nodes: info.push(param.clone())
+    n.info = info
+    n
+
+# The library chose the name, so capitals after the first letter stay.
+fn c_name(p: &mut parse.Parser) -> tree.Node:
+    let s = p.start()
+    let e = p.end()
+    let named = p.named("a function name")
+    let name = named.text
+    var small = name.len > 0
+    if small:
+        let c = name.byte(0)
+        small = c >= 97 and c <= 122
+    if p.error.len == 0 and not small:
+        p.say(
+            "V0012",
+            s,
+            e,
+            "`{name}` must start with a small letter",
+            Untrusted(
+                "a C function whose name starts otherwise cannot be declared",
+            ),
+        )
+    named
+
+# The rest of a function's line, and its indented `requires` and `trusted`
+# lines, as its block; the trailing comment is the block's note.
+fn lines(p: &mut parse.Parser, m: i64) -> tree.Node:
+    var n = tree.bare("Block")
+    if not p.eat("Punct", ":"):
+        n.note = p.end_line()
+        return p.spanned(n, m)
+    n.note = p.end_line()
+    let hint = "only `requires` and `trusted result ...` lines follow an extern function"
+    p.leading(&mut n.kids)
+    if not p.eat("Indent", ""): p.fail_hint("indented lines", hint)
+    var trusted = false
+    for p.kind(0) != "Dedent" and p.kind(0) != "Eof" and p.error.len == 0:
+        for p.kind(0) == "Newline": p.bump()
+        if p.kind(0) == "Dedent": break
+        let start = p.mark()
+        let blank = p.blank_before()
+        match p.comment():
+            Some(c):
+                p.end_line()
+                n.kids.push(c)
+            None:
+                var kind = "Requires"
+                if p.at("Keyword", "requires"):
+                    if trusted:
+                        p.say_here(
+                            "V0010",
+                            Untrusted("`requires` must come before `trusted`"),
+                            Untrusted(hint),
+                        )
+                    p.bump()
+                elif p.at("Ident", "trusted"):
+                    let s = p.start()
+                    let e = p.end()
+                    p.bump()
+                    trusted = true
+                    kind = "Trusted"
+                    if p.at("Keyword", "ensures"):
+                        p.say(
+                            "V0010",
+                            s,
+                            e,
+                            Untrusted("here the line is just `trusted`"),
+                            Untrusted("write `trusted result >= 0.0`"),
+                        )
+                else: p.fail_hint("`requires` or `trusted`", hint)
+                var text = Untrusted("")
+                if kind == "Trusted": text = Untrusted("ensures")
+                var line = tree.one(kind, text, code.expr(&mut p))
+                line = p.spanned(line, start)
+                line.blank = blank
+                line.note = p.end_line()
+                n.kids.push(line)
+    let spanned = p.spanned(n, m)
+    if p.kind(0) == "Dedent": p.bump()
+    spanned
+
+fn at_text(src: Str) -> bool:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    at_block(&p)
+
+fn members_of(src: Str) -> i64:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    extern_block(&mut p).kids.len

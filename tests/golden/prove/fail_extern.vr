@@ -1,0 +1,9 @@
+extern "c":
+    fn pick(below: i64) -> i64:
+        requires below > 0
+
+fn use_it(n: i64) -> i64:
+    requires 0 <= n <= 0
+    pick(n)
+
+fn main(): print(use_it(0))

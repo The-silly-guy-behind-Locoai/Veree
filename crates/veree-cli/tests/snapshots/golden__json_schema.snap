@@ -927,6 +927,61 @@ expression: "veree_grammar::json_schema()"
         }
       ]
     },
+    "ExternItem": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Type": {
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "$ref": "#/$defs/Name"
+                },
+                "public": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "name"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Type"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Fn": {
+              "additionalProperties": false,
+              "properties": {
+                "decl": {
+                  "$ref": "#/$defs/FnDecl"
+                },
+                "public": {
+                  "type": "boolean"
+                },
+                "pure": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "decl"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Fn"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Field": {
       "additionalProperties": false,
       "properties": {
@@ -1759,6 +1814,112 @@ expression: "veree_grammar::json_schema()"
           },
           "required": [
             "Macro"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "Extern": {
+              "additionalProperties": false,
+              "properties": {
+                "comment": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Comment"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "header": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/Name"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "library": {
+                  "$ref": "#/$defs/Name"
+                },
+                "members": {
+                  "items": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Item": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "anyOf": [
+                                  {
+                                    "$ref": "#/$defs/Comment"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "item": {
+                                "$ref": "#/$defs/ExternItem"
+                              }
+                            },
+                            "required": [
+                              "item"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Item"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "Comment": {
+                            "additionalProperties": false,
+                            "properties": {
+                              "blank_before": {
+                                "type": "boolean"
+                              },
+                              "comment": {
+                                "$ref": "#/$defs/Comment"
+                              }
+                            },
+                            "required": [
+                              "comment"
+                            ],
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "Comment"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "type": "array"
+                }
+              },
+              "required": [
+                "library"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "Extern"
           ],
           "type": "object"
         },

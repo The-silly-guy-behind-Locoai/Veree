@@ -247,7 +247,33 @@ fn items(def: &mut impl FnMut(&str, Value)) {
                     comment(),
                 ]),
             ),
+            variant(
+                "Extern",
+                obj(vec![
+                    req("library", r("Name")),
+                    may("header", opt(r("Name"))),
+                    comment(),
+                    may("members", list(member(r("ExternItem")))),
+                ]),
+            ),
             variant("Comment", r("Comment")),
+        ]),
+    );
+    def(
+        "ExternItem",
+        one_of(vec![
+            variant(
+                "Type",
+                obj(vec![may("public", boolean()), req("name", r("Name"))]),
+            ),
+            variant(
+                "Fn",
+                obj(vec![
+                    may("public", boolean()),
+                    may("pure", boolean()),
+                    req("decl", r("FnDecl")),
+                ]),
+            ),
         ]),
     );
     def(

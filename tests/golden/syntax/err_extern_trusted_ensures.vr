@@ -1,0 +1,3 @@
+extern "m":
+    fn sqrt(x: f64) -> f64:
+        trusted ensures result >= 0.0

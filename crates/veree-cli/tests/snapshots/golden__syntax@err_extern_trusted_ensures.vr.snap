@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_extern_trusted_ensures.vr
+---
+--- stderr ---
+[V0010] Error: here the line is just `trusted`
+   ╭─[ err_extern_trusted_ensures.vr:3:9 ]
+   │
+ 3 │         trusted ensures result >= 0.0
+   │         ───┬───  
+   │            ╰───── unexpected_token
+   │ 
+   │ Help: write `trusted result >= 0.0`
+───╯
+--- exit code 1 ---

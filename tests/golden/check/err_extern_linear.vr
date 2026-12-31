@@ -1,0 +1,17 @@
+extern "c":
+    type Db
+    fn open_db() -> Db
+    fn maybe_db() -> Option[Db]
+    fn close_db(db: Db)
+    fn use_db(db: &Db) -> i64
+
+fn leak(): let db = open_db()
+
+fn main():
+    let a = open_db()
+    close_db(a)
+    close_db(a)
+    let b = open_db()
+    print(use_db(&b))
+    let m = maybe_db()
+    leak()

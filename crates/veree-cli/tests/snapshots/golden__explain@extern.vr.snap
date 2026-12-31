@@ -1,0 +1,23 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::explain(&load(path)))"
+input_file: tests/golden/explain/extern.vr
+---
+handle_open(name)
+  Calls C: `handle_open` in library `c`, which nothing here proves.
+
+handle_read(handle, into, n)
+  Changes: into.
+  Calls C: `handle_read` in library `c`, which nothing here proves.
+  Needs: n is between 0 and the length of into, inclusive.
+  Trusted to promise: the result is between -1 and n, inclusive.
+
+handle_close(handle)
+  Calls C: `handle_close` in library `c`, which nothing here proves.
+
+labs(x)
+  Calls C: `labs` in library `c`, which nothing here proves.
+  Trusted to promise: the result is at least 0.
+
+size(x)
+  Promises: the result is at least 0.

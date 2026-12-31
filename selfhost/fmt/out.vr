@@ -9,11 +9,13 @@ pub type Printer:
     col: i64
     # Levels of indentation, four spaces each.
     indent: i64
+    # Inside an extern function's lines, where a line is just `trusted`.
+    in_extern: bool
 
 impl Printer:
     pub fn new() -> Printer:
         examples: Printer.new().col == 0
-        Printer(out: Untrusted(""), col: 0, indent: 0)
+        Printer(out: Untrusted(""), col: 0, indent: 0, in_extern: false)
 
     pub fn add(&mut self, s: Untrusted[Str]):
         examples: added("ab\ncd").col == 2

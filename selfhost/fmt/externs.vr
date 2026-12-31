@@ -1,0 +1,73 @@
+module fmt.externs
+
+# `extern` blocks: the header first, then each declaration on its line, a
+# function's `requires` and `trusted` lines below it.
+
+use fmt.blocks
+use fmt.out
+use syntax.chars
+use syntax.items
+use syntax.lex
+use syntax.parse
+use syntax.tree
+
+pub fn block(pr: &mut out.Printer, n: &tree.Node):
+    examples:
+        formatted("extern \"m\":\n    fn f():\n        trusted true\n") == "extern \"m\":\n    fn f():\n        trusted true\n"
+    pr.add("extern {chars.literal(n.parts[0])}:")
+    pr.trailing(n.note)
+    pr.put("\n")
+    pr.indent += 1
+    var headed = false
+    for i in 0..n.kids.len:
+        if n.kids[i].kind == "Header":
+            headed = true
+            pr.pad()
+            pr.add("header {chars.literal(n.kids[i].parts[0])}\n")
+    var first = true
+    var pure = false
+    for i in 0..n.kids.len:
+        let k = n.kids[i].kind
+        if k == "Pure": pure = true
+        elif k != "Header":
+            if n.kids[i].blank and (not first or headed): pr.put("\n")
+            first = false
+            pr.pad()
+            if blocks.is_comment(&n.kids[i]): pr.add("{n.kids[i].note}\n")
+            elif k == "Type" or k == "Pub Type":
+                if k == "Pub Type": pr.put("pub ")
+                pr.add("type {n.kids[i].text}")
+                pr.trailing(n.kids[i].note)
+                pr.put("\n")
+            else:
+                function(&mut pr, &n.kids[i], pure)
+                pure = false
+    pr.indent -= 1
+
+fn function(pr: &mut out.Printer, f: &tree.Node, pure: bool):
+    pr.add(f.parts[0])
+    if pure: pr.put("pure ")
+    var params: [Untrusted[Str]] = []
+    for i in 4..f.parts.len: params.push(f.parts[i])
+    var ret = Untrusted("")
+    if f.parts[2] != "()": ret = " -> {f.parts[2]}"
+    blocks.header(&mut pr, "fn {f.parts[1]}", params, ret)
+    let lines = f.kids[0].clone()
+    if lines.kids.len > 0: pr.put(":")
+    pr.trailing(lines.note)
+    pr.put("\n")
+    pr.indent += 1
+    pr.in_extern = true
+    for i in 0..lines.kids.len:
+        if lines.kids[i].blank and i > 0: pr.put("\n")
+        blocks.line(&mut pr, &lines.kids[i])
+    pr.in_extern = false
+    pr.indent -= 1
+
+# A file written in `src`, formatted, for examples.
+fn formatted(src: Str) -> Untrusted[Str]:
+    var p = parse.Parser.new(lex.lex(Untrusted(src)))
+    let nodes = items.file(&mut p)
+    var pr = out.Printer.new()
+    block(&mut pr, &nodes[0])
+    pr.out

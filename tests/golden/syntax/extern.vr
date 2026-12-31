@@ -1,0 +1,15 @@
+# Calling C.
+extern "m":  # the maths library
+    header "math.h"
+
+
+    pure fn sqrt(x: f64) -> f64:
+        requires x >= 0.0  # no NaN
+        trusted result >= 0.0
+    # A comment in the block.
+    fn ldexp(x: f64, exponent: i32) -> f64
+extern "c":
+    pub type File
+    pub fn fopen(path: Str, mode: Str) -> Option[File]
+    fn glClearColor(red: f64, green: f64, blue: f64, alpha: f64, another_parameter_name: i64) -> ()
+    fn fclose(file: File) -> i32

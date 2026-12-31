@@ -1,0 +1,61 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_extern_names.vr
+---
+--- stderr ---
+[V0175] Error: `-evil` is not a library's name
+   ╭─[ err_extern_names.vr:1:8 ]
+   │
+ 1 │ extern "-evil":
+   │        ───┬───  
+   │           ╰───── bad_extern
+   │ 
+   │ Help: a name holds letters, digits, `_`, `-`, `+` and `.`, and does not start with `-`; write `extern "m":` for `-lm`
+───╯
+[V0175] Error: `../secret.h` is not a header's name
+   ╭─[ err_extern_names.vr:2:12 ]
+   │
+ 2 │     header "../secret.h"
+   │            ──────┬──────  
+   │                  ╰──────── bad_extern
+   │ 
+   │ Help: write a relative path such as `sqlite3.h` or `sys/stat.h`; `--include-dir` names other folders
+───╯
+[V0175] Error: `a b` is not a library's name
+   ╭─[ err_extern_names.vr:5:8 ]
+   │
+ 5 │ extern "a b":
+   │        ──┬──  
+   │          ╰──── bad_extern
+   │ 
+   │ Help: a name holds letters, digits, `_`, `-`, `+` and `.`, and does not start with `-`; write `extern "m":` for `-lm`
+───╯
+[V0175] Error: `/etc/passwd` is not a header's name
+   ╭─[ err_extern_names.vr:6:12 ]
+   │
+ 6 │     header "/etc/passwd"
+   │            ──────┬──────  
+   │                  ╰──────── bad_extern
+   │ 
+   │ Help: write a relative path such as `sqlite3.h` or `sys/stat.h`; `--include-dir` names other folders
+───╯
+[V0175] Error: an extern function cannot be named `int`
+   ╭─[ err_extern_names.vr:7:8 ]
+   │
+ 7 │     fn int(x: i64) -> i64
+   │        ─┬─  
+   │         ╰─── bad_extern
+   │ 
+   │ Help: the name is a word of C, or one the generated program uses
+───╯
+[V0175] Error: an extern function cannot be named `veree_alloc`
+   ╭─[ err_extern_names.vr:8:8 ]
+   │
+ 8 │     fn veree_alloc(n: i64)
+   │        ─────┬─────  
+   │             ╰─────── bad_extern
+   │ 
+   │ Help: the name is a word of C, or one the generated program uses
+───╯
+--- exit code 1 ---

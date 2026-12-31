@@ -4,6 +4,7 @@ module syntax.items
 # macros, `use` and `module` lines, attributes, and through
 # syntax.views, views and styles.
 use syntax.code
+use syntax.externs
 use syntax.lex
 use syntax.members
 use syntax.parse
@@ -111,6 +112,11 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
     if marks.len > 0: fit(&mut p, &marks)
     let shared = key and (first == "fn" or first == "type" or first == "view")
     let mac = p.at("Ident", "macro") and is_macro(&p)
+    if public and externs.at_block(&p):
+        p.fail_hint(
+            "a declaration",
+            "write `pub` on the lines of the `extern` block",
+        )
     if public and not (shared or mac or views.at_style(&p)):
         p.fail_hint(
             "`fn`, `type`, `view` or `style` after `pub`",
@@ -132,6 +138,9 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         out.push(p.spanned(n, start))
     elif p.at("Ident", "theme") and p.kind(1) == "Punct" and p.text(1) == ":":
         let n = views.theme_decl(&mut p)
+        out.push(p.spanned(n, start))
+    elif externs.at_block(&p):
+        let n = externs.extern_block(&mut p)
         out.push(p.spanned(n, start))
     elif p.at("Ident", "macro") and is_macro(&p):
         let n = macro_decl(&mut p)

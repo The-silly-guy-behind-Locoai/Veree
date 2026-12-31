@@ -1,0 +1,17 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::trust(&load(path), false))"
+input_file: tests/golden/trust/extern.vr
+---
+Trust report for extern.vr
+
+Trusted without proof: 4 C functions, and all the C code behind them
+  extern.vr:3:8 `handle_open` of `c`
+  extern.vr:4:8 `handle_read` of `c`
+    requires 0 <= n <= into.len
+    trusted -1 <= result <= n
+  extern.vr:7:8 `handle_close` of `c`
+  extern.vr:8:13 `labs` of `c`, declared pure
+    trusted result >= 0
+
+Always trusted: the Veree compiler, the Z3 solver, and each target's C compiler or JavaScript engine.

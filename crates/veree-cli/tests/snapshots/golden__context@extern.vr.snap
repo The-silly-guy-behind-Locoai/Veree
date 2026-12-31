@@ -1,0 +1,35 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/context/extern.vr
+---
+# context: first
+extern "c":
+    type Handle
+    fn handle_open(name: Str) -> Option[Handle]
+    fn handle_read(handle: &Handle, into: &mut [i64], n: i64) -> i64:
+        requires 0 <= n <= into.len
+        trusted -1 <= result <= n
+    fn handle_close(handle: Handle)
+    pure fn labs(x: i64) -> i64:
+        trusted result >= 0
+
+pub fn first(name: Str) -> i64 ! ffi
+
+pub fn size(x: i64) -> i64:
+    ensures result >= 0
+
+fn main()
+=== context first ===
+# context: first
+extern "c":
+    type Handle
+    fn handle_open(name: Str) -> Option[Handle]
+    fn handle_read(handle: &Handle, into: &mut [i64], n: i64) -> i64:
+        requires 0 <= n <= into.len
+        trusted -1 <= result <= n
+    fn handle_close(handle: Handle)
+    pure fn labs(x: i64) -> i64:
+        trusted result >= 0
+
+pub fn first(name: Str) -> i64 ! ffi

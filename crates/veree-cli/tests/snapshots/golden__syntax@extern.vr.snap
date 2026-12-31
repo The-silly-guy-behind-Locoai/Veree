@@ -1,0 +1,52 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/extern.vr
+---
+Comment "Calling C."
+Extern "m"
+  Header "math.h"
+  Pure
+  Fn sqrt(x: f64) -> f64
+    Block
+      Requires
+        Binary >=
+          Name x
+          Float 0.0
+      Trusted ensures
+        Binary >=
+          Name result
+          Float 0.0
+  Comment "A comment in the block."
+  Fn ldexp(x: f64, exponent: i32) -> f64
+    Block
+Extern "c"
+  Pub Type File
+  Pub Fn fopen(path: Str, mode: Str) -> Option[File]
+    Block
+  Fn glClearColor(red: f64, green: f64, blue: f64, alpha: f64, another_parameter_name: i64) -> ()
+    Block
+  Fn fclose(file: File) -> i32
+    Block
+--- fmt ---
+# Calling C.
+extern "m":  # the maths library
+    header "math.h"
+
+    pure fn sqrt(x: f64) -> f64:
+        requires x >= 0.0  # no NaN
+        trusted result >= 0.0
+    # A comment in the block.
+    fn ldexp(x: f64, exponent: i32) -> f64
+
+extern "c":
+    pub type File
+    pub fn fopen(path: Str, mode: Str) -> Option[File]
+    fn glClearColor(
+        red: f64,
+        green: f64,
+        blue: f64,
+        alpha: f64,
+        another_parameter_name: i64,
+    )
+    fn fclose(file: File) -> i32

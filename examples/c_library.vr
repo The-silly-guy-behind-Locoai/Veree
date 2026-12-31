@@ -1,0 +1,53 @@
+# Calling C: the C library and the maths library. This program is built,
+# not run: `veree build --target c examples/c_library.vr`. A function
+# written `pure fn` is the program's word that it has no effect; the others
+# have the effect `ffi`. What `trusted` says is assumed when proving, and
+# checked at each call.
+
+extern "m":
+    header "math.h"
+
+    pure fn hypot(x: f64, y: f64) -> f64:
+        trusted result >= 0.0
+
+    # The exponent comes back in an array of one, as C's `int *`.
+    fn frexp(x: f64, exponent: &mut [i32]) -> f64:
+        requires exponent.len == 1
+
+extern "c":
+    header "stdio.h"
+    type File
+    fn tmpfile() -> Option[File]
+    fn fputs(text: Str, file: &File) -> i32
+    fn rewind(file: &File)
+    fn fgetc(file: &File) -> i32:
+        trusted -1 <= result <= 255
+    fn fclose(file: File) -> i32
+
+extern "c":
+    header "string.h"
+
+    # A result that points into an argument is copied before that is freed.
+    fn strstr(text: Str, part: Str) -> Option[Untrusted[Str]]
+
+# The number of bytes left in the file, up to 1000.
+fn count_bytes(file: &File) -> i64:
+    for count in 0..1000:
+        if fgetc(&file) < 0: return count
+    1000
+
+fn main():
+    print(hypot(3.0, 4.0))
+    var exponent: [i32] = [0]
+    let fraction = frexp(48.0, &mut exponent)
+    print("{fraction} * 2^{exponent[0]}")
+    match strstr("key=value", "="):
+        Some(rest): print(rest)
+        None: print("no `=`")
+    match tmpfile():
+        None: print("no temporary file")
+        Some(file):
+            fputs("hello", &file)
+            rewind(&file)
+            print(count_bytes(&file))
+            fclose(file)

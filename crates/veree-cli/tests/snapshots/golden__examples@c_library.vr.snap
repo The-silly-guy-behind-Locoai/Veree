@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: examples/c_library.vr
+---
+--- stderr ---
+[V0178] Error: `fclose` is a C function, so this program can only be built with `veree build --target c`
+    ╭─[ c_library.vr:25:8 ]
+    │
+ 25 │     fn fclose(file: File) -> i32
+    │        ───┬──  
+    │           ╰──── needs_c_target
+    │ 
+    │ Help: build it with `veree build --target c FILE` and run the program that is made
+────╯
+--- exit code 1 ---

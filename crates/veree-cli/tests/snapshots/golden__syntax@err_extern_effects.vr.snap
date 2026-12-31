@@ -1,0 +1,25 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_extern_effects.vr
+---
+--- stderr ---
+[V0010] Error: an extern function writes no effects
+   ╭─[ err_extern_effects.vr:2:28 ]
+   │
+ 2 │     fn sqrt(x: f64) -> f64 ! ffi
+   │                            ┬  
+   │                            ╰── unexpected_token
+   │ 
+   │ Help: it has the effect `ffi`, unless it is written `pure fn`
+───╯
+[V0012] Error: `Puts` must start with a small letter
+   ╭─[ err_extern_effects.vr:6:8 ]
+   │
+ 6 │     fn Puts(text: Str) -> i32
+   │        ──┬─  
+   │          ╰─── wrong_name_casing
+   │ 
+   │ Help: a C function whose name starts otherwise cannot be declared
+───╯
+--- exit code 1 ---

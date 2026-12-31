@@ -1,0 +1,88 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_extern_opaque.vr
+---
+--- stderr ---
+[V0177] Error: cannot compare Db, which holds a pointer of a C library
+   ╭─[ err_extern_opaque.vr:9:11 ]
+   │
+ 9 │     print(a == b)
+   │           ───┬──  
+   │              ╰──── bad_opaque_use
+   │ 
+   │ Help: give it to the library's functions; `&db` lends it
+───╯
+[V0177] Error: cannot print Db, which holds a pointer of a C library
+    ╭─[ err_extern_opaque.vr:10:11 ]
+    │
+ 10 │     print(a)
+    │           ┬  
+    │           ╰── bad_opaque_use
+    │ 
+    │ Help: give it to the library's functions; `&db` lends it
+────╯
+[V0177] Error: cannot print Db, which holds a pointer of a C library
+    ╭─[ err_extern_opaque.vr:11:13 ]
+    │
+ 11 │     print("{b}")
+    │             ┬  
+    │             ╰── bad_opaque_use
+    │ 
+    │ Help: give it to the library's functions; `&db` lends it
+────╯
+[V0177] Error: cannot hash Db, which holds a pointer of a C library
+    ╭─[ err_extern_opaque.vr:12:11 ]
+    │
+ 12 │     print(a.hash())
+    │           ────┬───  
+    │               ╰───── bad_opaque_use
+    │ 
+    │ Help: give it to the library's functions; `&db` lends it
+────╯
+[V0177] Error: `Db` is an opaque type: only its library's functions make and read it
+    ╭─[ err_extern_opaque.vr:13:11 ]
+    │
+ 13 │     print(a.addr)
+    │           ───┬──  
+    │              ╰──── bad_opaque_use
+    │ 
+    │ Help: declare a function of the library that does what you need
+────╯
+[V0177] Error: `Db` is an opaque type: only its library's functions make and read it
+    ╭─[ err_extern_opaque.vr:14:13 ]
+    │
+ 14 │     let c = Db(addr: 1)
+    │             ─────┬─────  
+    │                  ╰─────── bad_opaque_use
+    │ 
+    │ Help: declare a function of the library that does what you need
+────╯
+[V0138] Error: a linear Db cannot be copied
+    ╭─[ err_extern_opaque.vr:15:13 ]
+    │
+ 15 │     let d = a.clone()
+    │             ────┬────  
+    │                 ╰────── linear_value
+    │ 
+    │ Help: a linear value is used up exactly once, so there is never a second one
+────╯
+[V0177] Error: tasks cannot share Shared[Db], which holds a pointer of a C library
+    ╭─[ err_extern_opaque.vr:16:18 ]
+    │
+ 16 │     let shared = Shared.new(open_db())
+    │                  ──────────┬──────────  
+    │                            ╰──────────── bad_opaque_use
+    │ 
+    │ Help: give it to the library's functions; `&db` lends it
+────╯
+[V0177] Error: a task cannot be given Db, which holds a pointer of a C library
+    ╭─[ err_extern_opaque.vr:18:9 ]
+    │
+ 18 │         spawn: close_db(b)
+    │         ─────────┬────────  
+    │                  ╰────────── bad_opaque_use
+    │ 
+    │ Help: give it to the library's functions; `&db` lends it
+────╯
+--- exit code 1 ---

@@ -1,0 +1,21 @@
+extern "c":
+    type Db
+    fn open_db() -> Db
+    fn close_db(db: Db)
+
+fn main():
+    let a = open_db()
+    let b = open_db()
+    print(a == b)
+    print(a)
+    print("{b}")
+    print(a.hash())
+    print(a.addr)
+    let c = Db(addr: 1)
+    let d = a.clone()
+    let shared = Shared.new(open_db())
+    scope:
+        spawn: close_db(b)
+    close_db(a)
+    close_db(c)
+    close_db(d)

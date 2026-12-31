@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_extern_body.vr
+---
+--- stderr ---
+[V0010] Error: expected `requires` or `trusted`, found `ensures`
+   ╭─[ err_extern_body.vr:3:9 ]
+   │
+ 3 │         ensures result >= 0.0
+   │         ───┬───  
+   │            ╰───── unexpected_token
+   │ 
+   │ Help: only `requires` and `trusted result ...` lines follow an extern function
+───╯
+--- exit code 1 ---

@@ -105,8 +105,10 @@ fn items(g: &mut Grammar) {
             r("view-decl"),
             r("impl"),
             r("trait"),
+            r("extern"),
         ]),
     );
+    extern_block(g);
     let field_line = seq(vec![
         star(nl()),
         ind(1),
@@ -249,6 +251,61 @@ fn items(g: &mut Grammar) {
         seq(vec![
             lit("trait "),
             r("ident"),
+            lit(":"),
+            trailing(),
+            nl(),
+            plus(member),
+        ]),
+    );
+}
+
+/// `extern "name":` and its lines.
+fn extern_block(g: &mut Grammar) {
+    let line = |depth: usize, kinds: Vec<E>| seq(vec![star(nl()), ind(depth), alt(kinds)]);
+    let comment = || seq(vec![r("comment"), nl()]);
+    let contract = seq(vec![
+        alt(vec![lit("requires "), lit("trusted ")]),
+        r("expr"),
+        trailing(),
+        nl(),
+    ]);
+    let function = seq(vec![
+        opt(lit("pub ")),
+        opt(lit("pure ")),
+        lit("fn "),
+        r("ident"),
+        r("params"),
+        opt(seq(vec![lit(" -> "), r("type")])),
+        alt(vec![
+            seq(vec![trailing(), nl()]),
+            seq(vec![
+                lit(":"),
+                trailing(),
+                nl(),
+                plus(line(2, vec![comment(), contract])),
+            ]),
+        ]),
+    ]);
+    let member = line(
+        1,
+        vec![
+            comment(),
+            seq(vec![lit("header "), r("string"), nl()]),
+            seq(vec![
+                opt(lit("pub ")),
+                lit("type "),
+                r("ident"),
+                trailing(),
+                nl(),
+            ]),
+            function,
+        ],
+    );
+    g.rule(
+        "extern",
+        seq(vec![
+            lit("extern "),
+            r("string"),
             lit(":"),
             trailing(),
             nl(),
