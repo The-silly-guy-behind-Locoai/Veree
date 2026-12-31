@@ -77,7 +77,7 @@ A session is a cookie signed with HMAC-SHA256: the visitor can read it and canno
 | `redirect` stays on the site | `redirect_off_site` |
 | Static names are plain and symbolic links are refused | `file_following_links` |
 | `Content-Security-Policy` without inline scripts or styles, no framing, `nosniff`, `no-store` on pages | `app.headers`, or `.with_header` on one reply |
-| Text from a request reaches HTML only through `Html.escape` | `Html(...)` takes your own text only |
+| Text from a request reaches HTML only through `Html.escape` | `Html(...)` takes your own text only. A plain `Str` inside an `Html` text is **not** escaped, so escape anything that came from your data: `Html.escape(Untrusted(s))` |
 
 Put `only` on every data call (`web_data.delete(&table, id, &own(user))`), so a visitor cannot touch another's row by guessing its number.
 
