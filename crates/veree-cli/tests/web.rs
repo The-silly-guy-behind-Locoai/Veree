@@ -163,7 +163,10 @@ fn flow(port: u16, name: &str) {
     let head = send(port, b"HEAD / HTTP/1.1\r\nHost: x\r\n\r\n");
     assert_eq!(status(&head), 200, "{name}: {head}");
     assert!(head.contains("Content-Security-Policy"), "{name}: {head}");
-    assert!(head.ends_with("\r\n\r\n"), "{name}: a body after HEAD: {head}");
+    assert!(
+        head.ends_with("\r\n\r\n"),
+        "{name}: a body after HEAD: {head}"
+    );
     let length: u64 = between(&head, "Content-Length: ", "\r\n")
         .parse()
         .expect("a length");
@@ -187,9 +190,28 @@ fn flow(port: u16, name: &str) {
 /// answer or a refusal, and the server goes on.
 fn hostile(port: u16, name: &str, rounds: u64) {
     let pieces: [&[u8]; 22] = [
-        b"GET ", b"POST ", b"/", b"notes", b"?", b"&", b"=", b"%", b"%0", b"%00", b"%ff",
-        b" HTTP/1.1", b"\r\n", b"\n", b"Cookie: session=", b".", b";", b"\0", b"\xff\xfe",
-        b"Content-Length: ", b"-1", b"99999999999",
+        b"GET ",
+        b"POST ",
+        b"/",
+        b"notes",
+        b"?",
+        b"&",
+        b"=",
+        b"%",
+        b"%0",
+        b"%00",
+        b"%ff",
+        b" HTTP/1.1",
+        b"\r\n",
+        b"\n",
+        b"Cookie: session=",
+        b".",
+        b";",
+        b"\0",
+        b"\xff\xfe",
+        b"Content-Length: ",
+        b"-1",
+        b"99999999999",
     ];
     let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
     let mut next = move |n: usize| {
@@ -227,7 +249,11 @@ fn hostile(port: u16, name: &str, rounds: u64) {
     assert_eq!(status(&many), 413, "{name}");
     let long = get(port, &format!("/{}", "a".repeat(9000)), "");
     assert_eq!(status(&long), 414, "{name}");
-    assert_eq!(status(&get(port, "/", "")), 200, "{name}: the server stopped");
+    assert_eq!(
+        status(&get(port, "/", "")),
+        200,
+        "{name}: the server stopped"
+    );
 }
 
 #[test]
