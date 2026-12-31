@@ -9,7 +9,7 @@ module driver.record
 
 use driver.commands
 use driver.load
-use driver.packages
+use driver.paths
 use driver.trace
 use run.start
 use run.value
@@ -89,7 +89,7 @@ pub fn replay(to: Str) ! clock, diverge, fs, io, net, proc, rand:
     if not got.ok: commands.fail(Untrusted("{to} is not a trace: {got.why}"))
     let t = got.trace.clone()
     var path = ""
-    match packages.place(load.parent(to), t.program):
+    match paths.place(load.parent(to), t.program):
         Some(p): path = chars.own(p.raw)
         None: ()
     if path.len == 0:

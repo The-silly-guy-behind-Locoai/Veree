@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/package/git_and_path/main.vr
+---
+--- stderr ---
+[V0146] Error: dependency `greet` takes `path` or `git`, not both
+   ╭─[ veree.toml:6:1 ]
+   │
+ 6 │ greet = { git = "https://example.com/greet", path = "../greet" }
+   │ ────────────────────────────────┬───────────────────────────────  
+   │                                 ╰───────────────────────────────── bad_manifest
+───╯
+--- exit code 1 ---

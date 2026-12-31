@@ -122,7 +122,7 @@ mod tests {
             asked: vec!["tag v1.0.0".into(), "branch".into()],
         };
         let text = write(std::slice::from_ref(&e));
-        let back = parse(&text).ok().expect("a lock file");
+        let back = parse(&text).expect("a lock file");
         assert_eq!(write(&back), text);
         assert_eq!(
             parse(&text.replace("name = \"log\"", "name = \"../x\"")).err(),

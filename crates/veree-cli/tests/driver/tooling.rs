@@ -85,6 +85,112 @@ fn driver_manages_packages_like_rust() {
     }
     // The approved package now checks.
     assert_eq!(run_in(&ours, &["check", "main.vr"]).2, 0);
+    // `new` ignores what `fetch` will write, as Rust's does.
+    let ignored = |dir: &str| std::fs::read_to_string(root.join(dir).join(".gitignore")).unwrap();
+    assert_eq!(ignored("my_tool"), ignored("rust_tool"));
+    let (_, err, code) = run_in(&root, &["fetch"]);
+    assert_eq!(code, 1);
+    assert!(err.contains("does not have `veree fetch`"), "{err}");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// Git dependencies and lock files are read, and refused, as Rust does:
+/// each manifest and lock file beside one program.
+#[test]
+fn driver_reads_git_manifests_like_rust() {
+    let root = std::env::temp_dir().join(format!("veree-driver-git-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let manifest = |name: &str, deps: &str| {
+        format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n\n[deps]\n{deps}")
+    };
+    let commit = "0123456789abcdef0123456789abcdef01234567";
+    let entry = |name: &str, git: &str, asked: &str| {
+        format!(
+            "[[package]]\nname = \"{name}\"\ngit = \"{git}\"\ncommit = \"{commit}\"\nsha256 = \"{commit}{}\"\nasked = [{asked}]\n",
+            &commit[..24]
+        )
+    };
+    let folder = format!(".veree/packages/greet-{}", &commit[..12]);
+    write(
+        "main.vr",
+        "use greet.hello\n\nfn main(): print(hello.text())\n",
+    );
+    write(
+        &format!("{folder}/hello.vr"),
+        "module greet.hello\n\npub fn text() -> Str:\n    examples: text() == \"hi\"\n    \"hi\"\n",
+    );
+    let h = "https://h/greet";
+    let dep = |fields: &str| format!("greet = {{ {fields} }}\n");
+    let branch = dep(&format!("git = \"{h}\""));
+    let locked = entry("greet", h, "\"branch\"");
+    let mut cases: Vec<(String, String, String)> = [
+        "git = \"-x\"",
+        "git = \"ext::sh\"",
+        "git = \"git@-o:a\"",
+        "git = \"ssh://me@-o/a\"",
+        "git = \"file://here\"",
+        "git = \"https://h/a\", tag = \"-x\"",
+        "git = \"https://h/a\", tag = \"\"",
+        "git = \"https://h/a\", rev = \"abc\"",
+        "git = \"https://h/a\", tag = \"v1\", rev = \"abcdefa\"",
+        "path = \"x\", rev = \"abcdefa\"",
+        "effects = []",
+        "git = [\"a\"]",
+        "url = \"a\"",
+    ]
+    .iter()
+    .map(|f| (dep(f), String::new(), String::new()))
+    .collect();
+    cases.push((
+        "Greet = { git = \"https://h/a\" }\n".into(),
+        String::new(),
+        String::new(),
+    ));
+    let own = manifest("greet", "");
+    for lock in [
+        String::new(),
+        locked.clone(),
+        locked.replace('\n', "\r\n"),
+        format!("{locked}{locked}"),
+        entry("greet", h, "\"tag v1\", \"branch\""),
+        entry("greet", h, "\"tag v1\""),
+        entry("greet", h, ""),
+        locked.replace(commit, "../.."),
+        locked.replace("asked", "other"),
+        "name = \"greet\"\n".into(),
+        "# nothing\n[[package]]\n".into(),
+    ] {
+        cases.push((branch.clone(), lock, own.clone()));
+    }
+    // A fetched package's own dependencies.
+    for deps in [
+        "x = { path = \"../..\" }\n",
+        "x = { path = \"/etc\" }\n",
+        "x = { path = \"sub\" }\n",
+        "x = { git = \"file:///tmp/x\" }\n",
+        "greet = { git = \"https://h/greet\", tag = \"v2\" }\n",
+    ] {
+        cases.push((branch.clone(), locked.clone(), manifest("greet", deps)));
+    }
+    let main = root.join("main.vr");
+    for (deps, lock, own) in cases {
+        write("veree.toml", &manifest("app", &deps));
+        write("veree.lock", &lock);
+        write(&format!("{folder}/veree.toml"), &own);
+        let file = load(&main);
+        let theirs = veree_cli::check(&file, false);
+        let (_, ours, code) = run_in(&root, &["check", "main.vr"]);
+        assert_eq!(
+            (ours, code),
+            (theirs.stderr, theirs.code),
+            "{deps}{lock}{own}"
+        );
+    }
     let _ = std::fs::remove_dir_all(&root);
 }
 

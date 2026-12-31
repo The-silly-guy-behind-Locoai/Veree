@@ -1,0 +1,91 @@
+module driver.paths
+
+# The paths of packages' folders and files: relative to the main file's
+# folder, with `/` between parts.
+
+use driver.address
+
+# Read `rel`, a path from the main file's folder `dir` that may start
+# with `..` parts: those go up from `dir`, and the rest must be a safe
+# path.
+pub fn open(
+    dir: Str,
+    rel: Untrusted[Str],
+) -> Result[Untrusted[Str], Str] ! diverge, fs:
+    match place(dir, rel):
+        Some(path): read_file(path)
+        None: Err("not a path to a file in a folder")
+
+# The path of `rel` from folder `dir`: each leading `../` goes up from
+# `dir`, and the rest must be a safe path; `None` if it is not one.
+pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[SafePath] ! diverge:
+    var at = dir
+    var rest = rel
+    if address.starts(rest, "/"):
+        at = ""
+        rest = rest[1..rest.len]
+    for rest.len >= 3 and rest[0..3] == "../":
+        at = up(at)
+        rest = rest[3..rest.len]
+    match SafePath.check(rest):
+        Some(safe): Some("{at}/{safe}")
+        None: None
+
+# The folder above `dir`.
+fn up(dir: Str) -> Str:
+    examples: up("a/b") == "a"
+    if dir == ".": return ".."
+    if dir == ".." or dir.len > 2 and dir[dir.len - 3..dir.len] == "/..":
+        return "{dir}/.."
+    var cut = -1
+    for i in 0..dir.len:
+        if dir.byte(i) == 47: cut = i
+    if cut < 0: return "."
+    if cut == 0: return "/"
+    dir[0..cut]
+
+pub fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
+    examples: not has(&[], Untrusted("a"))
+    for y in xs:
+        if y == x: return true
+    false
+
+pub fn join(a: Untrusted[Str], b: Untrusted[Str]) -> Untrusted[Str]:
+    examples: join(Untrusted(""), Untrusted("b")) == "b"
+    if a.len == 0: return b
+    if b.len == 0: return a
+    if address.starts(b, "/"): return b
+    "{a}/{b}"
+
+pub fn slashed(path: Untrusted[Str]) -> Untrusted[Str]:
+    examples: slashed(Untrusted("a.b")) == "a/b"
+    var out = Untrusted("")
+    var from = 0
+    for i in 0..path.len:
+        if path.byte(i) == 46:
+            out = "{out}{path[from..i]}/"
+            from = i + 1
+    "{out}{path[from..path.len]}"
+
+# `a/./b/../c` as `a/c`; leading `..` parts stay.
+pub fn normal(p: Untrusted[Str]) -> Untrusted[Str]:
+    examples: normal(Untrusted("../libs/./x/../log")) == "../libs/log"
+    var parts: [Untrusted[Str]] = []
+    var n = 0
+    var from = 0
+    for i in 0..p.len + 1:
+        if i == p.len or p.byte(i) == 47:
+            let part = p[from..i]
+            from = i + 1
+            if part.len > 0 and part != ".":
+                if part == ".." and n > 0 and parts[n - 1] != "..": n -= 1
+                else:
+                    if n < parts.len: parts[n] = part
+                    else: parts.push(part)
+                    n += 1
+    var out = Untrusted("")
+    if address.starts(p, "/"): out = Untrusted("/")
+    for i in 0..n:
+        if i > 0: out = "{out}/"
+        out = "{out}{parts[i]}"
+    out

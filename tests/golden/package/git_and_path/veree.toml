@@ -1,0 +1,6 @@
+[package]
+name = "git_and_path"
+version = "1.0.0"
+
+[deps]
+greet = { git = "https://example.com/greet", path = "../greet" }

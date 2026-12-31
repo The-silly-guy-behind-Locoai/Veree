@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/package/bad_git/main.vr
+---
+--- stderr ---
+[V0146] Error: dependency `greet`: `ssh://-oProxyCommand=id/x` is not a git address; use https://, ssh://, file:// or git@host:path
+   ╭─[ veree.toml:6:11 ]
+   │
+ 6 │ greet = { git = "ssh://-oProxyCommand=id/x" }
+   │           ────────────────┬────────────────  
+   │                           ╰────────────────── bad_manifest
+───╯
+--- exit code 1 ---

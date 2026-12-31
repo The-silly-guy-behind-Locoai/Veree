@@ -5,9 +5,13 @@ module driver.packages
 # decide where a module path leads (`log.fmt` is `fmt.vr` in the folder
 # of dependency `log`) and which packages each package may use (its own
 # dependencies only); after checking, whether each dependency keeps to
-# the effects its user allowed.
+# the effects its user allowed. A git dependency is a folder under
+# `.veree/packages/` that `veree fetch` filled; veree.lock says which.
 
+use driver.address
+use driver.lock
 use driver.manifest
+use driver.paths
 
 # A package: the program's own (`own`, no name) or a dependency, its
 # folder relative to the main file's (`/` between parts, no `.` parts),
@@ -18,13 +22,22 @@ pub type Package:
     dir: Untrusted[Str]
     text: Untrusted[Str]
     manifest: manifest.Manifest
+    # For a git package and the folders in it: its address and commit
+    # (empty if not from git), the fetched folder, and who asked for what.
+    url: Untrusted[Str]
+    commit: Untrusted[Str]
+    root: Untrusted[Str]
+    asker: Untrusted[Str]
+    ask: Untrusted[Str]
 
 # An error in package `pkg`'s manifest, at `start..end` in its text.
 pub type Wrong:
     pkg: i64
     start: i64
     end: i64
+    code: Str
     message: Untrusted[Str]
+    hint: Untrusted[Str]
 
 pub type Packages:
     list: [Package]
@@ -59,58 +72,236 @@ fn found(package: Untrusted[Str], rel: Untrusted[Str]) -> Located:
         hint: Untrusted(""),
     )
 
+# Where a dependency is, and the pin of a git one; `ok` false after an
+# error.
+type Folder:
+    ok: bool
+    dir: Untrusted[Str]
+    url: Untrusted[Str]
+    commit: Untrusted[Str]
+    root: Untrusted[Str]
+    asker: Untrusted[Str]
+    ask: Untrusted[Str]
+
+fn no_folder() -> Folder:
+    Folder(
+        ok: false,
+        dir: Untrusted(""),
+        url: Untrusted(""),
+        commit: Untrusted(""),
+        root: Untrusted(""),
+        asker: Untrusted(""),
+        ask: Untrusted(""),
+    )
+
 # The manifests reachable from `dir/veree.toml`; none without that file.
 pub fn read_packages(dir: Str) -> Packages ! diverge, fs:
     examples: read_packages("/nowhere/at/all").list.len == 0
     var p = Packages(list: [], errors: [])
-    match open(dir, Untrusted("veree.toml")):
-        Ok(text): add(&mut p, true, Untrusted(""), Untrusted(""), text)
+    var locked = Untrusted("")
+    match paths.open(dir, Untrusted("veree.lock")):
+        Ok(text): locked = text
+        Err(e):
+            if e.len >= 0: locked = Untrusted("")
+    let locks = lock.parse(locked)
+    match paths.open(dir, Untrusted("veree.toml")):
+        Ok(text):
+            var own = no_folder()
+            own.ok = true
+            add(&mut p, true, Untrusted(""), &own, text)
         Err(e):
             if e.len >= 0: return p
     var i = 0
     for i < p.list.len:
         let deps = p.list[i].manifest.deps.clone()
-        for d in deps:
-            let sub = normal(join(p.list[i].dir, d.path))
-            var known = -1
-            for k in 0..p.list.len:
-                if not p.list[k].own and p.list[k].name == d.name: known = k
-            if known >= 0:
-                if p.list[known].dir != sub:
-                    p.errors.push(Wrong(
-                        pkg: i,
-                        start: d.start,
-                        end: d.end,
-                        message: "two dependencies are called `{d.name}`: {p.list[known].dir} and {sub}",
-                    ))
-            else:
-                match open(dir, join(sub, Untrusted("veree.toml"))):
-                    Ok(text):
-                        let j = add(&mut p, false, d.name, sub, text)
-                        let m = p.list[j].manifest.clone()
-                        if m.ok and m.name != d.name:
-                            p.errors.push(Wrong(
-                                pkg: i,
-                                start: d.start,
-                                end: d.end,
-                                message: "the package in {d.path} is called `{m.name}`, not `{d.name}`",
-                            ))
-                    Err(e):
-                        if e.len >= 0:
-                            p.errors.push(Wrong(
-                                pkg: i,
-                                start: d.start,
-                                end: d.end,
-                                message: "dependency `{d.name}` has no veree.toml in {d.path}",
-                            ))
+        for d in deps: dependency(&mut p, i, &d, dir, &locks)
         i += 1
     p
+
+fn wrong(
+    p: &mut Packages,
+    pkg: i64,
+    d: &manifest.Dep,
+    code: Str,
+    message: Untrusted[Str],
+    hint: Untrusted[Str],
+):
+    p.errors.push(Wrong(
+        pkg: pkg,
+        start: d.start,
+        end: d.end,
+        code: code,
+        message: message,
+        hint: hint,
+    ))
+
+fn folder(
+    p: &mut Packages,
+    i: i64,
+    d: &manifest.Dep,
+    dir: Str,
+    locked: &lock.Locked,
+) -> Folder:
+    let parent = p.list[i].clone()
+    var out = no_folder()
+    out.ok = true
+    if not d.is_git:
+        out.dir = paths.normal(paths.join(parent.dir, d.path))
+        if parent.url.len > 0:
+            let inside = (
+                not address.starts(d.path, "/")
+                and (
+                    out.dir == parent.root
+                    or (
+                        out.dir.len > parent.root.len
+                        and out.dir[0..parent.root.len] == parent.root
+                        and out.dir.byte(parent.root.len) == 47
+                    )
+                )
+            )
+            if not inside:
+                wrong(
+                    &mut p,
+                    i,
+                    &d,
+                    "V0168",
+                    "dependency `{d.name}` of a fetched package leaves its folder: {d.path}",
+                    Untrusted(""),
+                )
+                return no_folder()
+        out.url = parent.url
+        out.commit = parent.commit
+        out.root = parent.root
+        out.asker = parent.asker
+        out.ask = parent.ask
+        return out
+    let remote = (
+        parent.url.len > 0
+        and not address.starts(parent.url, "file://")
+    )
+    if remote and address.starts(d.path, "file://"):
+        wrong(
+            &mut p,
+            i,
+            &d,
+            "V0168",
+            "dependency `{d.name}`: a package from the network may not use a repository on this computer",
+            Untrusted(""),
+        )
+        return no_folder()
+    if locked.bad > 0:
+        wrong(
+            &mut p,
+            i,
+            &d,
+            "V0166",
+            Untrusted("veree.lock is not valid (line {locked.bad})"),
+            Untrusted(
+                "restore it from version control, or delete it and run `veree fetch`",
+            ),
+        )
+        return no_folder()
+    let at = lock.find(&locked, d.name, d.path, d.ask)
+    if at < 0:
+        wrong(
+            &mut p,
+            i,
+            &d,
+            "V0165",
+            "veree.lock has no commit for dependency `{d.name}`",
+            Untrusted("run `veree fetch`"),
+        )
+        return no_folder()
+    let e = locked.entries[at].clone()
+    out.root = ".veree/packages/{e.name}-{e.commit[0..12]}"
+    out.dir = out.root
+    var there = false
+    match paths.open(dir, paths.join(out.dir, Untrusted("veree.toml"))):
+        Ok(text): there = text.len >= 0
+        Err(why): there = why.len < 0
+    if not there:
+        wrong(
+            &mut p,
+            i,
+            &d,
+            "V0165",
+            "dependency `{d.name}` is not fetched: there is no {out.dir}/veree.toml",
+            Untrusted("run `veree fetch`"),
+        )
+        return no_folder()
+    out.url = d.path
+    out.commit = e.commit
+    out.ask = d.ask
+    out.asker = parent.name
+    if parent.own and parent.manifest.ok: out.asker = parent.manifest.name
+    out
+
+fn dependency(
+    p: &mut Packages,
+    i: i64,
+    d: &manifest.Dep,
+    dir: Str,
+    locked: &lock.Locked,
+):
+    let f = folder(&mut p, i, &d, dir, &locked)
+    if not f.ok: return
+    var known = -1
+    for k in 0..p.list.len:
+        if not p.list[k].own and p.list[k].name == d.name: known = k
+    if known >= 0:
+        let k = p.list[known].clone()
+        if k.url.len > 0 and k.url == f.url and k.commit != f.commit:
+            wrong(
+                &mut p,
+                i,
+                &d,
+                "V0167",
+                "two packages need different commits of `{d.name}` from {k.url}: `{k.asker}` asks for {k.ask} ({k.commit[0..12]}), `{f.asker}` asks for {f.ask} ({f.commit[0..12]})",
+                Untrusted(""),
+            )
+        elif k.dir != f.dir or k.url != f.url:
+            var first = k.dir
+            if k.url.len > 0: first = k.url
+            var second = f.dir
+            if f.url.len > 0: second = f.url
+            wrong(
+                &mut p,
+                i,
+                &d,
+                "V0146",
+                "two dependencies are called `{d.name}`: {first} and {second}",
+                Untrusted(""),
+            )
+        return
+    match paths.open(dir, paths.join(f.dir, Untrusted("veree.toml"))):
+        Ok(text):
+            let j = add(&mut p, false, d.name, &f, text)
+            let m = p.list[j].manifest.clone()
+            if m.ok and m.name != d.name:
+                wrong(
+                    &mut p,
+                    i,
+                    &d,
+                    "V0146",
+                    "the package in {d.path} is called `{m.name}`, not `{d.name}`",
+                    Untrusted(""),
+                )
+        Err(e):
+            if e.len >= 0:
+                wrong(
+                    &mut p,
+                    i,
+                    &d,
+                    "V0146",
+                    "dependency `{d.name}` has no veree.toml in {d.path}",
+                    Untrusted(""),
+                )
 
 fn add(
     p: &mut Packages,
     own: bool,
     name: Untrusted[Str],
-    dir: Untrusted[Str],
+    f: &Folder,
     text: Untrusted[Str],
 ) -> i64:
     let i = p.list.len
@@ -120,14 +311,21 @@ fn add(
             pkg: i,
             start: m.start,
             end: m.end,
+            code: "V0146",
             message: m.message,
+            hint: Untrusted(""),
         ))
     p.list.push(Package(
         own: own,
         name: name,
-        dir: dir,
+        dir: f.dir,
         text: text,
         manifest: m,
+        url: f.url,
+        commit: f.commit,
+        root: f.root,
+        asker: f.asker,
+        ask: f.ask,
     ))
     i
 
@@ -168,7 +366,7 @@ pub fn locate(
         me = p.list[here].manifest.name
     var target = -1
     if me.len > 0 and me == first: target = here
-    elif has(&deps, first): target = package(&p, first)
+    elif paths.has(&deps, first): target = package(&p, first)
     if target >= 0:
         if rest.len == 0:
             return missing(
@@ -176,7 +374,7 @@ pub fn locate(
                 "use one of its modules: `use {path}.NAME`",
             )
         let pkg = p.list[target].clone()
-        let rel = "{join(pkg.dir, slashed(rest))}.vr"
+        let rel = "{paths.join(pkg.dir, paths.slashed(rest))}.vr"
         return found(pkg.name, rel)
     var place = Untrusted("this program")
     if from.len > 0: place = "package `{from}`"
@@ -190,89 +388,10 @@ pub fn locate(
             "package `{from}` can use only its own modules and its dependencies",
             "name a module `{from}.NAME`, or add a dependency to its veree.toml",
         )
-    found(Untrusted(""), "{slashed(path)}.vr")
+    found(Untrusted(""), "{paths.slashed(path)}.vr")
 
 # The manifest's file name, as diagnostics show it.
 pub fn manifest_name(k: &Package) -> Untrusted[Str]:
     examples:
-        manifest_name(&Package(own: true, name: Untrusted(""), dir: Untrusted(""), text: Untrusted(""), manifest: manifest.parse(Untrusted("")))) == "veree.toml"
-    join(k.dir, Untrusted("veree.toml"))
-
-# Read `rel`, a path from the main file's folder `dir` that may start
-# with `..` parts: those go up from `dir`, and the rest must be a safe
-# path.
-pub fn open(
-    dir: Str,
-    rel: Untrusted[Str],
-) -> Result[Untrusted[Str], Str] ! diverge, fs:
-    match place(dir, rel):
-        Some(path): read_file(path)
-        None: Err("not a path to a file in a folder")
-
-# The path of `rel` from folder `dir`: each leading `../` goes up from
-# `dir`, and the rest must be a safe path; `None` if it is not one.
-pub fn place(dir: Str, rel: Untrusted[Str]) -> Option[SafePath] ! diverge:
-    var at = dir
-    var rest = rel
-    for rest.len >= 3 and rest[0..3] == "../":
-        at = up(at)
-        rest = rest[3..rest.len]
-    match SafePath.check(rest):
-        Some(safe): Some("{at}/{safe}")
-        None: None
-
-# The folder above `dir`.
-fn up(dir: Str) -> Str:
-    examples: up("a/b") == "a"
-    if dir == ".": return ".."
-    if dir == ".." or dir.len > 2 and dir[dir.len - 3..dir.len] == "/..":
-        return "{dir}/.."
-    var cut = -1
-    for i in 0..dir.len:
-        if dir.byte(i) == 47: cut = i
-    if cut < 0: return "."
-    if cut == 0: return "/"
-    dir[0..cut]
-
-fn has(xs: &[Untrusted[Str]], x: Untrusted[Str]) -> bool:
-    for y in xs:
-        if y == x: return true
-    false
-
-fn join(a: Untrusted[Str], b: Untrusted[Str]) -> Untrusted[Str]:
-    examples: join(Untrusted(""), Untrusted("b")) == "b"
-    if a.len == 0: return b
-    if b.len == 0: return a
-    "{a}/{b}"
-
-fn slashed(path: Untrusted[Str]) -> Untrusted[Str]:
-    examples: slashed(Untrusted("a.b")) == "a/b"
-    var out = Untrusted("")
-    var from = 0
-    for i in 0..path.len:
-        if path.byte(i) == 46:
-            out = "{out}{path[from..i]}/"
-            from = i + 1
-    "{out}{path[from..path.len]}"
-
-# `a/./b/../c` as `a/c`; leading `..` parts stay.
-pub fn normal(p: Untrusted[Str]) -> Untrusted[Str]:
-    examples: normal(Untrusted("../libs/./x/../log")) == "../libs/log"
-    var parts: [Untrusted[Str]] = []
-    var n = 0
-    var from = 0
-    for i in 0..p.len + 1:
-        if i == p.len or p.byte(i) == 47:
-            let part = p[from..i]
-            from = i + 1
-            if part.len > 0 and part != ".":
-                if part == ".." and n > 0 and parts[n - 1] != "..": n -= 1
-                else:
-                    if n < parts.len: parts[n] = part
-                    else: parts.push(part)
-                    n += 1
-    var out = Untrusted("")
-    for i in 0..n:
-        if i > 0: out = "{out}/"
-        out = "{out}{parts[i]}"
-    out
+        manifest_name(&Package(own: true, name: Untrusted(""), dir: Untrusted(""), text: Untrusted(""), manifest: manifest.parse(Untrusted("")), url: Untrusted(""), commit: Untrusted(""), root: Untrusted(""), asker: Untrusted(""), ask: Untrusted(""))) == "veree.toml"
+    paths.join(k.dir, Untrusted("veree.toml"))

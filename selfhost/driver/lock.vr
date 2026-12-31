@@ -1,0 +1,127 @@
+module driver.lock
+
+# `veree.lock`, read as crates/veree-cli/src/lock.rs reads it. `veree
+# fetch` (the Rust binary) writes it; the driver only reads it.
+
+use driver.address
+use driver.toml
+use syntax.wording
+
+pub type Entry:
+    name: Untrusted[Str]
+    git: Untrusted[Str]
+    commit: Untrusted[Str]
+    sha256: Untrusted[Str]
+    asked: [Untrusted[Str]]
+    # The line of its `[[package]]`.
+    line: i64
+
+# The entries, or the number of the first line that is wrong (0: none).
+pub type Locked:
+    entries: [Entry]
+    bad: i64
+
+fn wrong(line: i64) -> Locked: Locked(entries: [], bad: line)
+
+pub fn parse(text: Untrusted[Str]) -> Locked ! diverge:
+    examples:
+        parse(Untrusted("# x\n")).bad == 0
+        parse(Untrusted("[[package]]\nname = \"../x\"\n")).bad == 2
+    var out: [Entry] = []
+    var from = 0
+    var n = 0
+    for from <= text.len:
+        var stop = from
+        for stop < text.len and text.byte(stop) != 10: stop += 1
+        var line = text[from..stop]
+        from = stop + 1
+        n += 1
+        if line.len > 0 and line.byte(line.len - 1) == 13:
+            line = line[0..line.len - 1]
+        if line.len == 0 or line.byte(0) == 35: continue
+        if line == "[[package]]":
+            out.push(Entry(
+                name: Untrusted(""),
+                git: Untrusted(""),
+                commit: Untrusted(""),
+                sha256: Untrusted(""),
+                asked: [],
+                line: n,
+            ))
+            continue
+        let eq = toml.find(line, " = ")
+        if out.len == 0 or eq < 0: return wrong(n)
+        let key = line[0..eq]
+        let value = line[eq + 3..line.len]
+        let at = out.len - 1
+        var e = out[at].clone()
+        if key == "asked":
+            if (
+                value.len < 4
+                or value[0..2] != "[\""
+                or value[value.len - 2..value.len] != "\"]"
+            ): return wrong(n)
+            e.asked = split(value[2..value.len - 2])
+        else:
+            if (
+                value.len < 2
+                or value.byte(0) != 34
+                or value.byte(value.len - 1) != 34
+            ): return wrong(n)
+            let v = value[1..value.len - 1]
+            var ok = false
+            if key == "name":
+                e.name = v
+                ok = wording.is_snake(v)
+            elif key == "git":
+                e.git = v
+                ok = address.is_git_address(v)
+            elif key == "commit":
+                e.commit = v
+                ok = (v.len == 40 or v.len == 64) and address.is_lower_hex(v)
+            elif key == "sha256":
+                e.sha256 = v
+                ok = v.len == 64 and address.is_lower_hex(v)
+            if not ok: return wrong(n)
+        out[at] = e
+    for i in 0..out.len:
+        let e = out[i].clone()
+        var whole = (
+            e.name.len > 0
+            and e.git.len > 0
+            and e.commit.len > 0
+            and e.sha256.len > 0
+            and e.asked.len > 0
+        )
+        for k in 0..i:
+            if out[k].name == e.name: whole = false
+        if not whole: return wrong(e.line)
+    Locked(entries: out, bad: 0)
+
+# The parts of `a", "b`.
+fn split(s: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples: split(Untrusted("a\", \"b")).len == 2
+    var out: [Untrusted[Str]] = []
+    var from = 0
+    for i in 0..s.len - 3:
+        if i >= from and s[i..i + 4] == "\", \"":
+            out.push(s[from..i])
+            from = i + 4
+    out.push(s[from..s.len])
+    out
+
+# The entry that answers a dependency; -1 if none does.
+pub fn find(
+    l: &Locked,
+    name: Untrusted[Str],
+    git: Untrusted[Str],
+    ask: Untrusted[Str],
+) -> i64:
+    examples:
+        find(&Locked(entries: [], bad: 0), Untrusted("a"), Untrusted("b"), Untrusted("branch")) == -1
+    for i in 0..l.entries.len:
+        let e = l.entries[i].clone()
+        if e.name == name and e.git == git:
+            for a in e.asked:
+                if a == ask: return i
+    -1

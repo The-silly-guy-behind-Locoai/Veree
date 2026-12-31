@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/package/not_fetched/main.vr
+---
+--- stderr ---
+[V0165] Error: veree.lock has no commit for dependency `greet`
+   ╭─[ veree.toml:6:1 ]
+   │
+ 6 │ greet = { git = "https://example.com/greet", tag = "v1.0.0" }
+   │ ──────────────────────────────┬──────────────────────────────  
+   │                               ╰──────────────────────────────── package_not_fetched
+   │ 
+   │ Help: run `veree fetch`
+───╯
+--- exit code 1 ---

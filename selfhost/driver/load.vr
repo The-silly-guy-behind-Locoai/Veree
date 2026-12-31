@@ -15,6 +15,7 @@ use check.front
 use check.state
 use driver.home
 use driver.packages
+use driver.paths
 use syntax.items
 use syntax.lex
 use syntax.parse
@@ -64,7 +65,7 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
     # Syntax errors in the file given come before everything else.
     let broken = does_not_parse(text)
     if l.packages.errors.len == 0 and not broken: uses_of(&mut l, 0, &lines)
-    # The manifests come after the modules; their errors are V0146.
+    # The manifests come after the modules, with their errors.
     var manifests: [front.Given] = []
     var last = l.files[l.files.len - 1].clone()
     for k in l.packages.list:
@@ -80,11 +81,11 @@ pub fn load(path: Str, text: Untrusted[Str]) -> Loaded ! diverge, fs:
         if broken: break
         let base = manifests[w.pkg].base
         l.diags.push(state.worded(
-            "V0146",
+            w.code,
             base + w.start,
             base + w.end,
             w.message,
-            Untrusted(""),
+            w.hint,
         ))
     Loaded(
         files: l.files.clone(),
@@ -219,7 +220,7 @@ fn find(l: &mut Loader, path: Untrusted[Str], start: i64, end: i64) -> i64:
             return -1
         rel = found.rel
         package = found.package
-        match packages.open(l.dir, rel):
+        match paths.open(l.dir, rel):
             Ok(read): text = read
             Err(e):
                 var hint = Untrusted(

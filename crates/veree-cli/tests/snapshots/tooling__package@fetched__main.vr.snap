@@ -1,0 +1,6 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: shown
+input_file: tests/golden/package/fetched/main.vr
+---
+hello

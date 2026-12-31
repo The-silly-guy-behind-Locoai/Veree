@@ -6,6 +6,7 @@ mod build;
 mod bundle;
 mod cc;
 mod context;
+mod deps;
 mod diff;
 mod edit;
 mod explore;
@@ -22,11 +23,14 @@ mod proving;
 mod publish;
 mod record;
 mod replay;
+mod setup;
 mod sha256;
 mod testing;
 mod tls;
+mod toml;
 mod trust;
 mod update;
+mod walk;
 
 pub use build::{
     build_c, build_js, build_wasi, build_wasm, build_web, compile_c, compile_c_deep,
@@ -36,17 +40,17 @@ pub use build::{
 pub use bundle::program_bundle;
 pub use cc::compile_generated;
 pub use context::{context, grammar_check, names};
+pub use deps::{add, fetch, list_packages, remove};
 pub use diff::diff;
 pub use explore::{DEFAULT_LIMITS, explore};
 pub use export::{export_lean, export_text, lean_binary};
-pub use fetch::{add, fetch, list_packages, remove};
 pub use launch::{driver_binary, launch, veree_driver_chosen};
 pub use native::{build_llvm, build_native, compile_llvm, compile_native, compile_native_for};
-pub use packages::{approve, new_package};
 pub use proving::{explain, prove, prove_saving, strength, test_found};
 pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
+pub use setup::{approve, new_package};
 pub use trust::trust;
 pub use update::update;
 

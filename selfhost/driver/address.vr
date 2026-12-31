@@ -1,0 +1,80 @@
+module driver.address
+
+# What a manifest may name to git, as crates/veree-cli/src/address.rs
+# checks it: the address becomes a folder name's package and an argument.
+
+# `https://`, `ssh://`, `file:///` or `git@host:path`, with no host, user
+# or path that could be read as an option.
+pub fn is_git_address(url: Untrusted[Str]) -> bool:
+    examples:
+        is_git_address(Untrusted("https://example.com/a"))
+        not is_git_address(Untrusted("ssh://-oProxyCommand=id/a"))
+    for i in 0..url.len:
+        let b = url.byte(i)
+        if b <= 32 or b == 127 or b == 34 or b == 92: return false
+    if starts(url, "file://"): return url.len > 7 and url.byte(7) == 47
+    if starts(url, "git@"):
+        let rest = url[4..url.len]
+        var colon = -1
+        for i in 0..rest.len:
+            if colon < 0 and rest.byte(i) == 58: colon = i
+        if colon <= 0 or colon + 1 == rest.len: return false
+        for i in 0..colon:
+            if rest.byte(i) == 47: return false
+        return rest.byte(0) != 45 and rest.byte(colon + 1) != 45
+    var skip = 0
+    if starts(url, "https://"): skip = 8
+    elif starts(url, "ssh://"): skip = 6
+    else: return false
+    var stop = url.len
+    for i in skip..url.len:
+        if stop == url.len and url.byte(i) == 47: stop = i
+    var host = skip
+    for i in skip..stop:
+        if url.byte(i) == 64: host = i + 1
+    host < stop and url.byte(skip) != 45 and url.byte(host) != 45
+
+# Letters, digits and `. _ / + -`, not starting with `-` or `/`.
+pub fn is_tag(tag: Untrusted[Str]) -> bool:
+    examples: is_tag(Untrusted("v1.2.0")) and not is_tag(Untrusted("-x"))
+    if tag.len == 0 or tag.byte(0) == 45 or tag.byte(0) == 47: return false
+    for i in 0..tag.len:
+        let b = tag.byte(i)
+        let plain = (
+            is_hex_or_letter(b)
+            or b == 46
+            or b == 95
+            or b == 47
+            or b == 43
+            or b == 45
+        )
+        if not plain: return false
+        if b == 46 and i + 1 < tag.len and tag.byte(i + 1) == 46: return false
+    true
+
+pub fn is_rev(rev: Untrusted[Str]) -> bool:
+    examples: is_rev(Untrusted("0123abC")) and not is_rev(Untrusted("abc"))
+    if rev.len < 7 or rev.len > 64: return false
+    for i in 0..rev.len:
+        let b = rev.byte(i)
+        if not (is_digit(b) or b >= 97 and b <= 102 or b >= 65 and b <= 70):
+            return false
+    true
+
+# Lower case hex digits, as the lock file writes commits and hashes.
+pub fn is_lower_hex(s: Untrusted[Str]) -> bool:
+    examples:
+        is_lower_hex(Untrusted("0af")) and not is_lower_hex(Untrusted("A"))
+    for i in 0..s.len:
+        let b = s.byte(i)
+        if not (is_digit(b) or b >= 97 and b <= 102): return false
+    true
+
+fn is_digit(b: i64) -> bool: b >= 48 and b <= 57
+
+fn is_hex_or_letter(b: i64) -> bool:
+    is_digit(b) or b >= 65 and b <= 90 or b >= 97 and b <= 122
+
+pub fn starts(s: Untrusted[Str], with: Str) -> bool:
+    examples: starts(Untrusted("git@h"), "git@")
+    s.len >= with.len and s[0..with.len] == with

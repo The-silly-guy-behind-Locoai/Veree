@@ -9,7 +9,8 @@
 //! Modules under `std` come from the standard library built into the
 //! compiler (crates/veree-std), as files named `std/NAME.vr`.
 
-use crate::packages::{Packages, read_packages};
+use crate::packages::Packages;
+use crate::walk::read_packages;
 use veree_ast::{Ast, ItemKind};
 use veree_diagnostics::{Diagnostic, SourceFile, Sources, Span, codes};
 

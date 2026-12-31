@@ -3,11 +3,22 @@ module driver.manifest
 # `veree.toml`, the package manifest, read as crates/veree-cli/src/
 # manifest.rs reads it: sections `[package]` (`name`, `version`) and
 # `[deps]` (`name = { path = "...", effects = [...] }`), `key = value`
-# lines, strings, arrays of strings and one-line tables, `#` comments.
+# lines, strings, arrays of strings and one-line tables, `#` comments. A
+# dependency is a folder (`path`) or a git repository (`git`, with `tag`
+# or `rev`).
+
+use driver.address
+use driver.toml
+use syntax.wording
 
 pub type Dep:
     name: Untrusted[Str]
+    # The folder, or for a git package its address.
     path: Untrusted[Str]
+    is_git: bool
+    # For git: what is asked for, as the lock file writes it (`branch`,
+    # `tag T`, `rev R`).
+    ask: Untrusted[Str]
     effects: [Untrusted[Str]]
     # The dependency's line, and its `effects` array (brackets included;
     # -1 if it has none), as offsets in the manifest.
@@ -25,36 +36,6 @@ pub type Manifest:
     start: i64
     end: i64
     message: Untrusted[Str]
-
-# A value: `Str` (`text`), `List` (`items`) or `Table` (`keys`, `values`,
-# and where each field is).
-type Value:
-    kind: Str
-    text: Untrusted[Str]
-    items: [Untrusted[Str]]
-    keys: [Untrusted[Str]]
-    values: [Value]
-    starts: [i64]
-    ends: [i64]
-
-type Reader:
-    text: Untrusted[Str]
-    pos: i64
-    base: i64
-    failed: bool
-    start: i64
-    message: Untrusted[Str]
-
-fn value_of(kind: Str) -> Value:
-    Value(
-        kind: kind,
-        text: Untrusted(""),
-        items: [],
-        keys: [],
-        values: [],
-        starts: [],
-        ends: [],
-    )
 
 fn failure(start: i64, end: i64, message: Untrusted[Str]) -> Manifest:
     Manifest(
@@ -83,9 +64,9 @@ pub fn parse(text: Untrusted[Str]) -> Manifest ! diverge:
         for stop < text.len and text.byte(stop) != 10: stop += 1
         let start = offset
         offset = stop + 1
-        let line = trim_end(without_comment(text[start..stop]))
+        let line = toml.trim_end(toml.without_comment(text[start..stop]))
         let end = start + line.len
-        if trim_end(line).len == 0 or blank(line): continue
+        if toml.trim_end(line).len == 0 or toml.blank(line): continue
         if line.byte(0) == 91 and line.byte(line.len - 1) == 93:
             let s = line[1..line.len - 1]
             if s != "package" and s != "deps":
@@ -96,12 +77,12 @@ pub fn parse(text: Untrusted[Str]) -> Manifest ! diverge:
                 )
             section = s
             continue
-        let eq = find(line, " = ")
+        let eq = toml.find(line, " = ")
         if eq < 0:
             return failure(start, end, Untrusted("expected `key = value`"))
         let key = line[0..eq]
         let at = start + eq + 3
-        var r = Reader(
+        var r = toml.Reader(
             text: line[eq + 3..line.len],
             pos: 0,
             base: at,
@@ -109,9 +90,9 @@ pub fn parse(text: Untrusted[Str]) -> Manifest ! diverge:
             start: 0,
             message: Untrusted(""),
         )
-        let value = read_value(&mut r)
+        let value = toml.read_value(&mut r)
         if r.failed: return failure(r.start, r.start + 1, r.message)
-        if r.pos != trim_end(r.text).len:
+        if r.pos != toml.trim_end(r.text).len:
             return failure(
                 at + r.pos,
                 end,
@@ -183,13 +164,15 @@ type Read:
 
 fn dependency(
     name: Untrusted[Str],
-    value: &Value,
+    value: &toml.Value,
     start: i64,
     end: i64,
 ) -> Read:
     var dep = Dep(
         name: name,
         path: Untrusted(""),
+        is_git: false,
+        ask: Untrusted("branch"),
         effects: [],
         start: start,
         end: end,
@@ -199,116 +182,93 @@ fn dependency(
     if value.kind != "Table":
         let message = "dependency `{name}` must be a table: `\{ path = \"...\" \}`"
         return Read(dep: dep, start: start, end: end, message: message)
-    var has_path = false
+    # The fields, by their index in the table (-1: not there).
+    var path = -1
+    var git = -1
+    var tag = -1
+    var rev = -1
     for i in 0..value.keys.len:
         let k = value.keys[i]
         let v = value.values[i].clone()
-        if k == "path" and v.kind == "Str":
-            dep.path = v.text
-            has_path = true
+        if k == "path" and v.kind == "Str": path = i
+        elif k == "git" and v.kind == "Str": git = i
+        elif k == "tag" and v.kind == "Str": tag = i
+        elif k == "rev" and v.kind == "Str": rev = i
         elif k == "effects" and v.kind == "List":
             dep.effects = v.items.clone()
             dep.effects_start = value.starts[i]
             dep.effects_end = value.ends[i]
         else:
-            let message = "dependency `{name}` takes `path = \"...\"` and `effects = [...]`, not `{k}`"
+            let message = "dependency `{name}` takes `path`, `git`, `tag`, `rev` and `effects`, not `{k}`"
             return Read(
                 dep: dep,
                 start: value.starts[i],
                 end: value.ends[i],
                 message: message,
             )
-    if not has_path:
+    var wrong = Untrusted("")
+    if path >= 0 and git >= 0:
+        wrong = Untrusted(" takes `path` or `git`, not both")
+    elif path < 0 and git < 0:
+        wrong = Untrusted(" needs `path = \"...\"` or `git = \"...\"`")
+    elif path >= 0 and (tag >= 0 or rev >= 0):
+        wrong = Untrusted(": `tag` and `rev` go with `git`, not with `path`")
+    if wrong.len > 0:
         return Read(
             dep: dep,
             start: start,
             end: end,
-            message: "dependency `{name}` needs `path = \"...\"`",
+            message: "dependency `{name}`{wrong}",
         )
+    if path >= 0:
+        dep.path = value.values[path].text
+        return Read(dep: dep, start: 0, end: 0, message: Untrusted(""))
+    # The name becomes part of a folder name.
+    if not wording.is_snake(name):
+        return Read(
+            dep: dep,
+            start: start,
+            end: end,
+            message: "`{name}` is not a package name: use lower case and `_`, like `my_tool`",
+        )
+    let url = value.values[git].text
+    dep.path = url
+    dep.is_git = true
+    if not address.is_git_address(url):
+        return Read(
+            dep: dep,
+            start: value.starts[git],
+            end: value.ends[git],
+            message: "dependency `{name}`: `{url}` is not a git address; use https://, ssh://, file:// or git@host:path",
+        )
+    if tag >= 0 and rev >= 0:
+        return Read(
+            dep: dep,
+            start: start,
+            end: end,
+            message: "dependency `{name}` takes `tag` or `rev`, not both",
+        )
+    if tag >= 0:
+        let t = value.values[tag].text
+        if not address.is_tag(t):
+            return Read(
+                dep: dep,
+                start: value.starts[tag],
+                end: value.ends[tag],
+                message: "dependency `{name}`: `{t}` is not a tag name",
+            )
+        dep.ask = "tag {t}"
+    if rev >= 0:
+        let r = value.values[rev].text
+        if not address.is_rev(r):
+            return Read(
+                dep: dep,
+                start: value.starts[rev],
+                end: value.ends[rev],
+                message: "dependency `{name}`: `{r}` is not a commit; write 7 to 64 of its hex digits",
+            )
+        dep.ask = "rev {r}"
     Read(dep: dep, start: 0, end: 0, message: Untrusted(""))
-
-fn fail(r: &mut Reader, message: Str):
-    if r.failed: return
-    r.failed = true
-    r.start = r.base + r.pos
-    r.message = Untrusted(message)
-
-fn peek(r: &Reader) -> i64:
-    if r.pos >= r.text.len: return -1
-    r.text.byte(r.pos)
-
-fn spaces(r: &mut Reader):
-    for peek(&r) == 32: r.pos += 1
-
-fn eat(r: &mut Reader, c: i64) -> bool:
-    spaces(&mut r)
-    let ok = peek(&r) == c
-    if ok: r.pos += 1
-    ok
-
-fn read_value(r: &mut Reader) -> Value:
-    spaces(&mut r)
-    let c = peek(&r)
-    if c == 34:
-        var v = value_of("Str")
-        v.text = read_string(&mut r)
-        return v
-    if c == 91:
-        r.pos += 1
-        var v = value_of("List")
-        if eat(&mut r, 93): return v
-        for not r.failed:
-            spaces(&mut r)
-            v.items.push(read_string(&mut r))
-            if r.failed or eat(&mut r, 93): return v
-            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `]`")
-        return v
-    if c == 123:
-        r.pos += 1
-        var v = value_of("Table")
-        for not r.failed:
-            spaces(&mut r)
-            let start = r.pos
-            for is_key(peek(&r)): r.pos += 1
-            if r.pos == start:
-                fail(&mut r, "expected a key")
-                return v
-            let key = r.text[start..r.pos]
-            if not eat(&mut r, 61):
-                fail(&mut r, "expected `=`")
-                return v
-            let inner = read_value(&mut r)
-            v.keys.push(key)
-            v.values.push(inner)
-            v.starts.push(r.base + start)
-            v.ends.push(r.base + r.pos)
-            if r.failed or eat(&mut r, 125): return v
-            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `\}`")
-        return v
-    fail(&mut r, "expected a string, a list or a table")
-    value_of("Str")
-
-fn is_key(c: i64) -> bool:
-    (
-        c >= 48 and c <= 57
-        or c >= 65 and c <= 90
-        or c >= 97 and c <= 122
-        or c == 95
-    )
-
-fn read_string(r: &mut Reader) -> Untrusted[Str]:
-    if peek(&r) != 34:
-        fail(&mut r, "expected a string")
-        return Untrusted("")
-    r.pos += 1
-    var end = r.pos
-    for end < r.text.len and r.text.byte(end) != 34: end += 1
-    if end >= r.text.len:
-        fail(&mut r, "this string has no closing `\"`")
-        return Untrusted("")
-    let s = r.text[r.pos..end]
-    r.pos = end + 1
-    s
 
 # Three numbers with dots between them, like `1.2.0`.
 pub fn is_version(s: Untrusted[Str]) -> bool:
@@ -325,38 +285,6 @@ pub fn is_version(s: Untrusted[Str]) -> bool:
         elif b >= 48 and b <= 57: digits += 1
         else: return false
     parts == 3 and digits > 0
-
-# The line without a `#` comment (outside strings).
-fn without_comment(line: Untrusted[Str]) -> Untrusted[Str]:
-    examples: without_comment(Untrusted("a = \"#\" # b")) == "a = \"#\" "
-    var inside = false
-    for i in 0..line.len:
-        let b = line.byte(i)
-        if b == 34: inside = not inside
-        elif b == 35 and not inside: return line[0..i]
-    line
-
-fn trim_end(s: Untrusted[Str]) -> Untrusted[Str]:
-    var end = s.len
-    for (
-        end > 0
-        and (
-            s.byte(end - 1) == 32
-            or s.byte(end - 1) == 9
-            or s.byte(end - 1) == 13
-        )
-    ): end -= 1
-    s[0..end]
-
-fn blank(s: Untrusted[Str]) -> bool:
-    for i in 0..s.len:
-        if s.byte(i) != 32 and s.byte(i) != 9: return false
-    true
-
-fn find(s: Untrusted[Str], part: Str) -> i64:
-    for i in 0..s.len - part.len + 1:
-        if s[i..i + part.len] == part: return i
-    -1
 
 # The manifest text with `effect` allowed for dependency `dep` (`veree
 # approve`), or with `ok` false the message.

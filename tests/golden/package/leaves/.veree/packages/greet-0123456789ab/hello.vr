@@ -1,0 +1,5 @@
+module greet.hello
+
+pub fn text() -> Str:
+    examples: text() == "hello"
+    "hello"

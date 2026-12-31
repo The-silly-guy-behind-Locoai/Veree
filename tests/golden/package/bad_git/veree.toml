@@ -1,0 +1,6 @@
+[package]
+name = "bad_git"
+version = "1.0.0"
+
+[deps]
+greet = { git = "ssh://-oProxyCommand=id/x" }

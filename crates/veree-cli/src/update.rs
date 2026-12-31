@@ -3,9 +3,8 @@
 //! without version tags, to the newest commit of its branch or tag. One
 //! pinned by `rev` stays.
 
-use crate::fetch::{
-    change, failure, manifest_in, newest_tag, read_lock, short, tag_version, version_of,
-};
+use crate::deps::{change, newest_tag, tag_version};
+use crate::fetch::{failure, manifest_in, read_lock, short, version_of};
 use crate::lock::Entry;
 use crate::manifest::{Ask, Source};
 use crate::{Outcome, edit, git};

@@ -1,0 +1,8 @@
+# Written by `veree fetch`; do not edit.
+
+[[package]]
+name = "greet"
+git = "https://example.com/greet"
+commit = "0123456789abcdef0123456789abcdef01234567"
+sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+asked = ["tag v1.0.0"]

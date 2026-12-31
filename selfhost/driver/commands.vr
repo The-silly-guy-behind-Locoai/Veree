@@ -50,6 +50,10 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
     if args.len == 3 and args[0] == "approve":
         setup.approve(args[1], args[2])
         return
+    if args.len > 0 and fetches(args[0]):
+        fail(Untrusted(
+            "the driver written in Veree does not have `veree {args[0]}`; run it without VEREE_DRIVER",
+        ))
     if args.len == 2 and args[0] == "new":
         setup.new_package(args[1])
         return
@@ -271,6 +275,17 @@ pub fn usage() ! io:
     eprint("       veree approve DEP EFFECT")
     eprint("       veree new FOLDER")
     exit(2)
+
+# The commands on git dependencies, which only the Rust binary has.
+fn fetches(command: Str) -> bool:
+    examples: fetches("fetch") and not fetches("new")
+    (
+        command == "add"
+        or command == "remove"
+        or command == "fetch"
+        or command == "update"
+        or command == "packages"
+    )
 
 # An error that ends the command: on the error output, exit code 1.
 pub fn fail(message: Untrusted[Str]) ! io:

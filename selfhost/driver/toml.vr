@@ -1,0 +1,151 @@
+module driver.toml
+
+# The part of TOML a manifest needs: `key = value` lines, strings, arrays
+# of strings, one-line tables and `#` comments.
+
+# A value: `Str` (`text`), `List` (`items`) or `Table` (`keys`, `values`,
+# and where each field is).
+pub type Value:
+    kind: Str
+    text: Untrusted[Str]
+    items: [Untrusted[Str]]
+    keys: [Untrusted[Str]]
+    values: [Value]
+    starts: [i64]
+    ends: [i64]
+
+pub type Reader:
+    text: Untrusted[Str]
+    pos: i64
+    base: i64
+    failed: bool
+    start: i64
+    message: Untrusted[Str]
+
+fn value_of(kind: Str) -> Value:
+    Value(
+        kind: kind,
+        text: Untrusted(""),
+        items: [],
+        keys: [],
+        values: [],
+        starts: [],
+        ends: [],
+    )
+
+fn fail(r: &mut Reader, message: Str):
+    if r.failed: return
+    r.failed = true
+    r.start = r.base + r.pos
+    r.message = Untrusted(message)
+
+fn peek(r: &Reader) -> i64:
+    if r.pos >= r.text.len: return -1
+    r.text.byte(r.pos)
+
+fn spaces(r: &mut Reader):
+    for peek(&r) == 32: r.pos += 1
+
+fn eat(r: &mut Reader, c: i64) -> bool:
+    spaces(&mut r)
+    let ok = peek(&r) == c
+    if ok: r.pos += 1
+    ok
+
+pub fn read_value(r: &mut Reader) -> Value ! diverge:
+    spaces(&mut r)
+    let c = peek(&r)
+    if c == 34:
+        var v = value_of("Str")
+        v.text = read_string(&mut r)
+        return v
+    if c == 91:
+        r.pos += 1
+        var v = value_of("List")
+        if eat(&mut r, 93): return v
+        for not r.failed:
+            spaces(&mut r)
+            v.items.push(read_string(&mut r))
+            if r.failed or eat(&mut r, 93): return v
+            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `]`")
+        return v
+    if c == 123:
+        r.pos += 1
+        var v = value_of("Table")
+        for not r.failed:
+            spaces(&mut r)
+            let start = r.pos
+            for is_key(peek(&r)): r.pos += 1
+            if r.pos == start:
+                fail(&mut r, "expected a key")
+                return v
+            let key = r.text[start..r.pos]
+            if not eat(&mut r, 61):
+                fail(&mut r, "expected `=`")
+                return v
+            let inner = read_value(&mut r)
+            v.keys.push(key)
+            v.values.push(inner)
+            v.starts.push(r.base + start)
+            v.ends.push(r.base + r.pos)
+            if r.failed or eat(&mut r, 125): return v
+            if not eat(&mut r, 44): fail(&mut r, "expected `,` or `\}`")
+        return v
+    fail(&mut r, "expected a string, a list or a table")
+    value_of("Str")
+
+fn is_key(c: i64) -> bool:
+    (
+        c >= 48 and c <= 57
+        or c >= 65 and c <= 90
+        or c >= 97 and c <= 122
+        or c == 95
+    )
+
+fn read_string(r: &mut Reader) -> Untrusted[Str]:
+    if peek(&r) != 34:
+        fail(&mut r, "expected a string")
+        return Untrusted("")
+    r.pos += 1
+    var end = r.pos
+    for end < r.text.len and r.text.byte(end) != 34: end += 1
+    if end >= r.text.len:
+        fail(&mut r, "this string has no closing `\"`")
+        return Untrusted("")
+    let s = r.text[r.pos..end]
+    r.pos = end + 1
+    s
+
+# The line without a `#` comment (outside strings).
+pub fn without_comment(line: Untrusted[Str]) -> Untrusted[Str]:
+    examples: without_comment(Untrusted("a = \"#\" # b")) == "a = \"#\" "
+    var inside = false
+    for i in 0..line.len:
+        let b = line.byte(i)
+        if b == 34: inside = not inside
+        elif b == 35 and not inside: return line[0..i]
+    line
+
+pub fn trim_end(s: Untrusted[Str]) -> Untrusted[Str] ! diverge:
+    var end = s.len
+    for (
+        end > 0
+        and (
+            s.byte(end - 1) == 32
+            or s.byte(end - 1) == 9
+            or s.byte(end - 1) == 13
+        )
+    ): end -= 1
+    s[0..end]
+
+pub fn blank(s: Untrusted[Str]) -> bool:
+    examples: blank(Untrusted("  ")) and not blank(Untrusted("a"))
+    for i in 0..s.len:
+        if s.byte(i) != 32 and s.byte(i) != 9: return false
+    true
+
+pub fn find(s: Untrusted[Str], part: Str) -> i64:
+    examples: find(Untrusted("a = b"), " = ") == 1
+    for i in 0..s.len - part.len + 1:
+        if s[i..i + part.len] == part: return i
+    -1

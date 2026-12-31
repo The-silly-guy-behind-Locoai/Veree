@@ -68,6 +68,10 @@ pub fn new_package(dir: Str) ! fs, io, proc:
         match write_file("{dir}/main.vr", "{Str.join(lines, "\n")}\n"):
             Ok(done): made = done == ()
             Err(e): made = e.len < 0
+    if made:
+        match write_file("{dir}/.gitignore", ".veree/packages/\n"):
+            Ok(done): made = done == ()
+            Err(e): made = e.len < 0
     if not made: commands.fail(Untrusted("cannot create {dir}"))
     print("created package `{name}` in {dir}")
 
