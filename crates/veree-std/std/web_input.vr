@@ -1,0 +1,118 @@
+@level proved
+module std.web_input
+
+use std.http
+
+# A request as an app sees it: its text, the time, and a number no other
+# request has. `incoming` reads it from a server; `parse` reads it from the
+# text of a request, so tests need no network.
+
+## The most a request may hold; more is refused with 413, 414 or 431.
+## Change one with `app.limits.body = 10000000`; the server itself reads at
+## most 16 MiB of body and 64 KiB of head.
+pub type Limits:
+    target: i64
+    body: i64
+    headers: i64
+    fields: i64
+    field: i64
+
+pub fn limits() -> Limits:
+    ensures result.fields == 1000
+    ensures result.field == 65536
+    Limits(
+        target: 8192,
+        body: 1048576,
+        headers: 100,
+        fields: 1000,
+        field: 65536,
+    )
+
+## `now` is in milliseconds since 1970; `nonce` differs between requests,
+## such as a count of them. Both feed the names of new sessions.
+pub type Input:
+    verb: Untrusted[Str]
+    target: Untrusted[Str]
+    head: [Untrusted[Str]]
+    body: Untrusted[Str]
+    now: i64
+    nonce: i64
+
+impl Input:
+    pub fn header(self, name: Str) -> Option[Untrusted[Str]]:
+        ensures self.head.len == 0 implies result is None
+        http.header_line(&self.head, name)
+
+pub fn incoming(r: &http.Request, now: i64, nonce: i64) -> Input:
+    ensures result.now == now
+    Input(
+        verb: r.verb,
+        target: r.path,
+        head: r.head.clone(),
+        body: r.body,
+        now: now,
+        nonce: nonce,
+    )
+
+## The request written out, `GET /a HTTP/1.1`, its header lines, an empty
+## line and the body; what is missing is empty.
+pub fn parse(text: Untrusted[Str], now: i64, nonce: i64) -> Input:
+    ensures result.now == now
+    examples:
+        first_words(Untrusted("GET /a?b HTTP/1.1\r\nA: c\r\n\r\nbody")) == "GET|/a?b|1|body"
+        first_words(Untrusted("")) == "||0|"
+        first_words(Untrusted("GET / HTTP/1.1")) == "GET|/|0|"
+    var lines: [Untrusted[Str]] = []
+    var start = 0
+    var body = Untrusted("")
+    var ended = false
+    for i in 0..text.len:
+        invariant 0 <= start <= i
+        invariant start == 0 or text.byte(start - 1) == 10
+        if text.byte(i) == 10:
+            var end = i
+            if i > start and text.byte(i - 1) == 13: end = i - 1
+            if end == start:
+                body = text[i + 1..]
+                ended = true
+                break
+            lines.push(text[start..end])
+            start = i + 1
+    if not ended and start < text.len: lines.push(text[start..])
+    var verb = Untrusted("")
+    var target = Untrusted("")
+    var head: [Untrusted[Str]] = []
+    if lines.len > 0:
+        verb = word(lines[0], 0)
+        target = word(lines[0], 1)
+        head = lines[1..]
+    Input(
+        verb: verb,
+        target: target,
+        head: head,
+        body: body,
+        now: now,
+        nonce: nonce,
+    )
+
+fn first_words(text: Untrusted[Str]) -> Untrusted[Str]:
+    let r = parse(text, 0, 0)
+    "{r.verb}|{r.target}|{r.head.len}|{r.body}"
+
+# The word of `line` after `n` spaces.
+fn word(line: Untrusted[Str], n: i64) -> Untrusted[Str]:
+    examples:
+        word(Untrusted("GET /é HTTP/1.1"), 1) == "/é"
+        word(Untrusted("GET"), 1) == ""
+    var start = 0
+    var spaces = 0
+    for i in 0..line.len:
+        invariant 0 <= start <= i
+        invariant start == 0 or line.byte(start - 1) == 32
+        invariant 0 <= spaces <= i
+        if line.byte(i) == 32:
+            if spaces == n: return line[start..i]
+            spaces += 1
+            start = i + 1
+    if spaces == n: line[start..]
+    else: Untrusted("")

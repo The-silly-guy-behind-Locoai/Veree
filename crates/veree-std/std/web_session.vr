@@ -1,0 +1,281 @@
+@level proved
+module std.web_session
+
+use std.crypto
+use std.crypto_encoding
+use std.web_forms
+
+# Sessions held by the client, and the tokens that forms carry against
+# forgery. A session is a cookie: its fields, when it ends, and an HMAC-SHA256
+# of both under the server's key. The client can read it and cannot change
+# it; do not put secrets in it. The server keeps nothing, so ending a session
+# early means changing the key: keep sessions short where that matters.
+
+## Every element of `xs` is a byte.
+macro bytes(xs) = forall i in 0..xs.len: 0 <= xs[i] <= 255
+
+## How sessions are kept. `key` is at least 32 bytes of secret text, such
+## as `new_key` gives; without one there are no sessions, and every request
+## that changes something is refused. `secure` keeps the cookie off plain
+## HTTP (browsers make an exception for `localhost`).
+pub type Config:
+    key: Str
+    cookie: Str
+    seconds: i64
+    secure: bool
+
+pub fn config() -> Config:
+    ensures not usable(&result)
+    Config(key: "", cookie: "session", seconds: 86400, secure: true)
+
+## Whether the key is long enough to sign with.
+pub fn usable(c: &Config) -> bool:
+    ensures result implies 32 <= c.key.len <= 1000
+    ensures c.key.len == 0 implies not result
+    32 <= c.key.len <= 1000
+
+## What a session holds, under a random-looking name of its own.
+pub type Session:
+    id: Untrusted[Str]
+    fields: [web_forms.Field]
+
+pub fn session(id: Str) -> Session:
+    ensures result.fields.len == 0
+    Session(id: Untrusted(id), fields: [])
+
+impl Session:
+    pub fn get(self, name: Str) -> Option[Untrusted[Str]]:
+        ensures self.fields.len == 0 implies result is None
+        web_forms.get(&self.fields, name)
+
+    ## Set `name`, which may not start with `_`.
+    pub fn set(&mut self, name: Str, value: Untrusted[Str]):
+        ensures self.fields.len >= 1
+        self.remove(name)
+        self.fields.push(web_forms.Field(name: Untrusted(name), value: value))
+
+    pub fn remove(&mut self, name: Str):
+        ensures self.fields.len <= old(self.fields.len)
+        var kept: [web_forms.Field] = []
+        let count = self.fields.len
+        for i in 0..count:
+            invariant self.fields.len == count
+            invariant kept.len <= i
+            if self.fields[i].name != name: kept.push(self.fields[i])
+        self.fields = kept
+
+## The bytes of text from outside.
+fn outside_bytes(s: Untrusted[Str]) -> [i64]:
+    ensures result.len == s.len
+    ensures bytes!(result)
+    var out: [i64] = []
+    for i in 0..s.len:
+        invariant out.len == i
+        invariant bytes!(out)
+        out.push(s.byte(i))
+    out
+
+# The HMAC of `what` under the key, in hexadecimal.
+fn signed(c: &Config, what: Untrusted[Str]) -> Str:
+    requires usable(&c)
+    requires what.len <= 100000
+    let key = crypto_encoding.bytes_of(c.key)
+    let message = outside_bytes(what)
+    crypto_encoding.hex(&crypto.hmac_sha256(&key, &message))
+
+# Whether two texts are the same, taking the same time wherever they differ.
+fn same_secret(a: Str, b: Untrusted[Str]) -> bool:
+    if b.len > 100000 or a.len > 100000: return false
+    let left = crypto_encoding.bytes_of(a)
+    let right = outside_bytes(b)
+    crypto.ct_equal(&left, &right)
+
+## A name for a new session that nobody without the key can guess, different
+## for each `use_for`, `now` and `nonce`.
+pub fn new_id(c: &Config, use_for: Str, now: i64, nonce: i64) -> Str:
+    examples:
+        new_id(&sample(), "a", 1, 2) != new_id(&sample(), "a", 1, 3)
+        new_id(&sample(), "a", 1, 2) != new_id(&sample(), "b", 1, 2)
+    if not usable(&c) or use_for.len > 100: return ""
+    signed(&c, Untrusted("id {use_for} {now} {nonce}"))
+
+## The token a form of the session `id` must send back.
+pub fn token(c: &Config, id: Untrusted[Str]) -> Str:
+    ensures not usable(&c) implies result == ""
+    if not usable(&c) or id.len > 1000: return ""
+    signed(&c, "csrf {id}")
+
+## Whether `given` is the token of the session `id`.
+pub fn token_fits(
+    c: &Config,
+    id: Untrusted[Str],
+    given: Untrusted[Str],
+) -> bool:
+    ensures not usable(&c) implies not result
+    examples:
+        token_fits(
+            &sample(),
+            Untrusted("a"),
+            Untrusted(token(&sample(), Untrusted("a"))),
+        )
+        not token_fits(&sample(), Untrusted("a"), Untrusted(token(&sample(), Untrusted("b"))))
+        not token_fits(&sample(), Untrusted("a"), Untrusted(""))
+    if not usable(&c) or id.len == 0: return false
+    same_secret(token(&c, id), given)
+
+fn sample() -> Config:
+    var c = config()
+    c.key = "0123456789abcdef0123456789abcdef"
+    c
+
+fn until(c: &Config, now: i64) -> i64:
+    let seconds = if c.seconds < 0: 0
+    elif c.seconds > 1000000000: 1000000000
+    else: c.seconds
+    let start = if now < 0: 0
+    elif now > 1000000000000000: 1000000000000000
+    else: now
+    start + seconds * 1000
+
+## The value of the cookie that holds `s`, from the time `now` (in
+## milliseconds) for `c.seconds`; empty without a key.
+pub fn seal(c: &Config, s: &Session, now: i64) -> Str:
+    ensures not usable(&c) implies result == ""
+    if not usable(&c): return ""
+    var parts = ["_exp={until(&c, now)}", "_id={web_forms.encode(s.id)}"]
+    for f in s.fields:
+        parts.push("{web_forms.encode(f.name)}={web_forms.encode(f.value)}")
+    let payload = Str.join(parts, "&")
+    let named = "{c.cookie}={payload}"
+    if named.len > 100000: return ""
+    "{payload}.{signed(&c, Untrusted(named))}"
+
+## The session in the cookie `value`, if the server made it and it has not
+## ended.
+pub fn open(c: &Config, value: Untrusted[Str], now: i64) -> Option[Session]:
+    ensures not usable(&c) implies result is None
+    examples:
+        opened(&sample(), sealed(&sample(), 0), 1000) == Some(Untrusted("ann"))
+        opened(&sample(), sealed(&sample(), 0), 86400000) == None
+        opened(&sample(), "x", 1000) == None
+    if not usable(&c) or value.len > 8192: return None
+    var dot = -1
+    for i in 0..value.len:
+        invariant -1 <= dot < i
+        invariant dot == -1 or value.byte(dot) == 46
+        if value.byte(i) == 46: dot = i
+    if dot < 0: return None
+    let payload = value[0..dot]
+    let named = "{c.cookie}={payload}"
+    if named.len > 100000: return None
+    if not same_secret(signed(&c, named), value[dot + 1..]): return None
+    match web_forms.urlencoded(payload, 1000, 8192):
+        Err: None
+        Ok(fields): read(&fields, now)
+
+fn read(fields: &[web_forms.Field], now: i64) -> Option[Session]:
+    var ends = 0
+    var id = Untrusted("")
+    var kept: [web_forms.Field] = []
+    for f in fields:
+        if f.name == "_exp":
+            match f.value.to_i64():
+                Some(n): ends = n
+                None: return None
+        elif f.name == "_id": id = f.value
+        else: kept.push(f)
+    if ends <= now or id.len == 0: return None
+    Some(Session(id: id, fields: kept))
+
+fn sealed(c: &Config, now: i64) -> Str:
+    var s = session("abc")
+    s.set("user", Untrusted("ann"))
+    seal(&c, &s, now)
+
+fn opened(c: &Config, value: Str, now: i64) -> Option[Untrusted[Str]]:
+    match open(&c, Untrusted(value), now):
+        None: None
+        Some(s): s.get("user")
+
+## The line of `Set-Cookie` for the cookie value: not readable by scripts,
+## not sent along from other sites' forms.
+pub fn set_cookie(c: &Config, value: Str) -> Str:
+    examples:
+        set_cookie(&config(), "v") == "session=v; Path=/; HttpOnly; SameSite=Lax; Max-Age=86400; Secure"
+    var line = "{c.cookie}={value}; Path=/; HttpOnly; SameSite=Lax; Max-Age={c.seconds}"
+    if c.secure: line = "{line}; Secure"
+    line
+
+## The cookies a request's header lines send, at most 100.
+pub fn cookies(head: &[Untrusted[Str]]) -> [web_forms.Field]:
+    ensures head.len == 0 implies result.len == 0
+    examples:
+        cookies(&[Untrusted("Cookie: a=1; b=x=y")]) == [web_forms.Field(name: Untrusted("a"), value: Untrusted("1")), web_forms.Field(name: Untrusted("b"), value: Untrusted("x=y"))]
+    var out: [web_forms.Field] = []
+    for line in head:
+        invariant out.len <= 100
+        invariant head.len == 0 implies out.len == 0
+        if not starts_with(line, "cookie:") or line.byte(6) != 58: continue
+        var start = 7
+        for i in 7..line.len + 1:
+            invariant 7 <= start <= i
+            invariant out.len <= 100
+            invariant line.byte(start - 1) < 128
+            if i < line.len and line.byte(i) != 59: continue
+            add(line, start, i, &mut out)
+            start = i + 1
+    out
+
+# Whether `line` starts with `word`, whatever the case of its letters.
+fn starts_with(line: Untrusted[Str], word: Str) -> bool:
+    ensures result implies line.len >= word.len
+    if line.len < word.len: return false
+    for i in 0..word.len:
+        let b = line.byte(i)
+        let low = if 65 <= b <= 90: b + 32
+        else: b
+        if low != word.byte(i): return false
+    true
+
+fn add(line: Untrusted[Str], from: i64, to: i64, out: &mut [web_forms.Field]):
+    requires 0 <= from <= to <= line.len
+    requires from == 0 or line.byte(from - 1) < 128
+    requires to == line.len or line.byte(to) < 128
+    requires out.len <= 100
+    ensures out.len <= 100
+    let part = web_forms.trimmed(line[from..to])
+    if out.len >= 100: return
+    for i in 0..part.len:
+        invariant out.len < 100
+        if part.byte(i) == 61:
+            out.push(web_forms.Field(name: part[0..i], value: part[i + 1..]))
+            return
+
+## 32 bytes from the system's random source, as 64 letters, for a key. It
+## runs `od` on `/dev/urandom` (on macOS and Linux). `random` is not for
+## secrets: it can be predicted.
+pub fn new_key() -> Result[Str, Str] ! proc:
+    match run_program("od", ["-An", "-v", "-tx1", "-N32", "/dev/urandom"], ""):
+        Err(why): Err(why)
+        Ok(done):
+            var bytes: [i64] = []
+            for i in 0..done.out.len:
+                let b = done.out.byte(i)
+                if 48 <= b <= 57 or 97 <= b <= 102: bytes.push(b)
+            if done.code != 0 or bytes.len != 64:
+                return Err("cannot read /dev/urandom with od")
+            match Str.from_bytes(bytes):
+                Some(text): key_text(text)
+                None: Err("cannot read /dev/urandom with od")
+
+fn key_text(text: Untrusted[Str]) -> Result[Str, Str]:
+    var bytes: [i64] = []
+    for i in 0..text.len: bytes.push(text.byte(i))
+    let digits = "0123456789abcdef"
+    var out: [Str] = []
+    for i in 0..bytes.len:
+        var found = ""
+        for k in 0..16:
+            if digits.byte(k) == bytes[i]: found = digits[k..k + 1]
+        out.push(found)
+    Ok(Str.join(out, ""))

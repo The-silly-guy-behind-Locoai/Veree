@@ -1,0 +1,259 @@
+# std.web without a network: requests are text, so every target runs them.
+use std.web
+use std.web_app
+use std.web_input
+use std.web_page
+
+type Page = Home or Note or Form or Add or Login or Member or Go or Bad or Open or Files
+
+fn routes() -> [web_app.Route[Page]]:
+    [
+        web_app.get("/", Home),
+        web_app.get("/notes/:id", Note),
+        web_app.get("/notes", Form),
+        web_app.post("/notes", Add),
+        web_app.post("/login", Login),
+        web_app.get("/secret", Member),
+        web_app.get("/go", Go),
+        web_app.get("/bad", Bad),
+        web_app.post("/hook", Open).without_csrf_check(),
+        web_app.get("/files/*rest", Files),
+    ]
+
+fn handle(app: &web_app.App[Page], ctx: &web.Ctx[Page]) -> web.Reply:
+    match ctx.route:
+        Home: web.page(Untrusted("Home <1>"), Html("<h1>Home</h1>"))
+        Note:
+            web.page(
+                Untrusted("Note"),
+                "<p>{Html.escape(ctx.param("id"))} {Html.escape(ctx.query("q"))}</p>",
+            )
+        Form: web.page(Untrusted("New"), note_form(&app, &ctx, ""))
+        Add:
+            var check = ctx.reader()
+            let title = check.text("title", 1, 5)
+            let n = check.number("n", 1, 10)
+            if check.ok(): web.text("added {title} {n}\n")
+            else:
+                var list: [Html] = []
+                for w in check.wrong:
+                    list.push(
+                        "<li>{Html.escape(Untrusted(w.field))} {Html.escape(Untrusted(w.why))}</li>",
+                    )
+                web.page(Untrusted("Wrong"), "<ul>{Str.join(list, "")}</ul>").with_status(
+                    422,
+                )
+        Login:
+            web.redirect(Untrusted("/secret")).with_session(ctx.sign_in(ctx.form(
+                "user",
+            )))
+        Member:
+            match ctx.user():
+                Some(name): web.text("hello {name}\n")
+                None: web.fail(403, "sign in first")
+        Go: web.redirect(ctx.query("to"))
+        Bad: web.text(Untrusted("x")).with_header("X-Note", ctx.query("v"))
+        Open: web.json(Untrusted("[{ctx.input.body.len}]"))
+        Files: web.text(ctx.param("rest"))
+
+fn note_form(app: &web_app.App[Page], ctx: &web.Ctx[Page], wrong: Str) -> Html:
+    let title = web_page.field(
+        &app.kit,
+        web_page.Input(
+            name: "title",
+            label: "Title",
+            kind: "text",
+            value: ctx.form("title"),
+            wrong: wrong,
+        ),
+    )
+    web_page.form(
+        &app.kit,
+        web_page.Form(
+            action: "/notes",
+            token: ctx.csrf,
+            fields: [title],
+            button: "Add",
+        ),
+    )
+
+fn new_app() -> web_app.App[Page]:
+    var app = web_app.app(routes())
+    app.sessions.key = "0123456789abcdef0123456789abcdef"
+    app.limits.body = 2000
+    app.limits.fields = 6
+    app.limits.field = 100
+    app
+
+# What the app answers to `text`, sent at `now`.
+fn ask(
+    app: &web_app.App[Page],
+    text: Untrusted[Str],
+    now: i64,
+) -> web_app.Response:
+    match web_app.begin(&app, web_input.parse(text, now, 7)):
+        Done(reply): reply
+        Run(ctx): web_app.finish(&app, &ctx, handle(&app, &ctx))
+
+fn say(app: &web_app.App[Page], text: Str):
+    let r = ask(&app, Untrusted(text), 1000)
+    print("> {text}")
+    print(r.status)
+    let location = web_app.header_of(&r, "Location")
+    if location != "": print("to {location}")
+    let allow = web_app.header_of(&r, "Allow")
+    if allow != "": print("allow {allow}")
+    print(main_part(r.body))
+
+# What is between <main> and </main>, or the whole body.
+fn main_part(body: Untrusted[Str]) -> Untrusted[Str]:
+    var from = 0
+    var to = body.len
+    for i in 0..body.len:
+        if starts_at(body, i, "<main>"): from = i + 6
+        if starts_at(body, i, "</main>"): to = i
+    if from <= to: body[from..to]
+    else: body
+
+fn starts_at(s: Untrusted[Str], at: i64, word: Str) -> bool:
+    if at < 0 or at + word.len > s.len: return false
+    for i in 0..word.len:
+        if s.byte(at + i) != word.byte(i): return false
+    true
+
+fn cookie_of(r: &web_app.Response) -> Untrusted[Str]:
+    let line = web_app.header_of(&r, "Set-Cookie")
+    for i in 0..line.len:
+        if line.byte(i) == 59: return line[0..i]
+    line
+
+fn post(path: Str, cookie: Untrusted[Str], body: Str) -> Untrusted[Str]:
+    "POST {path} HTTP/1.1\r\nContent-Type: application/x-www-form-urlencoded\r\nCookie: {cookie}\r\n\r\n{body}"
+
+fn routing(app: &web_app.App[Page]):
+    say(&app, "GET / HTTP/1.1")
+    say(&app, "HEAD / HTTP/1.1")
+    say(&app, "GET /notes/%3Cscript%3E?q=a+%26+%22b%22 HTTP/1.1")
+    say(&app, "GET /notes/7/ HTTP/1.1")
+    say(&app, "DELETE /notes HTTP/1.1")
+    say(&app, "GET /files/a%2F..%2Fb/c HTTP/1.1")
+    say(&app, "GET /none HTTP/1.1")
+    say(&app, "GET /%zz HTTP/1.1")
+    say(&app, "GET /?q=%00 HTTP/1.1")
+    say(&app, "GET /?a&b&c&d&e&f&g HTTP/1.1")
+    say(
+        &app,
+        "GET /?a=12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901 HTTP/1.1",
+    )
+
+fn redirects(app: &web_app.App[Page]):
+    say(&app, "GET /go?to=/ok%3Fx%3D1 HTTP/1.1")
+    say(&app, "GET /go?to=//evil.example HTTP/1.1")
+    say(&app, "GET /go?to=%2F%5Cevil.example HTTP/1.1")
+    say(&app, "GET /go?to=https%3A%2F%2Fevil.example HTTP/1.1")
+    say(&app, "GET /go?to=%2F%0D%0ASet-Cookie%3A+a HTTP/1.1")
+    say(&app, "GET /bad?v=ok HTTP/1.1")
+    say(&app, "GET /bad?v=a%0D%0ASet-Cookie%3Ax HTTP/1.1")
+
+fn forms(app: &web_app.App[Page]):
+    # A form page gives the visitor a cookie, and its token.
+    match web_app.begin(&app, web_input.parse(Untrusted("GET /notes HTTP/1.1"), 1000, 1)):
+        Done(reply): print(reply.status)
+        Run(ctx):
+            let page = web_app.finish(&app, &ctx, handle(&app, &ctx))
+            let cookie = cookie_of(&page)
+            print(cookie.len > 40)
+            let token = ctx.csrf
+            let good = "_csrf={token}&title=tea&n=3"
+            print(ask(&app, post("/notes", cookie, good), 2000).body)
+            print(
+                ask(&app, post("/notes", cookie, "_csrf=nope&title=tea&n=3"), 2000).status,
+            )
+            print(
+                ask(&app, post("/notes", cookie, "title=tea&n=3"), 2000).status,
+            )
+            print(ask(&app, post("/notes", Untrusted(""), good), 2000).status)
+            print(ask(&app, post("/notes", "{cookie}x", good), 2000).status)
+            print(ask(&app, post("/notes", cookie, good), 100000000).status)
+            let wrong = ask(
+                &app,
+                post("/notes", cookie, "_csrf={token}&title=%3Cb%3E+long&n=x"),
+                2000,
+            )
+            print(wrong.status)
+            print(main_part(wrong.body))
+            sign_in(&app, cookie, token)
+
+fn sign_in(app: &web_app.App[Page], cookie: Untrusted[Str], token: Str):
+    say(&app, "GET /secret HTTP/1.1")
+    let login = ask(
+        &app,
+        post("/login", cookie, "_csrf={token}&user=ann"),
+        2000,
+    )
+    print(login.status)
+    let signed = cookie_of(&login)
+    print(signed != cookie)
+    let secret = ask(&app, "GET /secret HTTP/1.1\r\nCookie: {signed}", 3000)
+    print(secret.body)
+    # The token of the old session is worth nothing for the new one.
+    print(
+        ask(&app, post("/notes", signed, "_csrf={token}&title=t&n=1"), 3000).status,
+    )
+
+fn limits(app: &web_app.App[Page]):
+    say(&app, "POST /hook HTTP/1.1\r\n\r\nraw body")
+    var big = "x"
+    for i in 0..12: big = "{big}{big}"
+    print(ask(&app, "POST /hook HTTP/1.1\r\n\r\n{Untrusted(big)}", 1000).status)
+    print(
+        ask(&app, "GET /{Untrusted(big)}{Untrusted(big)} HTTP/1.1", 1000).status,
+    )
+    var lines = ""
+    for i in 0..101: lines = "{lines}A: b\r\n"
+    print(ask(&app, "GET / HTTP/1.1\r\n{Untrusted(lines)}", 1000).status)
+
+# Random bytes as requests: every answer is a proper status.
+fn noise(app: &web_app.App[Page]):
+    let words = [
+        "GET",
+        "POST",
+        " ",
+        "/",
+        "notes",
+        "?",
+        "&",
+        "=",
+        "%",
+        "4",
+        "1",
+        "\r\n",
+        "\n",
+        "Cookie: ",
+        "session=",
+        ";",
+        ".",
+        ":",
+        "_csrf",
+        "é",
+        "<",
+        "\"",
+        " HTTP/1.1",
+        "Content-Type: application/x-www-form-urlencoded",
+    ]
+    var bad = 0
+    for round in 0..60:
+        var text = ""
+        if round % 2 == 0: text = "POST /notes HTTP/1.1\r\n"
+        for i in 0..random(0, 40): text = "{text}{words[random(0, words.len)]}"
+        let status = ask(&app, Untrusted(text), 1000).status
+        if status < 200 or status >= 500: bad += 1
+    print(bad)
+
+fn main():
+    let app = new_app()
+    routing(&app)
+    redirects(&app)
+    forms(&app)
+    limits(&app)
+    noise(&app)

@@ -1,0 +1,93 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_web.vr
+---
+> GET / HTTP/1.1
+200
+<h1>Home</h1>
+> HEAD / HTTP/1.1
+200
+<h1>Home</h1>
+> GET /notes/%3Cscript%3E?q=a+%26+%22b%22 HTTP/1.1
+200
+<p>&lt;script&gt; a &amp; &quot;b&quot;</p>
+> GET /notes/7/ HTTP/1.1
+404
+<h1>Error 404</h1><p>there is nothing here</p>
+> DELETE /notes HTTP/1.1
+405
+allow GET, HEAD, POST
+<h1>Error 405</h1><p>that method is not used here</p>
+> GET /files/a%2F..%2Fb/c HTTP/1.1
+200
+a/../b/c
+> GET /none HTTP/1.1
+404
+<h1>Error 404</h1><p>there is nothing here</p>
+> GET /%zz HTTP/1.1
+400
+<h1>Error 400</h1><p>badly written address</p>
+> GET /?q=%00 HTTP/1.1
+400
+<h1>Error 400</h1><p>badly encoded field</p>
+> GET /?a&b&c&d&e&f&g HTTP/1.1
+413
+<h1>Error 413</h1><p>too many fields</p>
+> GET /?a=12345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901 HTTP/1.1
+413
+<h1>Error 413</h1><p>a field is too long</p>
+> GET /go?to=/ok%3Fx%3D1 HTTP/1.1
+303
+to /ok?x=1
+
+> GET /go?to=//evil.example HTTP/1.1
+303
+to /
+
+> GET /go?to=%2F%5Cevil.example HTTP/1.1
+303
+to /
+
+> GET /go?to=https%3A%2F%2Fevil.example HTTP/1.1
+303
+to /
+
+> GET /go?to=%2F%0D%0ASet-Cookie%3A+a HTTP/1.1
+303
+to /
+
+> GET /bad?v=ok HTTP/1.1
+200
+x
+> GET /bad?v=a%0D%0ASet-Cookie%3Ax HTTP/1.1
+500
+a header had a line break
+
+true
+added tea 3
+
+403
+403
+403
+403
+403
+422
+<ul><li>title can have at most 5 characters</li><li>n must be a whole number</li></ul>
+> GET /secret HTTP/1.1
+403
+<h1>Error 403</h1><p>sign in first</p>
+303
+true
+hello ann
+
+403
+> POST /hook HTTP/1.1
+
+raw body
+200
+[8]
+413
+414
+431
+0

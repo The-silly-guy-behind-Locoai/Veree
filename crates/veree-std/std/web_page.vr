@@ -1,0 +1,324 @@
+@level proved
+module std.web_page
+
+use std.http
+
+# What a page looks like: a theme (a value, replaced whole or in part), a
+# kit of components (functions, each of which an app can swap for its own),
+# the default layout, and the headers that guard every reply.
+
+## Colours, font, spacing and the width of the page. `extra` is CSS added at
+## the end. Characters that could end a rule are dropped from the other
+## values, so a value from a setting cannot add rules.
+pub type Theme:
+    font: Str
+    text: Str
+    background: Str
+    surface: Str
+    accent: Str
+    accent_text: Str
+    danger: Str
+    border: Str
+    space: i64
+    radius: i64
+    width: i64
+    extra: Str
+
+pub fn theme() -> Theme:
+    ensures result.extra == ""
+    Theme(
+        font: "system-ui, sans-serif",
+        text: "#1c1c1c",
+        background: "#f7f7f5",
+        surface: "#ffffff",
+        accent: "#1d4ed8",
+        accent_text: "#ffffff",
+        danger: "#a11212",
+        border: "#c9c9c4",
+        space: 12,
+        radius: 6,
+        width: 720,
+        extra: "",
+    )
+
+# `value` without the characters that end a CSS value or a rule.
+fn css_value(value: Str) -> Str:
+    examples: css_value("red; \} body \{ x") == "red  body  x"
+    var parts: [Str] = []
+    var start = 0
+    for i in 0..value.len + 1:
+        invariant 0 <= start <= i
+        invariant start == 0 or value.byte(start - 1) < 128
+        var drop = i == value.len
+        if i < value.len:
+            let b = value.byte(i)
+            drop = (
+                b == 123
+                or b == 125
+                or b == 59
+                or b == 60
+                or b == 62
+                or b == 92
+                or b == 10
+                or b == 13
+            )
+        if drop:
+            parts.push(value[start..i])
+            if i < value.len: start = i + 1
+    Str.join(parts, "")
+
+## The stylesheet of a theme, served by the app as a file of its own, so the
+## page needs no inline styles.
+pub fn css(t: &Theme) -> Str:
+    examples: css(&theme()).len > 500
+    let gap = if 0 <= t.space <= 200: t.space
+    else: 12
+    let round = if 0 <= t.radius <= 200: t.radius
+    else: 6
+    let wide = if 0 < t.width <= 10000: t.width
+    else: 720
+    let ink = css_value(t.text)
+    let line = css_value(t.border)
+    let top = css_value(t.accent)
+    let rules = [
+        "*\{box-sizing:border-box\}",
+        "body\{margin:0;font-family:{css_value(t.font)};color:{ink};background:{css_value(t.background)};line-height:1.5\}",
+        "main,header nav\{max-width:{wide}px;margin:0 auto;padding:{gap}px\}",
+        "header\{background:{css_value(t.surface)};border-bottom:1px solid {line}\}",
+        "nav a\{margin-right:{gap}px\}",
+        "a\{color:{top}\}",
+        "table\{border-collapse:collapse;width:100%;background:{css_value(t.surface)}\}",
+        "th,td\{border:1px solid {line};padding:{gap / 2}px;text-align:left\}",
+        "label\{display:block;margin-bottom:{gap / 3}px;font-weight:600\}",
+        "input,textarea,select\{width:100%;padding:{gap / 2}px;margin-bottom:{gap}px;border:1px solid {line};border-radius:{round}px;font:inherit\}",
+        "input[type=checkbox]\{width:auto\}",
+        "button\{background:{top};color:{css_value(t.accent_text)};border:0;border-radius:{round}px;padding:{gap / 2}px {gap}px;font:inherit;cursor:pointer\}",
+        ".alert\{border:1px solid {line};border-radius:{round}px;padding:{gap}px;margin-bottom:{gap}px\}",
+        ".alert.error,.wrong\{color:{css_value(t.danger)};border-color:{css_value(t.danger)}\}",
+        ".pages span\{margin-right:{gap}px\}",
+        t.extra,
+    ]
+    Str.join(rules, "\n")
+
+## A link: `href` is the app's own address, `label` is shown text.
+pub type Link:
+    href: Str
+    label: Untrusted[Str]
+
+## A message for the reader; `kind` is `info` or `error`.
+pub type Alert:
+    kind: Str
+    said: Untrusted[Str]
+
+## One field of a form. `kind` is an `input` type (`text`, `password`,
+## `email`, `number`, `checkbox`, ...) or `textarea`; `wrong` is shown under
+## it unless empty.
+pub type Input:
+    name: Str
+    label: Str
+    kind: Str
+    value: Untrusted[Str]
+    wrong: Str
+
+## A form: where it posts, the token against forgery, its fields and button.
+pub type Form:
+    action: Str
+    token: Str
+    fields: [Html]
+    button: Str
+
+## A table: a heading and rows of cells, with a note when there is none.
+pub type Table:
+    headings: [Str]
+    rows: [[Html]]
+    empty: Str
+
+## Links to the pages of a list: page `page` of `pages`, at `path?page=N`.
+pub type Pages:
+    page: i64
+    pages: i64
+    path: Str
+
+## Everything a layout puts around the main part of a page. `style` is the
+## address of the stylesheet, `header` what the app shows above the page.
+pub type Shell:
+    title: Untrusted[Str]
+    style: Str
+    header: Html
+    main: Html
+
+## The components. Replace one with `app.kit.alert = my_alert`; `render_*`
+## below call whichever is there.
+pub type Kit:
+    alert: fn(Alert) -> Html
+    nav: fn([Link]) -> Html
+    field: fn(Input) -> Html
+    form: fn(Form) -> Html
+    table: fn(Table) -> Html
+    pages: fn(Pages) -> Html
+
+pub fn kit() -> Kit:
+    examples:
+        alert(&kit(), Alert(kind: "info", said: Untrusted("hi"))).raw == "<p class=\"alert\" role=\"alert\">hi</p>"
+    Kit(
+        alert: plain_alert,
+        nav: plain_nav,
+        field: plain_field,
+        form: plain_form,
+        table: plain_table,
+        pages: plain_pages,
+    )
+
+pub fn alert(k: &Kit, a: Alert) -> Html:
+    examples:
+        alert(&kit(), Alert(kind: "info", said: Untrusted("<"))).raw == "<p class=\"alert\" role=\"alert\">&lt;</p>"
+    let part = k.alert
+    part(a)
+
+pub fn nav(k: &Kit, links: [Link]) -> Html:
+    examples: nav(&kit(), []).raw == "<nav></nav>"
+    let part = k.nav
+    part(links)
+
+pub fn field(k: &Kit, i: Input) -> Html:
+    examples:
+        field(&kit(), Input(name: "q", label: "Q", kind: "text", value: Untrusted(""), wrong: "")).raw == "<label for=\"q\">Q</label><input id=\"q\" name=\"q\" type=\"text\" value=\"\">"
+    let part = k.field
+    part(i)
+
+pub fn form(k: &Kit, f: Form) -> Html:
+    examples:
+        form(&kit(), Form(action: "/a", token: "t", fields: [], button: "Go")).raw == plain_form(Form(action: "/a", token: "t", fields: [], button: "Go")).raw
+    let part = k.form
+    part(f)
+
+pub fn table(k: &Kit, t: Table) -> Html:
+    examples:
+        table(&kit(), Table(headings: [], rows: [], empty: "none")).raw == "<p>none</p>"
+    let part = k.table
+    part(t)
+
+pub fn pages(k: &Kit, p: Pages) -> Html:
+    examples: pages(&kit(), Pages(page: 1, pages: 1, path: "/")).raw == ""
+    let part = k.pages
+    part(p)
+
+## `href` if it is an address on this site or `http(s):`, else `#`, so a
+## link from data cannot run a script.
+pub fn safe_href(href: Str) -> Str:
+    examples:
+        safe_href("/a?b=1") == "/a?b=1"
+        safe_href("https://x.y/") == "https://x.y/"
+        safe_href("javascript:alert(1)") == "#"
+        safe_href("//evil.example") == "#"
+        safe_href("") == "#"
+    if href.len > 0 and href.byte(0) == 47:
+        if href.len > 1 and (href.byte(1) == 47 or href.byte(1) == 92): "#"
+        else: href
+    elif starts(href, "http://") or starts(href, "https://"): href
+    else: "#"
+
+fn starts(s: Str, prefix: Str) -> bool:
+    if s.len < prefix.len: return false
+    for i in 0..prefix.len:
+        if s.byte(i) != prefix.byte(i): return false
+    true
+
+fn escaped(s: Str) -> Html: Html.escape(Untrusted(s))
+
+pub fn plain_alert(a: Alert) -> Html:
+    examples:
+        plain_alert(Alert(kind: "error", said: Untrusted("<b>"))).raw == "<p class=\"alert error\" role=\"alert\">&lt;b&gt;</p>"
+    let class = if a.kind == "error": "alert error"
+    else: "alert"
+    "<p class=\"{escaped(class)}\" role=\"alert\">{Html.escape(a.said)}</p>"
+
+pub fn plain_nav(links: [Link]) -> Html:
+    examples:
+        plain_nav([Link(href: "javascript:x", label: Untrusted("<a>"))]).raw == "<nav><a href=\"#\">&lt;a&gt;</a></nav>"
+    var parts: [Html] = []
+    for l in links:
+        parts.push(
+            "<a href=\"{escaped(safe_href(l.href))}\">{Html.escape(l.label)}</a>",
+        )
+    "<nav>{Str.join(parts, "")}</nav>"
+
+pub fn plain_field(i: Input) -> Html:
+    examples:
+        plain_field(Input(name: "q", label: "Find", kind: "text", value: Untrusted("\"x"), wrong: "")).raw == "<label for=\"q\">Find</label><input id=\"q\" name=\"q\" type=\"text\" value=\"&quot;x\">"
+    let name = escaped(i.name)
+    let label: Html = "<label for=\"{name}\">{escaped(i.label)}</label>"
+    let value = Html.escape(i.value)
+    let control: Html = if i.kind == "textarea":
+        "<textarea id=\"{name}\" name=\"{name}\" rows=\"5\">{value}</textarea>"
+    elif i.kind == "checkbox":
+        "<input id=\"{name}\" name=\"{name}\" type=\"checkbox\" value=\"on\"{checked(i.value)}>"
+    else:
+        "<input id=\"{name}\" name=\"{name}\" type=\"{escaped(i.kind)}\" value=\"{value}\">"
+    if i.wrong == "": "{label}{control}"
+    else: "{label}{control}<p class=\"wrong\">{escaped(i.wrong)}</p>"
+
+fn checked(value: Untrusted[Str]) -> Html:
+    if value == "": Html("")
+    else: Html(" checked")
+
+pub fn plain_form(f: Form) -> Html:
+    examples:
+        plain_form(Form(action: "/a", token: "t", fields: [], button: "Go")).raw == "<form method=\"post\" action=\"/a\"><input type=\"hidden\" name=\"_csrf\" value=\"t\"><button type=\"submit\">Go</button></form>"
+    "<form method=\"post\" action=\"{escaped(safe_href(f.action))}\"><input type=\"hidden\" name=\"_csrf\" value=\"{escaped(f.token)}\">{Str.join(f.fields, "")}<button type=\"submit\">{escaped(f.button)}</button></form>"
+
+pub fn plain_table(t: Table) -> Html:
+    examples:
+        plain_table(Table(headings: ["<"], rows: [[Html("<b>x</b>")]], empty: "")).raw == "<table><thead><tr><th>&lt;</th></tr></thead><tbody><tr><td><b>x</b></td></tr></tbody></table>"
+    if t.rows.len == 0: return "<p>{escaped(t.empty)}</p>"
+    var head: [Html] = []
+    for h in t.headings: head.push("<th>{escaped(h)}</th>")
+    var body: [Html] = []
+    let count = t.rows.len
+    for i in 0..count:
+        invariant t.rows.len == count
+        body.push(table_row(&t.rows[i]))
+    "<table><thead><tr>{Str.join(head, "")}</tr></thead><tbody>{Str.join(body, "")}</tbody></table>"
+
+fn table_row(row: &[Html]) -> Html:
+    var cells: [Html] = []
+    for c in row: cells.push("<td>{c}</td>")
+    "<tr>{Str.join(cells, "")}</tr>"
+
+pub fn plain_pages(p: Pages) -> Html:
+    examples:
+        plain_pages(Pages(page: 2, pages: 2, path: "/n")).raw == "<nav class=\"pages\"><span><a href=\"/n?page=1\">Previous</a></span><span>Page 2 of 2</span></nav>"
+    if p.pages <= 1: return Html("")
+    let path = escaped(safe_href(p.path))
+    var parts: [Html] = []
+    if 1 < p.page <= p.pages:
+        parts.push(
+            "<span><a href=\"{path}?page={p.page - 1}\">Previous</a></span>",
+        )
+    parts.push(Html("<span>Page {p.page} of {p.pages}</span>"))
+    if 0 <= p.page < p.pages:
+        parts.push("<span><a href=\"{path}?page={p.page + 1}\">Next</a></span>")
+    "<nav class=\"pages\">{Str.join(parts, "")}</nav>"
+
+## The default layout: a whole page around `main`.
+pub fn layout(s: Shell) -> Html:
+    examples:
+        layout(Shell(title: Untrusted("<"), style: "/s.css", header: Html(""), main: Html("<p>"))).raw == "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>&lt;</title><link rel=\"stylesheet\" href=\"/s.css\"></head><body><header></header><main><p></main></body></html>"
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{Html.escape(s.title)}</title><link rel=\"stylesheet\" href=\"{escaped(safe_href(s.style))}\"></head><body><header>{s.header}</header><main>{s.main}</main></body></html>"
+
+## The headers every reply gets: no scripts or styles but the site's own
+## files, no framing, no guessing of types, and no address sent elsewhere.
+pub fn security_headers() -> [http.Header]:
+    ensures result.len == 4
+    [
+        header(
+            "Content-Security-Policy",
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+        ),
+        header("X-Frame-Options", "DENY"),
+        header("Referrer-Policy", "same-origin"),
+        header("Cross-Origin-Opener-Policy", "same-origin"),
+    ]
+
+fn header(name: Str, value: Str) -> http.Header:
+    http.Header(name: name, value: Untrusted(value))

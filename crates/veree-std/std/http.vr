@@ -193,9 +193,13 @@ pub fn header(reply: &Reply, name: Str) -> Option[Untrusted[Str]]:
     examples:
         header(&sample(), "content-type") == Some(Untrusted("text/html"))
         header(&sample(), "Content") == None
-    find(&reply.head, name)
+    header_line(&reply.head, name)
 
-fn find(head: &[Untrusted[Str]], name: Str) -> Option[Untrusted[Str]]:
+## The value of the header `name` among header lines `Name: value`.
+pub fn header_line(
+    head: &[Untrusted[Str]],
+    name: Str,
+) -> Option[Untrusted[Str]]:
     ensures head.len == 0 implies result is None
     for line in head:
         if line.len > name.len and line.byte(name.len) == 58:
@@ -269,7 +273,7 @@ impl Request:
     ## The value of the header `name`, whatever the case of its letters.
     pub fn header(self, name: Str) -> Option[Untrusted[Str]]:
         ensures self.head.len == 0 implies result is None
-        find(&self.head, name)
+        header_line(&self.head, name)
 
     ## Answer with a page. Text from outside gets into `Html` only escaped.
     pub fn page(r: Request, status: i64, html: Html) -> Result[(), Str] ! net:
@@ -293,6 +297,68 @@ impl Request:
     ) -> Result[(), Str] ! net:
         requires 200 <= status <= 599
         reply(&r, status, "application/json", value)
+
+    ## Answer with the header lines `head` and `body`. A line that could
+    ## end the head or start another one is refused: the client gets 500.
+    pub fn respond(
+        r: Request,
+        status: i64,
+        head: &[Header],
+        body: Untrusted[Str],
+    ) -> Result[(), Str] ! net:
+        requires 200 <= status <= 599
+        match head_text(&head):
+            None:
+                match reply(&r, 500, "text/plain", Untrusted("bad header\n")):
+                    Ok: Err("a header has a line break or a bad name")
+                    Err(why): Err(why)
+            Some(lines):
+                let first = "HTTP/1.1 {status} \r\n{lines}Content-Length: {body.len}\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n"
+                if r.verb == "HEAD": send_reply(r.conn, first)
+                else: send_reply(r.conn, "{first}{body}")
+
+## One line of a reply's head, `name: value`.
+pub type Header:
+    name: Str
+    value: Untrusted[Str]
+
+## Whether `head` may be sent: names of letters, digits and `-` that the
+## server does not write itself, and values without line breaks or zeros.
+pub fn headers_ok(head: &[Header]) -> bool:
+    examples:
+        headers_ok(&[Header(name: "Location", value: Untrusted("/a"))])
+        not headers_ok(&[Header(name: "Location", value: Untrusted("/a\r\nSet-Cookie: x=1"))])
+        not headers_ok(&[Header(name: "a: b", value: Untrusted(""))])
+        not headers_ok(&[Header(name: "content-length", value: Untrusted("0"))])
+    for h in head:
+        if not (is_name(h.name) and is_value(h.value)): return false
+    true
+
+fn head_text(head: &[Header]) -> Option[Untrusted[Str]]:
+    if not headers_ok(&head): return None
+    var lines: [Untrusted[Str]] = []
+    for h in head: lines.push("{h.name}: {h.value}\r\n")
+    Some(Str.join(lines, ""))
+
+fn is_name(name: Str) -> bool:
+    if name.len == 0: return false
+    for i in 0..name.len:
+        let b = name.byte(i)
+        let c = lower(b)
+        if not (97 <= c <= 122 or 48 <= b <= 57 or b == 45): return false
+    not (same(name, "content-length") or same(name, "connection") or same(name, "transfer-encoding"))
+
+fn is_value(value: Untrusted[Str]) -> bool:
+    for i in 0..value.len:
+        let b = value.byte(i)
+        if b == 13 or b == 10 or b == 0: return false
+    true
+
+fn same(a: Str, b: Str) -> bool:
+    if a.len != b.len: return false
+    for i in 0..a.len:
+        if lower(a.byte(i)) != lower(b.byte(i)): return false
+    true
 
 # A request read from its text: what is missing is empty.
 fn asked(conn: i64, text: Untrusted[Str]) -> Request:

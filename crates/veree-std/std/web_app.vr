@@ -1,0 +1,423 @@
+@level proved
+module std.web_app
+
+use std.http
+use std.web
+use std.web_forms
+use std.web_input
+use std.web_page
+use std.web_router
+use std.web_session
+
+# An app: routes to your handlers, and hooks for everything around them,
+# each a value you replace (`app.layout = my_layout`). The server loop is
+# yours, so a handler can do anything:
+#
+#     match web_app.begin(&app, web_input.incoming(&request, now(), count)):
+#         Done(reply): web_app.send(request, reply)
+#         Run(ctx): web_app.send(request, web_app.finish(&app, &ctx, handle(&ctx)))
+#
+# `begin` matches the route, reads query and form, opens the session, checks
+# the token of a form, and answers what is wrong itself (400, 403, 404, 405,
+# 413). `finish` puts the handler's reply in the layout and adds the headers
+# and the cookie. Neither needs a network, so tests give them text.
+
+## A method and a pattern (std.web_router) that lead to `tag`. `checked` is
+## whether a request that changes something must carry the form's token.
+pub type Route[T]:
+    method: Str
+    pattern: Str
+    tag: T
+    checked: bool
+
+pub fn route[T](method: Str, pattern: Str, tag: T) -> Route[T]:
+    ensures result.checked
+    Route(method: method, pattern: pattern, tag: tag, checked: true)
+
+pub fn get[T](pattern: Str, tag: T) -> Route[T]:
+    ensures result.checked
+    route("GET", pattern, tag)
+
+pub fn post[T](pattern: Str, tag: T) -> Route[T]:
+    ensures result.checked
+    route("POST", pattern, tag)
+
+impl Route[T]:
+    ## Let requests through without a token. Only for a handler that trusts
+    ## no cookie, such as one that takes its own secret from a header.
+    pub fn without_csrf_check(self) -> Route[T]:
+        ensures not result.checked
+        var out = self.clone()
+        out.checked = false
+        out
+
+## What went wrong, for the error page.
+pub type Problem:
+    status: i64
+    why: Str
+    path: Untrusted[Str]
+
+## The answer that goes out.
+pub type Response:
+    status: i64
+    head: [http.Header]
+    body: Untrusted[Str]
+
+## The whole app. `header` is shown above every page; `style_path` serves the
+## theme's stylesheet (empty: none); `headers` go on every reply. `before`
+## may answer a request before it is routed, `after` may change a handler's
+## reply, `on_missing` answers a path that no route has.
+pub type App[T]:
+    routes: [Route[T]]
+    limits: web_input.Limits
+    sessions: web_session.Config
+    headers: [http.Header]
+    theme: web_page.Theme
+    style_path: Str
+    kit: web_page.Kit
+    header: Html
+    layout: fn(web_page.Shell) -> Html
+    before: fn(web_input.Input) -> Option[web.Reply]
+    after: fn(web.Reply) -> web.Reply
+    on_missing: fn(web_input.Input) -> web.Reply
+    on_error: fn(Problem) -> web.Reply
+
+pub fn app[T](routes: [Route[T]]) -> App[T]:
+    ensures not web_session.usable(&result.sessions)
+    ensures result.routes.len == old(routes.len)
+    App(
+        routes: routes,
+        limits: web_input.limits(),
+        sessions: web_session.config(),
+        headers: web_page.security_headers(),
+        theme: web_page.theme(),
+        style_path: "/_web/style.css",
+        kit: web_page.kit(),
+        header: Html(""),
+        layout: fn(s: web_page.Shell) -> Html: web_page.layout(s),
+        before: no_answer,
+        after: unchanged,
+        on_missing: missing,
+        on_error: error_page,
+    )
+
+fn no_answer(input: web_input.Input) -> Option[web.Reply]:
+    ensures result is None
+    if input.now == input.now: None
+    else: Some(web.not_found())
+
+fn unchanged(reply: web.Reply) -> web.Reply: reply
+
+fn missing(input: web_input.Input) -> web.Reply:
+    if input.now == input.now: web.not_found()
+    else: web.fail(500, "")
+
+## The default error page.
+pub fn error_page(p: Problem) -> web.Reply:
+    examples:
+        error_page(Problem(status: 404, why: "gone", path: Untrusted("/"))).status == 404
+    let status = if 400 <= p.status <= 599: p.status
+    else: 500
+    let why = Html.escape(Untrusted(p.why))
+    let shown = web.page(
+        Untrusted("Error {status}"),
+        "<h1>Error {status}</h1><p>{why}</p>",
+    )
+    shown.with_status(status)
+
+## What `begin` found: the answer, or a handler to run.
+pub type Step[T] = Done(reply: Response) or Run(ctx: web.Ctx[T])
+
+## Read the request; see the top of this module.
+pub fn begin[T](app: &App[T], input: web_input.Input) -> Step[T]:
+    ensures app.routes.len == old(app.routes.len)
+    if input.target.len > app.limits.target:
+        return refuse(&app, &input, 414, "the address is too long")
+    if input.head.len > app.limits.headers:
+        return refuse(&app, &input, 431, "too many header lines")
+    if input.body.len > app.limits.body:
+        return refuse(&app, &input, 413, "the request is too large")
+    let before = app.before
+    match before(input.clone()):
+        Some(reply): return Done(reply: render(&app, reply, &input, None))
+        None: ()
+    let reading = input.verb == "GET" or input.verb == "HEAD"
+    if reading and app.style_path != "" and input.target == app.style_path:
+        let css = web.typed(
+            "text/css; charset=utf-8",
+            Untrusted(web_page.css(&app.theme)),
+        )
+        return Done(reply: render(&app, css, &input, None))
+    match web_router.parts(input.target):
+        None: refuse(&app, &input, 400, "badly written address")
+        Some(parts): choose(&app, &input, &parts)
+
+fn refuse[T](
+    app: &App[T],
+    input: &web_input.Input,
+    status: i64,
+    why: Str,
+) -> Step[T]:
+    requires 400 <= status <= 599
+    let reply = web.fail(status, why)
+    Done(reply: render(&app, reply, &input, None))
+
+fn choose[T](
+    app: &App[T],
+    input: &web_input.Input,
+    parts: &[Untrusted[Str]],
+) -> Step[T]:
+    var allowed: [Str] = []
+    let count = app.routes.len
+    for i in 0..count:
+        invariant app.routes.len == count
+        match web_router.matches(app.routes[i].pattern, &parts):
+            None: ()
+            Some(params):
+                let method = app.routes[i].method
+                if (
+                    method == input.verb
+                    or method == "GET" and input.verb == "HEAD"
+                ): return prepare(&app, &input, i, &params)
+                add_method(&mut allowed, method)
+    if allowed.len > 0:
+        let wrong = web.fail(405, "that method is not used here")
+        let reply = wrong.with_header(
+            "Allow",
+            Untrusted(Str.join(allowed, ", ")),
+        )
+        return Done(reply: render(&app, reply, &input, None))
+    let missing = app.on_missing
+    let reply = missing(input.clone())
+    Done(reply: render(&app, reply, &input, None))
+
+fn add_method(allowed: &mut [Str], method: Str):
+    for m in allowed:
+        if m == method: return
+    allowed.push(method)
+    if method == "GET": allowed.push("HEAD")
+
+fn prepare[T](
+    app: &App[T],
+    input: &web_input.Input,
+    at: i64,
+    params: &[web_forms.Field],
+) -> Step[T]:
+    requires 0 <= at < app.routes.len
+    requires app.limits.fields >= 0 or app.limits.fields < 0
+    let fields = app.limits.fields
+    let size = app.limits.field
+    if fields < 0 or size < 0:
+        return refuse(&app, &input, 500, "a limit is below zero")
+    var queries: [web_forms.Field] = []
+    match web_forms.urlencoded(web_router.query_of(input.target), fields, size):
+        Err(no): return refused(&app, &input, no.status, no.why)
+        Ok(found): queries = found
+    var form: [web_forms.Field] = []
+    if is_form(&input):
+        match web_forms.urlencoded(input.body, fields, size):
+            Err(no): return refused(&app, &input, no.status, no.why)
+            Ok(found): form = found
+    let held = held_session(&app, &input)
+    var session = web_session.session("")
+    var newcomer = true
+    match held:
+        Some(found):
+            session = found
+            newcomer = false
+        None:
+            session = web_session.session(web_session.new_id(
+                &app.sessions,
+                "visit",
+                input.now,
+                input.nonce,
+            ))
+    let reading = (
+        input.verb == "GET"
+        or input.verb == "HEAD"
+        or input.verb == "OPTIONS"
+    )
+    if app.routes[at].checked and not reading:
+        var given = web_forms.value(&form, "_csrf")
+        match input.header("X-CSRF-Token"):
+            Some(token): given = token
+            None: ()
+        if not web_session.usable(&app.sessions):
+            return refuse(&app, &input, 500, "the app has no session key")
+        if (
+            newcomer
+            or not web_session.token_fits(&app.sessions, session.id, given)
+        ):
+            return refuse(
+                &app,
+                &input,
+                403,
+                "the form is out of date; go back, reload and send it again",
+            )
+    let fresh = web_session.new_id(
+        &app.sessions,
+        "signed in",
+        input.now,
+        input.nonce,
+    )
+    let csrf = web_session.token(&app.sessions, session.id)
+    Run(
+        ctx: web.Ctx(
+            route: app.routes[at].tag,
+            input: input.clone(),
+            params: params.clone(),
+            queries: queries,
+            fields: form,
+            session: session,
+            csrf: csrf,
+            fresh: fresh,
+            newcomer: newcomer,
+        ),
+    )
+
+fn refused[T](
+    app: &App[T],
+    input: &web_input.Input,
+    status: i64,
+    why: Str,
+) -> Step[T]:
+    let code = if 400 <= status <= 599: status
+    else: 400
+    refuse(&app, &input, code, why)
+
+fn is_form(input: &web_input.Input) -> bool:
+    match input.header("Content-Type"):
+        None: false
+        Some(kind):
+            let wanted = "application/x-www-form-urlencoded"
+            if kind.len < wanted.len: return false
+            for i in 0..wanted.len:
+                if kind.byte(i) != wanted.byte(i): return false
+            true
+
+fn held_session[T](
+    app: &App[T],
+    input: &web_input.Input,
+) -> Option[web_session.Session]:
+    for c in web_session.cookies(&input.head):
+        if c.name == app.sessions.cookie:
+            let found = web_session.open(&app.sessions, c.value, input.now)
+            if found is Some: return found
+    None
+
+## The handler's `reply` to `ctx`, as it goes out.
+pub fn finish[T](app: &App[T], ctx: &web.Ctx[T], reply: web.Reply) -> Response:
+    ensures 200 <= result.status <= 599
+    let after = app.after
+    let done = after(reply)
+    var cookie: Option[web_session.Session] = None
+    match done.session.clone():
+        Some(s): cookie = Some(s)
+        None:
+            if ctx.newcomer and shows_a_page(&done):
+                cookie = Some(ctx.session.clone())
+    render(&app, done, &ctx.input, cookie)
+
+fn shows_a_page(reply: &web.Reply) -> bool:
+    match reply.content:
+        Shown: true
+        Said: false
+        Failed: false
+
+# A reply as it goes out. A failure is shown by the app's error page, which
+# keeps the headers the failure set.
+fn render[T](
+    app: &App[T],
+    reply: web.Reply,
+    input: &web_input.Input,
+    session: Option[web_session.Session],
+) -> Response:
+    ensures 200 <= result.status <= 599
+    var shown = reply.clone()
+    match reply.content:
+        Failed(why):
+            let on_error = app.on_error
+            shown = on_error(Problem(
+                status: reply.status,
+                why: why,
+                path: input.target,
+            ))
+            for h in reply.head: shown.head.push(h)
+        Said: ()
+        Shown: ()
+    var head: [http.Header] = []
+    var body = Untrusted("")
+    var page = false
+    match shown.content:
+        Said(kind, text):
+            head.push(named("Content-Type", kind))
+            body = text
+        Shown(title, main):
+            let layout = app.layout
+            let whole = layout(web_page.Shell(
+                title: title,
+                style: app.style_path,
+                header: app.header,
+                main: main,
+            ))
+            head.push(named("Content-Type", "text/html; charset=utf-8"))
+            body = whole.raw
+            page = true
+        Failed(why):
+            head.push(named("Content-Type", "text/plain; charset=utf-8"))
+            body = Untrusted("{why}\n")
+    for h in shown.head: head.push(h)
+    if page and not has(&head, "Cache-Control"):
+        head.push(named("Cache-Control", "no-store"))
+    for h in app.headers:
+        if not has(&head, h.name): head.push(h)
+    match session:
+        None: ()
+        Some(s):
+            if web_session.usable(&app.sessions):
+                let value = web_session.seal(&app.sessions, &s, input.now)
+                head.push(named(
+                    "Set-Cookie",
+                    web_session.set_cookie(&app.sessions, value),
+                ))
+    if not http.headers_ok(&head):
+        return Response(
+            status: 500,
+            head: [named("Content-Type", "text/plain; charset=utf-8")],
+            body: Untrusted("a header had a line break\n"),
+        )
+    let status = if 200 <= shown.status <= 599: shown.status
+    else: 500
+    Response(status: status, head: head, body: body)
+
+fn named(name: Str, value: Str) -> http.Header:
+    http.Header(name: name, value: Untrusted(value))
+
+fn has(head: &[http.Header], name: Str) -> bool:
+    for h in head:
+        if h.name == name: return true
+    false
+
+## Send `response` as the answer to `request`.
+pub fn send(request: http.Request, response: Response) -> Result[(), Str] ! net:
+    let status = if 200 <= response.status <= 599: response.status
+    else: 500
+    http.Request.respond(request, status, &response.head, response.body)
+
+## A response as text: the status, the header lines, an empty line, the body.
+pub fn shown(response: &Response) -> Untrusted[Str]:
+    examples:
+        shown(&Response(status: 200, head: [named("A", "b")], body: Untrusted("c"))) == "200\nA: b\n\nc"
+    var parts = [Untrusted("{response.status}\n")]
+    for h in response.head: parts.push("{h.name}: {h.value}\n")
+    parts.push("\n{response.body}")
+    Str.join(parts, "")
+
+## The value of the first header `name` of a response, or empty text.
+pub fn header_of(response: &Response, name: Str) -> Untrusted[Str]:
+    examples:
+        header_of(&Response(status: 200, head: [named("A", "b")], body: Untrusted("")), "A") == "b"
+        header_of(&Response(status: 200, head: [], body: Untrusted("")), "A") == ""
+    for h in response.head:
+        if h.name == name: return h.value
+    Untrusted("")

@@ -61,6 +61,13 @@ pub const MODULES: &[(&str, &str)] = &[
     ("std.sql_read", include_str!("../std/sql_read.vr")),
     ("std.sql_write", include_str!("../std/sql_write.vr")),
     ("std.text", include_str!("../std/text.vr")),
+    ("std.web_forms", include_str!("../std/web_forms.vr")),
+    ("std.web_router", include_str!("../std/web_router.vr")),
+    ("std.web_session", include_str!("../std/web_session.vr")),
+    ("std.web_page", include_str!("../std/web_page.vr")),
+    ("std.web_input", include_str!("../std/web_input.vr")),
+    ("std.web", include_str!("../std/web.vr")),
+    ("std.web_app", include_str!("../std/web_app.vr")),
 ];
 
 /// What a program built for WASI is given besides the system's calls (see

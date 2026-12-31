@@ -1,0 +1,127 @@
+@level proved
+module std.web_router
+
+use std.text
+use std.web_forms
+
+# Patterns such as `/notes/:id` and `/files/*rest` against the path of a
+# request. The path is cut at each `/` before it is percent-decoded, so an
+# encoded `/` stays inside one part.
+
+## The decoded parts of the path before any `?`; None if it does not start
+## with `/`, or a part is badly encoded.
+pub fn parts(target: Untrusted[Str]) -> Option[[Untrusted[Str]]]:
+    ensures result is Some implies count_of(&result) >= 1
+    examples:
+        parts(Untrusted("/a/b%20c?x=/y")) == Some([Untrusted("a"), Untrusted("b c")])
+        parts(Untrusted("/")) == Some([Untrusted("")])
+        parts(Untrusted("a")) == None
+        parts(Untrusted("/a%2Fb")) == Some([Untrusted("a/b")])
+    if target.len == 0 or target.byte(0) != 47: return None
+    let end = question(target)
+    var out: [Untrusted[Str]] = []
+    var start = 1
+    for i in 1..end + 1:
+        invariant 1 <= start <= i
+        if i < end and target.byte(i) != 47: continue
+        match web_forms.decode(target, start, i, false):
+            None: return None
+            Some(part): out.push(part)
+        start = i + 1
+    if out.len == 0: out.push(Untrusted(""))
+    Some(out)
+
+fn count_of(r: &Option[[Untrusted[Str]]]) -> i64:
+    match r:
+        Some(xs): xs.len
+        None: 0
+
+# Where the query starts: the first `?`, or the end.
+fn question(target: Untrusted[Str]) -> i64:
+    requires target.len >= 1 and target.byte(0) == 47
+    ensures 1 <= result <= target.len
+    for i in 1..target.len:
+        if target.byte(i) == 63: return i
+    target.len
+
+## What follows the first `?`, or empty text.
+pub fn query_of(target: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        query_of(Untrusted("/a?b=1?c")) == "b=1?c"
+        query_of(Untrusted("/a")) == ""
+    for i in 0..target.len:
+        if target.byte(i) == 63: return target[i + 1..]
+    Untrusted("")
+
+## The values the pattern names, if the parts of a path fit it: `:name`
+## takes one part that is not empty, `*name`, last, all that are left.
+pub fn matches(
+    pattern: Str,
+    path: &[Untrusted[Str]],
+) -> Option[[web_forms.Field]]:
+    examples:
+        matches("/", &[Untrusted("")]) == Some([])
+        matches("/a/:id", &[Untrusted("a"), Untrusted("7")]) == Some([web_forms.Field(name: Untrusted("id"), value: Untrusted("7"))])
+        matches("/a/:id", &[Untrusted("a"), Untrusted("")]) == None
+        matches("/a", &[Untrusted("a"), Untrusted("")]) == None
+        matches("/f/*rest", &[Untrusted("f"), Untrusted("x"), Untrusted("y")]) == Some([web_forms.Field(name: Untrusted("rest"), value: Untrusted("x/y"))])
+    let wanted = pattern_parts(pattern)
+    var values: [web_forms.Field] = []
+    let count = wanted.len
+    for i in 0..count:
+        invariant wanted.len == count
+        let part = wanted[i]
+        if part.len > 0 and part.byte(0) == 42 and i == count - 1:
+            if path.len <= i: return None
+            var rest: [Untrusted[Str]] = []
+            for k in i..path.len: rest.push(path[k])
+            values.push(named(part, Str.join(rest, "/")))
+            return Some(values)
+        if i >= path.len: return None
+        if part.len > 0 and part.byte(0) == 58:
+            if path[i].len == 0: return None
+            values.push(named(part, path[i]))
+        elif path[i] != part: return None
+    if path.len != wanted.len: return None
+    Some(values)
+
+fn pattern_parts(pattern: Str) -> [Str]:
+    examples:
+        pattern_parts("/a/:b") == ["a", ":b"]
+        pattern_parts("/") == [""]
+    var out = text.split(pattern, "/")
+    if pattern.len > 0 and pattern.byte(0) == 47: out = out[1..]
+    out
+
+fn named(part: Str, value: Untrusted[Str]) -> web_forms.Field:
+    requires part.len > 0 and part.byte(0) < 128
+    web_forms.Field(name: Untrusted(part[1..]), value: value)
+
+## The path a pattern stands for, with each `:name` and `*name` taken from
+## `values` in turn and percent-encoded.
+pub fn path(pattern: Str, values: &[Str]) -> Str:
+    examples:
+        path("/notes/:id", &["7"]) == "/notes/7"
+        path("/u/:name/f/*rest", &["a b", "x/y?z"]) == "/u/a%20b/f/x/y%3Fz"
+        path("/", &[]) == "/"
+        path("/q/:x", &["a/b"]) == "/q/a%2Fb"
+    let wanted = pattern_parts(pattern)
+    var out: [Str] = []
+    var next = 0
+    let count = wanted.len
+    for i in 0..count:
+        invariant wanted.len == count
+        invariant 0 <= next <= i
+        let part = wanted[i]
+        if part.len > 0 and (part.byte(0) == 58 or part.byte(0) == 42):
+            var value = ""
+            if next < values.len: value = values[next]
+            next += 1
+            if part.byte(0) == 58: out.push(web_forms.encode(Untrusted(value)))
+            else:
+                var pieces: [Str] = []
+                for piece in text.split(value, "/"):
+                    pieces.push(web_forms.encode(Untrusted(piece)))
+                out.push(Str.join(pieces, "/"))
+        else: out.push(part)
+    "/{Str.join(out, "/")}"

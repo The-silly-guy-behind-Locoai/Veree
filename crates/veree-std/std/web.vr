@@ -1,0 +1,178 @@
+@level proved
+module std.web
+
+use std.http
+use std.web_forms
+use std.web_input
+use std.web_session
+
+# What a handler works with: the request it was given (`Ctx`) and the answer
+# it gives back (`Reply`). The app that routes requests to handlers is
+# std.web_app. A handler is your own code, a branch of a `match` on your
+# route type, so it may read files and databases; the hooks of the app
+# (layout, error pages, components) are pure functions.
+
+## What a handler knows. `params` are the parts of the path the pattern
+## named, `queries` and `fields` the query and the form. `session` is the
+## visitor's (a new, empty one if they had none), `csrf` the token a form
+## of this page must send, `fresh` a new session name for signing in.
+pub type Ctx[T]:
+    route: T
+    input: web_input.Input
+    params: [web_forms.Field]
+    queries: [web_forms.Field]
+    fields: [web_forms.Field]
+    session: web_session.Session
+    csrf: Str
+    fresh: Str
+    newcomer: bool
+
+impl Ctx[T]:
+    ## The part of the path named `name`, or empty text.
+    pub fn param(self, name: Str) -> Untrusted[Str]:
+        ensures self.params.len >= 0
+        web_forms.value(&self.params, name)
+
+    pub fn query(self, name: Str) -> Untrusted[Str]:
+        ensures self.queries.len >= 0
+        web_forms.value(&self.queries, name)
+
+    pub fn form(self, name: Str) -> Untrusted[Str]:
+        ensures self.fields.len >= 0
+        web_forms.value(&self.fields, name)
+
+    ## A reader of the form that keeps what is wrong with each field.
+    pub fn reader(self) -> web_forms.Reader:
+        ensures result.wrong.len == 0
+        web_forms.reader(&self.fields)
+
+    ## The name of the signed-in user, if any.
+    pub fn user(self) -> Option[Untrusted[Str]]:
+        ensures self.session.fields.len == 0 implies result is None
+        self.session.get("user")
+
+    ## A session for `user`, under a new name, so a name planted before
+    ## signing in is worth nothing after. Give it back with `with_session`.
+    pub fn sign_in(self, user: Untrusted[Str]) -> web_session.Session:
+        ensures result.fields.len >= 1
+        var s = web_session.session(self.fresh)
+        s.set("user", user)
+        s
+
+    pub fn sign_out(self) -> web_session.Session:
+        ensures result.fields.len == 0
+        web_session.session(self.fresh)
+
+## What a reply holds: text of some content type, a page the layout wraps, or
+## a failure the app's error page shows.
+pub type Content = Said(kind: Str, text: Untrusted[Str]) or Shown(title: Untrusted[Str], main: Html) or Failed(why: Str)
+
+pub type Reply:
+    status: i64
+    content: Content
+    head: [http.Header]
+    session: Option[web_session.Session]
+
+fn reply(status: i64, content: Content) -> Reply:
+    ensures result.status == status
+    ensures result.head.len == 0
+    Reply(status: status, content: content, head: [], session: None)
+
+## A page: `main` is put into the app's layout under `title`.
+pub fn page(title: Untrusted[Str], main: Html) -> Reply:
+    ensures result.status == 200
+    reply(200, Shown(title: title, main: main))
+
+## HTML as it is, without the layout.
+pub fn html(body: Html) -> Reply:
+    ensures result.status == 200
+    reply(200, Said(kind: "text/html; charset=utf-8", text: body.raw))
+
+pub fn text(said: Untrusted[Str]) -> Reply:
+    ensures result.status == 200
+    reply(200, Said(kind: "text/plain; charset=utf-8", text: said))
+
+## JSON already written out, as `json.write` gives.
+pub fn json(value: Untrusted[Str]) -> Reply:
+    ensures result.status == 200
+    reply(200, Said(kind: "application/json; charset=utf-8", text: value))
+
+## A body of another content type, such as `text/css`.
+pub fn typed(kind: Str, body: Untrusted[Str]) -> Reply:
+    ensures result.status == 200
+    reply(200, Said(kind: kind, text: body))
+
+## Refuse a request: the app's error page shows `why` with `status`.
+pub fn fail(status: i64, why: Str) -> Reply:
+    requires 400 <= status <= 599
+    ensures result.status == status
+    reply(status, Failed(why: why))
+
+pub fn not_found() -> Reply:
+    ensures result.status == 404
+    fail(404, "there is nothing here")
+
+fn moved(to: Untrusted[Str]) -> Reply:
+    ensures result.status == 303
+    let empty = Said(kind: "text/plain; charset=utf-8", text: Untrusted(""))
+    reply(303, empty).with_header("Location", to)
+
+## Go to `to`, a path of this site such as `/notes`. Any other address, as
+## may come from a request, goes to `/`.
+pub fn redirect(to: Untrusted[Str]) -> Reply:
+    ensures result.status == 303
+    examples:
+        location(redirect(Untrusted("/a?b=1"))) == "/a?b=1"
+        location(redirect(Untrusted("//evil.example"))) == "/"
+        location(redirect(Untrusted("/\\evil.example"))) == "/"
+        location(redirect(Untrusted("https://evil.example"))) == "/"
+        location(redirect(Untrusted("/a\r\nSet-Cookie: x=1"))) == "/"
+    var target = Untrusted("/")
+    if on_this_site(to): target = to
+    moved(target)
+
+## Go to any address. It must be yours: never one a request gave.
+pub fn redirect_off_site(to: Str) -> Reply:
+    ensures result.status == 303
+    moved(Untrusted(to))
+
+## Whether `to` stays on the site it came from: a path that starts with one
+## `/`, without backslashes or control characters (browsers read `\` as `/`
+## and drop tabs and line breaks).
+pub fn on_this_site(to: Untrusted[Str]) -> bool:
+    ensures result implies to.len > 0 and to.byte(0) == 47
+    if to.len == 0 or to.byte(0) != 47: return false
+    if to.len > 1 and to.byte(1) == 47: return false
+    for i in 0..to.len:
+        let b = to.byte(i)
+        if b < 32 or b == 92 or b == 127: return false
+    true
+
+fn location(r: Reply) -> Untrusted[Str]:
+    for h in r.head:
+        if h.name == "Location": return h.value
+    Untrusted("")
+
+impl Reply:
+    pub fn with_status(self, status: i64) -> Reply:
+        requires 200 <= status <= 599
+        ensures result.status == status
+        var out = self.clone()
+        out.status = status
+        out
+
+    ## Add a header line. A name or value that could end the head makes the
+    ## whole reply a 500.
+    pub fn with_header(self, name: Str, value: Untrusted[Str]) -> Reply:
+        ensures result.status == self.status
+        ensures result.head.len == self.head.len + 1
+        var out = self.clone()
+        out.head.push(http.Header(name: name, value: value))
+        out
+
+    ## Keep `session` in the visitor's cookie.
+    pub fn with_session(self, session: web_session.Session) -> Reply:
+        ensures result.status == self.status
+        var out = self.clone()
+        out.session = Some(session)
+        out

@@ -1,0 +1,256 @@
+@level proved
+module std.web_forms
+
+# Names and values from outside: query strings, form bodies and cookies.
+# They are kept in order in arrays, not maps, so a stranger's choice of
+# names cannot make a lookup slow by colliding, and their number is limited.
+
+## A name and its value, both as a client sent them.
+pub type Field:
+    name: Untrusted[Str]
+    value: Untrusted[Str]
+
+## The value of the first field named `name`, or None.
+pub fn get(fields: &[Field], name: Str) -> Option[Untrusted[Str]]:
+    ensures fields.len == 0 implies result is None
+    for f in fields:
+        if f.name == name: return Some(f.value)
+    None
+
+## The value of the first field named `name`, or empty text.
+pub fn value(fields: &[Field], name: Str) -> Untrusted[Str]:
+    examples:
+        value(&[Field(name: Untrusted("a"), value: Untrusted("1"))], "a") == "1"
+        value(&[], "a") == ""
+    match get(&fields, name):
+        Some(v): v
+        None: Untrusted("")
+
+## `s[from..to]` with `%41` read as `A` (and `+` as a space where `plus`);
+## None if a `%` is not followed by two hex digits, if the bytes are not
+## UTF-8, or if one of them is zero.
+pub fn decode(
+    s: Untrusted[Str],
+    from: i64,
+    to: i64,
+    plus: bool,
+) -> Option[Untrusted[Str]]:
+    requires 0 <= from <= to <= s.len
+    examples:
+        decode(Untrusted("a%20b+c"), 0, 7, true) == Some(Untrusted("a b c"))
+        decode(Untrusted("a+b"), 0, 3, false) == Some(Untrusted("a+b"))
+        decode(Untrusted("%zz"), 0, 3, true) == None
+        decode(Untrusted("%00"), 0, 3, true) == None
+        decode(Untrusted("%ff"), 0, 3, true) == None
+    var out: [i64] = []
+    var i = from
+    for i < to:
+        invariant from <= i <= to
+        decreases to - i
+        let b = s.byte(i)
+        if b == 37:
+            if to - i < 3: return None
+            match hex_pair(s.byte(i + 1), s.byte(i + 2)):
+                None: return None
+                Some(x):
+                    if x == 0: return None
+                    out.push(x)
+            i += 3
+        else:
+            if b == 43 and plus: out.push(32)
+            elif b == 0: return None
+            else: out.push(b)
+            i += 1
+    match Str.from_bytes(out):
+        None: None
+        Some(text): Some(text)
+
+fn hex_digit(b: i64) -> Option[i64]:
+    ensures result is Some implies 0 <= result_of(result) <= 15
+    if 48 <= b <= 57: Some(b - 48)
+    elif 97 <= b <= 102: Some(b - 87)
+    elif 65 <= b <= 70: Some(b - 55)
+    else: None
+
+fn result_of(r: Option[i64]) -> i64:
+    match r:
+        Some(v): v
+        None: 0
+
+fn hex_pair(high: i64, low: i64) -> Option[i64]:
+    ensures result is Some implies 0 <= result_of(result) <= 255
+    match hex_digit(high):
+        None: None
+        Some(h):
+            match hex_digit(low):
+                None: None
+                Some(l): Some(h * 16 + l)
+
+## What went wrong in a request: the status to answer with and why.
+pub type Refused:
+    status: i64
+    why: Str
+
+pub fn refused(status: i64, why: Str) -> Refused:
+    ensures result.status == status
+    Refused(status: status, why: why)
+
+## The fields of a query or an `application/x-www-form-urlencoded` body,
+## at most `count` of them, each name and value at most `size` bytes.
+pub fn urlencoded(
+    s: Untrusted[Str],
+    count: i64,
+    size: i64,
+) -> Result[[Field], Refused]:
+    requires count >= 0 and size >= 0
+    ensures result is Ok implies len_of(&result) <= count
+    examples:
+        urlencoded(Untrusted("a=1&b=x+y&c&=2&&"), 10, 10) == Ok([field("a", "1"), field("b", "x y"), field("c", ""), field("", "2")])
+        urlencoded(Untrusted("a=1&b=2"), 1, 10) is Err
+        urlencoded(Untrusted("a=123"), 1, 2) is Err
+    var out: [Field] = []
+    var start = 0
+    for i in 0..s.len + 1:
+        invariant 0 <= start <= i
+        invariant out.len <= count
+        if i < s.len and s.byte(i) != 38: continue
+        if i > start:
+            if out.len >= count: return Err(refused(413, "too many fields"))
+            var equals = start
+            for equals < i and s.byte(equals) != 61:
+                invariant start <= equals <= i
+                decreases i - equals
+                equals += 1
+            var after = equals
+            if equals < i: after = equals + 1
+            if equals - start > size or i - after > size:
+                return Err(refused(413, "a field is too long"))
+            match decode(s, start, equals, true):
+                None: return Err(refused(400, "badly encoded field name"))
+                Some(name):
+                    match decode(s, after, i, true):
+                        None: return Err(refused(400, "badly encoded field"))
+                        Some(v): out.push(Field(name: name, value: v))
+        start = i + 1
+    Ok(out)
+
+fn len_of(r: &Result[[Field], Refused]) -> i64:
+    match r:
+        Ok(fields): fields.len
+        Err: 0
+
+fn field(name: Str, v: Str) -> Field:
+    Field(name: Untrusted(name), value: Untrusted(v))
+
+## `s` with everything but letters, digits, `-`, `.`, `_` and `~` written
+## as `%XX`, for one segment of a path or one value of a query.
+pub fn encode(s: Untrusted[Str]) -> Str:
+    examples: encode(Untrusted("a b/c=d&é")) == "a%20b%2Fc%3Dd%26%C3%A9"
+    let digits = "0123456789ABCDEF"
+    var parts: [Str] = []
+    for i in 0..s.len:
+        let b = s.byte(i)
+        match plain_text(b):
+            Some(c): parts.push(c)
+            None:
+                if 0 <= b <= 255:
+                    let high = b / 16
+                    let low = b % 16
+                    parts.push(
+                        "%{digits[high..high + 1]}{digits[low..low + 1]}",
+                    )
+    Str.join(parts, "")
+
+# The byte as text, if it may stand for itself in an address.
+fn plain_text(b: i64) -> Option[Str]:
+    examples:
+        plain_text(65) == Some("A")
+        plain_text(47) == None
+    let safe = "-.0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ_abcdefghijklmnopqrstuvwxyz~"
+    for i in 0..safe.len:
+        if safe.byte(i) == b and b < 128: return Some(safe[i..i + 1])
+    None
+
+## What one field of a form got wrong.
+pub type Wrong:
+    field: Str
+    why: Str
+
+## Reads the fields of a form one by one and remembers what is wrong with
+## each: `check.text("title", 1, 80)`, then `check.ok()`.
+pub type Reader:
+    fields: [Field]
+    wrong: [Wrong]
+
+pub fn reader(fields: &[Field]) -> Reader:
+    ensures result.wrong.len == 0
+    Reader(fields: fields.clone(), wrong: [])
+
+impl Reader:
+    ## A text of `least` to `most` bytes, after spaces at its ends are cut.
+    pub fn text(&mut self, name: Str, least: i64, most: i64) -> Untrusted[Str]:
+        ensures self.wrong.len >= old(self.wrong.len)
+        let given = trimmed(value(&self.fields, name))
+        if given.len < least:
+            if least == 1: self.complain(name, "is needed")
+            else: self.complain(name, "needs at least {least} characters")
+        elif given.len > most:
+            self.complain(name, "can have at most {most} characters")
+        given
+
+    ## A whole number from `low` to `high`; `low` if it is not one.
+    pub fn number(&mut self, name: Str, low: i64, high: i64) -> i64:
+        requires low <= high
+        ensures low <= result <= high
+        match trimmed(value(&self.fields, name)).to_i64():
+            None:
+                self.complain(name, "must be a whole number")
+                low
+            Some(n):
+                if low <= n <= high: return n
+                self.complain(name, "must be from {low} to {high}")
+                low
+
+    ## Whether a checkbox was ticked: the field is there and not empty.
+    pub fn ticked(self, name: Str) -> bool:
+        ensures self.fields.len == 0 implies not result
+        value(&self.fields, name) != ""
+
+    ## Say that `name` is wrong for a reason of your own.
+    pub fn complain(&mut self, name: Str, why: Str):
+        ensures self.wrong.len == old(self.wrong.len) + 1
+        self.wrong.push(Wrong(field: name, why: why))
+
+    pub fn ok(self) -> bool:
+        ensures result == (self.wrong.len == 0)
+        self.wrong.len == 0
+
+## What is wrong with the field `name`, or empty text.
+pub fn why(wrong: &[Wrong], name: Str) -> Str:
+    ensures wrong.len == 0 implies result == ""
+    for w in wrong:
+        if w.field == name: return w.why
+    ""
+
+## `s` without the spaces, tabs and line breaks at its ends.
+pub fn trimmed(s: Untrusted[Str]) -> Untrusted[Str]:
+    examples:
+        trimmed(Untrusted("  a b \r\n")) == "a b"
+        trimmed(Untrusted("   ")) == ""
+    var from = 0
+    for from < s.len and blank(s.byte(from)):
+        invariant 0 <= from <= s.len
+        invariant from == 0 or s.byte(from - 1) < 128
+        decreases s.len - from
+        from += 1
+    var to = s.len
+    for to > from and blank(s.byte(to - 1)):
+        invariant from <= to <= s.len
+        invariant to == s.len or s.byte(to) < 128
+        decreases to
+        to -= 1
+    s[from..to]
+
+fn blank(b: i64) -> bool:
+    ensures result implies b < 128
+    b == 32 or b == 9 or b == 10 or b == 13
