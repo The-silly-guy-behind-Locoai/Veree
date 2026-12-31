@@ -219,6 +219,8 @@ pub enum Reason {
     InUse,
     NotOpen,
     BadPair,
+    /// Programs and the network in a `veree test` run, which has neither.
+    InTest,
     Other,
 }
 
@@ -235,6 +237,7 @@ impl Reason {
             Reason::InUse => "already in use",
             Reason::NotOpen => "not open",
             Reason::BadPair => "not a certificate and its key",
+            Reason::InTest => "tests have no programs or network",
             Reason::Other => "failed",
         }
     }

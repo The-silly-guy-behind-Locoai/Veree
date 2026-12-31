@@ -1,0 +1,81 @@
+module run.sandbox
+
+# What a test has in place of the real world, as veree-interp's: files in
+# memory, no programs and no network. And the first of what it printed,
+# which is shown when it fails.
+
+use run.value
+
+# The operation `op` on its values, done in the machine.
+pub fn call(
+    m: &mut value.Machine,
+    op: Untrusted[Str],
+    values: &[value.Value],
+) -> value.Value:
+    examples:
+        refused_message() == "cannot run `ls`: tests have no programs or network"
+    let what = value.text_of(&values[0])
+    if op == "read_file":
+        for i in 0..m.files.len:
+            if m.files[i] == what: return good(value.Text(s: m.contents[i]))
+        return failure("read", what, "not found")
+    if op == "write_file":
+        if what.len == 0: return failure("write", what, "not found")
+        let data = value.text_of(&values[1])
+        for i in 0..m.files.len:
+            if m.files[i] == what:
+                m.contents[i] = data
+                return good(value.unit())
+        m.files.push(what)
+        m.contents.push(data)
+        return good(value.unit())
+    var verb = "reach"
+    if op == "run_program": verb = "run"
+    if op == "open_port" or op == "open_port_tls": verb = "listen on"
+    failure(verb, what, "tests have no programs or network")
+
+fn refused_message() -> Untrusted[Str]:
+    var m = value.Machine.testing(5)
+    let name = value.Text(s: Untrusted("ls"))
+    match call(&mut m, Untrusted("run_program"), &[name]):
+        Tag(tag, items):
+            if tag == 1: value.text_of(&items[0])
+            else: Untrusted("")
+        Num: Untrusted("")
+        Real: Untrusted("")
+        Flag: Untrusted("")
+        Text(s): s
+        Void: Untrusted("")
+        List: Untrusted("")
+        Fields: Untrusted("")
+
+fn good(v: value.Value) -> value.Value: value.Tag(tag: 0, items: [v])
+
+fn failure(verb: Str, what: Untrusted[Str], why: Str) -> value.Value:
+    let message = "cannot {verb} `{what}`: {why}"
+    value.Tag(tag: 1, items: [value.Text(s: message)])
+
+# Print the output a test kept: its first 20 lines and 2000 bytes, with
+# `...` for what is left out.
+pub fn show(kept: Untrusted[Str]) ! io:
+    if kept.len == 0: return
+    print("    output:")
+    var end = kept.len
+    if end > 2000:
+        end = 2000
+        for end > 0 and kept.byte(end) >= 128 and kept.byte(end) < 192:
+            decreases end
+            end -= 1
+    var lines = 0
+    var from = 0
+    var cut = end < kept.len
+    for i in 0..end:
+        if kept.byte(i) != 10: continue
+        if lines < 20: print("        {kept[from..i]}")
+        else: cut = true
+        lines += 1
+        from = i + 1
+    if from < end:
+        if lines < 20: print("        {kept[from..end]}")
+        else: cut = true
+    if cut: print("        ...")

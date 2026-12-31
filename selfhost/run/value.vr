@@ -50,6 +50,14 @@ pub type Machine:
     # they are written, here.
     explain: bool
     seen: [Untrusted[Str]]
+    # A test's run reads and writes no real file, runs no program and
+    # reaches no network: its files are these, and their contents.
+    sandbox: bool
+    files: [Untrusted[Str]]
+    contents: [Untrusted[Str]]
+    # The first of what it printed, to show if it fails (when `keeping`).
+    keeping: bool
+    kept: Untrusted[Str]
 
 # What does not change during a run: the checked program, and the source
 # for locations and quoted text in messages.
@@ -96,6 +104,11 @@ impl Machine:
             sched: sched.off(),
             explain: false,
             seen: [],
+            sandbox: false,
+            files: [],
+            contents: [],
+            keeping: false,
+            kept: Untrusted(""),
         )
 
     # A run for a test or a code macro: it stops instead of ending the
@@ -106,9 +119,16 @@ impl Machine:
         var m = Machine.new([])
         m.catching = true
         m.quiet = true
+        m.sandbox = true
         m.steps = steps
         m.tape = tape.Tape.fixed()
         m
+
+    # Keep a line the run printed, up to a little more than is shown.
+    pub fn keep(&mut self, line: Untrusted[Str]):
+        examples: kept_length() == 2
+        if not self.keeping or self.kept.len > 2000: return
+        self.kept = "{self.kept}{line}\n"
 
     # Stop the run (the first reason is kept).
     pub fn halt(&mut self, stop: i64, said: Untrusted[Str], code: i64):
@@ -359,3 +379,9 @@ fn spent() -> i64:
     var n = 0
     for m.spend(): n += 1
     n
+
+fn kept_length() -> i64:
+    var m = Machine.testing(5)
+    m.keeping = true
+    m.keep(Untrusted("a"))
+    m.kept.len

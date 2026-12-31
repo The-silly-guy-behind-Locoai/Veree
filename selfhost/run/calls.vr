@@ -10,6 +10,7 @@ use check.state
 use run.arith
 use run.eval
 use run.host
+use run.sandbox
 use run.stmts
 use run.value
 
@@ -147,6 +148,7 @@ pub fn system(
         let said = value.text_of(&values[0])
         if not m.quiet: eprint(said)
         if m.tape.on: m.tape.errors.push("{said}\n")
+        m.keep(said)
         return value.unit()
     if op == "exit":
         let code = value.int_of(&values[0])
@@ -162,6 +164,8 @@ pub fn system(
             m.halt(3, Untrusted(""), code)
             return value.unit()
         exit(code)
+    if m.sandbox and op != "program_args":
+        return sandbox.call(&mut m, op, &values)
     if op != "program_args":
         var given: [value.Value] = []
         if op == "run_program": given = m.items(&values[1])

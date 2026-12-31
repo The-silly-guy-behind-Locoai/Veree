@@ -1,0 +1,66 @@
+# Inside a test there is no real world: files are in memory and start
+# empty, the clock and the random numbers are fixed, there is no input,
+# and no program or network answers. What a test prints is shown only when
+# it fails.
+
+fn save(path: Str, text: Str) -> bool:
+    match write_file(path, text):
+        Ok: true
+        Err(why):
+            eprint(why)
+            false
+
+fn saved(path: Str) -> Untrusted[Str]:
+    match read_file(path):
+        Ok(text): text
+        Err(why): Untrusted(why)
+
+test "files start empty":
+    let text = saved("notes.txt")
+    assert text == "cannot read `notes.txt`: not found"
+
+test "a file written can be read":
+    let first = save("notes.txt", "one")
+    let second = save("notes.txt", "two")
+    assert first and second
+    let text = saved("notes.txt")
+    assert text == "two"
+
+test "no program runs":
+    match run_program("ls", [], ""):
+        Ok(done): assert done.code != done.code
+        Err(why):
+            assert why == "cannot run `ls`: tests have no programs or network"
+
+test "nothing answers":
+    match exchange("example.com:80", "hi"):
+        Ok(reply): assert reply.len < 0
+        Err(why): print(why)
+    assert false
+
+test "no input and no words":
+    let line = read_line()
+    let words = program_args()
+    assert line == None and words.len == 0
+
+test "what was printed shows on failure":
+    print("looking")
+    eprint("still looking")
+    for i in 0..30: print(i)
+    assert 1 == 2
+
+test "the clock and the dice are fixed":
+    let first = now()
+    let second = now()
+    print("{first} {second} {random(0, 100)} {random(0, 100)}")
+    assert second < first
+
+test "a passing test is quiet": print("not shown")
+
+test "each seed starts afresh" (seed: i64):
+    let before = saved("seen")
+    let done = save("seen", "yes")
+    print("seed {seed}")
+    assert before != "yes" and done and seed < 3
+
+fn main(): print(1)

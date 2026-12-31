@@ -93,7 +93,7 @@ pub fn run_limited(
     steps: u64,
 ) -> Result<(), Stop> {
     let main = prog.main.expect("run requires a main function");
-    let mut outside = Outside::test();
+    let mut outside = Outside::sandbox();
     run_fn(
         prog,
         file,

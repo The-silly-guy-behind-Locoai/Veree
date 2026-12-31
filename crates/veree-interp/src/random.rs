@@ -63,7 +63,7 @@ fn call(prog: &TProgram, file: &Sources, f: FnId, args: &[Value], steps: &mut u6
     let func = prog.func(f);
     let mut input: &[u8] = b"";
     let mut sink = std::io::sink();
-    let mut outside = Outside::test();
+    let mut outside = Outside::sandbox();
     let mut x = Interp::new(
         prog,
         file,
@@ -168,7 +168,7 @@ enum Drawn {
 fn draw(prog: &TProgram, file: &Sources, rng: &mut Rng, tys: &[Ty]) -> Drawn {
     let mut input: &[u8] = b"";
     let mut sink = std::io::sink();
-    let mut outside = Outside::test();
+    let mut outside = Outside::sandbox();
     let mut x = Interp::new(
         prog,
         file,
@@ -319,7 +319,7 @@ pub fn random_test(
             shrink(prog, &mut args, &tys, &fixed, |trial| {
                 let mut input: &[u8] = b"";
                 let mut sink = std::io::sink();
-                let mut outside = Outside::test();
+                let mut outside = Outside::sandbox();
                 let mut x = Interp::new(
                     prog,
                     file,

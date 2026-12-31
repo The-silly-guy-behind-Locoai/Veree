@@ -12,6 +12,7 @@ use run.calls
 use run.eval
 use run.props
 use run.random
+use run.sandbox
 use run.value
 use syntax.tree
 
@@ -154,6 +155,7 @@ fn one(w: &value.World, item: &Item, report: &mut Report):
     print("{item.label} {verdict}")
     report.count(verdict == "ok")
     report.took(m.done, item.label)
+    let kept = m.kept
     # An example that is a comparison and is false: evaluate its sides
     # again, which gives what they gave before.
     if example and verdict == "FAILED: it is false" and body.kind == "Compare":
@@ -161,7 +163,9 @@ fn one(w: &value.World, item: &Item, report: &mut Report):
         var fr: [value.Value] = []
         for k in 0..w.c.bodies[item.at].locals.len: fr.push(value.unit())
         if eval.sides(&w, &mut m, &mut fr, &body): m.seen = []
-    sides(&m.seen)
+    if verdict != "ok":
+        sides(&m.seen)
+        sandbox.show(kept)
 
 # A test with parameters: a run for each seed.
 fn randomly(w: &value.World, item: &Item, seeds: &Seeds, report: &mut Report):
@@ -185,6 +189,7 @@ fn randomly(w: &value.World, item: &Item, seeds: &Seeds, report: &mut Report):
     print("{item.label} {got.verdict}")
     report.count(false)
     sides(&got.seen)
+    sandbox.show(got.kept)
     print("    inputs: {got.inputs}")
     if got.first.len > 0: print("    first found: {got.first}")
     # The label is `test "NAME"`; `-k` chooses by it.

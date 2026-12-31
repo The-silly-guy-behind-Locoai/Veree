@@ -5,7 +5,7 @@
 use crate::eval::{Interp, R};
 use crate::sched::Step;
 use crate::value::Value;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use veree_ast::tast::outside::{RANDOM_EMPTY, TEST_CLOCK, TEST_SEED, draw};
 use veree_ast::tast::system::Reason;
 use veree_diagnostics::Span;
@@ -33,6 +33,9 @@ pub struct Outside {
     /// `exchange_tls` and `open_port_tls`. The interpreter has no TLS of
     /// its own.
     pub tls: Option<Tls>,
+    /// Set for a test: its files, by path. It reads and writes no real
+    /// file, runs no program and reaches no network.
+    pub sandbox: Option<HashMap<String, Vec<u8>>>,
 }
 
 /// TLS, done by another program.
@@ -68,12 +71,21 @@ impl Outside {
             errors: Vec::new(),
             echo_errors: false,
             tls: None,
+            sandbox: None,
         }
     }
 
     /// The fixed seed and fake clock of tests.
     pub fn test() -> Outside {
         Outside::new(TEST_SEED, Some(TEST_CLOCK))
+    }
+
+    /// What tests run with: `test()`, and no files yet.
+    pub fn sandbox() -> Outside {
+        Outside {
+            sandbox: Some(HashMap::new()),
+            ..Outside::test()
+        }
     }
 
     fn draw(&mut self, lo: i64, hi: i64) -> i64 {

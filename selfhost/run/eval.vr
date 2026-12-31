@@ -41,6 +41,7 @@ pub fn eval(
             sched.performed(&mut m, value.unit())
         if e != 0: return value.unit()
         if not m.quiet: print(said)
+        m.keep("{said}")
         if m.tape.on: m.tape.printed.push("{said}\n")
         return value.unit()
     if k == "Not":

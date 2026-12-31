@@ -10,7 +10,7 @@
 use crate::test_options::TestOptions;
 use veree_ast::tast::{FnId, TProgram};
 use veree_diagnostics::{Sources, str_literal};
-use veree_interp::{CALL_STEPS, Property, Random, Stop, cut};
+use veree_interp::{CALL_STEPS, Property, Ran, Random, Stop, cut};
 
 /// The most calls and loop iterations one example or test may take.
 const TEST_STEPS: u64 = 1_000_000;
@@ -64,6 +64,19 @@ impl Report {
             self.passed += 1;
         } else {
             self.failed += 1;
+        }
+    }
+
+    /// What a failed run compared and printed.
+    fn shown(&mut self, run: &Ran) {
+        if let Some((left, right)) = &run.comparison {
+            self.out += &format!("    left: {left}\n    right: {right}\n");
+        }
+        if !run.output.is_empty() {
+            self.out += "    output:\n";
+            for line in &run.output {
+                self.out += &format!("        {line}\n");
+            }
         }
     }
 
@@ -142,14 +155,14 @@ fn run_one(
     report: &mut Report,
 ) {
     let done = veree_interp::run_case(prog, sources, f, Vec::new(), TEST_STEPS);
-    let verdict = match done.result {
+    let verdict = match &done.result {
         Ok(Some(false)) if example => "FAILED: it is false".to_string(),
         Ok(_) => "ok".to_string(),
-        Err(stop) => failure(&stop),
+        Err(stop) => failure(stop),
     };
     report.line(label, &verdict, verdict == "ok");
-    if let Some((left, right)) = done.comparison {
-        report.out += &format!("    left: {left}\n    right: {right}\n");
+    if verdict != "ok" {
+        report.shown(&done);
     }
     report.steps.push((done.steps, label.to_string()));
 }
@@ -191,9 +204,7 @@ fn run_random(
                 Ok(_) => unreachable!("a failed run stopped"),
             };
             report.line(label, &stop, false);
-            if let Some((left, right)) = &failed.ran.comparison {
-                report.out += &format!("    left: {left}\n    right: {right}\n");
-            }
+            report.shown(&failed.ran);
             report.out += &format!("    inputs: {}\n", failed.inputs);
             if let Some(first) = &failed.first {
                 report.out += &format!("    first found: {first}\n");

@@ -1,0 +1,50 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: "show(&veree_cli::test_found(&load(path))).replace(&folder, \"\")"
+input_file: tests/golden/test/sandbox.vr
+---
+test "files start empty" ok
+test "a file written can be read" ok
+test "no program runs" ok
+test "nothing answers" FAILED: runtime error at sandbox.vr:39:5: assert failed: false
+    output:
+        cannot reach `example.com:80`: tests have no programs or network
+test "no input and no words" ok
+test "what was printed shows on failure" FAILED: runtime error at sandbox.vr:50:5: assert failed: 1 == 2
+    left: 1
+    right: 2
+    output:
+        looking
+        still looking
+        0
+        1
+        2
+        3
+        4
+        5
+        6
+        7
+        8
+        9
+        10
+        11
+        12
+        13
+        14
+        15
+        16
+        17
+        ...
+test "the clock and the dice are fixed" FAILED: runtime error at sandbox.vr:56:5: assert failed: second < first
+    left: 1767225600001
+    right: 1767225600000
+    output:
+        1767225600000 1767225600001 65 19
+test "a passing test is quiet" ok
+test "each seed starts afresh" FAILED: runtime error at sandbox.vr:64:5: assert failed: before != "yes" and done and seed < 3
+    output:
+        seed 3
+    inputs: seed = 3
+    replay: veree test --seed 3 -k "each seed starts afresh" sandbox.vr
+5 passed, 4 failed
+--- exit code 1 ---

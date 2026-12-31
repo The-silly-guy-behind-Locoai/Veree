@@ -19,6 +19,7 @@ pub fn machine() -> value.Machine:
     examples: machine().explain
     var m = value.Machine.testing(steps())
     m.explain = true
+    m.keeping = true
     m
 
 # The verdict of a run that stopped.
@@ -38,6 +39,7 @@ type Ran:
     verdict: Untrusted[Str]
     seen: [Untrusted[Str]]
     steps: i64
+    kept: Untrusted[Str]
 
 # How a test went over its seeds: how many ran and were turned away, the
 # steps they took, and, if one failed, what `veree test` shows of it.
@@ -48,6 +50,7 @@ pub type Outcome:
     failed: bool
     verdict: Untrusted[Str]
     seen: [Untrusted[Str]]
+    kept: Untrusted[Str]
     inputs: Untrusted[Str]
     first: Untrusted[Str]
     seed: i64
@@ -71,6 +74,7 @@ fn run(
         verdict: verdict,
         seen: m.seen.clone(),
         steps: m.done,
+        kept: m.kept,
     )
 
 # `name = value` for each parameter.
@@ -117,6 +121,7 @@ pub fn sweep(
         failed: false,
         verdict: Untrusted(""),
         seen: [],
+        kept: Untrusted(""),
         inputs: Untrusted(""),
         first: Untrusted(""),
         seed: 0,
@@ -166,6 +171,7 @@ pub fn sweep(
         out.failed = true
         out.verdict = done.verdict
         out.seen = done.seen.clone()
+        out.kept = done.kept
         out.inputs = inputs_text(&w, &store, at, &args)
         if first != out.inputs: out.first = first
         out.seed = seed

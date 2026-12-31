@@ -14,6 +14,11 @@ use veree_diagnostics::Span;
 
 impl Interp<'_> {
     pub(crate) fn system(&mut self, op: SysOp, args: Vec<Value>, span: Span) -> R {
+        if self.outside.sandbox.is_some()
+            && let Some(done) = self.sandboxed(op, &args)
+        {
+            return Ok(done);
+        }
         Ok(match op {
             SysOp::Args => {
                 let words = self.outside.args.iter().map(|a| str_value(a)).collect();
@@ -118,6 +123,41 @@ impl Interp<'_> {
                 }
                 return Err(crate::eval::Flow::Exit(code as i32));
             }
+        })
+    }
+}
+
+impl Interp<'_> {
+    /// What a test does in place of `op`, if it does not do the real one.
+    fn sandboxed(&mut self, op: SysOp, args: &[Value]) -> Option<Value> {
+        let files = self.outside.sandbox.as_mut()?;
+        let refused = |verb: &str, what: &str| err(failure(verb, what, Reason::InTest));
+        Some(match op {
+            SysOp::ReadFile => {
+                let path = args[0].text();
+                match files.get(&*path) {
+                    Some(bytes) => ok(str_value(&String::from_utf8_lossy(bytes))),
+                    None => err(failure("read", &path, Reason::NotFound)),
+                }
+            }
+            SysOp::WriteFile => {
+                let path = args[0].text();
+                if path.is_empty() {
+                    err(failure("write", &path, Reason::NotFound))
+                } else {
+                    files.insert(path.to_string(), args[1].text().as_bytes().to_vec());
+                    ok(Value::Unit)
+                }
+            }
+            SysOp::RunProgram => refused("run", &args[0].text()),
+            SysOp::Exchange | SysOp::ExchangeTls => refused("reach", &args[0].text()),
+            SysOp::OpenPort | SysOp::OpenPortTls => refused("listen on", &args[0].text()),
+            // With what a test prints, shown if it fails.
+            SysOp::Eprint => {
+                let _ = writeln!(self.out, "{}", args[0].text());
+                Value::Unit
+            }
+            _ => return None,
         })
     }
 }
