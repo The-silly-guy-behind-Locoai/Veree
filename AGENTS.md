@@ -360,6 +360,7 @@ code 0, said 3 bytes
 | `std.http` | `get(url)`, `post(url, kind, body)`; `Server.listen(address)`, `listen_tls` |
 | `std.sql` | SQLite: `query(path, &statement)`, `transaction(path, &statements)` (needs the `sqlite3` program) |
 | `std.web`, `std.web_app` and others | a web framework: start with `veree new --web folder` and read docs/WEB.md |
+| `std.python` | `call(module, function, args)`, `batch(steps)`: Python libraries, with `Json` values |
 | `std.markdown` | `to_html(text)`, safe for untrusted text |
 | `std.crypto` | HMAC, HKDF, PBKDF2, `ct_equal`; also `std.crypto_sha256`, `std.crypto_aead` and `std.crypto_encoding` (hex, base64) |
 
@@ -480,6 +481,18 @@ currency = { path = "../currency" }
 ```
 
 A dependency may have no effects until `veree approve currency fs` allows one. Leave that decision to the person you work for. `veree add NAME SOURCE [--tag T]` adds a package from a git address or a folder; there is no online package registry. Never edit `veree.lock` or `.veree/` by hand, and run `veree fetch` when a command reports V0165.
+
+## C libraries
+
+```
+extern "m":
+    header "math.h"
+
+    pure fn hypot(x: f64, y: f64) -> f64:
+        trusted result >= 0.0
+```
+
+Only `veree build --target c` can build such a program. A `type File` in the block is an opaque pointer, and linear: hand it to the extern function that closes it. Text from C is `Option[Untrusted[Str]]`. Do not add an `extern` without asking: nothing proves what is behind it.
 
 ## Macros
 

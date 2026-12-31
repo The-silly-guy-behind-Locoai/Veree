@@ -401,6 +401,22 @@ Code that checks can still be code nobody should ship. `veree check` also reject
 
 In a `@level sketch` file these are warnings, so a draft can be run before it is finished. There, `todo()` stands for code not written yet: it has any type, stops the program with a clear message if it is reached, and `veree prove` reports it with an input that reaches it.
 
+### C and Python libraries
+
+An `extern` block declares functions of a C library, with contracts. `requires` is proved at each call, `trusted` is checked as the program runs, and `veree trust` lists all that rests on C:
+
+```
+extern "m":
+    header "math.h"
+
+    pure fn hypot(x: f64, y: f64) -> f64:
+        trusted result >= 0.0
+```
+
+Such a program is built with `veree build --target c` (`--link-dir` and `--include-dir` say where other libraries are); the other targets and `veree run` refuse it. There are no callbacks, structs by value or varargs. If a C function takes a length, tie it to the text or array with a `requires`: nothing else keeps C from reading past the end. See examples/c_library.vr.
+
+`std.python` calls whatever is installed for a `python3` or a virtual environment: `python.call("statistics", "median", [list])` gives a `Json` value or the exception as an `Err`. A function that wants raw bytes needs a step that makes them first, such as `binascii`, `unhexlify`. See examples/python_library.vr.
+
 ### Web apps
 
 `veree new --web my_site` creates a small web app with routes, a form, a table in SQLite, a theme and tests that need no network. The framework is `std.web` and the modules beside it, all proved. An app is data and a `match`: routes lead to the cases of your own type, so a route without a handler does not compile, and layout, components, theme, error pages, headers, limits and sessions are values you replace:

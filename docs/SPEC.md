@@ -363,6 +363,10 @@ Concurrency is structured. `spawn` only works inside a `scope:` block, and the b
 
 `unsafe` blocks are allowed, but each one needs a `trusted` contract that says what must hold. Example: `trusted ensures result.len == n`. The verifier assumes the contract, and the trust report lists the block. Code at `certified` level cannot depend on an `unsafe` block unless a reviewer signs it in the package manifest.
 
+### C libraries
+
+An `extern "name":` block declares functions of a C library, with `requires` (proved at each call) and `trusted` lines about the result (assumed by the prover, checked at runtime). They have the effect `ffi` unless they are declared `pure fn`. Pointers are opaque linear types that only extern functions make and take. Only the C target builds such programs. What the library does with memory is trusted: if it takes a length, write a `requires` that ties the length to the array or text, since nothing else will.
+
 ## Specs and proofs
 
 Proofs in Veree are mostly automatic. You write contracts; the compiler turns them into proof goals and sends them to solvers. You only write proof steps when automation fails.
