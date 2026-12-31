@@ -178,6 +178,7 @@ impl Exec<'_> {
                 }
                 Some(self.fresh_ty(ty, op.as_str()))
             }
+            TExprKind::Bits(op, a, b) => self.bits(id, *op, *a, *b, span),
             TExprKind::Byte(s, i) => {
                 let (sv, iv) = (self.exec(*s)?, self.exec(*i)?);
                 let msg = format!(

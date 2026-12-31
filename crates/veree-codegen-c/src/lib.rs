@@ -14,6 +14,7 @@
 //! function arguments unspecified, so nothing order-dependent is left to it.
 
 mod aliases;
+mod bits;
 mod calls;
 mod clone;
 mod collections;

@@ -6,6 +6,7 @@ use crate::value::Value;
 use std::cell::RefCell;
 use std::rc::Rc;
 use veree_ast::tast::*;
+use veree_ast::tast::bits;
 
 impl Interp<'_> {
     /// A statement.
@@ -168,6 +169,18 @@ impl Interp<'_> {
                     return Err(self.trap(span, msg));
                 }
                 Value::Int(i64::from(bytes[i as usize]))
+            }
+            TExprKind::Bits(op, a, b) => {
+                let width = if self.prog.expr(*a).ty == Ty::I32 { 32 } else { 64 };
+                let x = self.eval(frame, *a)?.int();
+                let y = match b {
+                    Some(b) => self.eval(frame, *b)?.int(),
+                    None => 0,
+                };
+                if op.is_shift() && !(0..i64::from(width)).contains(&y) {
+                    return Err(self.trap(span, bits::shift_out_of_range(y, width)));
+                }
+                Value::Int(op.apply(x, y, width))
             }
             TExprKind::Text(op, v) => {
                 let s = self.eval(frame, *v)?;

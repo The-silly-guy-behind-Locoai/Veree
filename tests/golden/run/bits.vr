@@ -1,0 +1,48 @@
+# Bit operations on i64 and i32: minimum values, -1, and shifts by 0 and by
+# the most allowed.
+
+fn low_byte(x: i64) -> i64:
+    ensures 0 <= result <= 255
+    x.bit_and(255)
+
+fn show(a: i64, b: i64):
+    print(
+        "{a} {b}: {a.bit_and(b)} {a.bit_or(b)} {a.bit_xor(b)} {a.bit_not()} {a.count_ones()}",
+    )
+
+fn show32(a: i32, b: i32):
+    let ones = a.count_ones()
+    print(
+        "{a} {b}: {a.bit_and(b)} {a.bit_or(b)} {a.bit_xor(b)} {a.bit_not()} {ones}",
+    )
+
+fn shifts(a: i64, n: i64):
+    print(
+        "{a} by {n}: {a.shift_left(n)} {a.shift_right(n)} {a.shift_right_zeros(n)}",
+    )
+
+fn shifts32(a: i32, n: i64):
+    let left = a.shift_left(n)
+    print("{a} by {n}: {left} {a.shift_right(n)} {a.shift_right_zeros(n)}")
+
+fn main():
+    let min = -9223372036854775807 - 1
+    let max = 9223372036854775807
+    let amounts = [0, 1, 7, 31, 32, 63]
+    let wide = [0, 1, -1, 12, -100, 6148914691236517205, min, max]
+    for a in wide:
+        show(a, 10)
+        show(a, -1)
+        show(a, min)
+        for n in amounts: shifts(a, n)
+
+    let min32: i32 = -2147483647 - 1
+    let narrow: [i32] = [0, 1, -1, 12, -100, 1431655765, min32, 2147483647]
+    for a in narrow:
+        show32(a, 10)
+        show32(a, -1)
+        show32(a, min32)
+        for n in [0, 1, 7, 30, 31]: shifts32(a, n)
+
+    print("{low_byte(-1)} {low_byte(4660)}")
+    print("{1.shift_left(62).shift_left(1)} {(-8).shift_right(1).count_ones()}")

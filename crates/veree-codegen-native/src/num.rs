@@ -8,7 +8,7 @@ use veree_codegen_wasm::encode::op::*;
 pub fn arity(op: u8) -> usize {
     match op {
         I32_EQZ | I64_EQZ | F64_ABS | F64_NEG | I32_WRAP_I64 | I64_EXTEND_I32_S
-        | I64_EXTEND_I32_U | F64_CONVERT_I32_S | F64_CONVERT_I64_S => 1,
+        | I64_EXTEND_I32_U | I32_POPCNT | I64_POPCNT | F64_CONVERT_I32_S | F64_CONVERT_I64_S => 1,
         _ => 2,
     }
 }

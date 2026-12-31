@@ -6,6 +6,7 @@
 //! does not cause a cascade of follow-on errors.
 
 mod access;
+mod bits;
 mod bodies;
 mod borrows;
 mod calls;

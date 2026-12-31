@@ -114,6 +114,8 @@ pub struct Exec<'a> {
     pub join_declared: bool,
     /// The numbers written as text and read from it so far (digits.rs).
     pub digits: digits::Digits,
+    /// The functions for bit operations declared so far (bits.rs).
+    pub bit_functions: std::collections::BTreeSet<String>,
     /// The program looks into text (text.rs).
     pub reads_text: bool,
     /// What its proof does with text.

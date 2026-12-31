@@ -1,0 +1,64 @@
+# What the prover knows about bit operations.
+
+fn low_byte(x: i64) -> i64:
+    ensures 0 <= result <= 255
+    ensures result == x % 256 or x < 0
+    x.bit_and(255)
+
+fn halves(x: i64) -> i64:
+    ensures result == x.shift_right(1)
+    x.shift_right(1)
+
+fn eighth(x: i64) -> i64:
+    ensures 0 <= x - result * 8 < 8
+    x.shift_right(3)
+
+fn doubled(x: i64) -> i64:
+    requires 0 <= x < 1000
+    ensures result == x * 2
+    x.shift_left(1)
+
+fn top_byte(x: i32) -> i32:
+    ensures 0 <= result <= 255
+    x.shift_right_zeros(24)
+
+fn flipped(x: i64) -> i64:
+    ensures result + x + 1 == 0
+    x.bit_not()
+
+fn within(x: i64, mask: i64) -> i64:
+    requires 0 <= mask
+    ensures 0 <= result <= mask
+    x.bit_and(mask)
+
+fn mixed(a: i64, b: i64) -> i64:
+    requires 0 <= a
+    requires 0 <= b
+    ensures 0 <= result
+    ensures result >= 0 and a.bit_or(b) >= 0
+    a.bit_xor(b)
+
+fn ones(a: i32) -> i64:
+    ensures 0 <= result <= 32
+    a.count_ones()
+
+fn moved(x: i64, n: i64) -> i64:
+    requires 0 <= n < 64
+    x.shift_left(n)
+
+fn table(x: i64) -> i64:
+    let squares = [0, 1, 4, 9, 16, 25, 36, 49]
+    squares[x.bit_and(7)]
+
+fn main():
+    print(low_byte(300))
+    print(halves(-3))
+    print(eighth(-17))
+    print(doubled(21))
+    print(top_byte(-1))
+    print(flipped(5))
+    print(within(-1, 12))
+    print(mixed(5, 3))
+    print(ones(-1))
+    print(moved(1, 40))
+    print(table(-1))

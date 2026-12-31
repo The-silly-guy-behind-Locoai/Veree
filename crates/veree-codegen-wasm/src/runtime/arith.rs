@@ -225,6 +225,30 @@ pub(super) fn byte_index(cx: &mut Ctx, rt: &Rt) -> Func {
     f.done()
 }
 
+/// `shift_amount(n, width, loc) -> n`: trap unless `0 <= n < width`.
+pub(super) fn shift_amount(cx: &mut Ctx, rt: &Rt) -> Func {
+    let (a, b) = (cx.str("shift amount "), cx.str(" is out of range 0.."));
+    let mut f = Fb::new(&[I64, I64, I32], &[I64]);
+    let c = &mut f.c;
+    c.local_get(0);
+    c.i64_const(0);
+    c.op(I64_LT_S);
+    c.local_get(0);
+    c.local_get(1);
+    c.op(I64_GE_S);
+    c.op(I32_OR);
+    c.if_(None);
+    trap(
+        c,
+        rt,
+        2,
+        &[Part::Text(a), Part::Int(0), Part::Text(b), Part::Int(1)],
+    );
+    c.end();
+    c.local_get(0);
+    f.done()
+}
+
 /// `slice_check(lo, hi, len, what, loc)`: trap unless `0 <= lo <= hi <= len`.
 pub(super) fn slice_check(cx: &mut Ctx, rt: &Rt) -> Func {
     let (a, dots, b, c_) = (

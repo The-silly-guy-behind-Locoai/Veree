@@ -158,9 +158,9 @@ impl Parser {
                         .error(
                             codes::BAD_CHAR,
                             self.span(),
-                            "bitwise operators are not part of Veree yet",
+                            "Veree has no bitwise operators",
                         )
-                        .with_hint("`^` only writes powers in units, like `f64[m/s^2]`"));
+                        .with_hint("use the methods `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)` or `a.shift_left(n)`"));
                 }
                 _ => return Ok(left),
             };

@@ -1,0 +1,14 @@
+# Each goal here has one counterexample.
+
+fn shifted(n: i64) -> i64:
+    requires 0 <= n <= 64
+    1.shift_left(n)
+
+fn masked(x: i64) -> i64:
+    requires 0 <= x <= 8
+    ensures result == x
+    x.bit_and(7)
+
+fn main():
+    print(shifted(2))
+    print(masked(3))

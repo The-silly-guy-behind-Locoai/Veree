@@ -270,8 +270,8 @@ impl<'a> Lexer<'a> {
             b"||" => (2, "Veree writes `||` as `or`", "write `a or b`"),
             [b'|' | b'~', _] => (
                 1,
-                "bitwise operators are not part of Veree yet",
-                "use `and`, `or` and `not` for booleans",
+                "Veree has no bitwise operators",
+                "use the methods `a.bit_and(b)`, `a.bit_or(b)`, `a.bit_xor(b)` or `a.shift_left(n)`",
             ),
             [b';', _] => (
                 1,

@@ -11,6 +11,7 @@
 //! is the interpreter's left-to-right order, and every trap prints the
 //! interpreter's message.
 
+mod bits;
 mod calls;
 mod data;
 mod derived;

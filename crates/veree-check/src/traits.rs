@@ -64,7 +64,21 @@ pub(crate) const ANY_VALUE: &[&str] = &["clone", "hash"];
 /// Methods every value of a built-in type has, which a trait's function
 /// may not be named after when it is implemented for one.
 const BUILTIN_METHODS: &[&str] = &[
-    "clone", "hash", "to_i64", "near", "ct_eq", "byte", "try_into",
+    "clone",
+    "hash",
+    "to_i64",
+    "near",
+    "ct_eq",
+    "byte",
+    "try_into",
+    "bit_and",
+    "bit_or",
+    "bit_xor",
+    "bit_not",
+    "shift_left",
+    "shift_right",
+    "shift_right_zeros",
+    "count_ones",
 ];
 
 fn self_is(ty: &Ty) -> Bindings {

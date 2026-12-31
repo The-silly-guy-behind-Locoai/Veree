@@ -143,6 +143,7 @@ impl FnGen<'_, '_> {
             | TExprKind::ReadLine
             | TExprKind::Random(..)
             | TExprKind::Byte(..)
+            | TExprKind::Bits(..)
             | TExprKind::Now
             | TExprKind::System(..)
             | TExprKind::Text(..) => self.value(id),

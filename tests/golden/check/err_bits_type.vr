@@ -1,0 +1,10 @@
+# The two sides of a bit operation have the same type, and there is no
+# conversion between them.
+
+fn mixed(a: i32, b: i64) -> i32: a.bit_and(b)
+
+fn main():
+    print(mixed(1, 2))
+    print(3.shift_left(true))
+    print(3.bit_not(1))
+    print(1.5.count_ones())

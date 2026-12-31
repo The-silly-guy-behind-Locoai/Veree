@@ -45,6 +45,7 @@ fn quiet(prog: &TProgram, id: TExprId, erased: &BTreeSet<Check>) -> bool {
         TExprKind::Neg(_) | TExprKind::Index(..) | TExprKind::Slice(..) | TExprKind::Byte(..) => {
             erased.contains(&Check::Op(id))
         }
+        TExprKind::Bits(op, ..) if op.is_shift() => erased.contains(&Check::Op(id)),
         TExprKind::Arith(..) if !matches!(e.ty, Ty::F64) => erased.contains(&Check::Op(id)),
         _ => true,
     };

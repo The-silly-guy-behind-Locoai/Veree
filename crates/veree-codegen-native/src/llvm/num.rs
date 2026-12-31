@@ -50,14 +50,23 @@ impl Step<'_> {
         put(self.a, to, &r, self.to);
     }
 
-    /// A shift: the count modulo 32.
-    fn shift(&mut self, op: &str) {
-        let (x, y) = (get(self.a, I32, self.x), get(self.a, I32, self.y));
+    /// A shift: the count modulo the width.
+    fn shift(&mut self, v: Val, op: &str) {
+        let (t, mask) = (super::ty(v), if v == I32 { 31 } else { 63 });
+        let (x, y) = (get(self.a, v, self.x), get(self.a, v, self.y));
         let n = value(self.a);
-        self.a.ins(&format!("{n} = and i32 {y}, 31"));
+        self.a.ins(&format!("{n} = and {t} {y}, {mask}"));
         let r = value(self.a);
-        self.a.ins(&format!("{r} = {op} i32 {x}, {n}"));
-        put(self.a, I32, &r, self.to);
+        self.a.ins(&format!("{r} = {op} {t} {x}, {n}"));
+        put(self.a, v, &r, self.to);
+    }
+
+    fn count_ones(&mut self, v: Val) {
+        let (t, x) = (super::ty(v), get(self.a, v, self.x));
+        let r = value(self.a);
+        self.a
+            .ins(&format!("{r} = call {t} @llvm.ctpop.{t}({t} {x})"));
+        put(self.a, v, &r, self.to);
     }
 
     /// A signed remainder: by -1 as by 1.
@@ -115,8 +124,15 @@ pub(super) fn num(a: &mut Asm, op: u8, x: u64, y: Option<u64>, to: u64) {
         I32_AND => t.binary(I32, "and"),
         I32_OR => t.binary(I32, "or"),
         I32_XOR => t.binary(I32, "xor"),
-        I32_SHL => t.shift("shl"),
-        I32_SHR_U => t.shift("lshr"),
+        I32_SHL => t.shift(I32, "shl"),
+        I32_SHR_S => t.shift(I32, "ashr"),
+        I32_SHR_U => t.shift(I32, "lshr"),
+        I64_SHL => t.shift(I64, "shl"),
+        I64_SHR_S => t.shift(I64, "ashr"),
+        I64_SHR_U => t.shift(I64, "lshr"),
+        I64_OR => t.binary(I64, "or"),
+        I32_POPCNT => t.count_ones(I32),
+        I64_POPCNT => t.count_ones(I64),
         I64_ADD => t.binary(I64, "add"),
         I64_SUB => t.binary(I64, "sub"),
         I64_MUL => t.binary(I64, "mul"),

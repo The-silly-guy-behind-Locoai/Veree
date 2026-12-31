@@ -4,6 +4,7 @@
 //! calls point at a [`FnId`], fields and variants are indices. Every
 //! expression has a [`Ty`]. Statements are expressions of type `()` or `!`.
 
+pub mod bits;
 mod closure;
 mod level;
 pub mod outside;
@@ -17,6 +18,7 @@ pub mod view;
 /// The trap message of `todo()`.
 pub const TODO_REACHED: &str = "todo() reached: this code is not written yet";
 
+pub use bits::BitOp;
 pub use closure::Closure;
 pub use level::Level;
 pub use system::SysOp;
@@ -127,7 +129,8 @@ impl Ty {
 pub enum Check {
     /// The trap of an operation: integer overflow and division by zero
     /// (`Arith`, `Neg`, an op-assignment's `Assign`), bounds (`Index`,
-    /// `Slice`, `Byte`), or an empty range (`Random`).
+    /// `Slice`, `Byte`), a shift amount (`Bits`), or an empty range
+    /// (`Random`).
     Op(TExprId),
     /// The bounds of the element a for-each loop reads, by its array
     /// expression.
@@ -444,6 +447,9 @@ pub enum TExprKind {
     /// `s.byte(i)`: the byte of string `s` at `i`, from 0 to 255; traps
     /// unless `0 <= i < s.len`.
     Byte(TExprId, TExprId),
+    /// A bit operation on an integer, with its argument if it takes one
+    /// (tast/bits.rs). A shift traps unless the amount is in range.
+    Bits(BitOp, TExprId, Option<TExprId>),
     /// A function on text: escaping, validating or parsing.
     Text(TextOp, TExprId),
     /// Files, programs and the command line (tast/system.rs), with the

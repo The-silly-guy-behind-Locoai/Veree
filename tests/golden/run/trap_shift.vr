@@ -1,0 +1,8 @@
+# A shift amount out of range traps.
+
+fn moved(x: i64, n: i64) -> i64: x.shift_left(n)
+
+fn main():
+    let small: i32 = 1
+    for n in [0, 31, 32]: print(small.shift_left(n))
+    print(moved(1, -1))

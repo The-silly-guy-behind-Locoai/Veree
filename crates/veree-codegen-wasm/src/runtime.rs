@@ -41,6 +41,7 @@ pub struct Rt {
     pub shift_slot: u32,
     pub byte_index: u32,
     pub decreases: u32,
+    pub shift_amount: u32,
 }
 
 impl Rt {
@@ -78,6 +79,7 @@ impl Rt {
             ("shift_slot", self.shift_slot),
             ("byte_index", self.byte_index),
             ("decreases", self.decreases),
+            ("shift_amount", self.shift_amount),
         ]);
         helpers
     }
@@ -178,6 +180,7 @@ pub fn build(cx: &mut Ctx) {
     rt.shift_slot = cx.reserve();
     rt.byte_index = cx.reserve();
     rt.decreases = cx.reserve();
+    rt.shift_amount = cx.reserve();
     let defs = vec![
         (rt.alloc, alloc()),
         (rt.copy, copy(&rt)),
@@ -200,6 +203,7 @@ pub fn build(cx: &mut Ctx) {
         (rt.shift_slot, shift_slot(&rt)),
         (rt.byte_index, byte_index(cx, &rt)),
         (rt.decreases, decreases(cx, &rt)),
+        (rt.shift_amount, shift_amount(cx, &rt)),
     ];
     for (i, f) in defs {
         cx.define(i, f);

@@ -15,6 +15,7 @@
 //! or variant array is copied before a field of it is changed (places.rs),
 //! so they behave as values.
 
+mod bits;
 mod browser;
 mod exprs;
 mod numbers;

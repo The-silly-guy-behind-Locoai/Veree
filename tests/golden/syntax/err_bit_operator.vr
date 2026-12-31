@@ -1,0 +1,4 @@
+# Bits are worked on with methods, not operators.
+
+fn main():
+    print(5 | 3)

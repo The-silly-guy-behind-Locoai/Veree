@@ -236,6 +236,7 @@ fn node_reason(prog: &TProgram, e: TExprId) -> Option<String> {
         TExprKind::Assert(_) => "`assert`",
         TExprKind::Unsafe { .. } => "an `unsafe:` block",
         TExprKind::Todo => "`todo()`",
+        TExprKind::Bits(..) => "a bit operation",
         TExprKind::Steps => "`steps`",
         _ => {
             "a value that is not an integer, a boolean, text, or an array, struct or sum type of them"

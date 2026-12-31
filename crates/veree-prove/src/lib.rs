@@ -9,6 +9,7 @@
 //! counterexample (the parameters' values), or left unknown.
 
 mod after;
+mod bits;
 mod cache;
 mod calls;
 mod control;
@@ -215,6 +216,7 @@ fn prove_with(
             joins: Vec::new(),
             join_declared: false,
             digits: digits::Digits::default(),
+            bit_functions: Default::default(),
             reads_text: reads_text || text_uses.compares,
             text_uses,
             clicked: place.and_then(|p| p.clicked()),

@@ -195,6 +195,58 @@ VEREE_RT int64_t veree_neg_i64(int64_t a, const char *loc) {
     return -a;
 }
 
+/* Bit operations on two's complement numbers. Shifts move unsigned bits,
+   which C defines, and come back without an out-of-range conversion. */
+VEREE_RT int32_t veree_signed32(uint32_t x) {
+    return x <= INT32_MAX ? (int32_t)x : -(int32_t)(UINT32_MAX - x) - 1;
+}
+
+VEREE_RT int64_t veree_signed64(uint64_t x) {
+    return x <= INT64_MAX ? (int64_t)x : -(int64_t)(UINT64_MAX - x) - 1;
+}
+
+VEREE_RT int64_t veree_shift_amount(int64_t n, int64_t width, const char *loc) {
+    if (n < 0 || n >= width) {
+        char msg[128];
+        snprintf(msg, sizeof msg, "shift amount %" PRId64 " is out of range 0..%" PRId64, n, width);
+        veree_trap(loc, msg);
+    }
+    return n;
+}
+
+VEREE_RT int32_t veree_shl32(int32_t a, int64_t n) {
+    return veree_signed32((uint32_t)a << n);
+}
+
+VEREE_RT int64_t veree_shl64(int64_t a, int64_t n) {
+    return veree_signed64((uint64_t)a << n);
+}
+
+/* C leaves `>>` of a negative number open, so shift its complement. */
+VEREE_RT int32_t veree_shr32(int32_t a, int64_t n) {
+    return a < 0 ? ~(~a >> n) : a >> n;
+}
+
+VEREE_RT int64_t veree_shr64(int64_t a, int64_t n) {
+    return a < 0 ? ~(~a >> n) : a >> n;
+}
+
+VEREE_RT int32_t veree_zshr32(int32_t a, int64_t n) {
+    return veree_signed32((uint32_t)a >> n);
+}
+
+VEREE_RT int64_t veree_zshr64(int64_t a, int64_t n) {
+    return veree_signed64((uint64_t)a >> n);
+}
+
+VEREE_RT int64_t veree_ones32(int32_t a) {
+    return __builtin_popcount((uint32_t)a);
+}
+
+VEREE_RT int64_t veree_ones64(int64_t a) {
+    return __builtin_popcountll((uint64_t)a);
+}
+
 /* Check an array index; returns it for use. */
 VEREE_RT int64_t veree_byte(veree_str s, int64_t i, const char *loc) {
     if (i < 0 || i >= s.len) {

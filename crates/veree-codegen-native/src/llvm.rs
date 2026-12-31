@@ -109,6 +109,8 @@ impl Isa for Llvm {
         for line in [
             "declare void @llvm.trap() cold noreturn nounwind",
             "declare double @llvm.fabs.f64(double)",
+            "declare i32 @llvm.ctpop.i32(i32)",
+            "declare i64 @llvm.ctpop.i64(i64)",
             "declare void @llvm.memset.p0.i64(ptr, i8, i64, i1)",
             "declare i32 @veree_host_memory_size()",
             "declare i32 @veree_host_memory_grow(i32)",

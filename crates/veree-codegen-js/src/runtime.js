@@ -80,6 +80,29 @@ function veree_neg_i32(a, loc) {
   return 0 - a;
 }
 
+// ---- Bits. An i32 is a Number, whose operators work on 32 bits; an i64
+// is a BigInt, cut back to 64 bits where a shift leaves them.
+function veree_shift(n, width, loc) {
+  if (n < 0 || n >= width) trap(loc, `shift amount ${n} is out of range 0..${width}`);
+  return n;
+}
+
+function veree_ones(x) {
+  let n = 0;
+  for (let rest = x; rest !== 0; rest &= rest - 1) n++;
+  return n;
+}
+
+function veree_ones32(a) {
+  return BigInt(veree_ones(a | 0));
+}
+
+function veree_ones64(a) {
+  const low = Number(BigInt.asIntN(32, a));
+  const high = Number(BigInt.asIntN(32, a >> 32n));
+  return BigInt(veree_ones(low) + veree_ones(high));
+}
+
 // ---- Bounds.
 // Check an array index (a BigInt or a Number); returns it as a Number.
 function veree_byte(s, i, loc) {

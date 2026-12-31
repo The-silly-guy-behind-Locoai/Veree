@@ -93,6 +93,12 @@ pub(super) fn num(a: &mut Asm, op: u8, x: u64, y: Option<u64>, to: u64) {
         a.ins(&format!("{ins} eax, cl"));
         a.ins(&format!("mov {dt}, eax"));
     };
+    let shift64 = |a: &mut Asm, ins: &str| {
+        a.ins(&format!("mov rax, {qx}"));
+        a.ins(&format!("mov rcx, {qy}"));
+        a.ins(&format!("{ins} rax, cl"));
+        a.ins(&format!("mov {qt}, rax"));
+    };
     match op {
         I32_EQZ => {
             a.ins(&format!("cmp {dx}, 0"));
@@ -129,6 +135,7 @@ pub(super) fn num(a: &mut Asm, op: u8, x: u64, y: Option<u64>, to: u64) {
         I32_AND => op32(a, "and"),
         I32_OR => op32(a, "or"),
         I32_XOR => op32(a, "xor"),
+        I32_SHR_S => shift32(a, "sar"),
         I32_SHL => shift32(a, "shl"),
         I32_SHR_U => shift32(a, "shr"),
         I64_ADD => op64(a, "add"),
@@ -140,6 +147,18 @@ pub(super) fn num(a: &mut Asm, op: u8, x: u64, y: Option<u64>, to: u64) {
         I64_REM_U => div64(a, false, "rdx", true),
         I64_AND => op64(a, "and"),
         I64_XOR => op64(a, "xor"),
+        I64_OR => op64(a, "or"),
+        I64_SHL => shift64(a, "shl"),
+        I64_SHR_S => shift64(a, "sar"),
+        I64_SHR_U => shift64(a, "shr"),
+        I32_POPCNT => {
+            a.ins(&format!("popcnt eax, {dx}"));
+            a.ins(&format!("mov {dt}, eax"));
+        }
+        I64_POPCNT => {
+            a.ins(&format!("popcnt rax, {qx}"));
+            a.ins(&format!("mov {qt}, rax"));
+        }
         F64_ABS | F64_NEG => {
             let ins = if op == F64_ABS { "btr" } else { "btc" };
             a.ins(&format!("mov rax, {qx}"));

@@ -206,6 +206,7 @@ impl FnGen<'_> {
                 };
                 self.bind(&Ty::I64, &value)
             }
+            TExprKind::Bits(op, a, b) => self.bits(id, *op, *a, *b),
             TExprKind::ReadLine | TExprKind::Text(..) => self.text(id),
             TExprKind::System(..) => self.system(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),

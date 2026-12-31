@@ -164,6 +164,7 @@ impl FnGen<'_, '_> {
                     SysOp::Eprint | SysOp::Exit => unreachable!("handled above"),
                 });
             }
+            TExprKind::Bits(op, a, b) => self.bits(id, *op, *a, *b),
             TExprKind::Byte(s, i) => {
                 // A string is a 4-byte length, then its bytes.
                 self.expr(*s);

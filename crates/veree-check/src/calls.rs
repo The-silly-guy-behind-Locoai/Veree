@@ -361,6 +361,11 @@ impl Checker<'_> {
         if name.text == "clone" && args.is_empty() {
             return self.clone_call(r, span);
         }
+        if let Some(op) = BitOp::named(&name.text)
+            && self.ty_of(r).is_int()
+        {
+            return self.bits_call(op, r, args, span);
+        }
         // A byte is a number, safe to read from untrusted text too.
         let text = matches!(self.ty_of(r), Ty::Str)
             || matches!(self.ty_of(r), Ty::Untrusted(t) if **t == Ty::Str);

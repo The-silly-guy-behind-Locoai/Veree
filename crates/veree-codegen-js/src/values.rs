@@ -120,6 +120,7 @@ impl FnGen<'_, '_> {
                 };
                 self.bind(&call)
             }
+            TExprKind::Bits(op, a, b) => self.bits(id, *op, *a, *b),
             TExprKind::Byte(s, i) => {
                 let (s, i) = (self.expr(*s), self.expr(*i));
                 let value = if self.keeps(Check::Op(id)) {
