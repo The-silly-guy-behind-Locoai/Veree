@@ -204,7 +204,24 @@ fn items(defs: &mut json.J):
         variant("Block", r("Block")),
         variant("Code", r("FnDecl")),
     ])
-    let macros = [req("name", r("Name")), params, req("body", body), comment]
+    let macros = [
+        req("name", r("Name")),
+        params,
+        req("body", body),
+        comment.clone(),
+    ]
+    let externs = [
+        req("library", r("Name")),
+        may("header", opt(r("Name"))),
+        comment.clone(),
+        may("members", list(member(r("ExternItem")))),
+    ]
+    let opaque = [may("public", typed("boolean")), req("name", r("Name"))]
+    let called = [
+        may("public", typed("boolean")),
+        may("pure", typed("boolean")),
+        req("decl", r("FnDecl")),
+    ]
     def(
         &mut defs,
         "ItemKind",
@@ -237,8 +254,14 @@ fn items(defs: &mut json.J):
                 ]),
             ),
             variant("Macro", obj(macros)),
+            variant("Extern", obj(externs)),
             variant("Comment", r("Comment")),
         ]),
+    )
+    def(
+        &mut defs,
+        "ExternItem",
+        one_of([variant("Type", obj(opaque)), variant("Fn", obj(called))]),
     )
     let decl = [
         may("public", typed("boolean")),

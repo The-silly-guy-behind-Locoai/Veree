@@ -5,6 +5,7 @@ module driver.testing
 # `veree prove --save`. The options choose what runs, as veree-cli's.
 
 use driver.checking
+use driver.reach
 use driver.saved
 use run.start
 use run.tests
@@ -131,6 +132,13 @@ fn run(path: Str, src: Untrusted[Str], o: Options):
     if o.list:
         for item in chosen: print(item.label)
         return
+    var functions: [i64] = []
+    var bodies: [i64] = []
+    for item in chosen:
+        if item.kind == "property": functions.push(item.at)
+        elif item.kind != "saved" and item.kind != "skipped":
+            bodies.push(item.at)
+    reach.c_only(&k.c, &k.files, functions, &bodies)
     var report = tests.Report.new()
     for item in chosen:
         if item.kind != "saved":

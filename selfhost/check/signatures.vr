@@ -7,6 +7,7 @@ module check.signatures
 use check.brackets
 use check.code
 use check.decls
+use check.externs
 use check.state
 use check.states
 use check.traits
@@ -30,9 +31,23 @@ pub fn declare_fns(c: &mut state.Checker, files: &[[tree.Node]]):
                     generics: [],
                 )
                 declare_fn(&mut c, &item, none, public, i, -1)
+            if item.kind == "Extern": externs.declare(&mut c, &item, i)
             if item.kind == "Impl": declare_methods(&mut c, &item, i)
             public = item.kind == "Pub"
     c.enter(0)
+
+# The signature of a function of an `extern` block.
+pub fn declare_extern(
+    c: &mut state.Checker,
+    item: &tree.Node,
+    public: bool,
+    index: i64,
+    member: i64,
+):
+    examples:
+        code.first_code("extern \"c\":\n    fn f()\n\nfn main(): f()\n") == "ok"
+    let none = Owner(name: Untrusted(""), ty: Untrusted(""), generics: [])
+    declare_fn(&mut c, &item, none, public, index, member)
 
 fn declare_methods(c: &mut state.Checker, item: &tree.Node, index: i64):
     let target = item.info[0].clone()

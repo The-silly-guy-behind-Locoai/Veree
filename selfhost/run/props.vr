@@ -129,6 +129,8 @@ pub fn tested(c: &state.Checker, k: i64) -> bool:
     if k >= c.fns.len or k >= c.bodies.len: return false
     let f = c.fns[k].clone()
     if f.home != 0 or f.generics.len > 0 or f.member == -2: return false
+    # A C function's `trusted` lines are not tried here.
+    if c.bodies[k].body.kind == "Extern": return false
     for line in c.bodies[k].contracts:
         if line.kind == "Ensures": return true
     false

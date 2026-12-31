@@ -147,7 +147,10 @@ pub fn call(
         elif v.len > 0: result = v
         else: result = fresh_ty(&c, &mut x, f.ret, f.name)
     else:
-        heap.havoc_arrays(&mut x, &roots, &roots)
+        # C changes elements, never how many there are.
+        var resized = roots.clone()
+        if b.body.kind == "Extern": resized = no_roots()
+        heap.havoc_arrays(&mut x, &roots, &resized)
         let s = exec.fresh(&mut x, Untrusted("Int"), "{f.name}_steps")
         exec.assume(&mut x, "(>= {s} 0)")
         x.state.steps = "(+ {start} {s})"
@@ -288,3 +291,8 @@ pub fn check_ensures(
                     Untrusted("ensures {cond.start}"),
                     "`ensures` holds: {exec.said(&x, cond.start, cond.end)}",
                 )
+
+# No array: what a call of C may resize.
+fn no_roots() -> [Untrusted[Str]]:
+    examples: no_roots().len == 0
+    []

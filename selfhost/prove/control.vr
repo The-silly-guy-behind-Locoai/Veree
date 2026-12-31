@@ -57,6 +57,9 @@ pub fn run(
             if last.len == 0: return none
         if n.ty == "()": return Untrusted("0")
         return last
+    # Whatever C gives back.
+    if k == "Extern":
+        return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("c_result"))
     if k == "If": return if_value(&c, &mut x, &n)
     if k == "Match": return match_value(&c, &mut x, &n)
     if k == "Loop": return loops.run(&c, &mut x, &n)

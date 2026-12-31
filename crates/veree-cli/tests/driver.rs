@@ -237,6 +237,10 @@ fn driver_builds_programs() {
         paths.extend(found);
     }
     let (built, wrong) = spread(&paths, |path, built, wrong| {
+        // Programs that call C have nothing to be compared with.
+        if std::fs::read_to_string(path).is_ok_and(|s| s.contains("\nextern \"")) {
+            return;
+        }
         let said = run(exe, &["build", path.to_str().unwrap()]);
         if !said.starts_with("built ") {
             return;

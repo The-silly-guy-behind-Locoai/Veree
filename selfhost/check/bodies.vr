@@ -6,6 +6,7 @@ module check.bodies
 use check.code
 use check.decls
 use check.exprs
+use check.externs
 use check.generics
 use check.measures
 use check.probe
@@ -23,6 +24,7 @@ pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
         c.enter(c.fns[k].home)
         let item = state.fn_node(&c, &files, k)
         if c.fns[k].member == -2: predicate(&mut c, &item, k)
+        elif is_extern(&c, k): externs.body(&mut c, &item, k)
         else: body(&mut c, &item, k)
     for k in 0..declared:
         c.enter(c.fns[k].home)
@@ -30,6 +32,12 @@ pub fn check_bodies(c: &mut state.Checker, files: &[[tree.Node]]):
             examples(&mut c, &state.fn_node(&c, &files, k), k)
     c.enter(0)
     generics.check_instances(&mut c, &files)
+
+# Whether function `k` is one of an `extern` block.
+fn is_extern(c: &state.Checker, k: i64) -> bool:
+    for e in c.externs:
+        if e.f == k: return true
+    false
 
 # A function's name as messages show it: `f`, or `Type.f` for a method.
 fn shown_name(c: &state.Checker, k: i64) -> Untrusted[Str]:

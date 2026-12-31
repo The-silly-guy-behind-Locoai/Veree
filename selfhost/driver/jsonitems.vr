@@ -7,6 +7,7 @@ module driver.jsonitems
 use check.unparse
 use driver.json
 use driver.jsoncode
+use driver.jsonexterns
 use driver.jsontypes
 use driver.jsonviews
 use syntax.tree
@@ -117,6 +118,7 @@ fn item_kind(n: &tree.Node) -> json.Json:
     if k == "View": return jsonviews.view_json(&n, params(&n))
     if k == "Test": return test_json(&n)
     if k == "Macro": return macro_json(&n)
+    if k == "Extern": return jsonexterns.extern_json(&n)
     json.tagged("Comment", jsoncode.comment_node(&n))
 
 # A test: its parameters only when it has any.

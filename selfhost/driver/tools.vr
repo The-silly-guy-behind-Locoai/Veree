@@ -56,9 +56,10 @@ pub fn trust(
     var name = Untrusted("")
     if files.len > 0: name = files[0].file.file
     var out = "Trust report for {name}\n\n"
-    if blocks.len == 0:
+    let called = foreign_of(&c, &parsed)
+    if blocks.len == 0 and called.len == 0:
         out = "{out}Trusted without proof: nothing; every contract is checked or proved.\n"
-    else:
+    elif blocks.len > 0:
         var s = ""
         if blocks.len > 1: s = "s"
         out = "{out}Trusted without proof: {blocks.len} `unsafe` block{s}\n"
@@ -67,6 +68,21 @@ pub fn trust(
             if b.proved: level = " (level proved)"
             out = "{out}  {place(&files, b.start)} in `{b.function}`{level}\n"
             for t in b.lines: out = "{out}    trusted ensures {t}\n"
+    if called.len > 0:
+        var functions = "functions"
+        var them = "them"
+        if called.len == 1:
+            functions = "function"
+            them = "it"
+        out = "{out}Trusted without proof: {called.len} C {functions}, and all the C code behind {them}\n"
+        for f in called:
+            var header = Untrusted("")
+            if f.has_header: header = ", header `{f.header}`"
+            var pure = ""
+            if f.pure: pure = ", declared pure"
+            out = "{out}  {place(&files, f.start)} `{f.function}` of `{f.library}`{header}{pure}\n"
+            for r in f.needs: out = "{out}    requires {r}\n"
+            for t in f.gives: out = "{out}    trusted {t}\n"
     "{out}\nAlways trusted: {kernel()}.\n"
 
 # `veree trust --json`: the same report as serde_json prints Rust's,
@@ -88,7 +104,67 @@ pub fn trust_json(
         )
     var blocks = Untrusted("[]")
     if items.len > 0: blocks = "[\n{Str.join(items, ",\n")}\n  ]"
-    "\{\n  \"kernel\": \"{kernel()}\",\n  \"unsafe\": {blocks}\n\}"
+    var externs: [Untrusted[Str]] = []
+    for f in foreign_of(&c, &parsed):
+        var header = Untrusted("null")
+        if f.has_header: header = trace.quote(f.header)
+        externs.push(
+            "    \{\n      \"at\": {trace.quote(place(&files, f.start))},\n      \"function\": {trace.quote(f.function)},\n      \"header\": {header},\n      \"library\": {trace.quote(f.library)},\n      \"pure\": {f.pure},\n      \"requires\": {texts(&f.needs)},\n      \"trusted\": {texts(&f.gives)}\n    \}",
+        )
+    var first = Untrusted("")
+    if externs.len > 0:
+        first = "  \"extern\": [\n{Str.join(externs, ",\n")}\n  ],\n"
+    "\{\n{first}  \"kernel\": \"{kernel()}\",\n  \"unsafe\": {blocks}\n\}"
+
+# A list of lines as serde_json writes it in a function's entry.
+fn texts(lines: &[Untrusted[Str]]) -> Untrusted[Str]:
+    examples: texts(&[]) == "[]"
+    if lines.len == 0: return Untrusted("[]")
+    var out: [Untrusted[Str]] = []
+    for t in lines: out.push("        {trace.quote(t)}")
+    "[\n{Str.join(out, ",\n")}\n      ]"
+
+# One function of an `extern` block.
+type Foreign:
+    start: i64
+    function: Untrusted[Str]
+    library: Untrusted[Str]
+    header: Untrusted[Str]
+    has_header: bool
+    pure: bool
+    needs: [Untrusted[Str]]
+    gives: [Untrusted[Str]]
+
+# Every function of an `extern` block, in source order.
+fn foreign_of(c: &state.Checker, parsed: &[[tree.Node]]) -> [Foreign]:
+    var out: [Foreign] = []
+    for e in c.externs:
+        let s = c.fns[e.f].clone()
+        let item = parsed[s.home][s.item].kids[s.member].clone()
+        var needs: [Untrusted[Str]] = []
+        var gives: [Untrusted[Str]] = []
+        for line in item.kids[0].kids:
+            if line.kind == "Requires": needs.push(exprs.expr(&line.kids[0]))
+            if line.kind == "Trusted": gives.push(exprs.expr(&line.kids[0]))
+        out.push(Foreign(
+            start: s.start,
+            function: s.name,
+            library: e.library,
+            header: e.header,
+            has_header: e.has_header,
+            pure: e.pure,
+            needs: needs,
+            gives: gives,
+        ))
+    for i in 1..out.len:
+        var j = i
+        for j > 0 and out[j - 1].start > out[j].start:
+            decreases j
+            let f = out[j].clone()
+            out[j] = out[j - 1].clone()
+            out[j - 1] = f
+            j -= 1
+    out
 
 # The `unsafe:` blocks of the program in source order.
 fn blocks_of(c: &state.Checker, parsed: &[[tree.Node]]) -> [Block]:

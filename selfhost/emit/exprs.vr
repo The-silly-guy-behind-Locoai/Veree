@@ -11,6 +11,7 @@ use emit.arrays
 use emit.bits
 use emit.counts
 use emit.drops
+use emit.ffi
 use emit.gen
 use emit.news
 use emit.operators
@@ -119,6 +120,7 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         let v = counts.made(&mut g, Untrusted("Str"), joined)
         return news.after_read(&mut g, whole, Untrusted("Str"), v)
     if k == "System": return system.system(&mut g, &n)
+    if k == "Extern": return ffi.call(&mut g, &n)
     if k == "Clone":
         let v = expr(&mut g, &n.kids[0])
         if counts.counts(&g, n.ty): return v

@@ -4,6 +4,7 @@ module check.rules
 # without checking it: types that must match, operators, literals,
 # places that must be `var`, and borrows. check.code calls them.
 
+use check.externs
 use check.safe_text
 use check.state
 use check.tasks
@@ -94,6 +95,9 @@ pub fn require_printable(c: &mut state.Checker, v: &state.TNode, what: Str):
                 "a secret is never printed; print a plain value computed without it, like the result of `a.ct_eq(b)`",
             ),
         )
+        return
+    if c.holds_opaque(t):
+        externs.opaque_use(&mut c, v.start, v.end, "cannot print {ty.shown(t)}")
         return
     var hint = Untrusted("print the fields you need, like `\"\{p.x\}\"`")
     if c.is_distinct(t):

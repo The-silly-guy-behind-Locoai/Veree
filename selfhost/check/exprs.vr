@@ -3,10 +3,10 @@ module check.exprs
 # Expressions: literals, names, operators, fields, indexing and arrays,
 # and the dispatch to calls (check/calls.vr) and to the expressions that
 # hold blocks (check/flow.vr).
-
 use check.calls
 use check.closures
 use check.code
+use check.externs
 use check.flow
 use check.infer
 use check.methods
@@ -279,6 +279,8 @@ fn field(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
         var base = c.types[i].base
         if safe_text.is_safe(b.ty): base = Untrusted("Untrusted[Str]")
         return state.made("Unwrap", base, &e, [b])
+    if i >= 0 and externs.opaque_inside(&mut c, i, e.start, e.end):
+        return state.error_node(e.start, e.end)
     if i >= 0 and c.types[i].kind == "struct":
         for k in 0..c.types[i].fields.len:
             if c.types[i].fields[k].name == name.text:

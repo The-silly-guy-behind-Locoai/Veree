@@ -88,7 +88,14 @@ pub fn explain(
                 seen.push(name)
                 var item = parsed[at.home][at.item].clone()
                 if at.member >= 0: item = item.kids[at.member].clone()
-                let lines = fn_lines(&mut x, &item, &s)
+                var calls_c = Untrusted("")
+                for e in c.externs:
+                    if (
+                        c.fns[e.f].start == at.start
+                        and c.fns[e.f].home == at.home
+                    ):
+                        calls_c = "Calls C: `{e.symbol}` in library `{e.library}`, which nothing here proves."
+                let lines = fn_lines(&mut x, &item, &s, calls_c)
                 if lines.len > 0:
                     var text = "{name}({phrases.join_plain(&param_names(&item), ", ")})\n"
                     for l in lines: text = "{text}  {l}\n"
@@ -99,8 +106,14 @@ pub fn explain(
     out
 
 # The lines that explain one function.
-fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
+fn fn_lines(
+    x: &mut Ctx,
+    f: &tree.Node,
+    s: &state.Sig,
+    external: Untrusted[Str],
+) -> [Untrusted[Str]]:
     var out: [Untrusted[Str]] = []
+    if external.len > 0: out.push(external)
     if f.kids.len == 0: return out
     let body = f.kids[0].clone()
     var alloc = false
@@ -140,7 +153,12 @@ fn fn_lines(x: &mut Ctx, f: &tree.Node, s: &state.Sig) -> [Untrusted[Str]]:
                     let both = m.kind == "Fn" or m.kind == "Pub Fn"
                     if both and "{item.info[0].text}.{m.info[0].text}" == name:
                         examples(&x, &m, &mut out)
-    body_lines(&mut x, &body, &mut out)
+    # An extern function's `trusted` lines are no `unsafe:` block's.
+    if external.len > 0:
+        for st in body.kids:
+            if st.kind == "Trusted":
+                out.push("Trusted to promise: {sentence(&x, &st.kids[0])}.")
+    else: body_lines(&mut x, &body, &mut out)
     # What a call may change, said only beside a contract.
     var changed: [Untrusted[Str]] = []
     let names = param_names(&f)

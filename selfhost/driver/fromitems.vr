@@ -6,6 +6,7 @@ module driver.fromitems
 
 use driver.fromcode
 use driver.json
+use syntax.chars
 
 # The kinds of item a tree may hold, as serde names them.
 pub fn item_kinds() -> [Str]:
@@ -26,6 +27,7 @@ pub fn item_kinds() -> [Str]:
         "View",
         "Test",
         "Macro",
+        "Extern",
         "Comment",
     ]
 
@@ -152,6 +154,7 @@ fn item_lines(out: &mut fromcode.Out, kind: &json.Json, public: Str):
         )
         fromcode.block(&mut out, &fromcode.field(&d, "body"), 1)
     elif tag == "Macro": macro_lines(&mut out, &d, public)
+    elif tag == "Extern": extern_lines(&mut out, &d)
     elif tag == "Comment": out.lines.push(fromcode.comment_text(&d))
     else: out.lines.push(Untrusted("?"))
 
@@ -265,6 +268,57 @@ fn macro_lines(out: &mut fromcode.Out, d: &json.Json, public: Str):
     else:
         out.lines.push("{head}:{note}")
         fromcode.block(&mut out, &code, 1)
+
+fn extern_lines(out: &mut fromcode.Out, d: &json.Json):
+    let library = fromcode.name(&fromcode.field(&d, "library"))
+    let note = fromcode.trailing(&fromcode.field(&d, "comment"))
+    out.lines.push("extern {chars.literal(library)}:{note}")
+    let header = fromcode.field(&d, "header")
+    if not json.is_null(&header):
+        out.lines.push("    header {chars.literal(fromcode.name(&header))}")
+    for m in json.items(&fromcode.field(&d, "members")):
+        member(&mut out, &m, 1)
+        if json.tag(&m) == "Item": extern_member(&mut out, &json.data(&m))
+
+# A `type` or function of an `extern` block, with its comment.
+fn extern_member(out: &mut fromcode.Out, f: &json.Json):
+    let item = fromcode.field(&f, "item")
+    let d = json.data(&item)
+    let note = fromcode.trailing(&fromcode.field(&f, "comment"))
+    var public = ""
+    if json.flag_of(&fromcode.field(&d, "public")): public = "pub "
+    if json.tag(&item) == "Type":
+        let tname = fromcode.name(&fromcode.field(&d, "name"))
+        out.lines.push("    {public}type {tname}{note}")
+        return
+    var pure = ""
+    if json.flag_of(&fromcode.field(&d, "pure")): pure = "pure "
+    let decl = fromcode.field(&d, "decl")
+    let fname = fromcode.name(&fromcode.field(&decl, "name"))
+    let ps = param_list(&fromcode.field(&decl, "params"))
+    var ret = Untrusted("")
+    let r = fromcode.field(&decl, "ret")
+    if not json.is_null(&r): ret = " -> {fromcode.type_text(&r)}"
+    let body = fromcode.field(&decl, "body")
+    let block = json.data(&body)
+    let stmts = json.items(&fromcode.field(&block, "stmts"))
+    var colon = ""
+    if stmts.len > 0: colon = ":"
+    out.lines.push("    {public}{pure}fn {fname}({ps}){ret}{colon}{note}")
+    for s in stmts:
+        let kind = fromcode.field(&s, "kind")
+        let data = json.data(&kind)
+        if json.tag(&kind) == "Comment":
+            out.lines.push("        {fromcode.comment_text(&data)}")
+        else:
+            let parts = json.items(&data)
+            if parts.len == 2:
+                var word = "requires"
+                if json.text_of(&parts[0]) == "Trusted": word = "trusted"
+                let trailing = fromcode.trailing(&fromcode.field(&s, "comment"))
+                out.lines.push(
+                    "        {word} {fromcode.expr(&parts[1])}{trailing}",
+                )
 
 fn view_lines(out: &mut fromcode.Out, d: &json.Json, public: Str):
     let vname = fromcode.name(&fromcode.field(&d, "name"))

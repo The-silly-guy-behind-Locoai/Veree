@@ -5,6 +5,7 @@ module check.decls
 # become type text here (`resolve`).
 
 use check.brackets
+use check.externs
 use check.generics
 use check.holders
 use check.safe
@@ -28,6 +29,7 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
         var attrs: [tree.Node] = []
         for item in files[m]:
             if is_type(item.kind): declare_type(&mut c, &item, public)
+            if item.kind == "Extern": externs.declare_opaque(&mut c, &item)
             if item.kind == "Attr": attrs.push(item.clone())
             elif item.kind != "Pub":
                 # A test's `@skip` and `@tag` are its own (run/tests.vr).
@@ -40,6 +42,8 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
         for i in 0..files[m].len:
             let item = files[m][i].clone()
             if is_type(item.kind):
+                for o in c.opaque:
+                    if o == next: next += 1
                 # The second type of a name is filled too: its variants are
                 # known.
                 let plain = (
@@ -166,7 +170,9 @@ fn declare_predicate(
     ))
 
 # Whether no type or variant has this name yet; otherwise report it.
-fn name_is_free(c: &mut state.Checker, name: &tree.Node) -> bool:
+pub fn name_is_free(c: &mut state.Checker, name: &tree.Node) -> bool:
+    examples:
+        first_error("type P:\n    x: i64\n\ntype P:\n    x: i64\n") == "V0102"
     let key = c.key(name.text)
     let taken = (
         c.find_type(key) >= 0

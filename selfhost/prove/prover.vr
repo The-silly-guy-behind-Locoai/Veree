@@ -166,6 +166,11 @@ fn prove_fn(c: &state.Checker, x: &mut exec.Exec, k: i64):
         if line.kind == "Old":
             let v = exprs.spec_exec(&c, &mut x, &line.kids[0])
             if v.len > 0: exec.set_local(&mut x, line.local, v)
+    # The `ensures` of an extern function are its `trusted` lines: taken
+    # on trust, and checked when the program runs.
+    if b.body.kind == "Extern":
+        possible.can_be_kept(&c, &mut x, &promise)
+        return
     var v = exprs.run(&c, &mut x, &b.body)
     if v.len > 0:
         if f.ret == "()": v = Untrusted("0")

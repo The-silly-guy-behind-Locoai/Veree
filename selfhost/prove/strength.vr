@@ -60,7 +60,8 @@ pub fn strength(
             var ensures_some = false
             for line in b.contracts:
                 if line.kind == "Ensures": ensures_some = true
-            if ensures_some:
+            # An extern function has no body to change.
+            if ensures_some and b.body.kind != "Extern":
                 let name = fn_name(&s)
                 var proved = true
                 for g in goals:

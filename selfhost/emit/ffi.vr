@@ -1,0 +1,166 @@
+module emit.ffi
+
+# Calls of C libraries (`extern` blocks), written as the Rust backend
+# writes them (externs.rs). Memory given to C is a copy or an array of the
+# caller's, and lives until the call returns; text that C gives back is
+# copied at once, before the copies are freed.
+
+use check.state
+use check.ty
+use emit.counts
+use emit.gen
+use emit.program
+use emit.text
+use emit.types
+
+# The headers, and the prototypes of the functions that no header
+# declares. Those are named by their number, and tied to the C symbol by
+# `__asm__`, so that they can clash with nothing the runtime declares.
+pub fn declarations(g: &mut gen.Gen):
+    examples:
+        program.emitted("extern \"m\":\n    pure fn cbrt(x: f64) -> f64\n\nfn main(): print(cbrt(8.0))\n").len > 5
+    if g.externs.len == 0: return
+    g.out.push(Untrusted(""))
+    g.out.push(Untrusted("/* ---- C libraries ---- */"))
+    g.out.push(Untrusted(""))
+    var headers: [Untrusted[Str]] = []
+    for e in g.externs:
+        if e.has_header:
+            var seen = false
+            for h in headers:
+                if h == e.header: seen = true
+            if not seen:
+                headers.push(e.header)
+                # The checker allows only a plain relative name here.
+                g.out.push("#include <{e.header}>")
+    g.out.push(Untrusted("#define VEREE_STRING2(x) #x"))
+    g.out.push(Untrusted("#define VEREE_STRING(x) VEREE_STRING2(x)"))
+    g.out.push(Untrusted(
+        "#define VEREE_SYMBOL(name) __asm__(VEREE_STRING(__USER_LABEL_PREFIX__) name)",
+    ))
+    for e in g.externs:
+        if not e.has_header:
+            let f = g.fns[e.f].clone()
+            var params = Untrusted("")
+            for i in 0..f.params.len:
+                let p = param_type(f.params[i], f.modes[i])
+                if i == 0: params = p
+                else: params = "{params}, {p}"
+            if f.params.len == 0: params = Untrusted("void")
+            let symbol = text.quote(e.symbol)
+            g.out.push(
+                "extern {result_type(f.ret)} veree_ffi_{e.f}({params}) VEREE_SYMBOL({symbol});",
+            )
+
+# What C is given for a parameter.
+fn param_type(t: Untrusted[Str], mode: Str) -> Untrusted[Str]:
+    examples:
+        param_type(Untrusted("[i64]"), "shared") == "const int64_t *"
+        param_type(Untrusted("Db"), "owned") == "void *"
+    let e = types.erase(t)
+    if e == "Str": return Untrusted("const char *")
+    if ty.is_array(e):
+        let elem = types.cname(ty.elem(e))
+        if mode == "mut": return "{elem} *"
+        return "const {elem} *"
+    let scalar = e == "i32" or e == "i64" or e == "f64" or e == "bool"
+    if not scalar: return Untrusted("void *")
+    types.cname(e)
+
+# What C gives back.
+fn result_type(t: Untrusted[Str]) -> Untrusted[Str]:
+    examples: result_type(Untrusted("()")) == "void"
+    let e = types.erase(t)
+    if e == "()": return Untrusted("void")
+    if e == "Option[Str]": return Untrusted("const char *")
+    let scalar = e == "i32" or e == "i64" or e == "f64" or e == "bool"
+    if not scalar: return Untrusted("void *")
+    types.cname(e)
+
+# The body of extern function `n.local`: give C the parameters, call it,
+# and make its answer a value.
+pub fn call(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
+    examples:
+        program.emitted("extern \"c\":\n    fn puts(text: Str) -> i32\n\nfn main(): print(puts(\"a\"))\n").len > 5
+    let k = n.local
+    var at = 0
+    for i in 0..g.externs.len:
+        if g.externs[i].f == k: at = i
+    let e = g.externs[at]
+    let f = g.fns[k].clone()
+    let loc = g.loc(f.start)
+    let name = g.shown(k)
+    var args = Untrusted("")
+    var copies: [Untrusted[Str]] = []
+    for i in 0..f.params.len:
+        let t = types.erase(f.params[i])
+        let value = g.local(i)
+        var arg = value
+        if t == "Str":
+            let copy = g.temp()
+            let msg = text.quote(
+                "text given to `{name}` holds a zero character",
+            )
+            g.line("if (veree_holds_nul({value})) veree_trap({loc}, {msg});")
+            g.line("char *{copy} = veree_cstr({value});")
+            copies.push(copy)
+            # To `void *`, so that the header's own type decides.
+            arg = "(void *){copy}"
+        elif ty.is_array(t):
+            # An empty array may have no memory; C is given one byte that
+            # it may not use.
+            let empty = g.temp()
+            g.line("{types.cname(ty.elem(t))} {empty}[1] = \{0\};")
+            arg = "(void *)({value}->len > 0 ? {value}->ptr : {empty})"
+        elif ty.wraps(t, "Option"):
+            arg = "(void *)({value}.tag == 1 ? (intptr_t){value}.value.f_addr : 0)"
+        elif not (t == "i32" or t == "i64" or t == "f64" or t == "bool"):
+            arg = "(void *)(intptr_t){value}.f_addr"
+        if i == 0: args = arg
+        else: args = "{args}, {arg}"
+    var callee = e.symbol
+    if not e.has_header: callee = Untrusted("veree_ffi_{k}")
+    let code = "{callee}({args})"
+    let out = result(&mut g, f.ret, code, loc, name)
+    for copy in copies: g.line("veree_dispose({copy});")
+    out
+
+# The call `code`, its answer made a value of the Veree type `ret`.
+fn result(
+    g: &mut gen.Gen,
+    ret: Untrusted[Str],
+    code: Untrusted[Str],
+    loc: Untrusted[Str],
+    name: Untrusted[Str],
+) -> Untrusted[Str]:
+    let t = types.erase(ret)
+    if t == "()":
+        g.line("{code};")
+        return Untrusted("0")
+    if t == "i32" or t == "i64" or t == "f64" or t == "bool":
+        return g.bind(ret, code)
+    let p = g.temp()
+    if t == "Option[Str]":
+        let r = g.temp()
+        g.line("const char *{p} = (const char *){code};")
+        g.line("{types.cname(ret)} {r} = \{.tag = 0\};")
+        g.line("if ({p} != NULL) \{")
+        g.line("    veree_sb {r}_sb = \{0\};")
+        g.line("    veree_sb_push(&{r}_sb, {p}, (int64_t)strlen({p}));")
+        g.line("    {r}.tag = 1;")
+        g.line("    {r}.value = veree_sb_text(&{r}_sb);")
+        g.line(Untrusted("\}"))
+        return counts.made(&mut g, ret, r)
+    g.line("void *{p} = (void *){code};")
+    if ty.wraps(t, "Option"):
+        let o = types.cname(ret)
+        let inner = types.cname(ty.first(t))
+        return g.bind(
+            ret,
+            "{p} != NULL ? ({o})\{.tag = 1, .value = ({inner})\{.f_addr = (int64_t)(intptr_t){p}\}\} : ({o})\{.tag = 0\}",
+        )
+    let msg = text.quote(
+        "`{name}` returned NULL, but its type says it cannot: write `Option[...]`",
+    )
+    g.line("if ({p} == NULL) veree_trap({loc}, {msg});")
+    g.bind(ret, "({types.cname(ret)})\{.f_addr = (int64_t)(intptr_t){p}\}")

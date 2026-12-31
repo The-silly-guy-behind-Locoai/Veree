@@ -1,0 +1,372 @@
+module check.externs
+
+# `extern` blocks: the C libraries a program calls. Their functions are
+# functions like any other, whose body is the call and whose `ensures`
+# are their `trusted` lines; their types are opaque pointers, which only
+# they make and take.
+
+use check.code
+use check.decls
+use check.signatures
+use check.state
+use check.ty
+use syntax.tree
+
+# The opaque types of one `extern` block: structs of a field no program
+# can name, linear.
+pub fn declare_opaque(c: &mut state.Checker, item: &tree.Node):
+    examples: first_code("extern \"c\":\n    type Db\n") == "ok"
+    for m in item.kids:
+        if m.kind == "Type" or m.kind == "Pub Type":
+            let name = m.info[0].clone()
+            if decls.name_is_free(&mut c, &name):
+                let key = c.key(name.text)
+                c.opaque.push(c.types.len)
+                c.linear.push(key)
+                c.types.push(state.TypeDef(
+                    kind: "struct",
+                    name: key,
+                    fields: [state.Field(
+                        name: Untrusted("addr"),
+                        ty: Untrusted("i64"),
+                    )],
+                    variants: [],
+                    base: Untrusted("?"),
+                    start: name.start,
+                    end: name.end,
+                    known: true,
+                    pred: -1,
+                    home: c.current,
+                    public: m.kind == "Pub Type",
+                    params: [],
+                    args: [],
+                    origin: -1,
+                    stem: key,
+                ))
+
+# Declare the functions of an `extern` block, item `index` of its file.
+pub fn declare(c: &mut state.Checker, item: &tree.Node, index: i64):
+    examples:
+        first_code("extern \"-l\":\n    fn f()\n") == "V0175"
+        first_code("extern \"c\":\n    fn f(x: [i64])\n") == "V0176"
+    let library = item.parts[0]
+    if not library_name(library):
+        let at = item.info[0].clone()
+        c.say(
+            "V0175",
+            at.start,
+            at.end,
+            "`{library}` is not a library's name",
+            Untrusted(
+                "a name holds letters, digits, `_`, `-`, `+` and `.`, and does not start with `-`; write `extern \"m\":` for `-lm`",
+            ),
+        )
+    var header = Untrusted("")
+    var has_header = false
+    for m in item.kids:
+        if m.kind == "Header":
+            header = m.parts[0]
+            has_header = true
+            if not header_name(header):
+                let at = m.info[0].clone()
+                c.say(
+                    "V0175",
+                    at.start,
+                    at.end,
+                    "`{header}` is not a header's name",
+                    Untrusted(
+                        "write a relative path such as `sqlite3.h` or `sys/stat.h`; `--include-dir` names other folders",
+                    ),
+                )
+    var pure = false
+    for m in 0..item.kids.len:
+        let k = item.kids[m].kind
+        if k == "Pure": pure = true
+        elif k == "Fn" or k == "Pub Fn":
+            let member = item.kids[m].clone()
+            let name = member.info[0].clone()
+            c_name(&mut c, &name)
+            let f = c.fns.len
+            signatures.declare_extern(&mut c, &member, k == "Pub Fn", index, m)
+            c.externs.push(state.Extern(
+                f: f,
+                library: library,
+                header: header,
+                has_header: has_header,
+                symbol: name.text,
+                pure: pure,
+            ))
+            crossing(&mut c, f, &member)
+            pure = false
+
+# Whether `lib` can follow `-l` and be nothing else.
+fn library_name(lib: Untrusted[Str]) -> bool:
+    examples:
+        library_name(Untrusted("sqlite3"))
+        not library_name(Untrusted("-v"))
+    if lib.len == 0: return false
+    if lib.byte(0) == 45: return false
+    for i in 0..lib.len:
+        if not name_byte(lib.byte(i)): return false
+    true
+
+# A letter, a digit, or one of `_-+.`.
+fn name_byte(b: i64) -> bool:
+    let letter = 97 <= b and b <= 122 or 65 <= b and b <= 90
+    let other = b == 95 or b == 45 or b == 43 or b == 46
+    letter or 48 <= b and b <= 57 or other
+
+# Whether `header` can stand in `#include <...>`: a relative path of
+# plain names.
+fn header_name(header: Untrusted[Str]) -> bool:
+    examples:
+        header_name(Untrusted("sys/stat.h"))
+        not header_name(Untrusted("../x.h"))
+    if header.len == 0: return false
+    var starts = true
+    for i in 0..header.len:
+        let b = header.byte(i)
+        if b == 47:
+            if starts: return false
+            starts = true
+        else:
+            if not name_byte(b): return false
+            if starts and (b == 46 or b == 45): return false
+            starts = false
+    not starts
+
+# Words of C that no C function can be called, and the names the
+# generated program uses.
+fn c_name(c: &mut state.Checker, name: &tree.Node):
+    let words = [
+        "auto",
+        "break",
+        "case",
+        "char",
+        "const",
+        "continue",
+        "default",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "extern",
+        "float",
+        "for",
+        "goto",
+        "if",
+        "inline",
+        "int",
+        "long",
+        "register",
+        "restrict",
+        "return",
+        "short",
+        "signed",
+        "sizeof",
+        "static",
+        "struct",
+        "switch",
+        "typedef",
+        "union",
+        "unsigned",
+        "void",
+        "volatile",
+        "while",
+        "asm",
+        "typeof",
+        "main",
+    ]
+    var taken = false
+    for p in ["veree_", "v_", "vb_", "vt_"]:
+        if name.text.len >= p.len and name.text[0..p.len] == p: taken = true
+    for w in words:
+        if name.text == w: taken = true
+    if taken:
+        c.say(
+            "V0175",
+            name.start,
+            name.end,
+            "an extern function cannot be named `{name.text}`",
+            Untrusted(
+                "the name is a word of C, or one the generated program uses",
+            ),
+        )
+
+fn number(t: Untrusted[Str]) -> bool:
+    examples: number(Untrusted("f64")) and not number(Untrusted("Str"))
+    t == "i32" or t == "i64" or t == "f64"
+
+# Whether `t` is an opaque type, or one that may be NULL.
+fn pointer(c: &state.Checker, t: Untrusted[Str]) -> bool:
+    if c.is_opaque(t): return true
+    ty.wraps(t, "Option") and c.is_opaque(ty.first(t))
+
+# Only these types cross to C and back.
+fn crossing(c: &mut state.Checker, f: i64, member: &tree.Node):
+    var i = 0
+    for p in member.info:
+        if p.kind == "Param":
+            let t = c.fns[f].params[i]
+            let mode = c.fns[f].modes[i]
+            i += 1
+            let scalar = number(t) or t == "bool" or t == "Str"
+            var array = false
+            if ty.is_array(t): array = number(ty.elem(t))
+            var fits = scalar or pointer(&c, t)
+            var amp = ""
+            if mode == "shared":
+                fits = pointer(&c, t) or array
+                amp = "&"
+            elif mode == "mut":
+                fits = array
+                amp = "&mut "
+            if not fits and not ty.is_bottom(t):
+                var at = p.clone()
+                if p.kids.len > 0: at = p.kids[0].clone()
+                c.say(
+                    "V0176",
+                    at.start,
+                    at.end,
+                    "`{p.info[0].text}` cannot be given to C: {amp}{ty.shown(t)} does not cross",
+                    Untrusted(
+                        "a parameter is one of i32, i64, f64, bool, Str, an opaque type (`Db`, `&Db`, `Option[Db]`), `&[i32]`, `&[i64]`, `&[f64]` and `&mut` of these arrays; there are no callbacks, structs by value or varargs",
+                    ),
+                )
+    let ret = c.fns[f].ret
+    let text = ret == "Option[Untrusted[Str]]"
+    let plain = number(ret) or ret == "bool" or ret == "()"
+    if not (plain or pointer(&c, ret) or text) and not ty.is_bottom(ret):
+        var at = member.info[1].clone()
+        if at.start < 0: at = member.info[0].clone()
+        c.say(
+            "V0176",
+            at.start,
+            at.end,
+            "C cannot give back {ty.shown(ret)}",
+            Untrusted(
+                "a result is one of i32, i64, f64, bool, an opaque type, `Option[Db]`, nothing, or text as `Option[Untrusted[Str]]`",
+            ),
+        )
+
+# The body and contracts of extern function `k` (check/bodies.vr).
+pub fn body(c: &mut state.Checker, item: &tree.Node, k: i64):
+    examples:
+        first_code("extern \"c\":\n    fn f() -> i64:\n        trusted result\n") == "V0103"
+    c.start_fn(c.fns[k].ret)
+    c.push_scope()
+    var i = 0
+    for p in item.info:
+        if p.kind == "Param":
+            let mode = c.fns[k].modes[i]
+            let t = c.fns[k].params[i]
+            let id = c.declare(p.info[0].text, t, mode == "mut", p.start, p.end)
+            if mode != "owned": c.lent.push(id)
+            i += 1
+    let ret = c.fns[k].ret
+    c.result = c.hidden(Untrusted("result"), ret, false)
+    var contracts: [state.TNode] = []
+    for line in item.kids[0].kids:
+        if line.kind == "Requires" or line.kind == "Trusted":
+            let trusted = line.kind == "Trusted"
+            c.no_steps = not trusted
+            let cond = code.contract(&mut c, &line.kids[0], trusted)
+            c.no_steps = false
+            var kind = "Requires"
+            if trusted: kind = "Ensures"
+            var made = state.made(kind, Untrusted("()"), &line, [cond])
+            if trusted: made.text = Untrusted("trusted")
+            contracts.push(made)
+    var called = state.node("Extern", ret, c.fns[k].start, c.fns[k].end)
+    called.local = k
+    # Its effect, unless the program says it is pure.
+    for e in c.externs:
+        if e.f == k and not e.pure: called.text = Untrusted("ffi")
+    c.pop_scope()
+    for o in c.olds: contracts.push(o.clone())
+    let locals = c.locals.clone()
+    c.bodies.push(state.Body(
+        sig: k,
+        locals: locals,
+        body: called,
+        contracts: contracts,
+        label: Untrusted(""),
+    ))
+
+# An opaque pointer is not a value to look into: it is not compared,
+# hashed or printed, and no task gets one.
+pub fn check_opaque_uses(c: &mut state.Checker):
+    examples:
+        first_code("extern \"c\":\n    type Db\n    fn d() -> Db\n\nfn f(): print(d() == d())\n") == "V0177"
+    if c.opaque.len == 0: return
+    var bad: [state.Diag] = []
+    for b in c.bodies:
+        uses(&c, &b.body, &mut bad)
+        for n in b.contracts: uses(&c, &n, &mut bad)
+    var last = -1
+    for d in bad:
+        if d.start != last: opaque_use(&mut c, d.start, d.end, d.message)
+        last = d.start
+
+# What is done with a pointer that may not be, in `n`: each with what
+# was tried.
+fn uses(c: &state.Checker, n: &state.TNode, bad: &mut [state.Diag]):
+    var tried = ""
+    var t = n.ty
+    if n.kind == "Compare" and n.kids.len > 0:
+        tried = "cannot compare"
+        t = n.kids[0].ty
+    elif n.kind == "Hash" and n.kids.len > 0:
+        tried = "cannot hash"
+        t = n.kids[0].ty
+    elif ty.wraps(n.ty, "Shared"): tried = "tasks cannot share"
+    if tried.len > 0 and c.holds_opaque(t):
+        bad.push(state.worded(
+            "V0177",
+            n.start,
+            n.end,
+            "{tried} {ty.shown(t)}",
+            Untrusted(""),
+        ))
+    for k in n.kids: uses(&c, &k, &mut bad)
+
+# V0177: `what`, of a value that holds a pointer of a C library.
+pub fn opaque_use(
+    c: &mut state.Checker,
+    start: i64,
+    end: i64,
+    what: Untrusted[Str],
+):
+    examples: first_code("extern \"c\":\n    type Db\n") == "ok"
+    c.say(
+        "V0177",
+        start,
+        end,
+        "{what}, which holds a pointer of a C library",
+        Untrusted("give it to the library's functions; `&db` lends it"),
+    )
+
+# Only the library's functions make its pointers, and nothing looks into
+# them. Reports and returns true for an opaque type, type `t`.
+pub fn opaque_inside(
+    c: &mut state.Checker,
+    t: i64,
+    start: i64,
+    end: i64,
+) -> bool:
+    examples:
+        first_code("extern \"c\":\n    type Db\n\nfn f() -> Db: Db(addr: 1)\n") == "V0177"
+    var opaque = false
+    for o in c.opaque:
+        if o == t: opaque = true
+    if not opaque: return false
+    c.say(
+        "V0177",
+        start,
+        end,
+        "`{ty.shown(c.types[t].name)}` is an opaque type: only its library's functions make and read it",
+        Untrusted("declare a function of the library that does what you need"),
+    )
+    true
+
+fn first_code(src: Str) -> Str: code.first_code("{src}\nfn main(): ()\n")

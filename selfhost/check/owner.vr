@@ -21,6 +21,8 @@ pub fn check_ownership(c: &mut state.Checker, files: &[[tree.Node]]):
     examples: moved_twice() == "V0135"
     let before = c.diags.len
     for b in c.bodies.clone():
+        # An extern function's body only hands its parameters to C.
+        if b.body.kind == "Extern": continue
         # A test or example takes nothing; a view's code borrows its
         # names, and a handler its states `&mut`.
         var sig = state.Sig(

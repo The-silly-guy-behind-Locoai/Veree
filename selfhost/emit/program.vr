@@ -17,6 +17,7 @@ use check.ty
 use emit.counts
 use emit.drops
 use emit.exprs
+use emit.ffi
 use emit.gen
 use emit.news
 use emit.stmts
@@ -30,6 +31,8 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
     examples: emitted("fn main():\n    print(\"hi\")\n").len > 5
     g.types = c.types.clone()
     g.reads = c.reads.clone()
+    g.externs = c.externs.clone()
+    ffi.declarations(&mut g)
     for b in c.bodies:
         if uses_steps(&b.body): g.steps = true
         for line in b.contracts:
@@ -58,7 +61,9 @@ pub fn generate(c: &state.Checker, files: &[[tree.Node]], g: &mut gen.Gen):
             # The body owns the parameters it takes by value. A function
             # that calls a function value hands them on.
             g.predicate = drops.is_predicate(&g, k)
-            g.frees = not g.predicate and not c.is_dispatch(k)
+            # An extern function's body only hands its parameters to C.
+            let external = c.bodies[k].body.kind == "Extern"
+            g.frees = not (g.predicate or external or c.is_dispatch(k))
             let at = g.out.len
             g.threads.label = g.fn_name(k)
             g.threads.count = 0
@@ -232,8 +237,10 @@ fn wrapper_fn(g: &mut gen.Gen, b: &state.Body, k: i64):
         let cond = line.kids[0].clone()
         let kept = g.keeps("contract", cond.start, cond.end)
         if line.kind == "Ensures" and kept:
+            var said = "ensures"
+            if line.text == "trusted": said = "trusted ensures"
             let msg = text.quote(
-                "ensures of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
+                "{said} of `{g.shown(k)}` failed: {g.text(cond.start, cond.end)}",
             )
             let v = exprs.expr(&mut g, &cond)
             g.line("veree_check({v}, {g.loc(line.start)}, {msg});")

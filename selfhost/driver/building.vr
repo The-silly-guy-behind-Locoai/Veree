@@ -34,11 +34,18 @@ pub fn command(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
     var arch = ""
     var proved = false
     var threads = false
+    var includes: [Str] = []
+    var links: [Str] = []
     var i = 1
     for i < args.len - 1:
         decreases args.len - i
         let a = args[i]
-        if a == "--proved": proved = true
+        if a == "--include-dir" or a == "--link-dir":
+            if i + 2 >= args.len: commands.usage()
+            i += 1
+            if a == "--include-dir": includes.push(args[i])
+            else: links.push(args[i])
+        elif a == "--proved": proved = true
         elif a == "--threads": threads = true
         elif (
             (a == "--target" or a == "--depth" or a == "--arch")
@@ -59,12 +66,26 @@ pub fn command(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
         i += 1
     if arch.len > 0 and target != "native":
         commands.fail(Untrusted("`--arch A` needs `build --target native`"))
+    var folder = ""
+    if includes.len > 0: folder = "--include-dir"
+    if links.len > 0: folder = "--link-dir"
+    if folder.len > 0 and target != "c":
+        commands.fail(Untrusted("`{folder} DIR` needs `build --target c`"))
     if threads and target != "c":
         commands.fail(Untrusted("`--threads` needs `build --target c`"))
     let path = args[args.len - 1]
     match read_file(path):
         Ok(src):
-            if target == "c": build_c(path, src, proved, depth, threads)
+            # Each folder is an argument of its own.
+            var folders: [Str] = []
+            for d in includes:
+                folders.push("-I")
+                folders.push(d)
+            for d in links:
+                folders.push("-L")
+                folders.push(d)
+            if target == "c":
+                build_c(path, src, proved, depth, threads, &folders)
             elif target == "js": targets.build_js(path, src, proved)
             elif target == "web": targets.build_web(path, src)
             elif target == "wasm": targets.build_wasm(path, src, proved)
@@ -94,6 +115,7 @@ fn build_c(
     proved: bool,
     depth: i64,
     threads: bool,
+    folders: &[Str],
 ):
     var k = targets.runnable(path, src)
     let e = erasure(&k, path, proved)
@@ -112,13 +134,54 @@ fn build_c(
     match write_file(c_path, "{runtime}\n\n{code}\n"):
         Ok(done):
             if done != (): ()
-            elif compiling.in_parts(stem, Untrusted("{runtime}\n\n"), &g.out):
-                print(built(stem, &e))
-            else: compile(stem, c_path, &e)
+            elif (
+                k.c.externs.len == 0
+                and compiling.in_parts(stem, Untrusted("{runtime}\n\n"), &g.out)
+            ): print(built(stem, &e))
+            else:
+                let libraries = linked(&k.c)
+                compile(stem, c_path, &e, &folders, &libraries)
         Err(why): commands.fail(Untrusted(why))
 
-fn compile(stem: Str, c_path: Str, e: &Erased):
-    let args = ["-std=c11", "-O2", "-o", stem, c_path, "-lm"]
+# `-l` for each library of the program's `extern` blocks, which the
+# checker allows only as a name.
+fn linked(c: &state.Checker) -> [Str]:
+    examples: linked(&state.Checker.new()).len == 0
+    var out: [Str] = []
+    for e in c.externs:
+        let flag = "-l{plain(e.library)}"
+        var seen = false
+        for f in out:
+            if f == flag: seen = true
+        # `c` is linked already.
+        if not seen and flag != "-lc": out.push(flag)
+    out
+
+# The library's name, rebuilt from the characters the checker allows, so
+# that it is `Str` and holds nothing else.
+fn plain(name: Untrusted[Str]) -> Str:
+    examples:
+        plain(Untrusted("sqlite3")) == "sqlite3"
+        plain(Untrusted("a;b")) == "ab"
+    let allowed = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-+."
+    var out = ""
+    for i in 0..name.len:
+        for k in 0..allowed.len:
+            if allowed.byte(k) == name.byte(i): out = "{out}{allowed[k..k + 1]}"
+    out
+
+fn compile(
+    stem: Str,
+    c_path: Str,
+    e: &Erased,
+    folders: &[Str],
+    libraries: &[Str],
+):
+    var args = ["-std=c11", "-O2", "-o", stem]
+    for f in folders: args.push(f)
+    args.push(c_path)
+    for l in libraries: args.push(l)
+    args.push("-lm")
     match run_program("sh", c_compiler(args), ""):
         Ok(exit):
             if exit.code == 0: print(built(stem, &e))

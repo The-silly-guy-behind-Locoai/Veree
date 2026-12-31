@@ -11,6 +11,7 @@ use check.code
 use check.decls
 use check.effects
 use check.expand
+use check.externs
 use check.hashing
 use check.holders
 use check.levels
@@ -133,6 +134,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
     styles.check_styles(&mut c, &parsed)
     views.check_views(&mut c, &parsed)
     holders.check_linear_holders(&mut c)
+    externs.check_opaque_uses(&mut c)
     states.check_fields(&mut c)
     if c.diags.len == 0:
         effects.check_effects(&mut c, &parsed)

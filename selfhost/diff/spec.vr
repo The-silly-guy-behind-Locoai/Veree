@@ -94,6 +94,7 @@ pub fn specs(items: &[tree.Node], src: Untrusted[Str]) -> Spec:
                     )
                     f.name = "{target}.{f.name}"
                     out.fns.push(f)
+        elif item.kind == "Extern": extern_specs(&item, &src, &mut out)
         elif (
             item.kind == "Struct"
             or item.kind == "Sum"
@@ -112,6 +113,30 @@ pub fn specs(items: &[tree.Node], src: Untrusted[Str]) -> Spec:
                 text: cut(&src, item.start, item.end),
             ))
     out
+
+# The declarations of an `extern` block: its types by where they come
+# from, and each function, whose body is that place. What is promised of
+# C code is its `trusted` lines.
+fn extern_specs(n: &tree.Node, src: &Untrusted[Str], out: &mut Spec):
+    var of = n.parts[0]
+    for m in n.kids:
+        if m.kind == "Header": of = "{n.parts[0]} ({m.parts[0]})"
+    var pure = false
+    for m in n.kids:
+        if m.kind == "Pure": pure = true
+        elif m.kind == "Type" or m.kind == "Pub Type":
+            let name = m.info[0].text
+            out.types.push(TypeSpec(
+                name: name,
+                public: m.kind == "Pub Type",
+                text: "type {name} of extern {of}",
+            ))
+        elif m.kind == "Fn" or m.kind == "Pub Fn":
+            var f = fn_spec(&m, &src, m.kind == "Pub Fn", Untrusted(""), false)
+            if not pure: f.effects = [Untrusted("ffi")]
+            f.body = "extern {of}"
+            out.fns.push(f)
+            pure = false
 
 # What follows `target` in an `impl` node's text (`Show for Point[T]`
 # gives `[T]`).
@@ -176,7 +201,7 @@ fn fn_spec(
             if s.kind == "Requires": f.needs.push(t)
             elif s.kind == "Ensures" and s.text == "alloc": f.alloc = t
             elif s.kind == "Ensures" and s.text == "stack": f.stack = t
-            elif s.kind == "Ensures": f.gives.push(t)
+            elif s.kind == "Ensures" or s.kind == "Trusted": f.gives.push(t)
         elif rest < 0 and s.start >= 0: rest = s.start
     if rest >= 0: f.body = cut(&src, rest, block.end)
     f

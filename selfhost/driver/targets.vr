@@ -11,6 +11,7 @@ use driver.building
 use driver.checking
 use driver.commands
 use driver.home
+use driver.reach
 use emit.covers
 use emit.gen
 use emit.text
@@ -27,7 +28,7 @@ pub fn build_js(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = runnable(path, src)
+    var k = portable(path, src)
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -48,7 +49,7 @@ pub fn build_wasm(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = runnable(path, src)
+    var k = portable(path, src)
     let e = building.erasure(&k, path, proved)
     k = checking.trusting(k)
     var g = emitter(&k)
@@ -90,7 +91,7 @@ pub fn build_wasi(
     src: Untrusted[Str],
     proved: bool,
 ) ! clock, diverge, fs, io, net, proc, rand:
-    var k = runnable(path, src)
+    var k = portable(path, src)
     for i in 0..k.c.fns.len:
         let f = k.c.fns[i].clone()
         if f.owner.len == 0 and f.name == "main":
@@ -164,7 +165,7 @@ fn link_module(
     mac: bool,
     compiler: [Str],
 ):
-    var k = runnable(path, src)
+    var k = portable(path, src)
     let stem = path[0..path.len - 3]
     var code_path = "{stem}.s"
     if isa == step.Llvm: code_path = "{stem}.ll"
@@ -242,6 +243,17 @@ pub fn build_web(
     src: Untrusted[Str],
 ) ! clock, diverge, fs, io, net, proc, rand:
     let whole = ready(path, src)
+    var views: [i64] = []
+    for i in 0..whole.c.bodies.len:
+        if whole.c.bodies[i].sig <= -2: views.push(i)
+    let main = commands.main_of(&whole.c)
+    var roots: [i64] = []
+    if main >= 0: roots.push(main)
+    # Without a view `App` there is no page, and that is said first.
+    var app = false
+    for v in whole.c.ui:
+        if v.name == "App": app = true
+    if app: reach.c_only(&whole.c, &whole.files, roots, &views)
     # A page keeps its checks; code at `@level proved` must still prove.
     building.erasure(&whole, path, false)
     let k = checking.trusting(whole)
@@ -280,6 +292,12 @@ pub fn runnable(
 ) -> checking.Checked ! clock, diverge, fs, io, net, proc, rand:
     let k = ready(path, src)
     checking.needs_main(&k)
+    k
+
+# The same for a target that cannot call C.
+fn portable(path: Str, src: Untrusted[Str]) -> checking.Checked:
+    let k = runnable(path, src)
+    reach.c_only(&k.c, &k.files, [commands.main_of(&k.c)], &[])
     k
 
 # The emitter's state for the program's files.

@@ -3,10 +3,10 @@ module check.calls
 # Calls: built-in functions, conversions, `Some`/`Ok`/`Err`, structs and
 # variants made by name, user functions and `Type.f()` (methods are in
 # check/methods.vr).
-
 use check.closures
 use check.code
 use check.exprs
+use check.externs
 use check.generics
 use check.infer
 use check.rules
@@ -284,6 +284,8 @@ fn wrap(
 pub fn construct(c: &mut state.Checker, e: &tree.Node, t: i64) -> state.TNode:
     examples:
         code.first_code("type P:\n    x: i64\n\nfn f() -> P: P(x: 1)\n") == "ok"
+    if externs.opaque_inside(&mut c, t, e.start, e.end):
+        return state.error_node(e.start, e.end)
     let def = c.types[t].clone()
     if def.kind == "struct":
         match named_fields(&mut c, &e, def.fields.clone(), def.name):

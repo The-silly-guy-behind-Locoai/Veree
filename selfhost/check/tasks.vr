@@ -10,9 +10,9 @@ module check.tasks
 # `Shared[bool]`), and pass values through channels (`Channel[T]`, the
 # type `Shared[[T]]`: `send(v)`, `receive()`). Reading or changing a
 # cell, lock or channel is the effect `task`.
-
 use check.code
 use check.exprs
+use check.externs
 use check.rules
 use check.state
 use check.ty
@@ -51,9 +51,31 @@ pub fn spawn_stmt(c: &mut state.Checker, s: &tree.Node) -> state.TNode:
     let b = code.block(&mut c, &s.kids[0], true, Untrusted(""), false)
     c.loops = loops
     c.conc = c.conc[0..c.conc.len - 1]
+    var held = -1
+    first_opaque(&c, &b, start, &mut held)
+    if held >= 0:
+        let what = "a task cannot be given {ty.shown(c.locals[held].ty)}"
+        externs.opaque_use(&mut c, s.start, s.end, what)
     var n = state.made("Spawn", Untrusted("()"), &s, [b])
     n.local = start
     n
+
+# Set `found` to the first local, of those before `start`, that `n` reads
+# and that holds a pointer of a C library.
+fn first_opaque(
+    c: &state.Checker,
+    n: &state.TNode,
+    start: i64,
+    found: &mut i64,
+):
+    if (
+        n.kind == "Local"
+        and n.local >= 0
+        and n.local < start
+        and (found < 0 or n.local < found)
+        and c.holds_opaque(c.locals[n.local].ty)
+    ): found = n.local
+    for k in n.kids: first_opaque(&c, &k, start, &mut found)
 
 # The first local of the innermost task around the code being checked,
 # or -1 outside every task.
@@ -137,7 +159,9 @@ pub fn shared_type(
 ) -> Untrusted[Str]:
     examples: code.first_code("fn f(s: Shared[[i64]]):\n    ()\n") == "V0150"
     if ty.is_bottom(inner): return Untrusted("?")
-    if not c.is_copy(inner):
+    # A pointer of a C library moves but is no array: `externs` says so.
+    let opaque = c.holds_opaque(inner) and not ty.is_array(inner)
+    if not c.is_copy(inner) and not opaque:
         c.say(
             "V0150",
             start,

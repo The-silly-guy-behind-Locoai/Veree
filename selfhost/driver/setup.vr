@@ -10,7 +10,17 @@ use driver.manifest
 # `veree approve DEP EFFECT`: allow dependency DEP the effect in
 # ./veree.toml.
 pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
-    let all = ["clock", "diverge", "fs", "io", "net", "proc", "rand", "task"]
+    let all = [
+        "clock",
+        "diverge",
+        "ffi",
+        "fs",
+        "io",
+        "net",
+        "proc",
+        "rand",
+        "task",
+    ]
     var known = false
     var listed = ""
     for e in all:

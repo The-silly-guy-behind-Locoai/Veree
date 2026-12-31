@@ -151,6 +151,11 @@ fn fresh_value(n: &state.TNode) -> bool:
 
 fn body_keeps(c: &state.Checker, k: i64, keeps: &[bool]) -> bool:
     let b = c.bodies[k].clone()
+    # C writes into the arrays it is lent with `&mut`.
+    if b.body.kind == "Extern":
+        for mode in c.fns[k].modes:
+            if mode == "mut": return false
+        return true
     var owned: [bool] = []
     for i in 0..b.locals.len: owned.push(i >= c.fns[k].params.len)
     var all: [state.TNode] = []
@@ -205,7 +210,8 @@ pub fn inlinable(c: &state.Checker) -> [bool]:
     examples: inlinable(&state.Checker.new()).len == 0
     var out: [bool] = []
     for k in 0..c.fns.len:
-        var ok = k < c.bodies.len
+        # An extern function is known only by its contracts.
+        var ok = k < c.bodies.len and c.bodies[k].body.kind != "Extern"
         if ok:
             for line in c.bodies[k].contracts:
                 if line.kind == "Ensures": ok = false

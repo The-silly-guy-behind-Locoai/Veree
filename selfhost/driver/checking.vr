@@ -102,7 +102,12 @@ fn permissions(c: &mut state.Checker, loaded: &load.Loaded):
                 names.push(loaded.owners[s.home])
                 used.push([])
                 k = names.len - 1
-            for e in c.effects[i]:
+            # Calling C needs the user's yes even when the package says
+            # its function is pure: that is only the package's word.
+            var effects = c.effects[i].clone()
+            for x in c.externs:
+                if x.f == i: effects.push("ffi")
+            for e in effects:
                 var known = false
                 for u in used[k]:
                     if u == e: known = true

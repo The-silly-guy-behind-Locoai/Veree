@@ -8,6 +8,7 @@ module driver.saved
 use check.front
 use driver.checking
 use driver.load
+use driver.reach
 use fmt.layout
 use run.start
 use syntax.items
@@ -147,6 +148,11 @@ pub fn replay(
     let whole = checking.checked_with(path, layout.file(nodes), false)
     if whole.failed.len > 0 or whole.c.diags.len > 0: return stale
     let k = checking.trusting_used(whole)
+    # A call that reaches C cannot be run here, so it shows nothing.
+    var roots: [i64] = []
+    for i in 0..k.c.fns.len:
+        if k.c.fns[i].home == 0 and k.c.fns[i].name == "main": roots.push(i)
+    if reach.first_extern(&k.c, roots, &[]) >= 0: return stale
     let done = start.replay(&k.c, &k.files, &k.parsed)
     if done.trapped: return Replay(kind: "traps", said: done.said)
     if done.said == "ok": return Replay(kind: "runs", said: done.said)

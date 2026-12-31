@@ -260,6 +260,10 @@ fn compiled_compiler_runs_like_the_interpreter() {
     for path in paths {
         let file = load(&path);
         let name = file.name.clone();
+        // Programs that call C have nothing to be compared with.
+        if file.text.contains("\nextern \"") {
+            continue;
+        }
         let Some((bundle, _)) = veree_cli::program_bundle(&file) else {
             continue;
         };

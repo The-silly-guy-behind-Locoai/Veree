@@ -1,0 +1,62 @@
+module driver.jsonexterns
+
+# An `extern` block as `veree ast --json` writes it: the library, its
+# header, and each declaration or comment line.
+
+use driver.json
+use driver.jsoncode
+use driver.jsonitems
+use driver.jsontypes
+use syntax.tree
+
+pub fn extern_json(n: &tree.Node) -> json.Json:
+    examples: json.tag(&extern_json(&sample())) == "Extern"
+    var header = json.null()
+    var members: [json.Json] = []
+    var pure = false
+    for k in n.kids:
+        if k.kind == "Header": header = jsontypes.name(k.parts[0])
+        elif k.kind == "Pure": pure = true
+        elif jsoncode.is_comment(&k): members.push(jsoncode.member_comment(&k))
+        elif k.kind == "Type" or k.kind == "Pub Type":
+            let item = json.object(
+                ["name", "public"],
+                [
+                    jsontypes.name(k.info[0].text),
+                    json.flag(k.kind == "Pub Type"),
+                ],
+            )
+            members.push(jsoncode.member(json.tagged("Type", item), &k))
+        else:
+            # The comment on the function's line is the member's.
+            var f = k.clone()
+            var at = k.clone()
+            at.note = f.kids[0].note
+            f.kids[0].note = Untrusted("")
+            let item = json.object(
+                ["decl", "public", "pure"],
+                [
+                    jsonitems.fn_decl(&f),
+                    json.flag(k.kind == "Pub Fn"),
+                    json.flag(pure),
+                ],
+            )
+            members.push(jsoncode.member(json.tagged("Fn", item), &at))
+            pure = false
+    json.tagged(
+        "Extern",
+        json.object(
+            ["comment", "header", "library", "members"],
+            [
+                jsoncode.comment(n.note),
+                header,
+                jsontypes.name(n.parts[0]),
+                json.list(members),
+            ],
+        ),
+    )
+
+fn sample() -> tree.Node:
+    var n = tree.node("Extern", Untrusted("\"m\""))
+    n.parts = [Untrusted("m")]
+    n

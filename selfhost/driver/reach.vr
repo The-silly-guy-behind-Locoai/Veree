@@ -1,0 +1,78 @@
+module driver.reach
+
+# Which C functions the code that runs can get to (crates/veree-ast
+# reach.rs): only programs built as C can call them, so every other way
+# to run one refuses it.
+
+use check.front
+use check.state
+use driver.drawing
+
+# End the command if running `roots`, functions, and `bodies` can call an
+# `extern` function (V0178, naming the nearest).
+pub fn c_only(
+    c: &state.Checker,
+    files: &[front.Given],
+    roots: [i64],
+    bodies: &[i64],
+) ! diverge, io:
+    let f = first_extern(&c, roots, &bodies)
+    if f < 0: return
+    let s = c.fns[f].clone()
+    let d = state.worded(
+        "V0178",
+        s.start,
+        s.end,
+        "`{s.name}` is a C function, so this program can only be built with `veree build --target c`",
+        Untrusted(
+            "build it with `veree build --target c FILE` and run the program that is made",
+        ),
+    )
+    drawing.show(&files, &d, false)
+    exit(1)
+
+# The first `extern` function that running can call, or -1.
+pub fn first_extern(
+    c: &state.Checker,
+    roots: [i64],
+    bodies: &[i64],
+) -> i64 ! diverge:
+    examples: first_extern(&state.Checker.new(), [], &[]) == -1
+    if c.externs.len == 0: return -1
+    var queue = roots
+    for i in bodies: calls(&c, i, &mut queue)
+    var seen: [i64] = []
+    var at = 0
+    for at < queue.len:
+        decreases c.fns.len - seen.len
+        let k = queue[at]
+        at += 1
+        var known = false
+        for s in seen:
+            if s == k: known = true
+        if known or k >= c.fns.len: continue
+        seen.push(k)
+        for e in c.externs:
+            if e.f == k: return k
+        for i in 0..c.bodies.len:
+            if c.bodies[i].sig == k: calls(&c, i, &mut queue)
+    -1
+
+# Add to `queue` what body `i` and its contracts call, in the order
+# veree-ast finds it: a stack, so the last comes first.
+fn calls(c: &state.Checker, i: i64, queue: &mut [i64]):
+    let b = c.bodies[i].clone()
+    var stack = [b.body.clone()]
+    for kind in ["Requires", "Ensures", "Old"]:
+        for line in b.contracts:
+            if line.kind == kind: stack.push(line.kids[0].clone())
+    for stack.len > 0:
+        match stack.pop():
+            Some(n):
+                if n.kind == "Call": queue.push(n.local)
+                if n.kind == "Refine":
+                    let t = c.find_type(n.ty)
+                    if t >= 0 and c.types[t].pred >= 0:
+                        queue.push(c.types[t].pred)
+                for k in n.kids: stack.push(k.clone())
+            None: break

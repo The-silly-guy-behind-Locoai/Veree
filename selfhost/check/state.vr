@@ -176,6 +176,16 @@ pub type Valued:
     start: i64
     end: i64
 
+# A function of an `extern` block: its signature's index, the library
+# and header it is in, its name in C, and whether it is written `pure fn`.
+pub type Extern:
+    f: i64
+    library: Untrusted[Str]
+    header: Untrusted[Str]
+    has_header: bool
+    symbol: Untrusted[Str]
+    pure: bool
+
 pub type Local:
     name: Untrusted[Str]
     ty: Untrusted[Str]
@@ -292,6 +302,9 @@ pub type Checker:
     secret: bool
     # Whether some code calls `.hash()` (check/hashing.vr).
     hashed: bool
+    # The functions of `extern` blocks, and the opaque types, by index.
+    externs: [Extern]
+    opaque: [i64]
     # The named functions used as values, each with the first place where
     # one is made: the prover asks that their `requires` hold of any
     # arguments, since a call of a value does not show its function.
@@ -400,6 +413,8 @@ impl Checker:
             measured: false,
             secret: false,
             hashed: false,
+            externs: [],
+            opaque: [],
             valued: [],
             no_alloc: [],
             stacks: [],
@@ -851,9 +866,24 @@ impl Checker:
             any
         else: self.holds_declared(t, what, depth)
 
+    # Whether the type is an opaque pointer of a C library.
+    pub fn is_opaque(self, t: Untrusted[Str]) -> bool:
+        examples: not Checker.new().is_opaque(Untrusted("i64"))
+        let i = self.find_type(t)
+        for o in self.opaque:
+            if o == i: return true
+        false
+
+    # Whether the type is an opaque pointer or holds one somewhere.
+    pub fn holds_opaque(self, t: Untrusted[Str]) -> bool:
+        examples: not Checker.new().holds_opaque(Untrusted("Shared[i64]"))
+        if ty.wraps(t, "Shared"): return self.holds(ty.first(t), "opaque", 0)
+        self.holds(t, "opaque", 0)
+
     fn holds_declared(self, t: Untrusted[Str], what: Str, depth: i64) -> bool:
         let i = self.find_type(t)
         if i < 0: return false
+        if what == "opaque" and self.is_opaque(t): return true
         # A linear struct moves as if it held an array.
         let linear = (
             self.types[i].kind == "struct"

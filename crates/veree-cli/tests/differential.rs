@@ -119,6 +119,10 @@ fn compare(label: &str, built: impl Fn(&SourceFile, &[u8], &Path, bool) -> Outco
     let mut files = vr_files(&root.join("tests/golden/run"));
     files.extend(vr_files(&root.join("examples")));
     files.extend(vr_files(&root.join("tests/golden/free")));
+    // Programs that call C run only as C (tests/ffi.rs).
+    files.retain(|p| {
+        !std::fs::read_to_string(p).is_ok_and(|s| s.contains("\nextern \""))
+    });
     assert!(!files.is_empty(), "no programs to compare");
     // With the proved checks left out, nothing visible may change.
     let modes: &[bool] = if have_z3() { &[false, true] } else { &[false] };

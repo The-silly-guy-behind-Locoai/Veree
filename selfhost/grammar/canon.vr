@@ -126,8 +126,10 @@ fn items(g: &mut gbnf.Grammar):
             r("view-decl"),
             r("impl"),
             r("trait"),
+            r("extern"),
         ]),
     )
+    extern_block(&mut g)
     let field_text = gbnf.seq([r("ident"), l(": "), r("type"), trailing()])
     let field_line = gbnf.seq([
         gbnf.star(nl()),
@@ -240,6 +242,56 @@ fn items(g: &mut gbnf.Grammar):
         gbnf.seq([
             l("trait "),
             r("ident"),
+            l(":"),
+            trailing(),
+            nl(),
+            gbnf.plus(member),
+        ]),
+    )
+
+# A line at depth `d` that is one of `kinds`.
+fn line_of(d: i64, kinds: [gbnf.E]) -> gbnf.E:
+    gbnf.seq([gbnf.star(nl()), ind(d), gbnf.alt(kinds)])
+
+fn comment_line() -> gbnf.E: gbnf.seq([r("comment"), nl()])
+
+# `extern "name":` and its lines.
+fn extern_block(g: &mut gbnf.Grammar):
+    let contract = gbnf.seq([
+        gbnf.alt([l("requires "), l("trusted ")]),
+        r("expr"),
+        trailing(),
+        nl(),
+    ])
+    let lines = gbnf.seq([
+        l(":"),
+        trailing(),
+        nl(),
+        gbnf.plus(line_of(2, [comment_line(), contract])),
+    ])
+    let function = gbnf.seq([
+        pub_word(),
+        gbnf.opt(l("pure ")),
+        l("fn "),
+        r("ident"),
+        r("params"),
+        gbnf.opt(gbnf.seq([l(" -> "), r("type")])),
+        gbnf.alt([gbnf.seq([trailing(), nl()]), lines]),
+    ])
+    let header = gbnf.seq([l("header "), r("string"), nl()])
+    let opaque = gbnf.seq([
+        pub_word(),
+        l("type "),
+        r("ident"),
+        trailing(),
+        nl(),
+    ])
+    let member = line_of(1, [comment_line(), header, opaque, function])
+    g.rule(
+        "extern",
+        gbnf.seq([
+            l("extern "),
+            r("string"),
             l(":"),
             trailing(),
             nl(),

@@ -67,6 +67,8 @@ pub type Gen:
     news: drops.Lent
     predicate: bool
     reads: [i64]
+    # The functions of `extern` blocks.
+    externs: [state.Extern]
     # Tasks on threads (`veree build --threads`, emit/threads.vr).
     threads: threads.Threads
 
@@ -117,6 +119,7 @@ impl Gen:
             news: drops.Lent(ty: Untrusted(""), value: Untrusted("")),
             predicate: false,
             reads: [],
+            externs: [],
             threads: threads.none(),
         )
 

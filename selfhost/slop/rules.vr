@@ -96,6 +96,13 @@ fn functions(file: &[tree.Node]) -> [Func]:
             if k == "Test": params(&mut w, &item)
             for kid in item.kids: w.node(&kid)
             out.push(root(&item, w))
+        elif k == "Extern":
+            # What the contracts of an extern function call is called.
+            var w = walk.Walk.new()
+            for m in item.kids:
+                if m.kind == "Fn" or m.kind == "Pub Fn": w.node(&m.kids[0])
+            w.locals = []
+            out.push(root(&item, w))
         elif k == "Macro":
             # What a macro's code calls, the program calls where the macro
             # is used. Its own names are not judged.

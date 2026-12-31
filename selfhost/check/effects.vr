@@ -87,7 +87,18 @@ pub fn check_effects(c: &mut state.Checker, files: &[[tree.Node]]):
 # `list` in the order effects are listed.
 fn ordered(list: &[Str]) -> [Str]:
     var out: [Str] = []
-    for e in ["clock", "diverge", "fs", "io", "net", "proc", "rand", "task"]:
+    let all = [
+        "clock",
+        "diverge",
+        "ffi",
+        "fs",
+        "io",
+        "net",
+        "proc",
+        "rand",
+        "task",
+    ]
+    for e in all:
         if has(&list, e): out.push(e)
     out
 
@@ -122,6 +133,7 @@ fn code(f: &mut Found, n: &state.TNode):
     if n.kind == "Print" or n.kind == "ReadLine": add(&mut f, "io")
     if n.kind == "Random": add(&mut f, "rand")
     if n.kind == "Now": add(&mut f, "clock")
+    if n.kind == "Extern" and n.text == "ffi": add(&mut f, "ffi")
     if n.kind == "Task" and n.text != "new": add(&mut f, "task")
     if n.kind == "System": add(&mut f, system.effect_of(n.text))
     if n.kind == "Call": f.calls.push(n.local)
@@ -174,6 +186,7 @@ fn signature(
             let known = (
                 e.text == "clock"
                 or e.text == "diverge"
+                or e.text == "ffi"
                 or e.text == "fs"
                 or e.text == "io"
                 or e.text == "net"
@@ -191,7 +204,7 @@ fn signature(
                     e.end,
                     "`{e.text}` is not an effect",
                     Untrusted(
-                        "the effects are `clock`, `diverge`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
+                        "the effects are `clock`, `diverge`, `ffi`, `fs`, `io`, `net`, `proc`, `rand` and `task`",
                     ),
                 )
             elif twice:
@@ -244,6 +257,8 @@ fn signature(
             var hint = "every loop in it (and in what it calls) has a `decreases` or a fixed range; remove `diverge`"
             if e.text == "io":
                 hint = "nothing in it or in what it calls prints; remove `io`"
+            if e.text == "ffi":
+                hint = "nothing in it or in what it calls calls C; remove `ffi`"
             if e.text == "fs":
                 hint = "nothing in it or in what it calls reads or writes a file; remove `fs`"
             if e.text == "net":
