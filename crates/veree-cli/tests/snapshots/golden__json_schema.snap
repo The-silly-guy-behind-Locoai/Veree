@@ -1664,6 +1664,12 @@ expression: "veree_grammar::json_schema()"
                 },
                 "name": {
                   "type": "string"
+                },
+                "params": {
+                  "items": {
+                    "$ref": "#/$defs/Param"
+                  },
+                  "type": "array"
                 }
               },
               "required": [

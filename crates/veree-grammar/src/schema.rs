@@ -227,7 +227,7 @@ fn items(def: &mut impl FnMut(&str, Value)) {
                 "Test",
                 obj(vec![
                     req("name", string()),
-                    params(),
+                    may("params", list(r("Param"))),
                     req("body", r("Block")),
                 ]),
             ),

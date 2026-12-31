@@ -1,0 +1,64 @@
+# What `veree test` does: examples, `test` blocks with their tags, tests
+# with inputs drawn from a seed, properties, and a world of its own for
+# each test.
+
+type Stock:
+    name: Str
+    count: i64
+
+# The stock after `n` more arrive.
+pub fn add(stock: Stock, n: i64) -> Stock:
+    requires 0 <= n <= 1000 and 0 <= stock.count <= 1000
+    ensures result.count == stock.count + n
+    examples: add(Stock(name: "tea", count: 2), 3).count == 5
+    Stock(name: stock.name, count: stock.count + n)
+
+fn total(counts: &[i64]) -> i64:
+    var sum = 0
+    for c in counts: sum += c
+    sum
+
+fn reversed(xs: &[i64]) -> [i64]:
+    var out: [i64] = []
+    for i in 0..xs.len: out.push(xs[xs.len - 1 - i])
+    out
+
+# Write the count to a file, and read it back.
+fn saved(count: i64) -> Option[i64]:
+    match write_file("count.txt", "{count}"):
+        Ok:
+            match read_file("count.txt"):
+                Ok(text): text.to_i64()
+                Err: None
+        Err: None
+
+# `-k added` runs the tests whose names contain "added".
+test "added stock is counted":
+    let tea = add(Stock(name: "tea", count: 1), 1)
+    assert tea.count == 2 and tea.name == "tea"
+
+# `--tag slow` runs only this one; `--skip-tag slow` all the others.
+@tag("slow")
+test "many counts add up":
+    var counts: [i64] = []
+    for i in 0..10000: counts.push(i)
+    assert total(&counts) == 49995000
+
+@skip("there is no way to take stock out yet")
+test "stock can run out": assert total(&[]) < 0
+
+# Inputs are drawn from seeds; a failure would be made as small as it can
+# be and printed with the command that repeats it.
+test "reversing twice gives the same" (xs: [i64]):
+    assert reversed(&reversed(&xs)) == xs
+
+test "the seed picks the start" (seed: i64): assert seed >= 0
+
+# The file is in memory, and no other test sees it.
+test "a count survives a file":
+    let back = saved(42)
+    assert back == Some(42)
+
+fn main():
+    let tea = add(Stock(name: "tea", count: 2), 3)
+    print("{tea.name}: {tea.count}")

@@ -398,7 +398,7 @@ pub fn test_chosen(file: &SourceFile, options: &TestOptions) -> Outcome {
 fn finish(mut report: Report, options: &TestOptions, left_out: usize) -> Outcome {
     if let Some(n) = options.slowest {
         // Stable: runs that took as many steps stay in the order run.
-        report.steps.sort_by(|a, b| b.0.cmp(&a.0));
+        report.steps.sort_by_key(|step| std::cmp::Reverse(step.0));
         report.out += "slowest:\n";
         for (steps, label) in report.steps.iter().take(n) {
             report.out += &format!("    {steps} steps: {label}\n");
