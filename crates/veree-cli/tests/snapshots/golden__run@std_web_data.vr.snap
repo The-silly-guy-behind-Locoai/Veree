@@ -1,0 +1,19 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_web_data.vr
+---
+CREATE TABLE IF NOT EXISTS "note"(id INTEGER PRIMARY KEY, "title" TEXT NOT NULL, "votes" INTEGER, "done" INTEGER)
+SELECT * FROM "note" WHERE "owner" =  'x'' OR ''1''=''1'  AND "id" =  3 
+SELECT * FROM "note" WHERE "owner" =  'x'' OR ''1''=''1'  ORDER BY id DESC LIMIT  10  OFFSET  10 
+SELECT count(*) AS n FROM "note"
+UPDATE "note" SET "votes" =  4  WHERE "owner" =  'x'' OR ''1''=''1'  AND "id" =  3 
+DELETE FROM "note" WHERE "owner" =  'x'' OR ''1''=''1'  AND "id" =  3 
+not a name for a table or column: `a"; DROP TABLE x; --`
+not a name for a table or column: `1=1 --`
+INSERT INTO "note"("title", "votes", "done") VALUES ( 'tea' ,  3 ,  1 )
+INSERT INTO "note"("title", "votes", "done") VALUES ( '''); DROP TABLE note;--' ,  NULL ,  0 )
+title is needed
+votes must be from 0 to 10
+3
+2

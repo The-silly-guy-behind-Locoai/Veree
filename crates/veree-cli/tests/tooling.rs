@@ -177,6 +177,26 @@ fn new() {
     let _ = std::fs::remove_dir_all(&parent);
 }
 
+/// `veree new --web`: the app checks without warnings and passes its tests,
+/// and its files are formatted.
+#[test]
+fn new_web() {
+    let parent = std::env::temp_dir().join(format!("veree-new-web-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&parent);
+    std::fs::create_dir_all(&parent).expect("a temporary folder");
+    let dir = parent.join("my_site");
+    let created = veree_cli::new_web_package(&dir);
+    assert_eq!(created.code, 0, "{}", created.stderr);
+    for name in ["main.vr", "theme.vr"] {
+        let file = load(&dir.join(name));
+        let checked = veree_cli::check(&file, false);
+        assert_eq!(checked.code, 0, "{}", checked.stderr);
+        assert_eq!(checked.stderr, "");
+        assert_eq!(veree_cli::test_found(&file).code, 0, "{name}");
+    }
+    let _ = std::fs::remove_dir_all(&parent);
+}
+
 /// `veree check --explore` on each tests/golden/explore/*.vr, with the
 /// default limits.
 #[test]

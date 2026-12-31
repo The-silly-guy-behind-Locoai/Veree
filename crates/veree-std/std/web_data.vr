@@ -1,0 +1,375 @@
+@level proved
+module std.web_data
+
+use std.sql
+
+# Tables on std.sql. A `Table` value describes the columns and their rules;
+# from it come the statements that create and extend the table, find, list,
+# insert, update and delete, and the reading of a form into a row. Names are
+# checked to be letters, digits and `_`; everything else goes as a `?` value.
+# Every table has a column `id`, which the database numbers.
+#
+# `only` is which rows the visitor may see or change, such as their own:
+# `[web_data.text_cell("owner", user)]`. It is part of the statement, so a
+# handler cannot forget to compare it afterwards.
+
+## What a column holds. `Flag` is stored as 0 or 1.
+pub type Kind = Words or Whole or Decimal or Flag
+
+## A column. `required` means a value must be there; `unique` that no two
+## rows share it. `low` and `high` bound the length of `Words`, the number
+## of `Whole`; other kinds ignore them.
+pub type Column:
+    name: Str
+    kind: Kind
+    required: bool
+    unique: bool
+    low: i64
+    high: i64
+
+pub type Table:
+    name: Str
+    columns: [Column]
+
+## A value for a column.
+pub type Cell:
+    column: Str
+    value: sql.Value
+
+## A required `Words` column of at most 200 bytes.
+pub fn words(name: Str) -> Column:
+    ensures result.required
+    Column(
+        name: name,
+        kind: Words,
+        required: true,
+        unique: false,
+        low: 1,
+        high: 200,
+    )
+
+## A required whole number.
+pub fn whole(name: Str, low: i64, high: i64) -> Column:
+    requires low <= high
+    ensures result.low == low and result.high == high
+    Column(
+        name: name,
+        kind: Whole,
+        required: true,
+        unique: false,
+        low: low,
+        high: high,
+    )
+
+pub fn flag(name: Str) -> Column:
+    ensures not result.required
+    Column(
+        name: name,
+        kind: Flag,
+        required: false,
+        unique: false,
+        low: 0,
+        high: 1,
+    )
+
+pub fn text_cell(column: Str, value: Untrusted[Str]) -> Cell:
+    ensures result.column == column
+    Cell(column: column, value: sql.Text(value: value))
+
+pub fn number_cell(column: Str, value: i64) -> Cell:
+    ensures result.column == column
+    Cell(column: column, value: sql.Integer(value: value))
+
+## Whether `name` may stand in a statement.
+pub fn is_name(name: Str) -> bool:
+    ensures result implies 0 < name.len <= 64
+    examples:
+        is_name("note_2")
+        not is_name("2a")
+        not is_name("a\"b")
+        not is_name("")
+    if name.len == 0 or name.len > 64: return false
+    for i in 0..name.len:
+        let b = name.byte(i)
+        let letter = 97 <= b <= 122 or 65 <= b <= 90 or b == 95
+        if not (letter or i > 0 and 48 <= b <= 57): return false
+    true
+
+fn quoted(name: Str) -> Result[Str, Str]:
+    if is_name(name): Ok("\"{name}\"")
+    else: Err("not a name for a table or column: `{name}`")
+
+fn statement(text: Str, values: [sql.Value]) -> sql.Statement:
+    sql.Statement(text: Sql(text), values: values)
+
+fn sql_type(kind: Kind) -> Str:
+    match kind:
+        Words: "TEXT"
+        Whole: "INTEGER"
+        Decimal: "REAL"
+        Flag: "INTEGER"
+
+# The definition of a column; `added` for one given to a table that has rows.
+fn definition(c: &Column, added: bool) -> Result[Str, Str]:
+    match quoted(c.name):
+        Err(why): Err(why)
+        Ok(name):
+            var out = "{name} {sql_type(c.kind)}"
+            if c.required:
+                out = "{out} NOT NULL"
+                if added: out = "{out} DEFAULT {empty_of(c.kind)}"
+            if c.unique and not added: out = "{out} UNIQUE"
+            Ok(out)
+
+fn empty_of(kind: Kind) -> Str:
+    match kind:
+        Words: "''"
+        Whole: "0"
+        Decimal: "0"
+        Flag: "0"
+
+## The statement that creates the table, unless it is there.
+pub fn create(t: &Table) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(create(&sample())) == "CREATE TABLE IF NOT EXISTS \"note\"(id INTEGER PRIMARY KEY, \"title\" TEXT NOT NULL)"
+    var parts = ["id INTEGER PRIMARY KEY"]
+    for c in t.columns:
+        match definition(&c, false):
+            Err(why): return Err(why)
+            Ok(line): parts.push(line)
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(name):
+            Ok(statement(
+                "CREATE TABLE IF NOT EXISTS {name}({Str.join(parts, ", ")})",
+                [],
+            ))
+
+fn no_rows() -> sql.Rows: sql.Rows(names: [], cells: [])
+
+fn sample() -> Table: Table(name: "note", columns: [words("title")])
+
+fn text_of(found: Result[sql.Statement, Str]) -> Untrusted[Str]:
+    match found:
+        Ok(s): s.text.raw
+        Err(why): Untrusted(why)
+
+## The statement that asks which columns the table has, for `extend`.
+pub fn columns_query(t: &Table) -> sql.Statement:
+    examples: columns_query(&sample()).values.len == 1
+    statement(
+        "SELECT name FROM pragma_table_info(?)",
+        [sql.Text(value: Untrusted(t.name))],
+    )
+
+## The statements that add the columns the table lacks, given the rows of
+## `columns_query`. Renaming, retyping and removing are yours to write.
+pub fn extend(t: &Table, have: &sql.Rows) -> Result[[sql.Statement], Str]:
+    examples: extend(&sample(), &no_rows()) is Ok
+    var names: [Untrusted[Str]] = []
+    for i in 0..have.len():
+        match have.get(i, "name"):
+            Some(value):
+                match value:
+                    Text(value: found): names.push(found)
+                    Null: ()
+                    Integer: ()
+                    Real: ()
+                    Blob: ()
+            None: ()
+    var out: [sql.Statement] = []
+    let count_c = t.columns.len
+    for i_c in 0..count_c:
+        invariant t.columns.len == count_c
+        let c = t.columns[i_c]
+        if among(&names, c.name): continue
+        match quoted(t.name):
+            Err(why): return Err(why)
+            Ok(table):
+                match definition(&c, true):
+                    Err(why): return Err(why)
+                    Ok(line):
+                        out.push(statement(
+                            "ALTER TABLE {table} ADD COLUMN {line}",
+                            [],
+                        ))
+                        if c.unique:
+                            out.push(statement(
+                                "CREATE UNIQUE INDEX IF NOT EXISTS \"{t.name}_{c.name}\" ON {table}(\"{c.name}\")",
+                                [],
+                            ))
+    Ok(out)
+
+fn among(names: &[Untrusted[Str]], wanted: Str) -> bool:
+    for n in names:
+        if n == wanted: return true
+    false
+
+## Create the tables of the database file `path`, and add the columns they
+## lack.
+pub fn setup(path: Str, tables: &[Table]) -> Result[(), Untrusted[Str]] ! proc:
+    for i in 0..tables.len:
+        match create(&tables[i]):
+            Err(why): return Err(Untrusted(why))
+            Ok(made):
+                match sql.query(path, &made):
+                    Err(why): return Err(why)
+                    Ok:
+                        match sql.query(path, &columns_query(&tables[i])):
+                            Err(why): return Err(why)
+                            Ok(have):
+                                match extend(&tables[i], &have):
+                                    Err(why): return Err(Untrusted(why))
+                                    Ok(more):
+                                        match sql.transaction(path, &more):
+                                            Err(why): return Err(why)
+                                            Ok: ()
+    Ok(())
+
+# ` WHERE a = ? AND b = ?` for the cells, their values pushed on `values`.
+fn condition(only: &[Cell], values: &mut [sql.Value]) -> Result[Str, Str]:
+    var parts: [Str] = []
+    let count_c = only.len
+    for i_c in 0..count_c:
+        invariant only.len == count_c
+        let c = only[i_c].clone()
+        match quoted(c.column):
+            Err(why): return Err(why)
+            Ok(name):
+                parts.push("{name} = ?")
+                values.push(c.value.clone())
+    if parts.len == 0: Ok("")
+    else: Ok(" WHERE {Str.join(parts, " AND ")}")
+
+## The row numbered `id`.
+pub fn find(t: &Table, id: i64, only: &[Cell]) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(find(&sample(), 2, &[])) == "SELECT * FROM \"note\" WHERE \"id\" = ?"
+    var all = only.clone()
+    all.push(number_cell("id", id))
+    var values: [sql.Value] = []
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(name):
+            match condition(&all, &mut values):
+                Err(why): Err(why)
+                Ok(where_part):
+                    Ok(statement("SELECT * FROM {name}{where_part}", values))
+
+## Page `page` (from 1) of `size` rows, newest first.
+pub fn list(
+    t: &Table,
+    page: i64,
+    size: i64,
+    only: &[Cell],
+) -> Result[sql.Statement, Str]:
+    requires 1 <= page <= 1000000
+    requires 1 <= size <= 1000
+    examples:
+        text_of(list(&sample(), 1, 5, &[text_cell("title", Untrusted("x"))])) == "SELECT * FROM \"note\" WHERE \"title\" = ? ORDER BY id DESC LIMIT ? OFFSET ?"
+    var values: [sql.Value] = []
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(name):
+            match condition(&only, &mut values):
+                Err(why): Err(why)
+                Ok(where_part):
+                    values.push(sql.Integer(value: size))
+                    values.push(sql.Integer(value: (page - 1) * size))
+                    Ok(statement(
+                        "SELECT * FROM {name}{where_part} ORDER BY id DESC LIMIT ? OFFSET ?",
+                        values,
+                    ))
+
+## How many rows there are, as the column `n`.
+pub fn count(t: &Table, only: &[Cell]) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(count(&sample(), &[])) == "SELECT count(*) AS n FROM \"note\""
+    var values: [sql.Value] = []
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(name):
+            match condition(&only, &mut values):
+                Err(why): Err(why)
+                Ok(where_part):
+                    Ok(statement(
+                        "SELECT count(*) AS n FROM {name}{where_part}",
+                        values,
+                    ))
+
+## Add a row.
+pub fn insert(t: &Table, row: &[Cell]) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(insert(&sample(), &[text_cell("title", Untrusted("x"))])) == "INSERT INTO \"note\"(\"title\") VALUES (?)"
+    var names: [Str] = []
+    var marks: [Str] = []
+    var values: [sql.Value] = []
+    let count_c = row.len
+    for i_c in 0..count_c:
+        invariant row.len == count_c
+        let c = row[i_c].clone()
+        match quoted(c.column):
+            Err(why): return Err(why)
+            Ok(name):
+                names.push(name)
+                marks.push("?")
+                values.push(c.value.clone())
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(table):
+            if names.len == 0:
+                return Ok(statement("INSERT INTO {table} DEFAULT VALUES", []))
+            Ok(statement(
+                "INSERT INTO {table}({Str.join(names, ", ")}) VALUES ({Str.join(marks, ", ")})",
+                values,
+            ))
+
+## Change the row numbered `id`.
+pub fn update(
+    t: &Table,
+    id: i64,
+    row: &[Cell],
+    only: &[Cell],
+) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(update(&sample(), 1, &[text_cell("title", Untrusted("x"))], &[])) == "UPDATE \"note\" SET \"title\" = ? WHERE \"id\" = ?"
+        update(&sample(), 1, &[], &[]) is Err
+    var parts: [Str] = []
+    var values: [sql.Value] = []
+    let count_c = row.len
+    for i_c in 0..count_c:
+        invariant row.len == count_c
+        let c = row[i_c].clone()
+        match quoted(c.column):
+            Err(why): return Err(why)
+            Ok(name):
+                parts.push("{name} = ?")
+                values.push(c.value.clone())
+    if parts.len == 0: return Err("no column to change")
+    var all = only.clone()
+    all.push(number_cell("id", id))
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(table):
+            match condition(&all, &mut values):
+                Err(why): Err(why)
+                Ok(where_part):
+                    Ok(statement(
+                        "UPDATE {table} SET {Str.join(parts, ", ")}{where_part}",
+                        values,
+                    ))
+
+## Remove the row numbered `id`.
+pub fn delete(t: &Table, id: i64, only: &[Cell]) -> Result[sql.Statement, Str]:
+    examples:
+        text_of(delete(&sample(), 1, &[])) == "DELETE FROM \"note\" WHERE \"id\" = ?"
+    var all = only.clone()
+    all.push(number_cell("id", id))
+    var values: [sql.Value] = []
+    match quoted(t.name):
+        Err(why): Err(why)
+        Ok(name):
+            match condition(&all, &mut values):
+                Err(why): Err(why)
+                Ok(where_part):
+                    Ok(statement("DELETE FROM {name}{where_part}", values))

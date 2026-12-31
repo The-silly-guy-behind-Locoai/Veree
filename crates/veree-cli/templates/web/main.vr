@@ -1,0 +1,191 @@
+# Notes in a SQLite database. `veree run main.vr 127.0.0.1:8080`, then open
+# http://127.0.0.1:8080/. `veree test main.vr` runs the tests, which need no
+# network and no database. The session key is made on the first run and kept
+# in `session.key`; the database is `app.db`. Safari keeps the session cookie
+# off plain http: set `app.sessions.secure = false` while you develop there.
+
+use std.http
+use std.sql
+use std.web
+use std.web_app
+use std.web_data
+use std.web_input
+use std.web_page
+use std.web_rows
+use std.web_session
+use theme
+
+type Page = Home or Add or Remove
+
+fn routes() -> [web_app.Route[Page]]:
+    [
+        web_app.get("/", Home),
+        web_app.post("/notes", Add),
+        web_app.post("/notes/:id/delete", Remove),
+    ]
+
+fn notes() -> web_data.Table:
+    web_data.Table(name: "note", columns: [web_data.words("title")])
+
+fn new_app() -> web_app.App[Page]:
+    var app = web_app.app(routes())
+    app.theme = theme.theme()
+    app.layout = fn(s: web_page.Shell) -> Html: theme.layout(s)
+    app.header = Html("<nav><a href=\"/\">Notes</a></nav>")
+    app
+
+# The list of notes, each with a button that removes it, and the form that
+# adds one. `wrong` says what was wrong with the last title sent.
+fn home(
+    app: &web_app.App[Page],
+    ctx: &web.Ctx[Page],
+    rows: &sql.Rows,
+    wrong: Str,
+) -> web.Reply:
+    var lines: [[Html]] = []
+    for i in 0..rows.len():
+        let id = web_rows.integer(&rows, i, "id")
+        let title = Html.escape(web_rows.text(&rows, i, "title"))
+        let remove = web_page.form(
+            &app.kit,
+            web_page.Form(
+                action: "/notes/{id}/delete",
+                token: ctx.csrf,
+                fields: [],
+                button: "Remove",
+            ),
+        )
+        lines.push([title, remove])
+    let list = web_page.table(
+        &app.kit,
+        web_page.Table(
+            headings: ["Note", ""],
+            rows: lines,
+            empty: "No notes yet.",
+        ),
+    )
+    let field = web_page.field(
+        &app.kit,
+        web_page.Input(
+            name: "title",
+            label: "A new note",
+            kind: "text",
+            value: ctx.form("title"),
+            wrong: wrong,
+        ),
+    )
+    let add = web_page.form(
+        &app.kit,
+        web_page.Form(
+            action: "/notes",
+            token: ctx.csrf,
+            fields: [field],
+            button: "Add",
+        ),
+    )
+    web.page(Untrusted("Notes"), "<h1>Notes</h1>{list}{add}")
+
+fn database() -> Str: "app.db"
+
+# The notes, or a page that says the database failed; the reason goes to
+# the terminal, not to the visitor.
+fn show(app: &web_app.App[Page], ctx: &web.Ctx[Page], wrong: Str) -> web.Reply:
+    match run(web_data.list(&notes(), 1, 100, &[])):
+        Ok(rows): home(&app, &ctx, &rows, wrong)
+        Err(why):
+            eprint(why)
+            web.fail(500, "the database failed")
+
+fn run(made: Result[sql.Statement, Str]) -> Result[sql.Rows, Untrusted[Str]]:
+    match made:
+        Err(why): Err(Untrusted(why))
+        Ok(statement): sql.query(database(), &statement)
+
+# What to answer after a change: back to the list, or the error.
+fn after(changed: Result[sql.Rows, Untrusted[Str]]) -> web.Reply:
+    match changed:
+        Ok: web.redirect(Untrusted("/"))
+        Err(why):
+            eprint(why)
+            web.fail(500, "the database failed")
+
+fn handle(app: &web_app.App[Page], ctx: &web.Ctx[Page]) -> web.Reply:
+    match ctx.route:
+        Home: show(&app, &ctx, "")
+        Add:
+            var check = ctx.reader()
+            let row = web_rows.read(&notes(), &mut check)
+            if not check.ok():
+                let again = show(
+                    &app,
+                    &ctx,
+                    "give a title of 1 to 200 characters",
+                )
+                return again.with_status(422)
+            after(run(web_data.insert(&notes(), &row)))
+        Remove:
+            match ctx.param("id").to_i64():
+                None: web.not_found()
+                Some(id): after(run(web_data.delete(&notes(), id, &[])))
+
+test "a title is needed":
+    let table = notes()
+    let given = [web_data.text_cell("title", Untrusted(""))]
+    let found = web_data.insert(&table, &given)
+    assert found is Ok
+
+test "a form from another site is refused":
+    var app = new_app()
+    app.sessions.key = "0123456789abcdef0123456789abcdef"
+    let request = web_input.parse(
+        Untrusted("POST /notes HTTP/1.1\r\n\r\n"),
+        1000,
+        1,
+    )
+    match web_app.begin(&app, request):
+        Done(reply): assert reply.status == 403
+        Run: assert false
+
+test "an unknown page is a 404":
+    let app = new_app()
+    match web_app.begin(&app, web_input.parse(Untrusted("GET /x HTTP/1.1"), 0, 1)):
+        Done(reply): assert reply.status == 404
+        Run: assert false
+
+fn main():
+    let words = program_args()
+    let address = if words.len > 0: words[0]
+    else: "127.0.0.1:8080"
+    var app = new_app()
+    match web_session.key_file("session.key"):
+        Ok(key): app.sessions.key = key
+        Err(why):
+            eprint(why)
+            exit(1)
+    match web_data.setup(database(), &[notes()]):
+        Ok: ()
+        Err(why):
+            eprint(why)
+            exit(1)
+    match http.Server.listen(address):
+        Err(why):
+            eprint(why)
+            exit(1)
+        Ok(server):
+            print("listening on http://{address}/")
+            var count = 0
+            for:
+                match server.next():
+                    Err(why):
+                        eprint(why)
+                        break
+                    Ok(request):
+                        count += 1
+                        let input = web_input.incoming(&request, now(), count)
+                        let answer = match web_app.begin(&app, input):
+                            Done(reply): reply
+                            Run(ctx):
+                                web_app.finish(&app, &ctx, handle(&app, &ctx))
+                        match web_app.send(request, answer):
+                            Ok: ()
+                            Err(why): eprint(why)

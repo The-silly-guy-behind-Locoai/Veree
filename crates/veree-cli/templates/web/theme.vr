@@ -1,0 +1,23 @@
+module theme
+
+use std.web_page
+
+# The look of the app: its theme (a value to change) and its layout (a
+# function to rewrite). The components are replaced the same way, with
+# `app.kit.alert = fn(a: web_page.Alert) -> Html: theme.alert(a)`.
+
+## The colours and spacing. Change any of them; the rest stays.
+pub fn theme() -> web_page.Theme:
+    examples: theme().accent == "#0f766e"
+    var t = web_page.theme()
+    t.accent = "#0f766e"
+    t.extra = "footer\{text-align:center;color:#666\}"
+    t
+
+## Around every page: the default layout, with a footer.
+pub fn layout(s: web_page.Shell) -> Html:
+    examples:
+        layout(web_page.Shell(title: Untrusted("T"), style: "/s", header: Html(""), main: Html(""))).raw.len > 100
+    var page = s
+    page.main = "{s.main}<footer>Made with Veree.</footer>"
+    web_page.layout(page)

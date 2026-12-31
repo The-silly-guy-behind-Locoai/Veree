@@ -60,6 +60,20 @@ fn home_text() -> String {
     );
     lines_fn(
         &mut out,
+        "# The main file of `veree new --web`.\n",
+        "pub fn web_main() -> [Str]:\n",
+        Some("web_main().len > 100"),
+        veree_cli::WEB_MAIN,
+    );
+    lines_fn(
+        &mut out,
+        "# The theme file of `veree new --web`.\n",
+        "pub fn web_theme() -> [Str]:\n",
+        Some("web_theme().len > 20"),
+        veree_cli::WEB_THEME,
+    );
+    lines_fn(
+        &mut out,
         "# The host of a program built to JavaScript, line by line.\n",
         "pub fn js_host() -> [Str]:\n",
         Some("js_host().len > 100"),

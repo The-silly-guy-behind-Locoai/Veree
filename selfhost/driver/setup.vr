@@ -4,6 +4,7 @@ module driver.setup
 # manifest, `veree new` makes a new package.
 
 use driver.commands
+use driver.home
 use driver.manifest
 
 # `veree approve DEP EFFECT`: allow dependency DEP the effect in
@@ -33,7 +34,7 @@ pub fn approve(dep: Str, effect: Str) ! diverge, fs, io:
 
 # `veree new FOLDER`: a package with a manifest and a main file that
 # checks, runs and passes `veree test`.
-pub fn new_package(dir: Str) ! fs, io, proc:
+pub fn new_package(dir: Str, web: bool) ! fs, io, proc:
     var name = dir
     for i in 0..dir.len:
         if dir.byte(i) == 47 and i + 1 < dir.len: name = dir[i + 1..dir.len]
@@ -64,12 +65,21 @@ pub fn new_package(dir: Str) ! fs, io, proc:
         match write_file("{dir}/veree.toml", manifest_text):
             Ok(done): made = done == ()
             Err(e): made = e.len < 0
+    var main_lines = lines
+    var ignored = ".veree/packages/\n"
+    if web:
+        main_lines = home.web_main()
+        ignored = ".veree/packages/\nsession.key\n*.db\n"
+        if made:
+            match write_file("{dir}/theme.vr", "{Str.join(home.web_theme(), "\n")}\n"):
+                Ok(done): made = done == ()
+                Err(e): made = e.len < 0
     if made:
-        match write_file("{dir}/main.vr", "{Str.join(lines, "\n")}\n"):
+        match write_file("{dir}/main.vr", "{Str.join(main_lines, "\n")}\n"):
             Ok(done): made = done == ()
             Err(e): made = e.len < 0
     if made:
-        match write_file("{dir}/.gitignore", ".veree/packages/\n"):
+        match write_file("{dir}/.gitignore", ignored):
             Ok(done): made = done == ()
             Err(e): made = e.len < 0
     if not made: commands.fail(Untrusted("cannot create {dir}"))

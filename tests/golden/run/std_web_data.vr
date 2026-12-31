@@ -1,0 +1,49 @@
+# The statements a table gives, and a form read by its rules; no database.
+use std.sql
+use std.web_data
+use std.web_forms
+use std.web_rows
+
+fn notes() -> web_data.Table:
+    var votes = web_data.whole("votes", 0, 10)
+    votes.required = false
+    web_data.Table(
+        name: "note",
+        columns: [web_data.words("title"), votes, web_data.flag("done")],
+    )
+
+fn show(found: Result[sql.Statement, Str]):
+    match found:
+        Err(why): print(why)
+        Ok(s):
+            match sql.render(&s):
+                Ok(line): print(line)
+                Err(why): print(why)
+
+fn form(text: Str):
+    match web_forms.urlencoded(Untrusted(text), 10, 100):
+        Err(no): print(no.why)
+        Ok(fields):
+            var check = web_forms.reader(&fields)
+            let row = web_rows.read(&notes(), &mut check)
+            if check.ok(): show(web_data.insert(&notes(), &row))
+            else:
+                for w in check.wrong: print("{w.field} {w.why}")
+
+fn main():
+    let t = notes()
+    let mine = [web_data.text_cell("owner", Untrusted("x' OR '1'='1"))]
+    show(web_data.create(&t))
+    show(web_data.find(&t, 3, &mine))
+    show(web_data.list(&t, 2, 10, &mine))
+    show(web_data.count(&t, &[]))
+    show(web_data.update(&t, 3, &[web_data.number_cell("votes", 4)], &mine))
+    show(web_data.delete(&t, 3, &mine))
+    let bad = web_data.Table(name: "a\"; DROP TABLE x; --", columns: [])
+    show(web_data.create(&bad))
+    show(web_data.find(&t, 1, &[web_data.number_cell("1=1 --", 1)]))
+    form("title=tea&votes=3&done=on&owner=eve&id=9")
+    form("title=%27%29%3B+DROP+TABLE+note%3B--")
+    form("votes=99")
+    print(web_rows.page_count(21, 10))
+    print(web_rows.page_number(Untrusted("2")))

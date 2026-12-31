@@ -191,7 +191,8 @@ fn dispatch(args: &[String]) -> Outcome {
     if command == "new" {
         return match (flags.as_slice(), paths.as_slice()) {
             ([], [dir]) => veree_cli::new_package(std::path::Path::new(dir)),
-            _ => usage("`new` takes the new package's folder: `veree new my_tool`"),
+            ([web], [dir]) if web == "--web" => veree_cli::new_web_package(std::path::Path::new(dir)),
+            _ => usage("`new` takes the new package's folder: `veree new [--web] my_tool`"),
         };
     }
     if command == "publish" {

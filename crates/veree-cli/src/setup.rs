@@ -38,9 +38,25 @@ pub fn approve(path: &Path, dep: &str, effect: &str) -> crate::Outcome {
     }
 }
 
+/// The files of `veree new --web`: an app with routes, a table, a form,
+/// tests and a theme of its own.
+pub const WEB_MAIN: &str = include_str!("../templates/web/main.vr");
+pub const WEB_THEME: &str = include_str!("../templates/web/theme.vr");
+/// What a web app keeps out of version control: its key and its database.
+pub const WEB_IGNORED: &str = ".veree/packages/\nsession.key\n*.db\n";
+
 /// `veree new name`: a folder `name` with a manifest and a main file that
 /// checks, runs and passes `veree test`.
 pub fn new_package(dir: &Path) -> crate::Outcome {
+    create_package(dir, false)
+}
+
+/// `veree new --web name`: the same, holding a web app.
+pub fn new_web_package(dir: &Path) -> crate::Outcome {
+    create_package(dir, true)
+}
+
+fn create_package(dir: &Path, web: bool) -> crate::Outcome {
     let fail = |msg: String| crate::Outcome {
         stderr: format!("error: {msg}\n"),
         code: crate::EXIT_ERRORS,
@@ -69,10 +85,21 @@ fn greeting(who: Str) -> Str:
 
 fn main(): print(greeting(\"world\"))
 ";
-    let written = std::fs::create_dir_all(dir)
-        .and_then(|()| std::fs::write(dir.join("veree.toml"), manifest))
-        .and_then(|()| std::fs::write(dir.join("main.vr"), main))
-        .and_then(|()| std::fs::write(dir.join(".gitignore"), ".veree/packages/\n"));
+    let files = if web {
+        vec![
+            ("main.vr", WEB_MAIN),
+            ("theme.vr", WEB_THEME),
+            (".gitignore", WEB_IGNORED),
+        ]
+    } else {
+        vec![("main.vr", main), (".gitignore", ".veree/packages/\n")]
+    };
+    let written = std::fs::create_dir_all(dir).and_then(|()| {
+        files
+            .iter()
+            .try_for_each(|(file, text)| std::fs::write(dir.join(file), text))?;
+        std::fs::write(dir.join("veree.toml"), manifest)
+    });
     match written {
         Ok(()) => crate::Outcome::ok(format!("created package `{name}` in {}\n", dir.display())),
         Err(e) => fail(format!("cannot create {}: {e}", dir.display())),

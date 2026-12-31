@@ -1,0 +1,104 @@
+@level proved
+module std.web_rows
+
+use std.sql
+use std.web_data
+use std.web_forms
+
+# What goes into a table's row and what comes out: a form read by the rules
+# of the columns, values from the rows of a query, and page numbers.
+
+## Read a form's fields into a row, by the rules of the columns; `check`
+## keeps what is wrong. Fields that are not columns are ignored, so a form
+## cannot set a column it was not asked for unless the column is in `t`.
+pub fn read(
+    t: &web_data.Table,
+    check: &mut web_forms.Reader,
+) -> [web_data.Cell]:
+    ensures t.columns.len == 0 implies result.len == 0
+    var row: [web_data.Cell] = []
+    let count_c = t.columns.len
+    for i_c in 0..count_c:
+        invariant t.columns.len == count_c
+        invariant row.len <= i_c
+        let c = t.columns[i_c]
+        match c.kind:
+            Words:
+                let least = if c.required and c.low < 1: 1
+                elif c.required: c.low
+                else: 0
+                let given = check.text(c.name, least, c.high)
+                row.push(web_data.text_cell(c.name, given))
+            Whole:
+                if c.low <= c.high:
+                    let empty = web_forms.value(&check.fields, c.name) == ""
+                    if empty and not c.required:
+                        row.push(web_data.Cell(column: c.name, value: sql.Null))
+                    else:
+                        row.push(web_data.number_cell(
+                            c.name,
+                            check.number(c.name, c.low, c.high),
+                        ))
+            Decimal: check.complain(c.name, "cannot be read from a form")
+            Flag:
+                let ticked = if check.ticked(c.name): 1
+                else: 0
+                row.push(web_data.number_cell(c.name, ticked))
+    row
+
+## The number in column `column` of row `row`, or 0.
+pub fn integer(rows: &sql.Rows, row: i64, column: Str) -> i64:
+    examples: integer(&found(), 0, "n") == 7
+    match rows.get(row, column):
+        None: 0
+        Some(value):
+            match value:
+                Integer(value: n): n
+                Null: 0
+                Real: 0
+                Text: 0
+                Blob: 0
+
+## The text in column `column` of row `row`, or empty.
+pub fn text(rows: &sql.Rows, row: i64, column: Str) -> Untrusted[Str]:
+    examples: text(&found(), 0, "t") == "a"
+    match rows.get(row, column):
+        None: Untrusted("")
+        Some(value):
+            match value:
+                Text(value: s): s
+                Integer(value: n): Untrusted("{n}")
+                Null: Untrusted("")
+                Real(value: x): Untrusted("{x}")
+                Blob: Untrusted("")
+
+fn found() -> sql.Rows:
+    sql.Rows(
+        names: [Untrusted("n"), Untrusted("t")],
+        cells: [[sql.Integer(value: 7), sql.Text(value: Untrusted("a"))]],
+    )
+
+## The page a query names, from 1.
+pub fn page_number(said: Untrusted[Str]) -> i64:
+    ensures 1 <= result <= 1000000
+    examples:
+        page_number(Untrusted("3")) == 3
+        page_number(Untrusted("")) == 1
+        page_number(Untrusted("-5")) == 1
+    match said.to_i64():
+        Some(n):
+            if 1 <= n <= 1000000: n
+            else: 1
+        None: 1
+
+## How many pages of `size` rows `rows` rows fill.
+pub fn page_count(rows: i64, size: i64) -> i64:
+    requires 1 <= size <= 1000
+    ensures result >= 1
+    examples:
+        page_count(0, 10) == 1
+        page_count(21, 10) == 3
+    if rows <= 0: return 1
+    var full = rows / size
+    if rows % size != 0: full += 1
+    full

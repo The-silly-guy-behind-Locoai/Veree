@@ -63,6 +63,13 @@ fn driver_manages_packages_like_rust() {
     assert_eq!(toml, "[package]\nname = \"my_tool\"\nversion = \"0.1.0\"\n");
     assert_eq!(run_in(&root, &["new", "my_tool"]).2, 1);
     assert_eq!(run_in(&root, &["new", "Bad"]).2, 1);
+    // `new --web`: the same files.
+    assert_eq!(run_in(&root, &["new", "--web", "my_site"]).2, 0);
+    assert_eq!(veree_cli::new_web_package(&root.join("rust_site")).code, 0);
+    for file in ["main.vr", "theme.vr", ".gitignore"] {
+        let read = |dir: &str| std::fs::read_to_string(root.join(dir).join(file)).unwrap();
+        assert_eq!(read("my_site"), read("rust_site"), "{file}");
+    }
     // `approve`: the same manifest after each, and the same refusals.
     let theirs = root.join("theirs/veree.toml");
     for (dep, effect) in [

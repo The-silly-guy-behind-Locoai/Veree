@@ -55,7 +55,10 @@ pub fn run(args: [Str]) ! clock, diverge, fs, io, net, proc, rand:
             "the driver written in Veree does not have `veree {args[0]}`; run it without VEREE_DRIVER",
         ))
     if args.len == 2 and args[0] == "new":
-        setup.new_package(args[1])
+        setup.new_package(args[1], false)
+        return
+    if args.len == 3 and args[0] == "new" and args[1] == "--web":
+        setup.new_package(args[2], true)
         return
     if args.len == 2 and args[0] == "grammar" and args[1] == "--json-schema":
         let made = schema.json_schema()
@@ -259,7 +262,7 @@ pub fn usage() ! io:
     eprint("       veree grammar --check FILE")
     eprint("       veree grammar --json-schema")
     eprint("       veree approve DEP EFFECT")
-    eprint("       veree new FOLDER")
+    eprint("       veree new [--web] FOLDER")
     exit(2)
 
 # The commands on git dependencies, which only the Rust binary has.

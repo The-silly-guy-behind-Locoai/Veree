@@ -258,24 +258,47 @@ pub fn new_key() -> Result[Str, Str] ! proc:
     match run_program("od", ["-An", "-v", "-tx1", "-N32", "/dev/urandom"], ""):
         Err(why): Err(why)
         Ok(done):
-            var bytes: [i64] = []
-            for i in 0..done.out.len:
-                let b = done.out.byte(i)
-                if 48 <= b <= 57 or 97 <= b <= 102: bytes.push(b)
-            if done.code != 0 or bytes.len != 64:
-                return Err("cannot read /dev/urandom with od")
-            match Str.from_bytes(bytes):
-                Some(text): key_text(text)
+            match read_key(done.out):
+                Some(key):
+                    if done.code == 0 and key.len == 64: return Ok(key)
+                    Err("cannot read /dev/urandom with od")
                 None: Err("cannot read /dev/urandom with od")
 
-fn key_text(text: Untrusted[Str]) -> Result[Str, Str]:
-    var bytes: [i64] = []
-    for i in 0..text.len: bytes.push(text.byte(i))
+## A key kept as text, such as a key file holds: hexadecimal digits, with
+## spaces and line breaks anywhere; None for anything else, or too short.
+pub fn read_key(text: Untrusted[Str]) -> Option[Str]:
+    examples:
+        read_key(Untrusted("00112233 445566778899\naabbccddeeff00112233445566778899aabbccddeeff\n")) is Some
+        read_key(Untrusted("short")) == None
     let digits = "0123456789abcdef"
     var out: [Str] = []
-    for i in 0..bytes.len:
+    for i in 0..text.len:
+        let b = text.byte(i)
+        if b == 32 or b == 10 or b == 13: continue
         var found = ""
         for k in 0..16:
-            if digits.byte(k) == bytes[i]: found = digits[k..k + 1]
+            if digits.byte(k) == b: found = digits[k..k + 1]
+        if found == "": return None
         out.push(found)
-    Ok(Str.join(out, ""))
+    let key = Str.join(out, "")
+    if not 32 <= key.len <= 1000: return None
+    Some(key)
+
+## The key in the file `path`; if there is none, a new one is made, written
+## there and closed to other users. Keep that file out of version control.
+pub fn key_file(path: Str) -> Result[Str, Str] ! fs, proc:
+    match read_file(path):
+        Ok(text):
+            match read_key(text):
+                Some(key): Ok(key)
+                None: Err("`{path}` does not hold a key of hexadecimal digits")
+        Err:
+            match new_key():
+                Err(why): Err(why)
+                Ok(key):
+                    match write_file(path, "{key}\n"):
+                        Err(why): Err(why)
+                        Ok:
+                            match run_program("chmod", ["600", path], ""):
+                                Ok: Ok(key)
+                                Err(why): Err(why)

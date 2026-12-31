@@ -51,7 +51,7 @@ pub use proving::{explain, prove, prove_saving, strength, test_chosen, test_foun
 pub use publish::publish;
 pub use record::{replay_trace, run_recording};
 pub use replay::{Replay, replay};
-pub use setup::{approve, new_package};
+pub use setup::{WEB_IGNORED, WEB_MAIN, WEB_THEME, approve, new_package, new_web_package};
 pub use trust::trust;
 pub use update::update;
 

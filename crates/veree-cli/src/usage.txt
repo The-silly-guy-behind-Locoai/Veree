@@ -48,7 +48,8 @@ commands:
                               --record saves the input and output to a trace
   replay <trace>              rerun a recorded program on its recorded input
                               and report the first difference
-  new <folder>                create a package: veree.toml and main.vr
+  new [--web] <folder>        create a package: veree.toml and main.vr; --web
+                              gives a web app with a table, a form and a theme
   add <name> <source> [--tag T | --rev COMMIT]
                               add a dependency to ./veree.toml: a folder, or
                               a git repository (https://, ssh://, file:// or
