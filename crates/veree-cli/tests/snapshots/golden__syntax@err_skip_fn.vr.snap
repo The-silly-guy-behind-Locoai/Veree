@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_skip_fn.vr
+---
+--- stderr ---
+[V0170] Error: `@skip` marks a `test` block
+   ╭─[ err_skip_fn.vr:1:2 ]
+   │
+ 1 │ @skip("x")
+   │  ──┬─  
+   │    ╰─── misplaced_attribute
+   │ 
+   │ Help: write it on the line above `test "...":`
+───╯
+--- exit code 1 ---

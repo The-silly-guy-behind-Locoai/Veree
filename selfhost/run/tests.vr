@@ -12,6 +12,7 @@ use run.calls
 use run.eval
 use run.props
 use run.value
+use syntax.tree
 
 # Something to run, with the name it is shown and chosen by: an
 # `example` or a `test` (`at` is its body), a `property` (`at` is its
@@ -20,18 +21,23 @@ pub type Item:
     label: Untrusted[Str]
     kind: Str
     at: i64
+    # The reason of a test's `@skip`, in quotes as written, and its
+    # `tag("...")` attributes.
+    skip: Untrusted[Str]
+    tags: [Untrusted[Str]]
 
 # How many passed and failed, and the steps each run took with its name.
 pub type Report:
     passed: i64
     failed: i64
+    skipped: i64
     steps: [i64]
     names: [Untrusted[Str]]
 
 impl Report:
     pub fn new() -> Report:
         examples: Report.new().passed == 0
-        Report(passed: 0, failed: 0, steps: [], names: [])
+        Report(passed: 0, failed: 0, skipped: 0, steps: [], names: [])
 
     pub fn count(&mut self, ok: bool):
         examples: counted() == 1
@@ -47,29 +53,49 @@ fn counted() -> i64:
     r.count(false)
     r.failed
 
-# The examples and tests of the main file, then its properties.
-pub fn items(c: &state.Checker, files: &gen.Gen) -> [Item]:
+fn item(label: Untrusted[Str], kind: Str, at: i64) -> Item:
+    Item(label: label, kind: kind, at: at, skip: Untrusted(""), tags: [])
+
+# The examples and tests of the main file, whose items are `nodes`, then
+# its properties.
+pub fn items(c: &state.Checker, files: &gen.Gen, nodes: &[tree.Node]) -> [Item]:
     examples:
-        items(&state.Checker.new(), &gen.Gen.new(Untrusted(""), Untrusted(""), [])).len == 0
+        items(&state.Checker.new(), &gen.Gen.new(Untrusted(""), Untrusted(""), []), &[]).len == 0
     var out: [Item] = []
+    # The attributes of each `test`, in the order written.
+    var marks: [[Untrusted[Str]]] = []
+    var held: [Untrusted[Str]] = []
+    for n in nodes:
+        if n.kind == "Attr": held.push(n.text)
+        else:
+            if n.kind == "Test": marks.push(held.clone())
+            if n.kind != "Pub": held = []
+    var tests = 0
     for i in 0..c.bodies.len:
-        var label = c.bodies[i].label
+        let label = c.bodies[i].label
         if label.len > 0:
-            var kind = "test"
             if label.len > 7 and label[0..7] == "example":
-                kind = "example"
                 let body = c.bodies[i].body.clone()
                 let text = files.text(body.start, body.end)
-                label = "{label}: `{text}`"
-            out.push(Item(label: label, kind: kind, at: i))
+                out.push(item("{label}: `{text}`", "example", i))
+            else:
+                var made = item(label, "test", i)
+                if tests < marks.len: mark(&mut made, &marks[tests])
+                tests += 1
+                out.push(made)
     for k in 0..c.fns.len:
         if props.tested(&c, k):
-            out.push(Item(
-                label: "property {files.shown(k)}",
-                kind: "property",
-                at: k,
-            ))
+            out.push(item("property {files.shown(k)}", "property", k))
     out
+
+# Give a test what its attributes say: the reason of `skip("...")` as it
+# is written, and each `tag("...")` whole.
+fn mark(it: &mut Item, attrs: &[Untrusted[Str]]):
+    for a in attrs:
+        if a.len > 6 and a[0..5] == "skip(":
+            it.kind = "skipped"
+            it.skip = a[5..a.len - 1]
+        else: it.tags.push(a)
 
 # Run an example, a test or a property and print its lines.
 pub fn run_item(
@@ -83,6 +109,10 @@ pub fn run_item(
         if found >= 0:
             report.count(found == 0)
             report.took(steps, item.label)
+        return
+    if item.kind == "skipped":
+        report.skipped += 1
+        print("{item.label} skipped: {item.skip}")
         return
     one(&w, &item, &mut report)
 

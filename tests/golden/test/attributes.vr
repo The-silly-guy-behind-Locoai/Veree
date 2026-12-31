@@ -1,0 +1,19 @@
+# `@skip` leaves a test out and says why; `@tag` names a group to run or
+# to leave out.
+
+@tag("slow")
+test "a long sum":
+    var sum = 0
+    for i in 0..1000: sum += i
+    assert sum == 499500
+
+@skip("not written \"yet\"")
+test "to come": assert false
+
+@tag("io")
+@tag("slow")
+test "both": assert 1 + 1 == 2
+
+test "plain": assert true
+
+fn main(): print(1)

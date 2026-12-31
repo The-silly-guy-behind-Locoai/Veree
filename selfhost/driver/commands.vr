@@ -246,7 +246,9 @@ pub fn usage() ! io:
     )
     eprint("       veree run [--record TRACE] FILE WORDS...")
     eprint("       veree replay TRACE")
-    eprint("       veree test [-k TEXT] [--list] [--slowest N] FILE")
+    eprint(
+        "       veree test [-k TEXT] [--tag A] [--skip-tag A] [--list] [--slowest N] FILE",
+    )
     eprint("       veree diff OLD NEW")
     eprint("       veree publish FOLDER")
     eprint("       veree check --explore [--tasks N] [--steps N] FILE")

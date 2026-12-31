@@ -9,19 +9,25 @@ pub struct TestOptions {
     pub list: bool,
     /// `--slowest N`: also list the N runs that took the most steps.
     pub slowest: Option<usize>,
+    /// `--tag A`: only tests with one of these tags.
+    pub tags: Vec<String>,
+    /// `--skip-tag A`: no tests with one of these tags.
+    pub skip_tags: Vec<String>,
 }
 
 impl TestOptions {
     /// Whether the options leave anything out.
     pub(crate) fn chooses(&self) -> bool {
-        self.filter.is_some()
+        self.filter.is_some() || !self.tags.is_empty() || !self.skip_tags.is_empty()
     }
 
-    /// Whether the run named `label` is chosen.
-    pub(crate) fn wants(&self, label: &str) -> bool {
-        match &self.filter {
-            Some(text) => label.contains(text.as_str()),
-            None => true,
-        }
+    /// Whether the run named `label`, with the tags `tags`, is chosen.
+    pub(crate) fn wants(&self, label: &str, tags: &[String]) -> bool {
+        let named = self
+            .filter
+            .as_ref()
+            .is_none_or(|t| label.contains(t.as_str()));
+        let tagged = self.tags.is_empty() || self.tags.iter().any(|t| tags.contains(t));
+        named && tagged && !self.skip_tags.iter().any(|t| tags.contains(t))
     }
 }

@@ -5,7 +5,7 @@ expression: "veree_grammar::gbnf()"
 # The grammar of Veree source in canonical layout (`veree fmt`), as GBNF.
 # Statements may be nested 8 deep.
 root ::= ("\n" | item)*
-item ::= comment "\n" | "@level " ident "\n" | "module " dotted ("  " comment)? "\n" | "use " dotted ("  " comment)? "\n" | ("@" ident "\n")* "pub "? type-decl | "pub "? fn-0 | "test " string block-0 | "pub "? "macro " fn-0 | "pub "? "macro " ident ("(" (("\n" " "*)? ident ((", " | "," "\n" " "*) ident)* (","? "\n" " "*)?)? ")") (" = " expr ("  " comment)? "\n" | block-0) | style-decl | view-decl | impl | trait
+item ::= comment "\n" | "@level " ident "\n" | "module " dotted ("  " comment)? "\n" | "use " dotted ("  " comment)? "\n" | ("@" ident "\n")* "pub "? type-decl | "pub "? fn-0 | (("@skip(" | "@tag(") string ")" "\n")* "test " string block-0 | "pub "? "macro " fn-0 | "pub "? "macro " ident ("(" (("\n" " "*)? ident ((", " | "," "\n" " "*) ident)* (","? "\n" " "*)?)? ")") (" = " expr ("  " comment)? "\n" | block-0) | style-decl | view-decl | impl | trait
 type-decl ::= "type " ident state-params? (":" ("  " comment)? "\n" ("\n"* "    " (comment | ident ": " type ("  " comment)?) "\n")+ | " = " type-rhs ("  " comment)? "\n")
 state-params ::= "[" (ident (": " ident (" or " ident)*)?) (", " (ident (": " ident (" or " ident)*)?))* "]"
 type-rhs ::= "unit" | "distinct " type | type " where " expr | (ident ("(" (ident ": " type) (", " (ident ": " type))* ")")?) (" or " (ident ("(" (ident ": " type) (", " (ident ": " type))* ")")?))*

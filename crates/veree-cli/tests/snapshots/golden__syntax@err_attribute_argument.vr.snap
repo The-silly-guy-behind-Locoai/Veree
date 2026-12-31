@@ -1,0 +1,48 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_attribute_argument.vr
+---
+--- stderr ---
+[V0171] Error: `@tag` takes a name in quotes
+   ╭─[ err_attribute_argument.vr:1:2 ]
+   │
+ 1 │ @tag(slow)
+   │  ─┬─  
+   │   ╰─── bad_attribute
+   │ 
+   │ Help: write `@tag("slow")`
+───╯
+[V0171] Error: `@skip` takes a reason in quotes
+   ╭─[ err_attribute_argument.vr:4:2 ]
+   │
+ 4 │ @skip("")
+   │  ──┬─  
+   │    ╰─── bad_attribute
+   │ 
+   │ Help: write `@skip("why")`
+───╯
+[V0171] Error: `@skip` takes a reason in quotes
+   ╭─[ err_attribute_argument.vr:7:2 ]
+   │
+ 7 │ @skip
+   │  ──┬─  
+   │    ╰─── bad_attribute
+   │ 
+   │ Help: write `@skip("why")`
+───╯
+[V0010] Error: `@skip` is written twice
+    ╭─[ err_attribute_argument.vr:11:2 ]
+    │
+ 11 │ @skip("b")
+    │  ──┬─  
+    │    ╰─── unexpected_token
+────╯
+[V0010] Error: `@tag` is written twice
+    ╭─[ err_attribute_argument.vr:15:2 ]
+    │
+ 15 │ @tag("a")
+    │  ─┬─  
+    │   ╰─── unexpected_token
+────╯
+--- exit code 1 ---

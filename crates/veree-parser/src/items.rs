@@ -97,6 +97,35 @@ impl Parser {
         })
     }
 
+    /// `@skip` and `@tag` go before a `test`, the others before a `type`.
+    fn attributes_fit(&mut self, attrs: &[Name]) -> PResult<()> {
+        let test = matches!(self.peek(), TokenKind::Keyword(Keyword::Test));
+        // The first attribute that does not go here.
+        let Some(wrong) = attrs.iter().find(|a| a.text.contains('(') != test) else {
+            if test || matches!(self.peek(), TokenKind::Keyword(Keyword::Type)) {
+                return Ok(());
+            }
+            return Err(self
+                .unexpected("`type` after an attribute")
+                .with_hint("`@linear` and `@must_use` mark a type declaration"));
+        };
+        let word = wrong.text.split('(').next().unwrap_or_default();
+        let (message, hint) = if test {
+            (
+                format!("`@{word}` marks a type declaration, not a test"),
+                "remove it, or write it above a `type`",
+            )
+        } else {
+            (
+                format!("`@{word}` marks a `test` block"),
+                "write it on the line above `test \"...\":`",
+            )
+        };
+        Err(self
+            .error(codes::MISPLACED_ATTRIBUTE, wrong.span, message)
+            .with_hint(hint))
+    }
+
     /// Parse one top-level item. Returns false at the end of the file.
     fn item(&mut self) -> PResult<bool> {
         {
@@ -119,10 +148,8 @@ impl Parser {
             }
             let attrs = self.attributes()?;
             let public = self.eat_kw(Keyword::Pub);
-            if !attrs.is_empty() && !matches!(self.peek(), TokenKind::Keyword(Keyword::Type)) {
-                return Err(self
-                    .unexpected("`type` after an attribute")
-                    .with_hint("`@linear` and `@must_use` mark a type declaration"));
+            if !attrs.is_empty() {
+                self.attributes_fit(&attrs)?;
             }
             if public
                 && !matches!(

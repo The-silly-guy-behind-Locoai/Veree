@@ -1,0 +1,2 @@
+@skip("x")
+fn main(): print(1)

@@ -289,3 +289,24 @@ fn proof_cache() {
     assert_eq!(first.stdout, second.stdout);
     assert_eq!(first.status.code(), second.status.code());
 }
+
+/// What `veree test` runs with options that choose.
+#[test]
+fn test_options() {
+    let path = repo_root().join("tests/golden/test/attributes.vr");
+    let file = load(&path);
+    let choose = |set: fn(&mut veree_cli::TestOptions)| {
+        let mut options = veree_cli::TestOptions::default();
+        set(&mut options);
+        show(&veree_cli::test_chosen(&file, &options))
+    };
+    let runs = [
+        choose(|o| o.list = true),
+        choose(|o| o.filter = Some("to".into())),
+        choose(|o| o.slowest = Some(2)),
+        choose(|o| o.tags = vec!["io".into(), "slow".into()]),
+        choose(|o| o.skip_tags = vec!["slow".into()]),
+        choose(|o| o.tags = vec!["none".into()]),
+    ];
+    insta::assert_snapshot!(runs.join("\n----\n"));
+}

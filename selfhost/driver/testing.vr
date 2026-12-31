@@ -8,6 +8,7 @@ use driver.checking
 use driver.saved
 use run.start
 use run.tests
+use syntax.chars
 
 # The options: `filter` keeps names that contain it (when `filtered`),
 # `list` prints names only, `slowest` lists that many of the runs that
@@ -17,18 +18,28 @@ pub type Options:
     filter: Str
     list: bool
     slowest: i64
+    tags: [Str]
+    skip_tags: [Str]
 
 # Whether `args` are a test command this understands: then it has run.
 pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
     examples: not command([])
-    var o = Options(filtered: false, filter: "", list: false, slowest: -1)
+    var o = Options(
+        filtered: false,
+        filter: "",
+        list: false,
+        slowest: -1,
+        tags: [],
+        skip_tags: [],
+    )
     var path = ""
     var paths = 0
     var i = 1
     for i < args.len:
         decreases args.len - i
         let word = args[i]
-        let valued = word == "-k" or word == "--slowest"
+        let tagging = word == "--tag" or word == "--skip-tag"
+        let valued = word == "-k" or word == "--slowest" or tagging
         if valued and i + 1 >= args.len: return false
         if word == "-k":
             o.filtered = true
@@ -39,6 +50,8 @@ pub fn command(args: [Str]) -> bool ! clock, diverge, fs, io, net, proc, rand:
                     if n < 0: return false
                     o.slowest = n
                 None: return false
+        elif word == "--tag": o.tags.push(args[i + 1])
+        elif word == "--skip-tag": o.skip_tags.push(args[i + 1])
         elif word == "--list": o.list = true
         elif word.len > 0 and word.byte(0) == 45: return false
         else:
@@ -62,18 +75,22 @@ fn run(path: Str, src: Untrusted[Str], o: Options):
     if whole.c.diags.len > 0: checking.report(&whole)
     let k = checking.trusting_used(whole)
     let w = start.world(&k.c, &k.files)
-    var items = tests.items(&k.c, &w.g)
+    var items = tests.items(&k.c, &w.g, &k.parsed[0])
     let calls = saved.found_calls(path)
     for i in 0..calls.len:
+        let label = "{calls[i].name}: `{saved.one_line(calls[i].text)}`"
         items.push(tests.Item(
-            label: "{calls[i].name}: `{saved.one_line(calls[i].text)}`",
+            label: label,
             kind: "saved",
             at: i,
+            skip: Untrusted(""),
+            tags: [],
         ))
     var chosen: [tests.Item] = []
     for item in items:
-        if wanted(&o, item.label): chosen.push(item)
-    if chosen.len == 0 and o.filtered:
+        if wanted(&o, &item): chosen.push(item.clone())
+    let choosing = o.filtered or o.tags.len > 0 or o.skip_tags.len > 0
+    if chosen.len == 0 and choosing:
         eprint("error: no test matches")
         exit(2)
     if o.list:
@@ -89,12 +106,25 @@ fn run(path: Str, src: Untrusted[Str], o: Options):
             report.count(verdict == "ok")
     finish(&report, &o, items.len - chosen.len)
 
-fn wanted(o: &Options, label: Untrusted[Str]) -> bool:
+fn wanted(o: &Options, item: &tests.Item) -> bool:
+    var tagged = o.tags.len == 0
+    for t in o.tags:
+        if has(&item.tags, t): tagged = true
+    for t in o.skip_tags:
+        if has(&item.tags, t): return false
+    if not tagged: return false
     if not o.filtered: return true
     let text = o.filter
+    let label = item.label
     if text.len > label.len: return false
     for i in 0..label.len - text.len + 1:
         if label[i..i + text.len] == text: return true
+    false
+
+fn has(tags: &[Untrusted[Str]], tag: Str) -> bool:
+    let written = "tag({chars.literal(Untrusted(tag))})"
+    for t in tags:
+        if t == written: return true
     false
 
 # The report's last lines: the slowest runs and the counts.
@@ -115,6 +145,7 @@ fn finish(report: &tests.Report, o: &Options, left_out: i64):
             shown[best] = true
             print("    {report.steps[best]} steps: {report.names[best]}")
     var said = "{report.passed} passed, {report.failed} failed"
+    if report.skipped > 0: said = "{said}, {report.skipped} skipped"
     if left_out > 0: said = "{said}, {left_out} left out"
     print(said)
     if report.failed > 0: exit(1)

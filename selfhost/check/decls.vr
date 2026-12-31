@@ -30,7 +30,8 @@ pub fn declare_types(c: &mut state.Checker, files: &[[tree.Node]]) ! diverge:
             if is_type(item.kind): declare_type(&mut c, &item, public)
             if item.kind == "Attr": attrs.push(item.clone())
             elif item.kind != "Pub":
-                declare_attrs(&mut c, &attrs, &item)
+                # A test's `@skip` and `@tag` are its own (run/tests.vr).
+                if item.kind != "Test": declare_attrs(&mut c, &attrs, &item)
                 attrs = []
             public = item.kind == "Pub"
     var next = 0

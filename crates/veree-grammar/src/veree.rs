@@ -78,7 +78,17 @@ fn items(g: &mut Grammar) {
                 r("type-decl"),
             ]),
             seq(vec![opt(lit("pub ")), r("fn-0")]),
-            seq(vec![lit("test "), r("string"), r("block-0")]),
+            seq(vec![
+                star(seq(vec![
+                    alt(vec![lit("@skip("), lit("@tag(")]),
+                    r("string"),
+                    lit(")"),
+                    nl(),
+                ])),
+                lit("test "),
+                r("string"),
+                r("block-0"),
+            ]),
             seq(vec![opt(lit("pub ")), lit("macro "), r("fn-0")]),
             seq(vec![
                 opt(lit("pub ")),

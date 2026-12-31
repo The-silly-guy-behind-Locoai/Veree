@@ -1,0 +1,4 @@
+@linear
+test "t": assert true
+
+fn main(): print(1)

@@ -221,6 +221,10 @@ pub struct TExample {
 pub struct TTest {
     pub name: String,
     pub func: FnId,
+    /// `@skip("why")`: the reason the test is not run.
+    pub skip: Option<String>,
+    /// The `@tag("name")`s, sorted.
+    pub tags: Vec<String>,
 }
 
 /// Law `name` of trait `trait_name` for type `ty_name`.

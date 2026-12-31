@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: out
+input_file: tests/golden/syntax/err_linear_test.vr
+---
+--- stderr ---
+[V0170] Error: `@linear` marks a type declaration, not a test
+   ╭─[ err_linear_test.vr:1:2 ]
+   │
+ 1 │ @linear
+   │  ───┬──  
+   │     ╰──── misplaced_attribute
+   │ 
+   │ Help: remove it, or write it above a `type`
+───╯
+--- exit code 1 ---

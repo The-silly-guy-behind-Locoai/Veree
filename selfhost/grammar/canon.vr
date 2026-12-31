@@ -102,7 +102,17 @@ fn items(g: &mut gbnf.Grammar):
                 r("type-decl"),
             ]),
             gbnf.seq([pub_word(), r("fn-0")]),
-            gbnf.seq([l("test "), r("string"), r("block-0")]),
+            gbnf.seq([
+                gbnf.star(gbnf.seq([
+                    gbnf.alt([l("@skip("), l("@tag(")]),
+                    r("string"),
+                    l(")"),
+                    nl(),
+                ])),
+                l("test "),
+                r("string"),
+                r("block-0"),
+            ]),
             gbnf.seq([pub_word(), l("macro "), r("fn-0")]),
             gbnf.seq([
                 pub_word(),

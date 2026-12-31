@@ -339,13 +339,11 @@ pub fn test_chosen(file: &SourceFile, options: &TestOptions) -> Outcome {
             .file_name()
             .map(|n| n.to_string_lossy().into_owned())
             .unwrap_or_default();
-        items.push(Item {
-            label: format!("{name}: `{}`", one_line(&call)),
-            case: Case::Saved(call),
-        });
+        let label = format!("{name}: `{}`", one_line(&call));
+        items.push(Item::new(label, Case::Saved(call)));
     }
     let all = items.len();
-    items.retain(|i| options.wants(&i.label));
+    items.retain(|i| options.wants(&i.label, &i.tags));
     if items.is_empty() && options.chooses() {
         return Outcome {
             stderr: "error: no test matches\n".to_string(),
@@ -403,6 +401,9 @@ fn finish(mut report: Report, options: &TestOptions, left_out: usize) -> Outcome
     }
     let (passed, failed) = (report.passed, report.failed);
     report.out += &format!("{passed} passed, {failed} failed");
+    if report.skipped > 0 {
+        report.out += &format!(", {} skipped", report.skipped);
+    }
     if left_out > 0 {
         report.out += &format!(", {left_out} left out");
     }

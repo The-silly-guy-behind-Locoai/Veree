@@ -3,7 +3,6 @@ module syntax.items
 # The items of a file: functions, types, `impl` blocks, traits, tests,
 # macros, `use` and `module` lines, attributes, and through
 # syntax.views, views and styles.
-
 use syntax.code
 use syntax.lex
 use syntax.members
@@ -102,38 +101,14 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
         p.end_line()
         return
     let attrs = out.len
-    for p.eat("Punct", "@"):
-        # The name, with its span, is the info: the dump shows no span.
-        let named = p.named("an attribute, like `linear`")
-        let known = named.text == "linear" or named.text == "must_use"
-        var twice = false
-        for i in attrs..out.len:
-            if out[i].kind == "Attr" and out[i].text == named.text: twice = true
-        if not known:
-            p.say(
-                "V0010",
-                named.start,
-                named.end,
-                "unknown attribute `@{named.text}`",
-                Untrusted("the attributes are `@linear` and `@must_use`"),
-            )
-        if twice:
-            let message = "`@{named.text}` is written twice"
-            p.say("V0010", named.start, named.end, message, Untrusted(""))
-        var attr = tree.node("Attr", named.text)
-        attr.info = [named]
-        out.push(attr)
-        p.end_line()
-    let marked = out.len > attrs
+    attributes(&mut p, &mut out)
+    var marks: [tree.Node] = []
+    for i in attrs..out.len: marks.push(out[i].clone())
     let public = p.eat("Keyword", "pub")
     if public: out.push(tree.bare("Pub"))
     let first = p.text(0)
     let key = p.kind(0) == "Keyword"
-    if marked and not (key and first == "type"):
-        p.fail_hint(
-            "`type` after an attribute",
-            "`@linear` and `@must_use` mark a type declaration",
-        )
+    if marks.len > 0: fit(&mut p, &marks)
     let shared = key and (first == "fn" or first == "type" or first == "view")
     let mac = p.at("Ident", "macro") and is_macro(&p)
     if public and not (shared or mac or views.at_style(&p)):
@@ -172,6 +147,120 @@ fn item_nodes(p: &mut parse.Parser, out: &mut [tree.Node]):
             "`fn` or `type`",
             "statements must be inside a function, such as `fn main():`",
         )
+
+# `@linear`, `@must_use`, `@skip("why")`, `@tag("slow")`: one attribute
+# per line before an item. One with an argument keeps it in its name,
+# written the one way it may be.
+fn attributes(p: &mut parse.Parser, out: &mut [tree.Node]):
+    let first = out.len
+    for p.eat("Punct", "@"):
+        # The name, with its span, is the info: the dump shows no span.
+        var named = p.named("an attribute, like `linear`")
+        let word = named.text
+        let of_test = word == "skip" or word == "tag"
+        if not of_test and word != "linear" and word != "must_use":
+            p.say(
+                "V0010",
+                named.start,
+                named.end,
+                "unknown attribute `@{word}`",
+                Untrusted(
+                    "the attributes are `@linear`, `@must_use`, `@skip(\"why\")` and `@tag(\"name\")`",
+                ),
+            )
+        var written = word
+        if of_test:
+            let text = attribute_text(&mut p, &named)
+            written = "{word}(\"{text}\")"
+        # A test may have several tags, but one of anything else.
+        var twice = false
+        for i in first..out.len:
+            if out[i].kind == "Attr":
+                let other = out[i].text
+                if other == written: twice = true
+                if word == "skip" and other.len > 5 and other[0..5] == "skip(":
+                    twice = true
+        if twice:
+            let message = "`@{word}` is written twice"
+            p.say("V0010", named.start, named.end, message, Untrusted(""))
+        var attr = tree.node("Attr", written)
+        attr.info = [named]
+        out.push(attr)
+        p.end_line()
+
+# The `("text")` of `@skip` and `@tag`.
+fn attribute_text(p: &mut parse.Parser, named: &tree.Node) -> Untrusted[Str]:
+    var text = Untrusted("")
+    var good = false
+    if p.eat("Punct", "(") and p.kind(0) == "Str":
+        let parts = p.parts()
+        if (
+            parts.len == 1
+            and parts[0].kind == "Text"
+            and not blank(parts[0].text)
+        ):
+            text = parts[0].text
+            p.bump()
+            good = p.eat("Punct", ")")
+    if not good:
+        var what = "a name"
+        var example = "slow"
+        if named.text == "skip":
+            what = "a reason"
+            example = "why"
+        p.say(
+            "V0171",
+            named.start,
+            named.end,
+            "`@{named.text}` takes {what} in quotes",
+            "write `@{named.text}(\"{example}\")`",
+        )
+    text
+
+# `@skip` and `@tag` go before a `test`, the others before a `type`.
+fn fit(p: &mut parse.Parser, marks: &[tree.Node]):
+    let key = p.kind(0) == "Keyword"
+    let next = p.text(0)
+    let tested = key and next == "test"
+    let typed = key and next == "type"
+    # The first attribute that does not go here.
+    var wrong = -1
+    for i in 0..marks.len:
+        if wrong < 0 and has_argument(marks[i].text) != tested: wrong = i
+    if wrong < 0:
+        if not tested and not typed:
+            p.fail_hint(
+                "`type` after an attribute",
+                "`@linear` and `@must_use` mark a type declaration",
+            )
+        return
+    let at = marks[wrong].info[0].clone()
+    var word = marks[wrong].text
+    for i in 0..word.len:
+        if word.byte(i) == 40:
+            word = word[0..i]
+            break
+    if tested:
+        p.say(
+            "V0170",
+            at.start,
+            at.end,
+            "`@{word}` marks a type declaration, not a test",
+            Untrusted("remove it, or write it above a `type`"),
+        )
+        return
+    p.say(
+        "V0170",
+        at.start,
+        at.end,
+        "`@{word}` marks a `test` block",
+        Untrusted("write it on the line above `test \"...\":`"),
+    )
+
+fn has_argument(attr: Untrusted[Str]) -> bool:
+    for i in 0..attr.len:
+        if attr.byte(i) == 40: return true
+    false
 
 # Whether `macro` starts a macro: `macro name(` or `macro fn`.
 fn is_macro(p: &parse.Parser) -> bool:

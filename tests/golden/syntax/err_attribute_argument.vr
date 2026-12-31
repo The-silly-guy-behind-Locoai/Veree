@@ -1,0 +1,18 @@
+@tag(slow)
+test "t": assert true
+
+@skip("")
+test "u": assert true
+
+@skip
+test "v": assert true
+
+@skip("a")
+@skip("b")
+test "w": assert true
+
+@tag("a")
+@tag("a")
+test "x": assert true
+
+fn main(): print(1)

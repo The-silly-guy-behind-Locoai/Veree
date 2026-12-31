@@ -92,6 +92,10 @@ fn test_options(flags: &[String]) -> Result<veree_cli::TestOptions, String> {
                 Ok(n) => o.slowest = Some(n),
                 Err(_) => return Err("`--slowest N` needs a number".to_string()),
             }
+        } else if let Some(tag) = f.strip_prefix("--tag=") {
+            o.tags.push(tag.to_string());
+        } else if let Some(tag) = f.strip_prefix("--skip-tag=") {
+            o.skip_tags.push(tag.to_string());
         } else if f == "--list" {
             o.list = true;
         }
@@ -144,6 +148,7 @@ fn dispatch(args: &[String]) -> Outcome {
             "--slowest",
             "--tag",
             "--rev",
+            "--skip-tag",
         ]
         .contains(&a.as_str())
         {
@@ -285,7 +290,11 @@ fn dispatch(args: &[String]) -> Outcome {
         numbers.extend(
             flags
                 .iter()
-                .filter(|f| f.starts_with("-k=") || f.starts_with("--slowest="))
+                .filter(|f| {
+                    ["-k=", "--slowest=", "--tag=", "--skip-tag="]
+                        .iter()
+                        .any(|name| f.starts_with(name))
+                })
                 .cloned(),
         );
     }

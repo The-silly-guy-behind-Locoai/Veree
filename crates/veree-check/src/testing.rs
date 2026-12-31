@@ -7,7 +7,7 @@
 
 use crate::{Checker, FnCtx, Mode};
 use veree_ast::tast::*;
-use veree_ast::{BlockId, FnDecl, ItemKind, Member, StmtKind};
+use veree_ast::{BlockId, FnDecl, ItemKind, Member, Name, StmtKind};
 use veree_diagnostics::Span;
 
 impl Checker<'_> {
@@ -31,7 +31,7 @@ impl Checker<'_> {
                         name,
                         name_span,
                         body,
-                    } => self.test(name, *name_span, *body),
+                    } => self.test(name, *name_span, *body, &item.attrs),
                     _ => {}
                 }
             }
@@ -72,15 +72,23 @@ impl Checker<'_> {
         }
     }
 
-    fn test(&mut self, name: &str, span: Span, body: BlockId) {
+    fn test(&mut self, name: &str, span: Span, body: BlockId, attrs: &[Name]) {
         self.probe_function(&format!("test {name:?}"), Some(body));
         let func = self.nullary(&format!("test {name:?}"), span, Ty::Unit, |c| {
             let block = c.ast.block(body);
             c.stmts(&block.stmts, Mode::Discard, true, block.span)
         });
+        let skip = attrs.iter().find_map(|a| argument(&a.text, "skip"));
+        let mut tags: Vec<String> = attrs
+            .iter()
+            .filter_map(|a| argument(&a.text, "tag"))
+            .collect();
+        tags.sort();
         self.prog.tests.push(TTest {
             name: name.to_string(),
             func,
+            skip,
+            tags,
         });
     }
 
@@ -122,4 +130,23 @@ impl Checker<'_> {
         });
         id
     }
+}
+
+/// The text of attribute `word("...")`, as the parser wrote it.
+fn argument(attr: &str, word: &str) -> Option<String> {
+    let quoted = attr.strip_prefix(word)?.strip_prefix("(\"")?;
+    let mut chars = quoted.strip_suffix("\")")?.chars();
+    let mut text = String::new();
+    while let Some(c) = chars.next() {
+        text.push(match c {
+            '\\' => match chars.next()? {
+                'n' => '\n',
+                't' => '\t',
+                'r' => '\r',
+                other => other,
+            },
+            other => other,
+        });
+    }
+    Some(text)
 }

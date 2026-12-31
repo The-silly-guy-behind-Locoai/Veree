@@ -20,7 +20,8 @@ commands:
                               then the failing calls saved in tests/found/;
                               -k TEXT runs the names that contain TEXT, --list
                               prints the names, --slowest N lists the N that
-                              took the most steps
+                              took the most steps, --tag A and --skip-tag A
+                              choose by `@tag("A")`
   explain <file>              say every contract in plain English
   export --lean <file>        write file.lean: the pure functions as Lean
                               definitions, their ensures as theorems, which

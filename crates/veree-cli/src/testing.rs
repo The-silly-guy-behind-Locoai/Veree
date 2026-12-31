@@ -9,7 +9,7 @@
 
 use crate::test_options::TestOptions;
 use veree_ast::tast::{FnId, TProgram};
-use veree_diagnostics::{Sources, quoted};
+use veree_diagnostics::{Sources, quoted, str_literal};
 use veree_interp::{CALL_STEPS, Property, Stop};
 
 /// The most calls and loop iterations one example or test may take.
@@ -22,6 +22,8 @@ const PROPERTY_CALLS: usize = 100;
 pub(crate) enum Case {
     Example(FnId),
     Test(FnId),
+    /// A test with `@skip`, and why.
+    Skipped(String),
     Property(FnId),
     /// A call saved in `tests/found/`: what to run it with.
     Saved(String),
@@ -31,6 +33,18 @@ pub(crate) enum Case {
 pub(crate) struct Item {
     pub label: String,
     pub case: Case,
+    /// The `@tag`s of a test.
+    pub tags: Vec<String>,
+}
+
+impl Item {
+    pub(crate) fn new(label: String, case: Case) -> Item {
+        Item {
+            label,
+            case,
+            tags: Vec::new(),
+        }
+    }
 }
 
 /// What running the chosen cases gave.
@@ -39,6 +53,7 @@ pub(crate) struct Report {
     pub out: String,
     pub passed: usize,
     pub failed: usize,
+    pub skipped: usize,
     /// The steps each case took, with its name, in the order run.
     pub steps: Vec<(u64, String)>,
 }
@@ -66,15 +81,18 @@ pub(crate) fn items(prog: &TProgram, sources: &Sources) -> Vec<Item> {
     let here = |f: FnId| prog.func(f).span.start < main_file;
     let mut items = Vec::new();
     for e in prog.examples.iter().filter(|e| here(e.func)) {
-        items.push(Item {
-            label: format!("example {}: `{}`", e.function, e.text),
-            case: Case::Example(e.func),
-        });
+        let label = format!("example {}: `{}`", e.function, e.text);
+        items.push(Item::new(label, Case::Example(e.func)));
     }
     for t in prog.tests.iter().filter(|t| here(t.func)) {
+        let case = match &t.skip {
+            Some(why) => Case::Skipped(why.clone()),
+            None => Case::Test(t.func),
+        };
         items.push(Item {
             label: format!("test {}", quoted(&t.name)),
-            case: Case::Test(t.func),
+            case,
+            tags: t.tags.clone(),
         });
     }
     let skipped = prog.not_compiled();
@@ -83,10 +101,10 @@ pub(crate) fn items(prog: &TProgram, sources: &Sources) -> Vec<Item> {
         if f.ensures.is_empty() || skipped.contains(&i) || !here(id) {
             continue;
         }
-        items.push(Item {
-            label: format!("property {}", f.name),
-            case: Case::Property(id),
-        });
+        items.push(Item::new(
+            format!("property {}", f.name),
+            Case::Property(id),
+        ));
     }
     items
 }
@@ -103,6 +121,10 @@ pub(crate) fn run_item(
     match item.case {
         Case::Example(f) => run_one(prog, sources, f, label, true, report),
         Case::Test(f) => run_one(prog, sources, f, label, false, report),
+        Case::Skipped(ref why) => {
+            report.skipped += 1;
+            report.out += &format!("{label} skipped: {}\n", str_literal(why));
+        }
         Case::Property(f) => run_property(prog, sources, f, label, report),
         Case::Saved(_) => unreachable!("saved calls are replayed by the caller"),
     }

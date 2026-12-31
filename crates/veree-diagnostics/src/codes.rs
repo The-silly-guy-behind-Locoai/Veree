@@ -99,6 +99,9 @@ pub const BAD_UNSAFE: Code = code("V0158", "bad_unsafe");
 pub const UNKNOWN_MACRO: Code = code("V0159", "unknown_macro");
 pub const BAD_MACRO: Code = code("V0160", "bad_macro");
 pub const BAD_FN_VALUE: Code = code("V0161", "bad_function_value");
+pub const MISPLACED_ATTRIBUTE: Code = code("V0170", "misplaced_attribute");
+pub const BAD_ATTRIBUTE: Code = code("V0171", "bad_attribute");
+pub const BAD_TEST_INPUT: Code = code("V0172", "bad_test_input");
 
 pub const NOT_FETCHED: Code = code("V0165", "package_not_fetched");
 pub const BAD_LOCK: Code = code("V0166", "bad_lock_file");

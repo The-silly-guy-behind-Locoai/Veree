@@ -1,0 +1,10 @@
+---
+source: crates/veree-cli/tests/tooling.rs
+expression: "show(&veree_cli::test_found(&load(path)))"
+input_file: tests/golden/test/attributes.vr
+---
+test "a long sum" ok
+test "to come" skipped: "not written \"yet\""
+test "both" ok
+test "plain" ok
+3 passed, 0 failed, 1 skipped

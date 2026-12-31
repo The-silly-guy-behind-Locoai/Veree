@@ -3,35 +3,73 @@
 
 use crate::{PResult, Parser};
 use veree_ast::*;
-use veree_diagnostics::codes;
-use veree_lexer::TokenKind;
+use veree_diagnostics::{Span, codes, str_literal, trim_end};
+use veree_lexer::{StrPart, TokenKind};
 
 impl Parser {
-    /// `@linear`, `@must_use`: one attribute per line before an item.
+    /// `@linear`, `@must_use`, `@skip("why")`, `@tag("slow")`: one
+    /// attribute per line before an item. One with an argument keeps it in
+    /// its name, written the one way it may be.
     pub(crate) fn attributes(&mut self) -> PResult<Vec<Name>> {
-        let mut attrs = Vec::new();
+        let mut attrs: Vec<Name> = Vec::new();
         while self.eat(&TokenKind::At) {
-            let name = self.ident("an attribute, like `linear`")?;
-            if !matches!(name.text.as_str(), "linear" | "must_use") {
+            let mut name = self.ident("an attribute, like `linear`")?;
+            let word = name.text.clone();
+            if !matches!(word.as_str(), "linear" | "must_use" | "skip" | "tag") {
                 return Err(self
                     .error(
                         codes::EXPECTED,
                         name.span,
-                        format!("unknown attribute `@{}`", name.text),
+                        format!("unknown attribute `@{word}`"),
                     )
-                    .with_hint("the attributes are `@linear` and `@must_use`"));
+                    .with_hint(
+                        "the attributes are `@linear`, `@must_use`, `@skip(\"why\")` and `@tag(\"name\")`",
+                    ));
             }
-            if attrs.iter().any(|a: &Name| a.text == name.text) {
+            if matches!(word.as_str(), "skip" | "tag") {
+                let text = self.attribute_text(&word, name.span)?;
+                name.text = format!("{word}({})", str_literal(&text));
+            }
+            // A test may have several tags, but one of anything else.
+            let twice = attrs
+                .iter()
+                .any(|a| a.text == name.text || (word == "skip" && a.text.starts_with("skip(")));
+            if twice {
                 return Err(self.error(
                     codes::EXPECTED,
                     name.span,
-                    format!("`@{}` is written twice", name.text),
+                    format!("`@{word}` is written twice"),
                 ));
             }
             self.end_line()?;
             attrs.push(name);
         }
         Ok(attrs)
+    }
+
+    /// The `("text")` of `@skip` and `@tag`.
+    fn attribute_text(&mut self, word: &str, span: Span) -> PResult<String> {
+        let mut text = None;
+        if self.eat(&TokenKind::LParen)
+            && let TokenKind::Str(parts) = self.peek().clone()
+            && let [StrPart::Text(t)] = parts.as_slice()
+            && !trim_end(t).is_empty()
+        {
+            self.bump();
+            if self.eat(&TokenKind::RParen) {
+                text = Some(t.clone());
+            }
+        }
+        text.ok_or_else(|| {
+            let what = if word == "skip" { "a reason" } else { "a name" };
+            let example = if word == "skip" { "why" } else { "slow" };
+            self.error(
+                codes::BAD_ATTRIBUTE,
+                span,
+                format!("`@{word}` takes {what} in quotes"),
+            )
+            .with_hint(format!("write `@{word}(\"{example}\")`"))
+        })
     }
 
     /// `@level proved`, which must be the first line of the file.
