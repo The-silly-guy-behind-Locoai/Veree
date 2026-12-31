@@ -4,6 +4,7 @@ module check.operators
 # operands (with units and secrets), and chains of comparisons.
 
 use check.code
+use check.equality
 use check.exprs
 use check.rules
 use check.secrets
@@ -152,6 +153,7 @@ pub fn chain(c: &mut state.Checker, e: &tree.Node) -> state.TNode:
     ids = plain
     if secrets.compared(&mut c, ops[0], &mut ids):
         for i in 0..ops.len: comparable(&mut c, ops[i], &ids[i], &ids[i + 1])
+        equality.no_chain(&mut c, ids[0].ty, &e)
     var n = state.made("Chain", Untrusted("bool"), &e, ids)
     n.text = e.text
     n
@@ -244,8 +246,8 @@ pub fn comparable(
     var base = l.ty
     let i = c.find_type(l.ty)
     if i >= 0 and c.types[i].kind == "distinct": base = c.types[i].base
-    let equality = op == "==" or op == "!="
-    if equality and c.holds_fn(l.ty):
+    let equals = op == "==" or op == "!="
+    if equals and c.holds_fn(l.ty):
         c.say(
             "V0161",
             start,
@@ -254,7 +256,7 @@ pub fn comparable(
             Untrusted("compare what the functions give for the same arguments"),
         )
         return
-    if equality and c.holds_float(l.ty):
+    if equals and c.holds_float(l.ty):
         if ty.plain(l.ty) == "f64":
             c.say(
                 "V0137",
@@ -273,7 +275,7 @@ pub fn comparable(
                     "compare the parts you need, with `.near(b, tolerance)` for the floats",
                 ),
             )
-    if equality and tasks.holds_shared(&c, l.ty, 0):
+    if equals and tasks.holds_shared(&c, l.ty, 0):
         c.say(
             "V0150",
             start,
@@ -281,7 +283,12 @@ pub fn comparable(
             "`{op}` does not compare shared cells or locks",
             Untrusted("compare the values in cells: `a.get() == b.get()`"),
         )
-    if not equality and not ty.is_numeric(ty.plain(base)):
+    if equals:
+        var at = tree.bare("Compare")
+        at.start = start
+        at.end = end
+        equality.compared(&mut c, l.ty, &at)
+    if not equals and not ty.is_numeric(ty.plain(base)):
         let message = "`{op}` is not available for {ty.shown(l.ty)}"
         c.say(
             "V0122",

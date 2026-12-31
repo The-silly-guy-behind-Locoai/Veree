@@ -1,6 +1,8 @@
 @level proved
 module std.collections
 
+use std.collections_table
+
 ## `n` copies of `value`: a row of counters, a grid, a list to fill in.
 ## At most 2147483647 of them, as in Java.
 pub fn filled[T](value: T, n: i64) -> [T]:
@@ -17,212 +19,51 @@ pub fn filled[T](value: T, n: i64) -> [T]:
         out.push(value.clone())
     out
 
-# Tables of positions. A map keeps its keys in an array, in order, and
-# beside it a table of places. A place is free, -1, or has an entry: the
-# position of a key in the array, and 4294967296 times the key's hash.
-# The hash picks a place, and the key is there or in one of the places
-# after it, before the next free one. Entries with another hash are passed
-# without reading their keys. A table has twice as many places as keys, or
-# more, so a search looks at a few; up to 8 keys there is none, and a
-# search goes through the keys.
-#
-# The table is the one that setting the keys one at a time gives, so maps
-# with the same keys in the same order have the same table, and are `==`.
-
-# Whether a table of `size` places, right for fewer keys, will do for `n`.
-fn fits(size: i64, n: i64) -> bool:
-    examples:
-        fits(0, 8) and not fits(0, 9)
-        fits(32, 16) and not fits(32, 17)
-    if size == 0: n <= 8
-    else: size / 2 >= n or size >= 1073741824
-
-# The hash of `key` as entries hold it: mixed again, so that hashes a
-# power of two apart get places apart.
-fn mixed[K](key: &K) -> i64:
-    ensures 0 <= result < 2147483647
-    let h = key.hash() % 2147483647 * 1000003 % 2147483647
-    if h < 0: h + 2147483647
-    else: h
-
-# The place after `at`, the first again after the last.
-fn after(at: i64, n: i64) -> i64:
-    requires 0 <= at < n
-    if at + 1 < n: at + 1
-    else: 0
-
-# Whether a search for `key`, whose hash is `h`, ends at place `at`: it is
-# free, or has the entry of `key`.
-fn ends[K](keys: &[K], table: &[i64], key: &K, h: i64, at: i64) -> bool:
-    if 0 <= at < table.len:
-        let entry = table[at]
-        let i = entry % 4294967296
-        if entry < 0: true
-        elif entry / 4294967296 != h: false
-        else: i < keys.len and keys[i] == key
-    else: false
-
-# Whether a search from place `start` that ended at `at` passed place `j`.
-fn passed(start: i64, at: i64, j: i64) -> bool:
-    examples:
-        passed(2, 4, 3) and not passed(2, 4, 4) and not passed(2, 4, 0)
-        passed(6, 1, 7) and passed(6, 1, 0) and not passed(6, 1, 1)
-        passed(6, -1, 3)
-    if at < 0: true
-    elif start <= at: start <= j < at
-    else: j >= start or j < at
-
-# The place where the search for `key`, whose hash is `h`, ends; -1 if it
-# ends nowhere. It passes the places from the one `h` picks to that one.
-fn place[K](keys: &[K], table: &[i64], key: &K, h: i64) -> i64:
-    requires 0 <= h < 2147483647
-    ensures -1 <= result < table.len
-    ensures result >= 0 implies ends(&keys, &table, &key, h, result)
-    ensures forall j in 0..table.len: passed(h % table.len, result, j) implies not ends(&keys, &table, &key, h, j)
-    if table.len == 0: return -1
-    let start = h % table.len
-    var at = start
-    for step in 0..table.len:
-        invariant 0 <= at < table.len
-        invariant at == start + step or at == start + step - table.len
-        invariant forall j in 0..table.len: start <= j < start + step or j < start + step - table.len implies not ends(&keys, &table, &key, h, j)
-        if ends(&keys, &table, &key, h, at): return at
-        at = after(at, table.len)
-    -1
-
-# Where `key` is in `keys`, given the place where its search ended; -1 if
-# it is not.
-fn position[K](keys: &[K], table: &[i64], key: &K, at: i64) -> i64:
-    ensures -1 <= result < keys.len
-    ensures result >= 0 implies keys[result] == key
-    ensures (
-        table.len > 0 and result >= 0
-        implies (
-            0 <= at < table.len
-            and table[at] >= 0
-            and result == table[at] % 4294967296
-        )
-    )
-    ensures (
-        table.len == 0 and result < 0
-        implies (forall i in 0..keys.len: keys[i] != key)
-    )
-    ensures (
-        0 <= at < table.len and result < 0
-        implies (
-            table[at] < 0
-            or table[at] % 4294967296 >= keys.len
-            or keys[table[at] % 4294967296] != key
-        )
-    )
-    if table.len == 0:
-        for i in 0..keys.len:
-            invariant forall j in 0..i: keys[j] != key
-            if keys[i] == key: return i
-        return -1
-    if at < 0 or at >= table.len or table[at] < 0: return -1
-    let i = table[at] % 4294967296
-    if i < keys.len and keys[i] == key: i
-    else: -1
-
-# Where `key` is in `keys`, found through `table`; -1 if it is not.
-fn find[K](keys: &[K], table: &[i64], key: &K) -> i64:
-    if table.len == 0: position(&keys, &table, &key, -1)
-    else:
-        let at = place(&keys, &table, &key, mixed(&key))
-        position(&keys, &table, &key, at)
-
-# Put `entry` in the first free place for its hash, if there is one.
-fn put(table: &mut [i64], entry: i64):
-    requires table.len > 0 and entry >= 0
-    ensures table.len == old(table.len)
-    var at = entry / 4294967296 % table.len
-    for step in 0..table.len:
-        invariant 0 <= at < table.len
-        if table[at] < 0:
-            table[at] = entry
-            return
-        at = after(at, table.len)
-
-# The entry for position `i`, whose key has hash `h`.
-fn entry(h: i64, i: i64) -> i64:
-    requires 0 <= h < 2147483647 and i >= 0
-    ensures result >= 0
-    ensures result / 4294967296 == h
-    ensures result % 4294967296 == i % 4294967296
-    examples: entry(2, 3) == 8589934595
-    h * 4294967296 + i % 4294967296
-
-# The table with twice as many places. The keys are not needed.
-fn grown(table: &[i64]) -> [i64]:
-    requires 0 < table.len < 1073741824
-    ensures result.len == 2 * table.len
-    var out = filled(-1, 2 * table.len)
-    for old_entry in table:
-        invariant out.len == 2 * table.len
-        if old_entry >= 0: put(&mut out, old_entry)
-    out
-
-# The table for `keys`, all different.
-fn table_of[K](keys: &[K]) -> [i64]:
-    let n = keys.len
-    if n <= 8: return []
-    var table = filled(-1, 32)
-    for i in 0..n:
-        invariant table.len > 0 and keys.len == n
-        let new = entry(mixed(&keys[i]), i)
-        if not fits(table.len, i + 1): table = grown(&table)
-        put(&mut table, new)
-    table
-
-# The table for `keys`, given the one for all but the last, which is full.
-fn wider[K](keys: &[K], table: &[i64]) -> [i64]:
-    if not 0 < table.len < 1073741824 or keys.len == 0: return table_of(&keys)
-    var out = grown(&table)
-    put(&mut out, entry(mixed(&keys[keys.len - 1]), keys.len - 1))
-    out
-
 ## A map from keys to values, kept in the order keys were first set.
 ## Keys are hashed and compared with `==`, so they cannot hold floats.
 ## Finding or setting a key takes about as long in a large map as in a
-## small one; removing one goes through the whole map.
+## small one, and so does removing one, one time with another. What is
+## removed may stay in memory until more is.
 pub type Map[K, V]:
     keys: [K]
     values: [V]
     table: [i64]
+    gone: [bool]
+    dead: i64
 
 impl Map[K, V]:
     ## A map with nothing in it.
     pub fn new() -> Map[K, V]:
         ensures result.len() == 0
-        Map(keys: [], values: [], table: [])
+        Map(keys: [], values: [], table: [], gone: [], dead: 0)
 
     ## How many keys the map has.
     pub fn len(self) -> i64:
-        ensures result == self.keys.len
-        self.keys.len
+        ensures 0 <= result <= self.keys.len
+        ensures self.dead == 0 implies result == self.keys.len
+        collections_table.left(self.keys.len, self.dead)
 
     ## Whether the map has `key`.
     pub fn has(self, key: K) -> bool:
         examples:
-            Map(keys: [3], values: [true], table: []).has(3)
-            not Map(keys: [3], values: [true], table: []).has(4)
-        find(&self.keys, &self.table, &key) >= 0
+            Map(keys: [3], values: [true], table: [], gone: [], dead: 0).has(3)
+            not Map(keys: [3], values: [true], table: [], gone: [], dead: 0).has(4)
+        collections_table.find(&self.keys, &self.table, &key) >= 0
 
     ## A copy of the value of `key`, if the map has it.
     pub fn get(self, key: K) -> Option[V]:
         examples:
-            Map(keys: ["a"], values: [1], table: []).get("a") == Some(1)
-            Map(keys: ["a"], values: [1], table: []).get("b") == None
-        let i = find(&self.keys, &self.table, &key)
+            Map(keys: ["a"], values: [1], table: [], gone: [], dead: 0).get("a") == Some(1)
+            Map(keys: ["a"], values: [1], table: [], gone: [], dead: 0).get("b") == None
+        let i = collections_table.find(&self.keys, &self.table, &key)
         if 0 <= i < self.values.len: Some(self.values[i].clone())
         else: None
 
     ## A copy of the value of `key`, or `default` if the map has none.
     pub fn get_or(self, key: K, default: V) -> V:
         examples:
-            Map(keys: ["a"], values: [1], table: []).get_or("a", 0) == 1
-            Map(keys: ["a"], values: [1], table: []).get_or("b", 0) == 0
+            Map(keys: ["a"], values: [1], table: [], gone: [], dead: 0).get_or("a", 0) == 1
+            Map(keys: ["a"], values: [1], table: [], gone: [], dead: 0).get_or("b", 0) == 0
         match self.get(key):
             Some(v): v
             None: default
@@ -231,104 +72,197 @@ impl Map[K, V]:
     pub fn set(&mut self, key: K, value: V):
         ensures self.has(key)
         var h = 0
-        if self.table.len > 0: h = mixed(&key)
-        let at = place(&self.keys, &self.table, &key, h)
-        let i = position(&self.keys, &self.table, &key, at)
+        if self.table.len > 0: h = collections_table.mixed(&key)
+        let at = collections_table.place(&self.keys, &self.table, &key, h)
+        let i = collections_table.position(&self.keys, &self.table, &key, at)
         if 0 <= i < self.values.len:
             self.values[i] = value
             return
         self.keys.push(key)
         self.values.push(value)
+        if self.gone.len > 0: self.gone.push(false)
         let n = self.keys.len
         if self.table.len == 0 and n <= 8: return
         if (
-            fits(self.table.len, n)
+            collections_table.fits(self.table.len, n)
             and 0 <= at < self.table.len
             and n <= 4294967296
-        ): self.table[at] = entry(h, n - 1)
+        ): self.table[at] = collections_table.entry(h, n - 1)
         else:
-            self.table = wider(&self.keys, &self.table)
+            self.table = collections_table.wider(&self.keys, &self.table)
             # Without a table a search goes through all of them.
-            if find(&self.keys, &self.table, &self.keys[n - 1]) < 0:
+            if collections_table.find(&self.keys, &self.table, &self.keys[n - 1]) < 0:
                 self.table = []
 
     ## Take `key` and its value out of the map.
     pub fn remove(&mut self, key: K):
         ensures not self.has(key)
-        if find(&self.keys, &self.table, &key) < 0: return
+        var h = 0
+        if self.table.len > 0: h = collections_table.mixed(&key)
+        let at = collections_table.place(&self.keys, &self.table, &key, h)
+        let i = collections_table.position(&self.keys, &self.table, &key, at)
+        if i < 0: return
+        let n = self.keys.len
+        if 0 <= at < self.table.len and collections_table.roomy(self.dead, n):
+            collections_table.leave(&mut self.gone, i, n)
+            self.dead += 1
+            self.table[at] = -2
+        # Always so, unless a map made by hand has the key twice.
+        if collections_table.find(&self.keys, &self.table, &key) < 0: return
         var keys: [K] = []
         var values: [V] = []
-        for i in 0..self.keys.len:
+        for k in 0..self.keys.len:
             invariant forall j in 0..keys.len: keys[j] != key
-            if self.keys[i] != key and i < self.values.len:
-                keys.push(self.keys[i].clone())
-                values.push(self.values[i].clone())
-        self.table = table_of(&keys)
+            if (
+                self.keys[k] != key
+                and collections_table.kept(&self.gone, k)
+                and k < self.values.len
+            ):
+                keys.push(self.keys[k].clone())
+                values.push(self.values[k].clone())
+        self.table = collections_table.table_of(&keys)
         self.keys = keys
         self.values = values
+        self.gone = []
+        self.dead = 0
 
     ## A copy of the keys, in the order they were first set.
     pub fn keys(self) -> [K]:
-        ensures result.len == self.len()
-        self.keys.clone()
+        ensures self.gone.len == 0 implies result.len == self.keys.len
+        if self.gone.len == 0: return self.keys.clone()
+        var out: [K] = []
+        for i in 0..self.keys.len:
+            if collections_table.kept(&self.gone, i):
+                out.push(self.keys[i].clone())
+        out
+
+    ## What `==` says of two maps: the same keys, set in the same order,
+    ## with the same values. Write `==`.
+    pub fn same(self, other: &Map[K, V]) -> bool:
+        examples:
+            Map(keys: [1], values: [2], table: [], gone: [], dead: 0).same(
+                &Map(keys: [1], values: [2], table: [], gone: [], dead: 0),
+            )
+        if self.len() != other.len(): return false
+        var j = 0
+        for i in 0..self.keys.len:
+            invariant j >= 0
+            if collections_table.kept(&self.gone, i) and i < self.values.len:
+                j = collections_table.next(&other.gone, j, other.keys.len)
+                if j >= other.keys.len or j >= other.values.len: return false
+                if self.keys[i] != other.keys[j]: return false
+                if self.values[i] != other.values[j]: return false
+                j += 1
+        true
+
+    ## What `.hash()` gives for a map: the hash of its keys.
+    pub fn digest(self) -> i64:
+        ensures -2147483647 < result < 2147483647
+        collections_table.digest_of(&self.keys, &self.gone)
 
 ## A set of values without repeats, kept in the order they were added,
 ## and found as a map finds its keys.
 pub type Set[T]:
     items: [T]
     table: [i64]
+    gone: [bool]
+    dead: i64
 
 impl Set[T]:
     ## A set with nothing in it.
     pub fn new() -> Set[T]:
         ensures result.len() == 0
-        Set(items: [], table: [])
+        Set(items: [], table: [], gone: [], dead: 0)
 
     ## How many values the set has.
     pub fn len(self) -> i64:
-        ensures result == self.items.len
-        self.items.len
+        ensures 0 <= result <= self.items.len
+        ensures self.dead == 0 implies result == self.items.len
+        collections_table.left(self.items.len, self.dead)
 
     ## Whether the set has `value`.
     pub fn has(self, value: T) -> bool:
         examples:
-            Set(items: ["x"], table: []).has("x")
-            not Set(items: ["x"], table: []).has("y")
-        find(&self.items, &self.table, &value) >= 0
+            Set(items: ["x"], table: [], gone: [], dead: 0).has("x")
+            not Set(items: ["x"], table: [], gone: [], dead: 0).has("y")
+        collections_table.find(&self.items, &self.table, &value) >= 0
 
     ## Add `value`, unless the set has it already.
     pub fn add(&mut self, value: T):
         ensures self.has(value)
         var h = 0
-        if self.table.len > 0: h = mixed(&value)
-        let at = place(&self.items, &self.table, &value, h)
-        if position(&self.items, &self.table, &value, at) < 0:
+        if self.table.len > 0: h = collections_table.mixed(&value)
+        let at = collections_table.place(&self.items, &self.table, &value, h)
+        if collections_table.position(&self.items, &self.table, &value, at) < 0:
             self.items.push(value)
+            if self.gone.len > 0: self.gone.push(false)
             let n = self.items.len
             if self.table.len == 0 and n <= 8: return
             if (
-                fits(self.table.len, n)
+                collections_table.fits(self.table.len, n)
                 and 0 <= at < self.table.len
                 and n <= 4294967296
-            ): self.table[at] = entry(h, n - 1)
+            ): self.table[at] = collections_table.entry(h, n - 1)
             else:
-                self.table = wider(&self.items, &self.table)
+                self.table = collections_table.wider(&self.items, &self.table)
                 # Without a table a search goes through all of them.
-                if find(&self.items, &self.table, &self.items[n - 1]) < 0:
+                if collections_table.find(&self.items, &self.table, &self.items[n - 1]) < 0:
                     self.table = []
 
     ## Take `value` out of the set.
     pub fn remove(&mut self, value: T):
         ensures not self.has(value)
-        if find(&self.items, &self.table, &value) < 0: return
+        var h = 0
+        if self.table.len > 0: h = collections_table.mixed(&value)
+        let at = collections_table.place(&self.items, &self.table, &value, h)
+        let i = collections_table.position(&self.items, &self.table, &value, at)
+        if i < 0: return
+        let n = self.items.len
+        if 0 <= at < self.table.len and collections_table.roomy(self.dead, n):
+            collections_table.leave(&mut self.gone, i, n)
+            self.dead += 1
+            self.table[at] = -2
+        # Always so, unless a set made by hand has the value twice.
+        if collections_table.find(&self.items, &self.table, &value) < 0: return
         var items: [T] = []
-        for item in self.items:
+        for k in 0..self.items.len:
             invariant forall j in 0..items.len: items[j] != value
-            if item != value: items.push(item.clone())
-        self.table = table_of(&items)
+            if self.items[k] != value and collections_table.kept(&self.gone, k):
+                items.push(self.items[k].clone())
+        self.table = collections_table.table_of(&items)
         self.items = items
+        self.gone = []
+        self.dead = 0
 
     ## A copy of the values, in the order they were added.
     pub fn items(self) -> [T]:
-        ensures result.len == self.len()
-        self.items.clone()
+        ensures self.gone.len == 0 implies result.len == self.items.len
+        if self.gone.len == 0: return self.items.clone()
+        var out: [T] = []
+        for i in 0..self.items.len:
+            if collections_table.kept(&self.gone, i):
+                out.push(self.items[i].clone())
+        out
+
+    ## What `==` says of two sets: the same values, added in the same
+    ## order. Write `==`.
+    pub fn same(self, other: &Set[T]) -> bool:
+        examples:
+            Set(items: [1], table: [], gone: [], dead: 0).same(
+                &Set(items: [1], table: [], gone: [], dead: 0),
+            )
+        if self.len() != other.len(): return false
+        var j = 0
+        for i in 0..self.items.len:
+            invariant j >= 0
+            if collections_table.kept(&self.gone, i):
+                j = collections_table.next(&other.gone, j, other.items.len)
+                if j >= other.items.len: return false
+                if self.items[i] != other.items[j]: return false
+                j += 1
+        true
+
+    ## What `.hash()` gives for a set: the hash of its values.
+    pub fn digest(self) -> i64:
+        ensures -2147483647 < result < 2147483647
+        collections_table.digest_of(&self.items, &self.gone)

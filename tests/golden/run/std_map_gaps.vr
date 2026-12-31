@@ -1,0 +1,84 @@
+# Maps and sets that keys are taken out of again: they leave gaps, which
+# nothing that reads the map may see. Random steps against plain arrays,
+# then `==` and `.hash()` on types that hold maps and sets.
+use std.collections
+
+type Shelf:
+    name: Str
+    books: collections.Map[Str, i64]
+
+type Found = Nothing or Books(shelf: Shelf, tags: collections.Set[i64])
+
+fn main():
+    var wrong = 0
+    var s = 7
+    for range in [3, 12, 60, 400]:
+        var m: collections.Map[i64, i64] = collections.Map.new()
+        var t: collections.Set[i64] = collections.Set.new()
+        var keys: [i64] = []
+        var values: [i64] = []
+        for step in 0..3000:
+            s = (s * 7919 + 12345) % 1000003
+            let key = s % range
+            var at = -1
+            for i in 0..keys.len:
+                if keys[i] == key: at = i
+            if m.has(key) != (at >= 0) or t.has(key) != (at >= 0): wrong += 1
+            if s / 1000 % 2 == step / 500 % 2 or s % 5 == 0:
+                m.set(key, step)
+                t.add(key)
+                if at >= 0: values[at] = step
+                else:
+                    keys.push(key)
+                    values.push(step)
+            else:
+                m.remove(key)
+                t.remove(key)
+                if at >= 0:
+                    keys = without(keys, at)
+                    values = without(values, at)
+            if m.len() != keys.len or t.len() != keys.len: wrong += 1
+            if step % 50 == 0:
+                if m.keys() != keys or t.items() != keys: wrong += 1
+                var fresh: collections.Map[i64, i64] = collections.Map.new()
+                for i in 0..keys.len:
+                    fresh.set(keys[i], values[i])
+                    if m.get(keys[i]) != Some(values[i]): wrong += 1
+                if m != fresh or fresh != m or m.hash() != fresh.hash():
+                    wrong += 1
+                fresh.set(-1, 0)
+                if m == fresh or fresh == m: wrong += 1
+        print("{range}: {keys.len} left, {wrong} wrong")
+
+    let cut = found(30, 12)
+    let plain = found(12, 12)
+    print("{cut == plain} {cut != plain} {cut.hash() == plain.hash()}")
+    print("{cut == found(30, 11)} {[cut.clone()] == [plain.clone()]}")
+    print(
+        "{Some(cut.clone()) == Some(plain.clone())} {Some(cut.clone()) == None}",
+    )
+    print("{cut == Nothing} {found(0, 0) == found(9, 0)}")
+
+    # A set whose values are sets, some with gaps.
+    var sets: collections.Set[collections.Set[i64]] = collections.Set.new()
+    for n in [20, 10, 30, 11]: sets.add(tags(n, 10))
+    print("{sets.len()} {sets.has(tags(10, 10))} {sets.has(tags(10, 9))}")
+
+fn without(xs: [i64], at: i64) -> [i64]:
+    var out: [i64] = []
+    for i in 0..xs.len:
+        if i != at: out.push(xs[i])
+    out
+
+# Shelves with `n` books, of which the first `left` stay.
+fn found(n: i64, left: i64) -> Found:
+    var books: collections.Map[Str, i64] = collections.Map.new()
+    for i in 0..n: books.set("book {i}", i)
+    for i in left..n: books.remove("book {i}")
+    Books(shelf: Shelf(name: "top", books: books), tags: tags(n, left))
+
+fn tags(n: i64, left: i64) -> collections.Set[i64]:
+    var out: collections.Set[i64] = collections.Set.new()
+    for i in 0..n: out.add(i * i)
+    for i in left..n: out.remove(i * i)
+    out

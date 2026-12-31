@@ -14,6 +14,7 @@ mod collections;
 mod construct;
 mod control;
 mod effects;
+mod equality;
 mod exprs;
 mod floats;
 mod fns;
@@ -113,7 +114,7 @@ pub fn check_modules(modules: &[Module]) -> Result<TProgram, Vec<Diagnostic>> {
     if c.diags.is_empty() {
         closures::lower(&mut c.prog);
         units::erase_units(&mut c.prog);
-        hashing::lower(&mut c.prog);
+        hashing::lower(&mut c.prog, &c.gapped);
         order::hold_operands(&mut c.prog);
         order::copy_olds(&mut c.prog);
         Ok(c.prog)
@@ -198,6 +199,8 @@ pub(crate) struct Checker<'a> {
     /// Each use of a generic type with its type arguments, and back.
     pub instances: HashMap<(String, Vec<Ty>), TypeId>,
     pub instance_of: HashMap<TypeId, (String, Vec<Ty>)>,
+    /// The maps and sets that are compared or hashed (equality.rs).
+    gapped: equality::Gapped,
     /// How many copies of generic types are being made inside each other.
     pub type_depth: usize,
     pub type_depth_error: Option<String>,
@@ -293,6 +296,7 @@ impl<'a> Checker<'a> {
             generic_variants: HashMap::new(),
             instances: HashMap::new(),
             instance_of: HashMap::new(),
+            gapped: HashMap::new(),
             type_depth: 0,
             type_depth_error: None,
             sources: Vec::new(),

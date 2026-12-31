@@ -7,16 +7,22 @@ module check.hashing
 # makes each node a call of it.
 
 use check.code
+use check.equality
 use check.generics
 use check.state
 use check.tasks
 use check.ty
 use syntax.tree
 
-# The types with a function so far, and where it is.
-type Made:
+# The types with a function `hash T` so far, and where it is; the same for
+# `equal T`; and whether `==` on each type needs one (check/equality.vr).
+pub type Made:
     types: [Untrusted[Str]]
     fns: [i64]
+    equal_types: [Untrusted[Str]]
+    equal_fns: [i64]
+    known: [Untrusted[Str]]
+    needs: [bool]
 
 # `r.hash()`, for the call `e`.
 pub fn hash_call(
@@ -50,16 +56,25 @@ pub fn hash_call(
         hint = "hash the value the cell holds: `cell.get().hash()`"
     if said == "":
         c.hashed = true
+        equality.compared(&mut c, t, &e)
         return state.made("Hash", Untrusted("i64"), &e, [r])
     let message = "`.hash()` needs values that `==` compares, and {ty.shown(t)} {why}"
     c.say(said, e.start, e.end, message, Untrusted(hint))
     state.error_node(e.start, e.end)
 
-# Make every `Hash` node of the program a call.
+# Make every `Hash` node of the program a call, and every `==` that needs
+# one.
 pub fn lower(c: &mut state.Checker):
     examples: code.first_code("fn main(): print(true.hash())\n") == "ok"
     if not c.hashed: return
-    var made = Made(types: [], fns: [])
+    var made = Made(
+        types: [],
+        fns: [],
+        equal_types: [],
+        equal_fns: [],
+        known: [],
+        needs: [],
+    )
     for i in 0..c.bodies.len:
         c.bodies[i].body = lowered(&mut c, &mut made, c.bodies[i].body.clone())
         for j in 0..c.bodies[i].contracts.len:
@@ -74,14 +89,16 @@ fn lowered(c: &mut state.Checker, m: &mut Made, n: state.TNode) -> state.TNode:
     if out.kind == "Hash" and not ty.has_param(out.kids[0].ty):
         out.kind = "Call"
         out.local = function(&mut c, &mut m, out.kids[0].ty)
-    out
+    equality.lowered(&mut c, &mut m, out)
 
-fn code_of(kind: Str, t: Str, kids: [state.TNode]) -> state.TNode:
+pub fn code_of(kind: Str, t: Str, kids: [state.TNode]) -> state.TNode:
+    examples: code_of("Block", "i64", [int(1)]).kids.len == 1
     var n = state.node(kind, Untrusted(t), 0, 0)
     n.kids = kids
     n
 
-fn int(n: i64) -> state.TNode:
+pub fn int(n: i64) -> state.TNode:
+    examples: int(7).text == "7"
     var out = code_of("Int", "i64", [])
     out.text = Untrusted("{n}")
     out
@@ -91,7 +108,8 @@ fn arith(op: Str, a: state.TNode, b: state.TNode) -> state.TNode:
     out.text = Untrusted(op)
     out
 
-fn local(k: i64, t: Untrusted[Str]) -> state.TNode:
+pub fn local(k: i64, t: Untrusted[Str]) -> state.TNode:
+    examples: local(3, Untrusted("i64")).local == 3
     var out = state.node("Local", t, 0, 0)
     out.local = k
     out
@@ -122,18 +140,42 @@ fn all(
 fn function(c: &mut state.Checker, m: &mut Made, t: Untrusted[Str]) -> i64:
     for i in 0..m.types.len:
         if m.types[i] == t: return m.fns[i]
-    let k = c.fns.len
+    let own = equality.method(&c, t, "digest")
+    if own >= 0: return own
+    let k = signature(&mut c, "hash {t}", [t], ["shared"], "i64")
     m.types.push(t)
     m.fns.push(k)
+    var locals = [
+        state.Local(name: Untrusted("x"), ty: t, mutable: false),
+        state.Local(
+            name: Untrusted("result"),
+            ty: Untrusted("i64"),
+            mutable: false,
+        ),
+    ]
+    let made = body(&mut c, &mut m, &mut locals, t)
+    define(&mut c, k, locals, made)
+    k
+
+# A function of the checker's own, without its body.
+pub fn signature(
+    c: &mut state.Checker,
+    name: Untrusted[Str],
+    params: [Untrusted[Str]],
+    modes: [Str],
+    ret: Str,
+) -> i64:
+    examples: code.first_code("fn main(): print(true.hash())\n") == "ok"
+    let k = c.fns.len
     # Pure, as `==` is.
     if c.effects.len == k: c.effects.push([])
     c.fns.push(state.Sig(
-        name: "hash {t}",
+        name: name,
         owner: Untrusted(""),
         has_self: false,
-        params: [t],
-        modes: ["shared"],
-        ret: Untrusted("i64"),
+        params: params,
+        modes: modes,
+        ret: Untrusted(ret),
         public: false,
         start: 0,
         end: 0,
@@ -146,23 +188,25 @@ fn function(c: &mut state.Checker, m: &mut Made, t: Untrusted[Str]) -> i64:
         args: [],
         bounds: [],
     ))
-    var locals = [
-        state.Local(name: Untrusted("x"), ty: t, mutable: false),
-        state.Local(
-            name: Untrusted("result"),
-            ty: Untrusted("i64"),
-            mutable: false,
-        ),
-    ]
-    let made = body(&mut c, &mut m, &mut locals, t)
+    k
+
+pub fn define(
+    c: &mut state.Checker,
+    k: i64,
+    locals: [state.Local],
+    made: [state.TNode],
+):
+    requires 0 <= k < c.fns.len
+    ensures c.bodies.len == old(c.bodies.len) + 1
+    var block = state.node("Block", c.fns[k].ret, 0, 0)
+    block.kids = made
     c.bodies.push(state.Body(
         sig: k,
         locals: locals,
-        body: code_of("Block", "i64", made),
+        body: block,
         contracts: [],
         label: Untrusted(""),
     ))
-    k
 
 # The statements of the function for `t`, whose parameter is local 0.
 fn body(
@@ -213,12 +257,13 @@ fn body(
             variants.push(types)
     [tagged(&mut c, &mut m, &mut locals, x, &variants)]
 
-fn declare(
+pub fn declare(
     locals: &mut [state.Local],
     name: Str,
     t: Untrusted[Str],
     mutable: bool,
 ) -> i64:
+    ensures result == locals.len - 1
     locals.push(state.Local(name: Untrusted(name), ty: t, mutable: mutable))
     locals.len - 1
 

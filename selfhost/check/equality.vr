@@ -1,0 +1,286 @@
+module check.equality
+
+# `==` on maps and sets, as crates/veree-check/src/equality.rs: a key taken
+# out of one leaves a gap (std/collections.vr), which `==` must not see.
+# Where a program compares or hashes a value that is or holds a map or set,
+# the checker asks for the copy of `same` and `digest` of that type; once
+# the program is checked, `==` on such a value becomes a call of a function
+# `equal T`, written here as checked code.
+
+use check.code
+use check.generics
+use check.hashing
+use check.state
+use check.ty
+use syntax.tree
+
+# Whether the generic type is one that compares in its own way.
+fn own(stem: Untrusted[Str]) -> bool:
+    examples: own(Untrusted("std.collections.Map"))
+    stem == "std.collections.Map" or stem == "std.collections.Set"
+
+# Values of `t` are compared or hashed: ask for what that calls.
+pub fn compared(c: &mut state.Checker, t: Untrusted[Str], at: &tree.Node):
+    examples: code.first_code("fn main(): print([1] == [2])\n") == "ok"
+    var seen: [i64] = []
+    var found: [i64] = []
+    gapped_in(&c, t, &mut seen, &mut found)
+    for i in found:
+        let args = c.types[i].args.clone()
+        var open = false
+        for a in args:
+            if ty.has_param(a): open = true
+        if open: continue
+        for name in ["same", "digest"]:
+            let f = c.find_method(c.types[i].stem, Untrusted(name))
+            if f >= 0: generics.instance_fn(&mut c, f, &args, &at)
+
+# The types that values of `t` hold directly.
+fn parts(c: &state.Checker, t: Untrusted[Str]) -> [Untrusted[Str]]:
+    examples:
+        parts(&state.Checker.new(), Untrusted("Result[i64, Str]")).len == 2
+    if ty.is_array(t): return [ty.elem(t)]
+    if ty.wraps(t, "Option") or ty.wraps(t, "Untrusted"): return [ty.first(t)]
+    if ty.wraps(t, "Result"): return [ty.first(t), ty.second(t)]
+    let i = c.find_type(t)
+    if i < 0: return []
+    if c.types[i].kind == "distinct": return [c.types[i].base]
+    var out: [Untrusted[Str]] = []
+    for f in c.types[i].fields: out.push(f.ty)
+    for v in c.types[i].variants:
+        for f in v.fields: out.push(f.ty)
+    out
+
+# The maps and sets `t` is or holds.
+fn gapped_in(
+    c: &state.Checker,
+    t: Untrusted[Str],
+    seen: &mut [i64],
+    found: &mut [i64],
+):
+    let i = c.find_type(t)
+    if i >= 0:
+        for k in seen:
+            if k == i: return
+        seen.push(i)
+        if own(c.types[i].stem) and c.types[i].args.len > 0: found.push(i)
+    for p in parts(&c, t): gapped_in(&c, p, &mut seen, &mut found)
+
+# `a == b == c` on maps: each operand would be read twice.
+pub fn no_chain(c: &mut state.Checker, t: Untrusted[Str], at: &tree.Node):
+    examples: code.first_code("fn main(): print(1 == 1 == 1)\n") == "ok"
+    var seen: [i64] = []
+    var found: [i64] = []
+    gapped_in(&c, t, &mut seen, &mut found)
+    if found.len == 0: return
+    let message = "a chain cannot compare {ty.shown(t)}"
+    let hint = Untrusted("compare two at a time: `a == b and b == c`")
+    c.say("V0122", at.start, at.end, message, hint)
+
+# The copy of method `name` for the map or set type `t`, or -1.
+pub fn method(c: &state.Checker, t: Untrusted[Str], name: Str) -> i64:
+    examples: method(&state.Checker.new(), Untrusted("i64"), "same") == -1
+    let i = c.find_type(t)
+    if i < 0: return -1
+    if not own(c.types[i].stem): return -1
+    let f = c.find_method(c.types[i].stem, Untrusted(name))
+    for k in 0..c.fns.len:
+        if (
+            c.fns[k].origin == f
+            and f >= 0
+            and c.fns[k].params.len > 0
+            and c.fns[k].params[0] == t
+        ): return k
+    -1
+
+# Whether `==` on `t` needs a function.
+fn needed(c: &state.Checker, m: &mut hashing.Made, t: Untrusted[Str]) -> bool:
+    for i in 0..m.known.len:
+        if m.known[i] == t: return m.needs[i]
+    # A type inside itself adds nothing.
+    let at = m.known.len
+    m.known.push(t)
+    m.needs.push(false)
+    var needs = method(&c, t, "same") >= 0
+    for p in parts(&c, t):
+        if not needs and needed(&c, &mut m, p): needs = true
+    if at < m.needs.len: m.needs[at] = needs
+    needs
+
+# A comparison, as a call if its type needs one.
+pub fn lowered(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    n: state.TNode,
+) -> state.TNode:
+    examples: code.first_code("fn main(): print(1 == 2)\n") == "ok"
+    if n.kind != "Compare" or n.text != "==" and n.text != "!=": return n
+    let t = n.kids[0].ty
+    if ty.has_param(t) or not needed(&c, &mut m, t): return n
+    var call = n
+    let differ = call.text == "!="
+    call.kind = "Call"
+    call.text = Untrusted("")
+    call.local = function(&mut c, &mut m, t)
+    if not differ: return call
+    var out = state.node("Not", Untrusted("bool"), call.start, call.end)
+    out.kids.push(call)
+    out
+
+# Whether `a` and `b` are equal.
+fn equal(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    a: state.TNode,
+    b: state.TNode,
+) -> state.TNode:
+    let t = a.ty
+    var out = hashing.code_of("Compare", "bool", [a, b])
+    out.text = Untrusted("==")
+    if needed(&c, &mut m, t):
+        out.kind = "Call"
+        out.text = Untrusted("")
+        out.local = function(&mut c, &mut m, t)
+    out
+
+# The function `equal T`; made before its body, which may call it.
+fn function(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    t: Untrusted[Str],
+) -> i64:
+    let same = method(&c, t, "same")
+    if same >= 0: return same
+    for i in 0..m.equal_types.len:
+        if m.equal_types[i] == t: return m.equal_fns[i]
+    let modes = ["shared", "shared"]
+    let k = hashing.signature(&mut c, "equal {t}", [t, t], modes, "bool")
+    m.equal_types.push(t)
+    m.equal_fns.push(k)
+    var locals: [state.Local] = []
+    hashing.declare(&mut locals, "x", t, false)
+    hashing.declare(&mut locals, "y", t, false)
+    hashing.declare(&mut locals, "result", Untrusted("bool"), false)
+    let value = body(&mut c, &mut m, &mut locals, t)
+    hashing.define(&mut c, k, locals, [value])
+    k
+
+fn both(a: state.TNode, b: state.TNode) -> state.TNode:
+    var out = hashing.code_of("Logic", "bool", [a, b])
+    out.text = Untrusted("and")
+    out
+
+fn flag(yes: bool) -> state.TNode:
+    var out = hashing.code_of("Bool", "bool", [])
+    out.text = Untrusted("{yes}")
+    out
+
+# The value of the function for `t`, whose parameters are locals 0 and 1.
+fn body(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    locals: &mut [state.Local],
+    t: Untrusted[Str],
+) -> state.TNode:
+    let x = hashing.local(0, t)
+    let y = hashing.local(1, t)
+    if ty.is_array(t): return elements(&mut c, &mut m, &mut locals, x, y)
+    var variants: [[Untrusted[Str]]] = []
+    if ty.wraps(t, "Option"): variants = [[], [ty.first(t)]]
+    if ty.wraps(t, "Result"): variants = [[ty.first(t)], [ty.second(t)]]
+    let i = c.find_type(t)
+    if i >= 0:
+        let d = c.types[i].clone()
+        if d.kind == "distinct":
+            return equal(
+                &mut c,
+                &mut m,
+                part("Unwrap", x, 0, d.base),
+                part("Unwrap", y, 0, d.base),
+            )
+        if d.kind == "struct":
+            var all = flag(true)
+            for j in 0..d.fields.len:
+                let a = part("Field", x.clone(), j, d.fields[j].ty)
+                let b = part("Field", y.clone(), j, d.fields[j].ty)
+                let one = equal(&mut c, &mut m, a, b)
+                if j == 0: all = one
+                else: all = both(all, one)
+            return all
+        for v in d.variants:
+            var types: [Untrusted[Str]] = []
+            for f in v.fields: types.push(f.ty)
+            variants.push(types)
+    tagged(&mut c, &mut m, &mut locals, [x, y], &variants)
+
+fn part(kind: Str, x: state.TNode, j: i64, t: Untrusted[Str]) -> state.TNode:
+    var read = state.node(kind, t, 0, 0)
+    if kind == "Field": read.local = j
+    read.kids.push(x)
+    read
+
+# Arrays: as long, with equal elements.
+fn elements(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    locals: &mut [state.Local],
+    x: state.TNode,
+    y: state.TNode,
+) -> state.TNode:
+    let k = hashing.declare(&mut locals, "k", Untrusted("i64"), false)
+    var long = hashing.code_of(
+        "Compare",
+        "bool",
+        [
+            hashing.code_of("Len", "i64", [x.clone()]),
+            hashing.code_of("Len", "i64", [y.clone()]),
+        ],
+    )
+    long.text = Untrusted("==")
+    var a = part("Index", x.clone(), 0, ty.elem(x.ty))
+    a.kids.push(hashing.local(k, Untrusted("i64")))
+    var b = part("Index", y, 0, ty.elem(x.ty))
+    b.kids.push(hashing.local(k, Untrusted("i64")))
+    let one = equal(&mut c, &mut m, a, b)
+    let end = hashing.code_of("Len", "i64", [x])
+    var all = hashing.code_of("Forall", "bool", [hashing.int(0), end, one])
+    all.locals.push(k)
+    both(long, all)
+
+# Values with a tag: the same tag, with equal fields.
+fn tagged(
+    c: &mut state.Checker,
+    m: &mut hashing.Made,
+    locals: &mut [state.Local],
+    values: [state.TNode],
+    variants: &[[Untrusted[Str]]],
+) -> state.TNode:
+    var out = hashing.code_of("Match", "bool", [values[0].clone()])
+    for tag in 0..variants.len:
+        var left = hashing.code_of("Arm", "bool", [])
+        var right = hashing.code_of("Arm", "bool", [])
+        left.local = tag
+        right.local = tag
+        var all = flag(true)
+        for i in 0..variants[tag].len:
+            let t = variants[tag][i]
+            let v = hashing.declare(&mut locals, "v{i}", t, false)
+            let w = hashing.declare(&mut locals, "w{i}", t, false)
+            left.locals.push(v)
+            left.places.push(i)
+            right.locals.push(w)
+            right.places.push(i)
+            let a = hashing.local(v, t)
+            let one = equal(&mut c, &mut m, a, hashing.local(w, t))
+            if i == 0: all = one
+            else: all = both(all, one)
+        right.kids.push(hashing.code_of("Block", "bool", [all]))
+        var inner = hashing.code_of("Match", "bool", [values[1].clone(), right])
+        if variants.len > 1:
+            var other = hashing.code_of("Arm", "bool", [])
+            other.local = -1
+            other.kids.push(hashing.code_of("Block", "bool", [flag(false)]))
+            inner.kids.push(other)
+        left.kids.push(hashing.code_of("Block", "bool", [inner]))
+        out.kids.push(left)
+    out

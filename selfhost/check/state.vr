@@ -772,7 +772,11 @@ impl Checker:
         examples: not Checker.new().is_dispatch(0)
         if k < 0 or k >= self.fns.len or self.fns[k].item >= 0: return false
         let n = self.fns[k].name
-        n.len > 8 and n[0..8] == "call fn(" or n.len > 5 and n[0..5] == "hash "
+        (
+            n.len > 8 and n[0..8] == "call fn("
+            or n.len > 5 and n[0..5] == "hash "
+            or n.len > 6 and n[0..6] == "equal "
+        )
 
     # Whether the type is an array or holds one somewhere.
     pub fn holds_array(self, t: Untrusted[Str]) -> bool:

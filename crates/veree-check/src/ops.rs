@@ -262,6 +262,7 @@ impl Checker<'_> {
         if matches!(op, BinOp::Eq | BinOp::Ne) {
             self.check_float_equality(&lty, sym, span);
             self.check_shared_equality(&lty, sym, span);
+            self.compared(&lty, span);
         }
         let ok = matches!(op, BinOp::Eq | BinOp::Ne) || base.is_numeric();
         if !ok {
@@ -301,6 +302,8 @@ impl Checker<'_> {
             for (i, (op, _)) in rest.iter().enumerate() {
                 self.comparable(*op, ids[i], ids[i + 1]);
             }
+            let ty = self.ty_of(ids[0]).clone();
+            self.no_gapped_chain(&ty, span);
         }
         let ops = rest.iter().map(|(op, _)| cmp_op(*op)).collect();
         self.add(TExprKind::Chain(ids, ops), Ty::Bool, span)

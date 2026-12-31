@@ -1,0 +1,9 @@
+use std.collections
+
+fn same(a: &collections.Map[Str, i64], b: &collections.Map[Str, i64]) -> bool:
+    a == b == a
+
+fn main():
+    var m: collections.Map[Str, i64] = collections.Map.new()
+    m.set("a", 1)
+    print(same(&m, &m))

@@ -1,0 +1,14 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_map_gaps.vr
+---
+3: 1 left, 0 wrong
+12: 7 left, 0 wrong
+60: 33 left, 0 wrong
+400: 235 left, 0 wrong
+true false true
+false true
+true false
+false true
+1 true false

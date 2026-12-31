@@ -11,6 +11,6 @@ input_file: tests/golden/check/err_std_missing.vr
    │     ────┬────  
    │         ╰────── bad_module
    │ 
-   │ Help: its modules are std.collections, std.crypto, std.crypto_aead, std.crypto_bits, std.crypto_chacha, std.crypto_encoding, std.crypto_poly1305, std.crypto_sha256, std.http, std.json, std.json_number, std.json_text, std.markdown, std.markdown_blocks, std.markdown_inline, std.markdown_lines, std.markdown_links, std.markdown_text, std.math, std.regex, std.regex_class, std.regex_code, std.regex_parse, std.regex_repeat, std.regex_scan, std.regex_state, std.regex_vm, std.sort, std.sql, std.sql_big, std.sql_float, std.sql_read, std.sql_write, std.text
+   │ Help: its modules are std.collections, std.collections_table, std.crypto, std.crypto_aead, std.crypto_bits, std.crypto_chacha, std.crypto_encoding, std.crypto_poly1305, std.crypto_sha256, std.http, std.json, std.json_number, std.json_text, std.markdown, std.markdown_blocks, std.markdown_inline, std.markdown_lines, std.markdown_links, std.markdown_text, std.math, std.regex, std.regex_class, std.regex_code, std.regex_parse, std.regex_repeat, std.regex_scan, std.regex_state, std.regex_vm, std.sort, std.sql, std.sql_big, std.sql_float, std.sql_read, std.sql_write, std.text
 ───╯
 --- exit code 1 ---

@@ -1,0 +1,16 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::check(&load(path), false))"
+input_file: tests/golden/check/err_map_chain.vr
+---
+--- stderr ---
+[V0122] Error: a chain cannot compare std.collections.Map[Str, i64]
+   ╭─[ err_map_chain.vr:4:5 ]
+   │
+ 4 │     a == b == a
+   │     ─────┬─────  
+   │          ╰─────── invalid_operand
+   │ 
+   │ Help: compare two at a time: `a == b and b == c`
+───╯
+--- exit code 1 ---

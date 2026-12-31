@@ -85,6 +85,7 @@ fn main():
     s.add("a")
     s.remove("a")
     print("{s.len()} {s.has("a")} {s.items().len}")
+    print("{m == m.clone()} {s.hash() == s.clone().hash()}")
     print(collections.filled("x", 2).len)
 "#;
 

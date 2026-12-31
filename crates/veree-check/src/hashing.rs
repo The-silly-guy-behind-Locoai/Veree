@@ -7,6 +7,7 @@
 //! it. So no backend, and not the prover, knows about hashing.
 
 use crate::Checker;
+use crate::equality::Gapped;
 use std::collections::HashMap;
 use veree_ast::tast::*;
 use veree_diagnostics::{Span, codes};
@@ -37,6 +38,7 @@ impl Checker<'_> {
             let hint = "hash the value the cell holds: `cell.get().hash()`";
             (codes::NOT_SHAREABLE, "is shared between tasks", hint)
         } else {
+            self.compared(&ty, span);
             return self.add(TExprKind::Hash(r), Ty::I64, span);
         };
         let msg = format!("`.hash()` needs values that `==` compares, and {shown} {why}");
@@ -45,13 +47,29 @@ impl Checker<'_> {
     }
 }
 
-/// Make every `Hash` node of the program a call.
-pub(crate) fn lower(prog: &mut TProgram) {
+/// Make every `Hash` node of the program a call, and every `==` that
+/// needs one (equality.rs).
+pub(crate) fn lower(prog: &mut TProgram, gapped: &Gapped) {
     let mut made = Made {
         prog,
+        gapped,
         fns: HashMap::new(),
+        equals: HashMap::new(),
+        needs: HashMap::new(),
     };
     for i in 0..made.prog.exprs.len() {
+        if let TExprKind::Compare(op @ (CmpOp::Eq | CmpOp::Ne), a, b) = made.prog.exprs[i].kind {
+            let ty = made.prog.expr(a).ty.clone();
+            if !has_open(made.prog, &ty) && made.needs_equal(&ty) {
+                let call = TExprKind::Call(made.equal_fn(&ty), vec![a, b]);
+                made.prog.exprs[i].kind = if op == CmpOp::Eq {
+                    call
+                } else {
+                    let span = made.prog.exprs[i].span;
+                    TExprKind::Not(made.prog.add_expr(call, Ty::Bool, span))
+                };
+            }
+        }
         if let TExprKind::Hash(v) = made.prog.exprs[i].kind {
             let ty = made.prog.expr(v).ty.clone();
             // Templates stay as they are: nothing runs them.
@@ -73,18 +91,31 @@ fn has_open(prog: &TProgram, ty: &Ty) -> bool {
     }
 }
 
-struct Made<'a> {
-    prog: &'a mut TProgram,
-    /// The function of each type so far.
+pub(crate) struct Made<'a> {
+    pub(crate) prog: &'a mut TProgram,
+    pub(crate) gapped: &'a Gapped,
+    /// The function `hash T` of each type so far.
     fns: HashMap<Ty, FnId>,
+    /// The function `equal T` of each type so far, and the types that
+    /// need one.
+    pub(crate) equals: HashMap<Ty, FnId>,
+    pub(crate) needs: HashMap<Ty, bool>,
+}
+
+pub(crate) fn local_of(name: &str, ty: &Ty, mutable: bool) -> Local {
+    Local {
+        name: name.into(),
+        ty: ty.clone(),
+        mutable,
+    }
 }
 
 impl Made<'_> {
-    fn add(&mut self, kind: TExprKind, ty: Ty) -> TExprId {
+    pub(crate) fn add(&mut self, kind: TExprKind, ty: Ty) -> TExprId {
         self.prog.add_expr(kind, ty, Span::default())
     }
 
-    fn int(&mut self, n: i64) -> TExprId {
+    pub(crate) fn int(&mut self, n: i64) -> TExprId {
         self.add(TExprKind::Int(n), Ty::I64)
     }
 
@@ -122,38 +153,53 @@ impl Made<'_> {
         if let Some(f) = self.fns.get(ty) {
             return *f;
         }
-        let func = FnId(self.prog.fns.len() as u32);
+        if let Ty::Struct(id) = ty
+            && let Some([_, digest]) = self.gapped.get(id)
+        {
+            return *digest;
+        }
+        let name = format!("hash {}", self.prog.ty_name(ty));
+        let func = self.declare(name, vec![local_of("x", ty, false)], Ty::I64);
         self.fns.insert(ty.clone(), func);
-        let local = |name: &str, ty: &Ty, mutable| Local {
-            name: name.into(),
-            ty: ty.clone(),
-            mutable,
-        };
+        let x = self.add(TExprKind::Local(LocalId(0)), ty.clone());
+        let body = self.body(func, x, ty);
+        self.define(func, body);
+        func
+    }
+
+    /// A pure function of its own, not of the program, without its body.
+    pub(crate) fn declare(&mut self, name: String, params: Vec<Local>, ret: Ty) -> FnId {
+        let func = FnId(self.prog.fns.len() as u32);
         let empty = self.add(TExprKind::Unit, Ty::Unit);
+        let n = params.len();
+        let mut locals = params;
+        locals.push(local_of("result", &ret, false));
         self.prog.fns.push(TFn {
-            name: format!("hash {}", self.prog.ty_name(ty)),
-            params: vec![LocalId(0)],
-            ret: Ty::I64,
-            locals: vec![local("x", ty, false), local("result", &Ty::I64, false)],
+            name,
+            params: (0..n as u32).map(LocalId).collect(),
+            ret,
+            locals,
             requires: vec![],
             ensures: vec![],
             olds: vec![],
-            result: LocalId(1),
+            result: LocalId(n as u32),
             body: empty,
             span: Span::default(),
             effects: vec![],
-            modes: vec![ParamMode::Shared],
+            modes: vec![ParamMode::Shared; n],
             no_alloc: None,
             stack: None,
             decreases: None,
             level: Level::Checked,
         });
         self.prog.dispatch.push(func);
-        let x = self.add(TExprKind::Local(LocalId(0)), ty.clone());
-        let body = self.body(func, x, ty);
-        let block = self.add(TExprKind::Block(body), Ty::I64);
-        self.prog.fns[func.0 as usize].body = block;
         func
+    }
+
+    pub(crate) fn define(&mut self, func: FnId, body: Vec<TExprId>) {
+        let ty = self.prog.fns[func.0 as usize].ret.clone();
+        let block = self.add(TExprKind::Block(body), ty);
+        self.prog.fns[func.0 as usize].body = block;
     }
 
     /// The statements of the function for `ty`, whose parameter is `x`.
@@ -205,7 +251,7 @@ impl Made<'_> {
         vec![value]
     }
 
-    fn local(&mut self, func: FnId, name: &str, ty: Ty, mutable: bool) -> LocalId {
+    pub(crate) fn local(&mut self, func: FnId, name: &str, ty: Ty, mutable: bool) -> LocalId {
         let locals = &mut self.prog.fns[func.0 as usize].locals;
         locals.push(Local {
             name: name.into(),
