@@ -359,6 +359,7 @@ code 0, said 3 bytes
 | `std.sort` | `sorted(xs, before)`: `before(a, b)` says whether `a` must come before `b`; equal ones keep their order |
 | `std.http` | `get(url)`, `post(url, kind, body)`; `Server.listen(address)`, `listen_tls` |
 | `std.sql` | SQLite: `query(path, &statement)`, `transaction(path, &statements)` (needs the `sqlite3` program) |
+| `std.web`, `std.web_app` and others | a web framework: start with `veree new --web folder` and read docs/WEB.md |
 | `std.markdown` | `to_html(text)`, safe for untrusted text |
 | `std.crypto` | HMAC, HKDF, PBKDF2, `ct_equal`; also `std.crypto_sha256`, `std.crypto_aead` and `std.crypto_encoding` (hex, base64) |
 

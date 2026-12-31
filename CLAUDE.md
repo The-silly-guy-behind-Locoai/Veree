@@ -42,6 +42,7 @@ veree run --record t file.vr    run, saving input and output to the trace t
 veree replay t                  rerun the program of trace t on its input; report the first difference
 veree approve dep effect        allow dependency dep the effect in ./veree.toml
 veree new folder                create a package: veree.toml and a main.vr that passes its tests
+veree new --web folder          the same for a web app on std.web: routes, a form, a table, a theme, tests
 veree add name source           use a package from git or a folder (--tag, --rev); also remove, fetch, update, packages
 veree test -k text file.vr      choose tests (--list, --tag, --skip-tag, --seed, --seeds, --slowest)
 veree publish folder            release a package: pick or check the version bump from its specs
@@ -292,4 +293,5 @@ Type safety: distinct types never mix with their base; no implicit numeric conve
 - Bit operations (decision 373): `TExprKind::Bits(BitOp, a, Option<b>)` (veree-ast tast/bits.rs), a bits.rs in veree-check, -prove and each backend (selfhost check/, emit/, js/, wasm/, run/, prove/bits.vr). Tests: run/bits.vr, prove/bits.vr; examples/checksum.vr.
 - Git packages (decisions 374, 375): veree-cli src/walk.rs (finding manifests), fetch.rs, deps.rs, update.rs, git.rs, lock.rs, address.rs, sha256.rs; selfhost driver/{packages,manifest,lock,address,paths,toml}.vr read them. A new manifest rule needs the same words and span in both. Tests: tests/fetching.rs, golden package/, driver/tooling.rs.
 - Testing (decisions 376, 377): veree-interp src/testrun.rs (`run_case`), random.rs, generate.rs, shrink.rs (props.rs is gone), explain.rs, `Outside::sandbox`; veree-cli src/testing.rs, test_options.rs. Selfhost driver/testing.vr, run/{tests,random,props,shrink,sandbox,show}.vr. Both must draw, shrink and print the same. Tests: tests/golden/test; examples/testing.vr.
+- Web framework (decisions 381 to 383): std/web.vr (`Ctx`, `Reply`), web_app (`App`, `begin`/`finish`/`send`), web_input, web_router, web_forms, web_page (theme, `Kit`, layout, security headers), web_session, web_data, web_rows, web_static; `std.http` `Request.respond`. `veree new --web` (crates/veree-cli/templates/web, carried in driver/home.vr). Tests: run/std_web.vr, std_web_data.vr, crates/veree-cli/tests/web.rs; examples/web_notes; docs/WEB.md. No compiler change.
 - Sorting (decision 371): std/sort.vr `sorted(xs, before)`. Test: run/std_sort.vr; examples/ranking.vr.

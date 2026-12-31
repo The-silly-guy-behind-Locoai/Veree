@@ -89,6 +89,8 @@ pub fn css(t: &Theme) -> Str:
         "a\{color:{top}\}",
         "table\{border-collapse:collapse;width:100%;background:{css_value(t.surface)}\}",
         "th,td\{border:1px solid {line};padding:{gap / 2}px;text-align:left\}",
+        "main>table,main>form\{margin-bottom:{gap * 2}px\}",
+        "footer\{margin-top:{gap * 2}px\}",
         "label\{display:block;margin-bottom:{gap / 3}px;font-weight:600\}",
         "input,textarea,select\{width:100%;padding:{gap / 2}px;margin-bottom:{gap}px;border:1px solid {line};border-radius:{round}px;font:inherit\}",
         "input[type=checkbox]\{width:auto\}",

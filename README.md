@@ -127,7 +127,7 @@ Every command takes one `.vr` file.
 | `veree approve dep effect` | Allow dependency `dep` the effect `effect` in `./veree.toml` |
 | `veree add name source` | Use the package at `source`, a git address or a folder, as `name` (`--tag T` or `--rev COMMIT` picks the version); lists the effects it asks for and allows none |
 | `veree fetch` | Get the packages that `veree.lock` names and check their SHA-256 (`--locked` fails if the lock file would change); `veree update [name]` moves to newer versions, `veree packages` lists them, `veree remove name` drops one |
-| `veree new folder` | Create a package: `veree.toml` and a `main.vr` that already checks and passes `veree test` |
+| `veree new folder` | Create a package: `veree.toml` and a `main.vr` that already checks and passes `veree test`; with `--web`, a web app |
 | `veree publish folder` | Release a package: compare its specs with the last release in `.veree/release/` and pick the smallest allowed version bump, or refuse a version in `veree.toml` that is too small |
 | `veree grammar` | Print the grammar of canonical Veree as GBNF, for inference engines that constrain decoding; `--check file.vr` says where a file leaves it; `--json-schema` prints the JSON Schema of the syntax tree that `veree ast --json` writes and `veree fmt --from-json` reads |
 | `veree build --target c file.vr` | Check, then write `file.c` and compile it to the executable `file` (`--proved` leaves out the checks Z3 proves) |
@@ -400,6 +400,18 @@ Code that checks can still be code nobody should ship. `veree check` also reject
 ```
 
 In a `@level sketch` file these are warnings, so a draft can be run before it is finished. There, `todo()` stands for code not written yet: it has any type, stops the program with a clear message if it is reached, and `veree prove` reports it with an input that reaches it.
+
+### Web apps
+
+`veree new --web my_site` creates a small web app with routes, a form, a table in SQLite, a theme and tests that need no network. The framework is `std.web` and the modules beside it, all proved. An app is data and a `match`: routes lead to the cases of your own type, so a route without a handler does not compile, and layout, components, theme, error pages, headers, limits and sessions are values you replace:
+
+```
+var app = web_app.app(routes())
+app.theme = my_theme()
+app.on_error = fn(p: web_app.Problem) -> web.Reply: my_error_page(p)
+```
+
+Unless you say otherwise by name, forms carry a token against forgery, sessions are signed cookies, redirects stay on your site, and pages allow no inline scripts. docs/WEB.md is the guide, examples/web_notes an app with a login, a table and a JSON API. Pages cannot yet call the server from the browser without a script of your own, and uploads are not supported.
 
 ### Packages
 
