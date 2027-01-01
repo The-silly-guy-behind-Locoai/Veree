@@ -126,5 +126,5 @@ docs/SPEC.md's "Build roadmap" is the full plan. Phase 1 above is a cut-down fir
   - [x] **P9.25, libraries:** JSON (decision 353), cryptography (355), regular expressions (356), Markdown (357) and SQLite (359).
   - [x] **P9.26, safe text without a way around:** text with a value of a safe type in it is of that type, kinds do not mix, `Str.join` keeps the kind, and `.raw` gives `Untrusted[Str]` (decision 360).
   - [x] **P9.28, keys chosen by strangers:** maps hash with a secret that every run draws, so no keys can be prepared that make one slow (decision 385).
-  - [ ] **P9.27, small things found on the way:** `veree explain` names a module's refinement type with its module in Rust and without it in Veree; the prover does not know that pushing a struct with an array in it leaves a borrowed array alone.
+  - [ ] **P9.27, small things found on the way:** the prover does not know that pushing a struct with an array in it leaves a borrowed array alone.
   - [ ] **P9.23, installers:** a pip wheel, a Homebrew formula and a release workflow are written (docs/INSTALL.md, docs/RELEASING.md), and the wheel is tested on macOS with an Apple processor. The first release is open.

@@ -1,0 +1,22 @@
+module parts.share
+
+pub type Meters = distinct i64
+
+pub type Percent = i64 where 0 <= self <= 100
+
+pub type Pairs = [Pair] where self.len > 0
+
+trait Sized:
+    fn size(self) -> i64
+
+    law never_negative(a: Self): a.size() >= 0
+
+pub type Pair:
+    a: Percent
+    b: i64
+
+impl Sized for Pair:
+    fn size(self) -> i64:
+        ensures result >= 0
+        let a: i64 = self.a
+        a

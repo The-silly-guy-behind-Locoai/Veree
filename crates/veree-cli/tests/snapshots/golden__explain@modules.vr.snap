@@ -1,0 +1,19 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::explain(&load(path)))"
+input_file: tests/golden/explain/modules.vr
+---
+type parts.share.Percent
+  Is: any i64 where self is between 0 and 100, inclusive.
+
+type parts.share.Pairs
+  Is: any [parts.share.Pair] where the length of self is greater than 0.
+
+law never_negative of Sized
+  For every a: `a.size()` is at least 0.
+
+first(p)
+  Promises: the result equals p.a.
+
+parts.share.Pair.size(self)
+  Promises: the result is at least 0.

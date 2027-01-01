@@ -41,28 +41,33 @@ pub fn explain(
     )
     var parts: [Untrusted[Str]] = []
     # Refinement types first: the fact each adds to its base type.
-    for file in parsed:
-        for item in file:
+    for m in 0..parsed.len:
+        for item in parsed[m]:
             if item.kind == "Refined" and item.kids.len > 0:
                 let fact = sentence(&x, &item.kids[0].kids[0])
+                let name = c.key_in(m, item.info[0].text)
+                let i = c.find_type(name)
+                var base = item.info[1].text
+                if i >= 0: base = c.types[i].base
                 parts.push(
-                    "type {item.info[0].text}\n  Is: any {ty.plain(item.info[1].text)} where {fact}.\n",
+                    "type {name}\n  Is: any {ty.plain(base)} where {fact}.\n",
                 )
     # Trait laws, once per trait that has an `impl`.
     var said: [Untrusted[Str]] = []
     for imp in c.impls:
         let trait_name = phrases.before_for(imp)
-        for file in parsed:
-            for item in file:
-                if item.kind == "Trait" and item.text == trait_name:
+        for m in 0..parsed.len:
+            for item in parsed[m]:
+                let full = c.key_in(m, item.text)
+                if item.kind == "Trait" and full == trait_name:
                     for rule in item.kids:
-                        let key = "{trait_name} {rule.text}"
+                        let key = "{item.text} {rule.text}"
                         if rule.kind == "Law" and not phrases.has(&said, key):
                             said.push(key)
                             let every = phrases.join(&param_names(&rule), "and")
                             let fact = sentence(&x, &rule.kids[0])
                             parts.push(
-                                "law {rule.info[0].text} of {trait_name}\n  For every {every}: {fact}.\n",
+                                "law {rule.info[0].text} of {item.text}\n  For every {every}: {fact}.\n",
                             )
     for m in 0..parsed.len:
         for item in parsed[m]:

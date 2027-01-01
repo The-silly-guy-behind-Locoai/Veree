@@ -1,0 +1,9 @@
+# Types, laws and methods of a module the file uses.
+
+use parts.share
+
+fn first(p: &share.Pair) -> share.Percent:
+    ensures result == p.a
+    p.a
+
+fn main(): print(first(&share.Pair(a: 50, b: 1)))
