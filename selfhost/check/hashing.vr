@@ -4,7 +4,9 @@ module check.hashing
 # crates/veree-check/src/hashing.rs: the checker leaves a `Hash` node, and
 # once the program is checked and units are erased, `lower` gives each
 # type hashed a function `hash T`, written here as checked code, and
-# makes each node a call of it.
+# makes each node a call of it. A value is read as a row of numbers; for
+# each number `v` the hash `h` becomes `(h * f + v) % 2147483647`. The
+# library picks `h` and `f` itself, with `x.hash_from(h, f)`.
 
 use check.code
 use check.equality
@@ -24,11 +26,13 @@ pub type Made:
     known: [Untrusted[Str]]
     needs: [bool]
 
-# `r.hash()`, for the call `e`.
+# `r.hash()`, or `r.hash_from(h, f)` with the two of `from`, for the
+# call `e`.
 pub fn hash_call(
     c: &mut state.Checker,
     e: &tree.Node,
     r: state.TNode,
+    from: [state.TNode],
 ) -> state.TNode:
     examples:
         code.first_code("fn main(): print(true.hash())\n") == "ok"
@@ -57,7 +61,10 @@ pub fn hash_call(
     if said == "":
         c.hashed = true
         equality.compared(&mut c, t, &e)
-        return state.made("Hash", Untrusted("i64"), &e, [r])
+        var kids = [r]
+        for one in from: kids.push(one.clone())
+        if from.len == 0: kids = [kids[0].clone(), int(1), int(1000003)]
+        return state.made("Hash", Untrusted("i64"), &e, kids)
     let message = "`.hash()` needs values that `==` compares, and {ty.shown(t)} {why}"
     c.say(said, e.start, e.end, message, Untrusted(hint))
     state.error_node(e.start, e.end)
@@ -114,26 +121,33 @@ pub fn local(k: i64, t: Untrusted[Str]) -> state.TNode:
     out.local = k
     out
 
-# `(h * 1000003 + v) % 2147483647`: hashes are taken modulo a prime, and
-# nothing here passes `i64`.
+# `(h * f + v) % 2147483647`, with `f` the function's parameter: hashes
+# are taken modulo a prime, and nothing here passes `i64`.
 fn mix(h: state.TNode, v: state.TNode) -> state.TNode:
-    arith("%", arith("+", arith("*", h, int(1000003)), v), int(2147483647))
+    let f = local(2, Untrusted("i64"))
+    arith("%", arith("+", arith("*", h, f), v), int(2147483647))
 
-fn hash(c: &mut state.Checker, m: &mut Made, v: state.TNode) -> state.TNode:
+# The hash `h` gone on with `v`.
+fn hash(
+    c: &mut state.Checker,
+    m: &mut Made,
+    h: state.TNode,
+    v: state.TNode,
+) -> state.TNode:
     let f = function(&mut c, &mut m, v.ty)
-    var call = code_of("Call", "i64", [v])
+    var call = code_of("Call", "i64", [v, h, local(2, Untrusted("i64"))])
     call.local = f
     call
 
-# `start` mixed with the hash of each of `parts`.
+# The hash `start` gone on with each of `parts`.
 fn all(
     c: &mut state.Checker,
     m: &mut Made,
-    start: i64,
+    start: state.TNode,
     parts: &[state.TNode],
 ) -> state.TNode:
-    var h = int(start)
-    for p in parts: h = mix(h, hash(&mut c, &mut m, p.clone()))
+    var h = start
+    for p in parts: h = hash(&mut c, &mut m, h, p.clone())
     h
 
 # The function `hash T`; made before its body, which may call it.
@@ -142,16 +156,16 @@ fn function(c: &mut state.Checker, m: &mut Made, t: Untrusted[Str]) -> i64:
         if m.types[i] == t: return m.fns[i]
     let own = equality.method(&c, t, "digest")
     if own >= 0: return own
-    let k = signature(&mut c, "hash {t}", [t], ["shared"], "i64")
+    let number = Untrusted("i64")
+    let modes = ["shared", "shared", "shared"]
+    let k = signature(&mut c, "hash {t}", [t, number, number], modes, "i64")
     m.types.push(t)
     m.fns.push(k)
     var locals = [
         state.Local(name: Untrusted("x"), ty: t, mutable: false),
-        state.Local(
-            name: Untrusted("result"),
-            ty: Untrusted("i64"),
-            mutable: false,
-        ),
+        state.Local(name: Untrusted("h"), ty: number, mutable: false),
+        state.Local(name: Untrusted("f"), ty: number, mutable: false),
+        state.Local(name: Untrusted("result"), ty: number, mutable: false),
     ]
     let made = body(&mut c, &mut m, &mut locals, t)
     define(&mut c, k, locals, made)
@@ -208,7 +222,28 @@ pub fn define(
         label: Untrusted(""),
     ))
 
-# The statements of the function for `t`, whose parameter is local 0.
+# The hash `h` gone on with a number: itself if it is from 0 to 2^30 - 1,
+# else three, the first of which is larger than that.
+fn number(h: state.TNode, x: state.TNode) -> state.TNode:
+    examples: number(int(1), int(2)).kind == "If"
+    let part = 1073741824
+    var low = code_of("Compare", "bool", [x.clone(), int(0)])
+    low.text = Untrusted(">=")
+    var high = code_of("Compare", "bool", [x.clone(), int(part)])
+    high.text = Untrusted("<")
+    var small = code_of("Logic", "bool", [low, high])
+    small.text = Untrusted("and")
+    let one = code_of("Block", "i64", [mix(h.clone(), x.clone())])
+    # The parts have the sign of `x`, and are made positive.
+    let first = arith("/", x.clone(), int(part * part))
+    let second = arith("%", arith("/", x.clone(), int(part)), int(part))
+    let third = arith("%", x, int(part))
+    var all = mix(h, arith("+", first, int(part + 8)))
+    all = mix(all, arith("+", second, int(part)))
+    all = mix(all, arith("+", third, int(part)))
+    code_of("If", "i64", [small, one, code_of("Block", "i64", [all])])
+
+# The statements of the function for `t`, which goes on with local 0.
 fn body(
     c: &mut state.Checker,
     m: &mut Made,
@@ -216,33 +251,31 @@ fn body(
     t: Untrusted[Str],
 ) -> [state.TNode]:
     let x = local(0, t)
-    if t == "i64":
-        let p = 2147483647
-        return [mix(arith("/", x.clone(), int(p)), arith("%", x, int(p)))]
-    if t == "i32": return [code_of("Convert", "i64", [x])]
+    let h = local(1, Untrusted("i64"))
+    if t == "i64": return [number(h, x)]
+    if t == "i32":
+        let wide = code_of("Convert", "i64", [x])
+        return [hash(&mut c, &mut m, h, wide)]
     if t == "bool":
         let yes = code_of("Block", "i64", [int(1)])
-        return [code_of(
-            "If",
-            "i64",
-            [x, yes, code_of("Block", "i64", [int(0)])],
-        )]
+        let no = code_of("Block", "i64", [int(0)])
+        return [mix(h, code_of("If", "i64", [x, yes, no]))]
     if t == "Str" or ty.is_array(t): return each(&mut c, &mut m, &mut locals, x)
     if ty.wraps(t, "Untrusted"):
         var raw = state.node("Unwrap", ty.first(t), 0, 0)
         raw.kids.push(x)
-        return [hash(&mut c, &mut m, raw)]
+        return [hash(&mut c, &mut m, h, raw)]
     var variants: [[Untrusted[Str]]] = []
     if ty.wraps(t, "Option"): variants = [[], [ty.first(t)]]
     if ty.wraps(t, "Result"): variants = [[ty.first(t)], [ty.second(t)]]
     let i = c.find_type(t)
-    if i < 0 and variants.len == 0: return [int(0)]
+    if i < 0 and variants.len == 0: return [h]
     if i >= 0:
         let d = c.types[i].clone()
         if d.kind == "distinct":
             var raw = state.node("Unwrap", d.base, 0, 0)
             raw.kids.push(x)
-            return [hash(&mut c, &mut m, raw)]
+            return [hash(&mut c, &mut m, h, raw)]
         if d.kind == "struct":
             var parts: [state.TNode] = []
             for j in 0..d.fields.len:
@@ -250,7 +283,7 @@ fn body(
                 read.local = j
                 read.kids.push(x.clone())
                 parts.push(read)
-            return [all(&mut c, &mut m, d.fields.len, &parts)]
+            return [all(&mut c, &mut m, h, &parts)]
         for v in d.variants:
             var types: [Untrusted[Str]] = []
             for f in v.fields: types.push(f.ty)
@@ -267,7 +300,7 @@ pub fn declare(
     locals.push(state.Local(name: Untrusted(name), ty: t, mutable: mutable))
     locals.len - 1
 
-# A value with a tag: its number mixed with the hash of each field.
+# A value with a tag: its number, then each field.
 fn tagged(
     c: &mut state.Checker,
     m: &mut Made,
@@ -286,12 +319,13 @@ fn tagged(
             arm.locals.push(v)
             arm.places.push(i)
             parts.push(local(v, t))
-        let value = all(&mut c, &mut m, tag + 1, &parts)
+        let start = mix(local(1, Untrusted("i64")), int(tag))
+        let value = all(&mut c, &mut m, start, &parts)
         arm.kids.push(code_of("Block", "i64", [value]))
         out.kids.push(arm)
     out
 
-# A string or an array: its length mixed with each byte or element.
+# A string or an array: its length, then each byte or element.
 fn each(
     c: &mut state.Checker,
     m: &mut Made,
@@ -299,21 +333,19 @@ fn each(
     x: state.TNode,
 ) -> [state.TNode]:
     let number = Untrusted("i64")
-    let h = declare(&mut locals, "h", number, true)
+    let h = declare(&mut locals, "all", number, true)
     let i = declare(&mut locals, "i", number, false)
-    var start = code_of("Let", "()", [code_of("Len", "i64", [x.clone()])])
+    let long = code_of("Len", "i64", [x.clone()])
+    var start = code_of("Let", "()", [mix(local(1, number), long)])
     start.local = h
     let at = local(i, number)
-    var one = code_of("Byte", "i64", [x.clone(), at.clone()])
+    let byte = code_of("Byte", "i64", [x.clone(), at.clone()])
+    var one = mix(local(h, number), byte)
     if ty.is_array(x.ty):
         var read = state.node("Index", ty.elem(x.ty), 0, 0)
         read.kids = [x.clone(), at]
-        one = hash(&mut c, &mut m, read)
-    var set = code_of(
-        "Assign",
-        "()",
-        [local(h, number), mix(local(h, number), one)],
-    )
+        one = hash(&mut c, &mut m, local(h, number), read)
+    var set = code_of("Assign", "()", [local(h, number), one])
     set.text = Untrusted("=")
     var pass = code_of(
         "Loop",

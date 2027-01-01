@@ -35,6 +35,7 @@ pub fn makes(k: Str) -> bool:
         "ReadLine",
         "Random",
         "Now",
+        "TableKey",
         "System",
         "Byte",
         "Bits",
@@ -135,6 +136,7 @@ pub fn value(c: &state.Checker, w: &mut writer.W, n: &state.TNode):
         w.code.local_get(hi)
         w.code.call(10)
     elif k == "Now": w.code.call(11)
+    elif k == "TableKey": w.code.call(25)
     elif k == "System": outside.system(&c, &mut w, &n)
     elif k == "Bits": bits.value(&c, &mut w, &n)
     elif k == "Byte":

@@ -27,13 +27,22 @@ pub fn fits(size: i64, n: i64) -> bool:
     if size == 0: n <= 8
     else: size / 2 >= n or size >= 1073741824
 
-# The hash of `key` as entries hold it: mixed again, so that hashes a
-# power of two apart get places apart.
+# The hash of `key` as entries hold it. `table_key()` is a number that the
+# system draws for this run, and everything here depends on it. Nobody
+# outside can know which keys will share a place, so nobody can send many
+# that do. It shows nowhere: keys stay in the order they were set. The
+# hash is mixed with its own square, as keys at equal distances would
+# fill long rows of places for some secrets if it were only multiplied.
 pub fn mixed[K](key: &K) -> i64:
     ensures 0 <= result < 2147483647
-    let h = key.hash() % 2147483647 * 1000003 % 2147483647
-    if h < 0: h + 2147483647
-    else: h
+    let secret = table_key()
+    let factor = 536870912 + secret % 1073741824
+    let spread = 536870912 + secret / 1073741824 % 1073741824
+    let h = key.hash_from(1, factor)
+    # Hashes always are in this range; the prover learns it here.
+    if h < 0 or h >= 2147483647: return 0
+    let other = h * spread % 2147483647 + factor
+    h * other % 2147483647
 
 # The place after `at`, the first again after the last.
 fn after(at: i64, n: i64) -> i64:
@@ -152,15 +161,14 @@ pub fn next(gone: &[bool], at: i64, n: i64) -> i64:
         i += 1
     i
 
-# The keys that are left, hashed together.
-pub fn digest_of[K](keys: &[K], gone: &[bool]) -> i64:
-    ensures -2147483647 < result < 2147483647
-    var h = 0
+# The hash `h` gone on with the keys that are left, of which there are `n`.
+pub fn digest_of[K](keys: &[K], gone: &[bool], n: i64, h: i64, f: i64) -> i64:
+    examples:
+        digest_of(&[5, 7], &[false, true], 1, 1, 9) == digest_of(&[5], &[], 1, 1, 9)
+    var all = n.hash_from(h, f)
     for i in 0..keys.len:
-        invariant -2147483647 < h < 2147483647
-        if kept(&gone, i):
-            h = (h * 1000003 + keys[i].hash() % 2147483647) % 2147483647
-    h
+        if kept(&gone, i): all = keys[i].hash_from(all, f)
+    all
 
 # Note in `gone` that the key at position `i` of `n` is.
 pub fn leave(gone: &mut [bool], i: i64, n: i64):

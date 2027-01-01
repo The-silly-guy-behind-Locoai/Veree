@@ -64,11 +64,12 @@ pub fn imports() -> [Str]:
         "read_request l i",
         "send_reply li i",
         "open_port_tls iii i",
+        "table_key - l",
     ]
 
 # The number of imported functions: defined ones come after them.
 pub fn import_count() -> i64:
-    examples: import_count() == 25
+    examples: import_count() == 26
     imports().len
 
 # The types of `letters` (`i`, `l`, `f`; `-` for none).
@@ -136,7 +137,7 @@ pub fn runtime_data() -> [i64]:
 
 # The index of runtime helper `name`.
 pub fn helper(name: Str) -> i64:
-    examples: helper("alloc") == 25
+    examples: helper("alloc") == 26
     for line in home.wasm_helpers():
         let w = words(line)
         if w[0] == name:

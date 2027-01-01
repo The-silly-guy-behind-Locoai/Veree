@@ -302,6 +302,8 @@ pub type Checker:
     secret: bool
     # Whether some code calls `.hash()` (check/hashing.vr).
     hashed: bool
+    # Whether the file given is a module of the standard library.
+    library: bool
     # The functions of `extern` blocks, and the opaque types, by index.
     externs: [Extern]
     opaque: [i64]
@@ -413,6 +415,7 @@ impl Checker:
             measured: false,
             secret: false,
             hashed: false,
+            library: false,
             externs: [],
             opaque: [],
             valued: [],
@@ -666,6 +669,14 @@ impl Checker:
     pub fn key(self, name: Untrusted[Str]) -> Untrusted[Str]:
         examples: Checker.new().key(Untrusted("f")) == "f"
         self.key_in(self.current, name)
+
+    # Whether the module being checked is one of the standard library.
+    pub fn in_std(self) -> bool:
+        examples: not Checker.new().in_std()
+        if self.current >= self.modules.len: return false
+        let name = self.modules[self.current].name
+        if name.len == 0: self.library
+        else: name.len > 4 and name[0..4] == "std."
 
     # The module a `use` line of the file being checked calls `alias`,
     # or -1.

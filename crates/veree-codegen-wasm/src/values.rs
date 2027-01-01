@@ -133,6 +133,7 @@ impl FnGen<'_, '_> {
                 self.c().call(host::RANDOM);
             }
             TExprKind::Now => self.c().call(host::NOW),
+            TExprKind::TableKey => self.c().call(host::TABLE_KEY),
             TExprKind::System(SysOp::Eprint, args) => {
                 self.expr(args[0]);
                 self.c().call(host::EPRINT);

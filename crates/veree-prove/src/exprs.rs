@@ -158,6 +158,12 @@ impl Exec<'_> {
                 Some(r)
             }
             TExprKind::Now => Some(self.fresh_ty(ty, "now")),
+            TExprKind::TableKey => {
+                let r = self.fresh_ty(ty, "table_key");
+                let most = veree_ast::tast::outside::TABLE_KEY_MAX;
+                self.assume(format!("(and (<= 0 {r}) (<= {r} {most}))"));
+                Some(r)
+            }
             // `exit(code)`: the code is in range, and the path ends there,
             // owing nothing (the function never returns).
             TExprKind::System(SysOp::Exit, args) => {

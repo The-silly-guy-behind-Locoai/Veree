@@ -69,6 +69,7 @@ pub fn generate_numbers(
     );
     out.push_str("import { readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';\n");
     out.push_str("import { spawnSync } from 'node:child_process';\n");
+    out.push_str("import { randomBytes } from 'node:crypto';\n");
     out.push_str("import { constants } from 'node:os';\n");
     out.push_str("import * as threads from 'node:worker_threads';\n\n");
     out.push_str(HOST);

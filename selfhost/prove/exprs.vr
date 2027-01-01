@@ -206,6 +206,10 @@ fn term(
         exec.assume(&mut x, "(and (<= {lo} {r}) (< {r} {hi}))")
         return r
     if k == "Now": return calls.fresh_ty(&c, &mut x, n.ty, Untrusted("now"))
+    if k == "TableKey":
+        let r = calls.fresh_ty(&c, &mut x, n.ty, Untrusted("table_key"))
+        exec.assume(&mut x, "(and (<= 0 {r}) (<= {r} 4611686018427387903))")
+        return r
     if k == "System": return system(&c, &mut x, &n)
     if k == "Bits": return bits.term(&c, &mut x, &n)
     if k == "Byte":

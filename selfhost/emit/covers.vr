@@ -90,6 +90,7 @@ fn known(kind: Str) -> bool:
         "Exists",
         "Random",
         "Now",
+        "TableKey",
         "System",
         "Refine",
         "ReadLine",

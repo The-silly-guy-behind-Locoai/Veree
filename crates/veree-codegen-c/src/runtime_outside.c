@@ -2,6 +2,7 @@
 /* ---- Random numbers and the clock (veree-ast tast/outside.rs): the same
    splitmix64 generator as every backend, seeded by VEREE_SEED (else the
    time), and a fake clock from VEREE_CLOCK (else the real one). */
+#include <sys/random.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -17,6 +18,24 @@ VEREE_RT bool veree_env_number(const char *name, uint64_t *out) {
     char *end;
     *out = v[0] == '-' ? (uint64_t)strtoll(v, &end, 10) : strtoull(v, &end, 10);
     return *end == 0;
+}
+
+/* The run's secret for tables, drawn from the system once; fixed by
+   VEREE_SEED. With threads, `main` draws it before any starts. */
+VEREE_STATE(int64_t, veree_key, -1);
+
+VEREE_RT int64_t veree_table_key_draw(void) {
+    uint64_t v;
+    if (veree_env_number("VEREE_SEED", &v)) return veree_key = 1234567890123456789;
+    if (getentropy(&v, sizeof v) != 0) {
+        fprintf(stderr, "runtime error: the system gave no random numbers\n");
+        exit(101);
+    }
+    return veree_key = (int64_t)(v >> 2);
+}
+
+VEREE_RT int64_t veree_table_key(void) {
+    return veree_key >= 0 ? veree_key : veree_table_key_draw();
 }
 
 VEREE_RT int64_t veree_draw(int64_t lo, int64_t hi) {

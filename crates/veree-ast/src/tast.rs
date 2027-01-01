@@ -458,9 +458,10 @@ pub enum TExprKind {
     Refine(TExprId),
     /// `x.clone()`: a deep copy, with new arrays.
     Clone(TExprId),
-    /// `x.hash()`: a number equal values share. Never reaches a backend:
-    /// the checker makes it a call of a function `hash T` of its own.
-    Hash(TExprId),
+    /// `x.hash()`, a number equal values share, and in the library
+    /// `x.hash_from(h, f)`: the value, the hash so far, the factor. Never
+    /// reaches a backend: the checker makes it a call of a function `hash T`.
+    Hash(TExprId, TExprId, TExprId),
     /// `read_line()`: the next line of input, or `None` at its end.
     ReadLine,
     /// `random(lo, hi)`: the next number of the run's generator in
@@ -468,6 +469,9 @@ pub enum TExprKind {
     Random(TExprId, TExprId),
     /// `now()`: the time in milliseconds since 1970 (effect `clock`).
     Now,
+    /// `table_key()`, in the library only: the run's secret number for
+    /// tables (tast/outside.rs). Without an effect: it stays the same.
+    TableKey,
     /// `s.byte(i)`: the byte of string `s` at `i`, from 0 to 255; traps
     /// unless `0 <= i < s.len`.
     Byte(TExprId, TExprId),

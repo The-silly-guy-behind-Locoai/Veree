@@ -46,14 +46,15 @@ const SYSTEM: u32 = 1_000_000;
 /// the system's results (64 bytes, then the input read ahead), where the
 /// next byte of input is and how many there are, the state of the random
 /// numbers and whether it is set, and the clock: 0 not known yet, 1 the
-/// real one, 2 a fake one that shows `time`.
-pub(crate) const GLOBALS: [Val; 7] = {
+/// real one, 2 a fake one that shows `time`; then the secret for tables,
+/// 0 until it is drawn.
+pub(crate) const GLOBALS: [Val; 8] = {
     use Val::{I32, I64};
-    [I32, I32, I32, I64, I32, I32, I64]
+    [I32, I32, I32, I64, I32, I32, I64, I64]
 };
-const GLOBAL_NAMES: [&str; 13] = [
+const GLOBAL_NAMES: [&str; 14] = [
     "heap", "depth", "steps", "spec", "held", "pinned", "io", "pos", "have", "seed", "seeded",
-    "clock", "time",
+    "clock", "time", "key",
 ];
 
 /// Text the layer uses, by name.
@@ -262,6 +263,15 @@ const LAYER: &[(&str, &str, &str, &str)] = &[
          @clock 2 eq if @time @time 1L L+ =@time return end
          0 1000000L @io 16 + clock_time_get! drop
          @io ldL:16 1000000L Lu/",
+    ),
+    (
+        "table_key",
+        " > l",
+        "",
+        "@key 1L L< if
+           #seed @io 16 + setting! if 1234567890123456789L =@key
+           else @io 16 + 8 random_get! drop  @io ldL:16 4L Lu/ =@key end
+         end @key",
     ),
     (
         "exit",

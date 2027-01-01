@@ -96,6 +96,7 @@ impl FnGen<'_, '_> {
                 self.bind(&format!("vereeDraw({lo}, {hi})"))
             }
             TExprKind::Now => self.bind("vereeNow()"),
+            TExprKind::TableKey => self.bind("vereeTableKey()"),
             TExprKind::System(op, args) => {
                 let values = self.exprs(args);
                 let call = match op {

@@ -2,8 +2,8 @@
 // on text from outside, shared by the JavaScript backend and the
 // WebAssembly runner. Byte strings are Uint8Arrays. The module that
 // includes this imports readFileSync, readSync, writeFileSync and
-// writeSync (node:fs), spawnSync (node:child_process), constants
-// (node:os), and node:worker_threads as `threads`.
+// writeSync (node:fs), spawnSync (node:child_process), randomBytes
+// (node:crypto), constants (node:os), and node:worker_threads as `threads`.
 
 const enc = new TextEncoder();
 // A byte-order mark is a character like any other.
@@ -376,6 +376,18 @@ function vereeNow() {
   const t = fakeClock;
   fakeClock = BigInt.asIntN(64, fakeClock + 1n);
   return t;
+}
+
+// The run's secret for tables (veree-ast tast/outside.rs), drawn once.
+// A page has no randomBytes, and only its own user to guard against.
+let tableKey = null;
+
+function vereeTableKey() {
+  if (tableKey === null) {
+    const fixed = envNumber('VEREE_SEED') !== null || typeof randomBytes === 'undefined';
+    tableKey = fixed ? 1234567890123456789n : randomBytes(8).readBigUInt64LE() >> 2n;
+  }
+  return tableKey;
 }
 
 // ---- Start: the program runs in a worker thread, whose stack can be made

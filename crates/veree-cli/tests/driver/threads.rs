@@ -91,3 +91,26 @@ fn sorted(text: &str) -> String {
     lines.sort_unstable();
     lines.join("\n")
 }
+
+/// `veree run` in Veree, without `VEREE_SEED`: another secret for tables in
+/// each run (tests/table_key.rs has the programs that are built).
+#[test]
+fn driver_draws_a_secret() {
+    let path = work("secret").join("key_probe.vr");
+    let source = "module std.key_probe\n\nfn main(): print(table_key())\n";
+    std::fs::write(&path, source).expect("written");
+    let key = |seed: Option<&str>| {
+        let mut cmd = std::process::Command::new(driver());
+        cmd.arg("run").arg(&path).env_remove("VEREE_SEED");
+        if let Some(seed) = seed {
+            cmd.env("VEREE_SEED", seed);
+        }
+        let out = cmd.output().expect("the driver runs");
+        let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        text.parse::<i64>().expect("a number")
+    };
+    let (a, b) = (key(None), key(None));
+    assert_ne!(a, b);
+    assert!((0..1 << 62).contains(&a) && (0..1 << 62).contains(&b));
+    assert_eq!(key(Some("5")), 1_234_567_890_123_456_789);
+}

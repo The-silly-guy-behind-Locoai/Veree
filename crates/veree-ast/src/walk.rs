@@ -13,6 +13,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Unit
         | TExprKind::ReadLine
         | TExprKind::Now
+        | TExprKind::TableKey
         | TExprKind::Steps
         | TExprKind::Todo
         | TExprKind::Local(_)
@@ -48,7 +49,6 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Wrap(a)
         | TExprKind::Refine(a)
         | TExprKind::Clone(a)
-        | TExprKind::Hash(a)
         | TExprKind::Unwrap(a)
         | TExprKind::Convert(a)
         | TExprKind::TryInto(a)
@@ -69,7 +69,7 @@ pub fn children(prog: &TProgram, id: TExprId) -> Vec<TExprId> {
         | TExprKind::Join(a, b)
         | TExprKind::Implies(a, b)
         | TExprKind::Assign(a, _, b) => vec![*a, *b],
-        TExprKind::Near(a, b, c) => vec![*a, *b, *c],
+        TExprKind::Near(a, b, c) | TExprKind::Hash(a, b, c) => vec![*a, *b, *c],
         TExprKind::Bits(_, a, b) => [*a].into_iter().chain(*b).collect(),
         TExprKind::Slice(a, lo, hi) => {
             let mut v = vec![*a];

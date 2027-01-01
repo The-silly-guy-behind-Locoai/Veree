@@ -6,7 +6,7 @@ use crate::eval::{Interp, R};
 use crate::sched::Step;
 use crate::value::Value;
 use std::collections::{HashMap, VecDeque};
-use veree_ast::tast::outside::{RANDOM_EMPTY, TEST_CLOCK, TEST_SEED, draw};
+use veree_ast::tast::outside::{RANDOM_EMPTY, TEST_CLOCK, TEST_SEED, TEST_TABLE_KEY, draw};
 use veree_ast::tast::system::Reason;
 use veree_diagnostics::Span;
 
@@ -19,6 +19,8 @@ pub struct Outside {
     pub state: u64,
     /// The next reading of a fake clock; `None` for the real clock.
     pub clock: Option<i64>,
+    /// What `table_key()` gives: fixed, unless the run sets a secret one.
+    pub table_key: i64,
     /// Readings to give first, oldest first (a replay).
     pub taped: VecDeque<i64>,
     /// Every reading the run took (for a recording).
@@ -65,6 +67,7 @@ impl Outside {
             seed,
             state: seed,
             clock,
+            table_key: TEST_TABLE_KEY,
             taped: VecDeque::new(),
             read: Vec::new(),
             args: Vec::new(),

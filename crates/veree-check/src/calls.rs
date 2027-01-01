@@ -53,6 +53,9 @@ impl Checker<'_> {
                 }
                 self.add(TExprKind::Now, Ty::I64, span)
             }
+            "table_key" if self.in_std() && args.is_empty() => {
+                self.add(TExprKind::TableKey, Ty::I64, span)
+            }
             "todo" => {
                 if !args.is_empty() {
                     let msg = format!("`todo` takes no arguments, found {}", args.len());
@@ -338,7 +341,12 @@ impl Checker<'_> {
         // Any value can be copied and hashed, type parameters and cells too.
         let special = matches!(self.ty_of(r), Ty::Param(_) | Ty::Shared(_));
         if args.is_empty() && name.text == "hash" {
-            return self.hash_call(r, span);
+            return self.hash_call(r, None, span);
+        }
+        if let ([h, f], "hash_from", true) = (args, name.text.as_str(), self.in_std()) {
+            let h = self.expr(*h, Some(&Ty::I64));
+            let f = self.expr(*f, Some(&Ty::I64));
+            return self.hash_call(r, Some((h, f)), span);
         }
         if args.is_empty() && name.text == "clone" && special {
             return self.clone_call(r, span);

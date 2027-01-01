@@ -123,6 +123,7 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         levels.read_level(&mut c, &parsed[m])
         c.modules[m].level = c.level
     c.enter(0)
+    c.library = library(&parsed[0])
     units.declare_units(&mut c, &parsed)
     decls.declare_types(&mut c, &parsed)
     traits.declare_traits(&mut c, &parsed)
@@ -150,6 +151,14 @@ pub fn check_all(c: &mut state.Checker, parsed: &[[tree.Node]]) ! diverge:
         hashing.lower(&mut c)
         order.hold_operands(&mut c)
         order.copy_olds(&mut c)
+
+# Whether the file with these items says that it is in the library.
+fn library(file: &[tree.Node]) -> bool:
+    examples: not library(&[])
+    for n in file:
+        if n.kind == "Module" and n.text.len > 4 and n.text[0..4] == "std.":
+            return true
+    false
 
 # The stages `veree names` runs, as names.rs: declarations, bodies and
 # tests, with `c.cursor` looking for the place.

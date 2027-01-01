@@ -155,10 +155,11 @@ impl Map[K, V]:
                 j += 1
         true
 
-    ## What `.hash()` gives for a map: the hash of its keys.
-    pub fn digest(self) -> i64:
-        ensures -2147483647 < result < 2147483647
-        collections_table.digest_of(&self.keys, &self.gone)
+    ## What `.hash()` goes on with for a map: its keys. Write `.hash()`.
+    pub fn digest(self, h: i64, f: i64) -> i64:
+        examples:
+            Map(keys: [5, 7], values: [1, 2], table: [], gone: [false, true], dead: 1).digest(1, 9) == Map(keys: [5], values: [1], table: [], gone: [], dead: 0).digest(1, 9)
+        collections_table.digest_of(&self.keys, &self.gone, self.len(), h, f)
 
 ## A set of values without repeats, kept in the order they were added,
 ## and found as a map finds its keys.
@@ -262,7 +263,8 @@ impl Set[T]:
                 j += 1
         true
 
-    ## What `.hash()` gives for a set: the hash of its values.
-    pub fn digest(self) -> i64:
-        ensures -2147483647 < result < 2147483647
-        collections_table.digest_of(&self.items, &self.gone)
+    ## What `.hash()` goes on with for a set: its values. Write `.hash()`.
+    pub fn digest(self, h: i64, f: i64) -> i64:
+        examples:
+            Set(items: [5, 7], table: [], gone: [false, true], dead: 1).digest(1, 9) == Set(items: [5], table: [], gone: [], dead: 0).digest(1, 9)
+        collections_table.digest_of(&self.items, &self.gone, self.len(), h, f)

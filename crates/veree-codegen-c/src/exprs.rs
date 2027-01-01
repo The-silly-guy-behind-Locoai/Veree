@@ -197,6 +197,7 @@ impl FnGen<'_> {
                 self.bind(&Ty::I64, &call)
             }
             TExprKind::Now => self.bind(&Ty::I64, "veree_now()"),
+            TExprKind::TableKey => self.bind(&Ty::I64, "veree_table_key()"),
             TExprKind::Byte(s, i) => {
                 let (s, i) = (self.expr(*s), self.expr(*i));
                 let value = if self.keeps(Check::Op(id)) {

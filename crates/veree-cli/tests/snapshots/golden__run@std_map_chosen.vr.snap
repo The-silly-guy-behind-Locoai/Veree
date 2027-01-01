@@ -1,0 +1,9 @@
+---
+source: crates/veree-cli/tests/golden.rs
+expression: "show(&veree_cli::run_input(&load(path), &input_of(path)))"
+input_file: tests/golden/run/std_map_chosen.vr
+---
+3000 of 3000 keys have hash 8; the values add up to 4498500
+40 names
+42 shapes, 3
+20 sets

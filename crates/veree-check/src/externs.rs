@@ -236,7 +236,7 @@ impl<'a> Checker<'a> {
             };
             match &e.kind {
                 TExprKind::Compare(_, a, _) => report(&ty(a), "cannot compare"),
-                TExprKind::Hash(a) => report(&ty(a), "cannot hash"),
+                TExprKind::Hash(a, ..) => report(&ty(a), "cannot hash"),
                 _ => {
                     if matches!(e.ty, Ty::Shared(_)) {
                         report(&e.ty, "tasks cannot share");

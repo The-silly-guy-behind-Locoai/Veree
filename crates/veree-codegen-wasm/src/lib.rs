@@ -68,7 +68,8 @@ pub(crate) mod host {
     pub const READ_REQUEST: u32 = 22;
     pub const SEND_REPLY: u32 = 23;
     pub const OPEN_PORT_TLS: u32 = 24;
-    pub const COUNT: u32 = 25;
+    pub const TABLE_KEY: u32 = 25;
+    pub const COUNT: u32 = 26;
 }
 
 /// Mutable globals, by index.
@@ -126,6 +127,7 @@ fn host_imports() -> Vec<Import> {
         f("read_request", &[I64], &[I32]),
         f("send_reply", &[I64, I32], &[I32]),
         f("open_port_tls", &[I32, I32, I32], &[I32]),
+        f("table_key", &[], &[I64]),
     ]
 }
 

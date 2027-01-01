@@ -27,6 +27,13 @@ pub const TEST_SEED: u64 = 1;
 /// 2026-01-01 00:00 UTC, in milliseconds.
 pub const TEST_CLOCK: i64 = 1_767_225_600_000;
 
+/// What `table_key()` gives: a secret the system draws once per run, from
+/// 0 to this number, 2^62 - 1. The tables of std/collections.vr hash with
+/// it, so that nobody can prepare keys that share a hash.
+pub const TABLE_KEY_MAX: i64 = (1 << 62) - 1;
+/// The same with a fixed seed, whose runs are all alike.
+pub const TEST_TABLE_KEY: i64 = 1_234_567_890_123_456_789;
+
 /// The trap of `s.byte(i)` out of bounds, with the index and the length.
 pub fn byte_out_of_bounds(i: i64, len: i64) -> String {
     format!("byte {i} is out of bounds for a string of length {len}")

@@ -6,7 +6,7 @@
 //! must be `pub`.
 
 use crate::Checker;
-use veree_ast::Ast;
+use veree_ast::{Ast, ItemKind};
 use veree_diagnostics::{Span, codes};
 
 /// One file of a program, as the checker needs it.
@@ -49,6 +49,17 @@ impl<'a> Checker<'a> {
     /// The qualified name of `name` declared in the current module.
     pub(crate) fn key(&self, name: &str) -> String {
         self.key_in(self.module, name)
+    }
+
+    /// Whether the current module is one of the standard library (when it
+    /// is the file given on the command line, by its own `module` line).
+    pub(crate) fn in_std(&self) -> bool {
+        let module = &self.modules[self.module];
+        module.name.starts_with("std.")
+            || module.ast.items.iter().any(|i| match &i.kind {
+                ItemKind::Module { path, .. } => path.text.starts_with("std."),
+                _ => false,
+            })
     }
 
     /// The module a `use` line of the current file calls `alias`.

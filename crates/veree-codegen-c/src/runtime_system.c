@@ -34,6 +34,9 @@ VEREE_RT int veree_run_main(int argc, char **argv, void (*run)(void)) {
     veree_argc = argc;
     veree_argv = argv;
     veree_main_fn = run;
+#ifdef VEREE_THREADS
+    veree_table_key();
+#endif
 #ifdef VEREE_WIPE
     /* What was read stays in no buffer of the C library's. */
     setvbuf(stdin, NULL, _IONBF, 0);

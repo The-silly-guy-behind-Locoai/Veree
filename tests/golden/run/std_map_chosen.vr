@@ -1,0 +1,63 @@
+module std_map_chosen
+
+# Keys picked so that they all have one public hash (`x.hash()`), as a
+# stranger could send them. Maps hash with a secret of the run, so these
+# are like any other keys; then keys of every kind, maps in maps included.
+
+use std.collections
+
+type Name:
+    first: Str
+    last: [Str]
+
+type Shape = Dot or Round(r: i64) or Box(w: i64, h: i64)
+
+# Numbers whose hash is 8: `n` of them.
+fn chosen(n: i64) -> [i64]:
+    let prime = 2147483647
+    let part = 1073741824
+    # A large number is hashed as three, the last of which can be picked:
+    # ((1 * f + first) * f + second) * f + third.
+    let f = 1000003
+    var out: [i64] = []
+    for high in 1..4 * n:
+        if out.len == n: break
+        let before = ((f + part + 8) % prime * f + part + high) % prime
+        let third = (2 * prime + 8 - before * f % prime - part) % prime
+        if third < part: out.push(high * part + third)
+    out
+
+fn main():
+    let keys = chosen(3000)
+    var one = 0
+    var m: collections.Map[i64, i64] = collections.Map.new()
+    for i in 0..keys.len:
+        if keys[i].hash() == 8: one += 1
+        m.set(keys[i], i)
+    var sum = 0
+    for key in keys: sum += m.get_or(key, 0)
+    print("{one} of {m.len()} keys have hash 8; the values add up to {sum}")
+
+    var names: collections.Set[Name] = collections.Set.new()
+    for i in 0..40:
+        names.add(Name(first: "a{i % 4}", last: ["b{i % 5}", "c"]))
+        names.add(Name(first: "a{i % 4}b", last: ["{i % 5}", "c"]))
+    print("{names.len()} names")
+
+    var shapes: collections.Map[Option[Shape], i32] = collections.Map.new()
+    shapes.set(None, 0)
+    shapes.set(Some(Dot), 1)
+    for i in 0..20:
+        shapes.set(Some(Round(r: i * 3000000000)), i32(2))
+        shapes.set(Some(Box(w: -i, h: i)), i32(3))
+    print(
+        "{shapes.len()} shapes, {shapes.get_or(Some(Box(w: -7, h: 7)), i32(9))}",
+    )
+
+    var sets: collections.Set[collections.Set[i64]] = collections.Set.new()
+    for i in 0..30:
+        var s: collections.Set[i64] = collections.Set.new()
+        for j in 0..12: s.add(i % 10 + j)
+        if i >= 20: s.remove(i % 10)
+        sets.add(s)
+    print("{sets.len()} sets")

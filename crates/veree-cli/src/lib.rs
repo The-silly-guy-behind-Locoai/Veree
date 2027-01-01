@@ -342,6 +342,12 @@ pub fn outside_from_env() -> veree_interp::Outside {
     });
     let mut outside = veree_interp::Outside::new(seed, number(CLOCK_VAR).map(|c| c as i64));
     outside.tls = Some(tls::TLS);
+    if number(SEED_VAR).is_none() {
+        // The standard library seeds its own maps from the system.
+        use std::hash::{BuildHasher, Hasher, RandomState};
+        let drawn = RandomState::new().build_hasher().finish();
+        outside.table_key = (drawn >> 2) as i64;
+    }
     outside
 }
 

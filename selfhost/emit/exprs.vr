@@ -70,6 +70,8 @@ fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
             "veree_random({lo}, {hi}, {g.loc(n.start)})",
         )
     if k == "Now": return g.bind(Untrusted("i64"), Untrusted("veree_now()"))
+    if k == "TableKey":
+        return g.bind(Untrusted("i64"), Untrusted("veree_table_key()"))
     if k == "ReadLine":
         let line = g.temp()
         g.line("veree_str {line};")

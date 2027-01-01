@@ -8,7 +8,7 @@ use crate::{EXIT_ERRORS, Outcome, interpret, program};
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, Read, Write};
 use std::path::{Path, PathBuf};
-use veree_ast::tast::outside::TEST_CLOCK;
+use veree_ast::tast::outside::{TEST_CLOCK, TEST_TABLE_KEY};
 use veree_diagnostics::SourceFile;
 
 /// A trace file, as JSON.
@@ -104,6 +104,8 @@ fn taped_run(
     mut outside: veree_interp::Outside,
 ) -> Result<Run, Outcome> {
     let (prog, sources) = program(file)?;
+    // A replay counts the same steps only with the same key for tables.
+    outside.table_key = TEST_TABLE_KEY;
     let mut taped = Taped {
         inner: input,
         read: Vec::new(),

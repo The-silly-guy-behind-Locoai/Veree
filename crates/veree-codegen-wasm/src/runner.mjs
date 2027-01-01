@@ -4,6 +4,7 @@
 // outside. They follow the interpreter's rules byte for byte.
 import { readFileSync, readSync, writeFileSync, writeSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { constants } from 'node:os';
 import * as threads from 'node:worker_threads';
 
@@ -90,6 +91,7 @@ const imports = {
     check_path: (s) => (checkPath(bytes(s)) ? 1 : 0),
     random: (lo, hi) => vereeDraw(lo, hi),
     now: () => vereeNow(),
+    table_key: () => vereeTableKey(),
     program_args: () => newArray(vereeArgs().map(newStr)),
     read_file(path) {
       const [tag, v] = vereeReadFile(bytes(path).slice());

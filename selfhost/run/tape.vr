@@ -28,6 +28,8 @@ pub type Tape:
     next: i64
     clock: i64
     readings: [i64]
+    # The run's secret for tables, or -1 until it is asked for.
+    key: i64
 
 impl Tape:
     # A run that keeps nothing.
@@ -49,6 +51,7 @@ impl Tape:
             next: 0,
             clock: 0,
             readings: [],
+            key: -1,
         )
 
     # The fixed seed and fake clock of tests, as in every backend's tests

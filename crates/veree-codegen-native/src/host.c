@@ -75,6 +75,8 @@ int64_t veree_host_random(int64_t lo, int64_t hi) { return veree_draw(lo, hi); }
 
 int64_t veree_host_now(void) { return veree_now(); }
 
+int64_t veree_host_table_key(void) { return veree_table_key(); }
+
 uint32_t veree_host_read_line(void) {
     veree_drain(0);
     veree_str s;

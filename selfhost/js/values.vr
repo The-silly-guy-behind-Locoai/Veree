@@ -28,6 +28,7 @@ pub fn makes(k: Str) -> bool:
         "ReadLine",
         "Random",
         "Now",
+        "TableKey",
         "System",
         "Byte",
         "Bits",
@@ -74,6 +75,7 @@ pub fn value(g: &mut gen.Gen, n: &state.TNode) -> Untrusted[Str]:
         g.line("veree_check({v[0]} < {v[1]}, {at}, {empty});")
         return bind(&mut g, "vereeDraw({v[0]}, {v[1]})")
     if k == "Now": return bind(&mut g, Untrusted("vereeNow()"))
+    if k == "TableKey": return bind(&mut g, Untrusted("vereeTableKey()"))
     if k == "Byte" and not g.keeps("op", n.start, n.end):
         return bind(&mut g, "BigInt({v[0]}[Number({v[1]})])")
     if k == "Byte": return bind(&mut g, "veree_byte({v[0]}, {v[1]}, {at})")

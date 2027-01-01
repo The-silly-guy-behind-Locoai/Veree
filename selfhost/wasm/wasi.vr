@@ -75,7 +75,8 @@ pub fn link(m: &mut binary.Module):
     for i in 0..m.export_funcs.len:
         m.export_funcs[i] = place(m.export_funcs[i], &host)
     # The buffer, where in it the input is and how much there is, the
-    # random numbers and whether they started, and the clock.
+    # random numbers and whether they started, the clock, and the secret
+    # for tables.
     let types = [
         instr.i32_ty(),
         instr.i32_ty(),
@@ -83,6 +84,7 @@ pub fn link(m: &mut binary.Module):
         instr.i64_ty(),
         instr.i32_ty(),
         instr.i32_ty(),
+        instr.i64_ty(),
         instr.i64_ty(),
     ]
     for t in types:
@@ -97,7 +99,7 @@ fn linked() -> i64:
 fn place(f: i64, host: &[i64]) -> i64:
     examples:
         place(system() + 2, &places()) == 2
-        place(1000, &places()) == 988
+        place(1000, &places()) == 987
     if f >= system(): return f - system()
     var own = f
     if f < binary.import_count(): own = host[f + 1]
@@ -106,7 +108,7 @@ fn place(f: i64, host: &[i64]) -> i64:
 # `code` with every call's function given by `place`.
 fn renumber(code: &[i64], host: &[i64]) -> [i64]:
     examples:
-        renumber(&[65, 16, 16, 232, 7, 11], &places()) == [65, 16, 16, 220, 7, 11]
+        renumber(&[65, 16, 16, 232, 7, 11], &places()) == [65, 16, 16, 219, 7, 11]
     var out: [i64] = []
     var at = 0
     for at < code.len:

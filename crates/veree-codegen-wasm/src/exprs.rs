@@ -145,6 +145,7 @@ impl FnGen<'_, '_> {
             | TExprKind::Byte(..)
             | TExprKind::Bits(..)
             | TExprKind::Now
+            | TExprKind::TableKey
             | TExprKind::System(..)
             | TExprKind::Text(..) => self.value(id),
             TExprKind::Task(op, args) => self.task_op(*op, args, &ty, span),

@@ -152,6 +152,7 @@ impl Interp<'_> {
                 self.random(lo, hi, span)?
             }
             TExprKind::Now => self.now()?,
+            TExprKind::TableKey => Value::Int(self.outside.table_key),
             TExprKind::System(op, args) => {
                 let mut values = Vec::new();
                 for a in args {
@@ -253,7 +254,7 @@ impl Interp<'_> {
             }
             TExprKind::Error => unreachable!("checked programs contain no errors"),
             TExprKind::Closure(_) => unreachable!("the checker lowers function values"),
-            TExprKind::Hash(_) => unreachable!("the checker makes hashes calls"),
+            TExprKind::Hash(..) => unreachable!("the checker makes hashes calls"),
             // The other functions evaluate these.
             TExprKind::Let(..)
             | TExprKind::Assign(..)

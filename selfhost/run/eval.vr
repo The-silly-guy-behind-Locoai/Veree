@@ -8,6 +8,7 @@ use check.state
 use run.arith
 use run.bits
 use run.calls
+use run.host
 use run.sched
 use run.show
 use run.stmts
@@ -87,6 +88,10 @@ pub fn eval(
             return value.unit()
         return outside(&mut m, true, lo, hi)
     if k == "Now": return outside(&mut m, false, 0, 0)
+    if k == "TableKey":
+        let fixed = m.tape.seeded or m.tape.on
+        if m.tape.key < 0: m.tape.key = host.table_key(fixed)
+        return value.Num(n: m.tape.key)
     if k == "ReadLine":
         let e = sched.event(&mut m, sched.waiting("read", n.start, n.end))
         if e == 1: return sched.got(&m)
